@@ -28,6 +28,19 @@ function entry(id){
 function notify(e){for(const f of e.listeners){try{f();}catch{}}}
 function status(e,t){e.status=t;notify(e);}
 export function portalInfo(id){const e=entry(id);isPaused(e);return {data:clone(e.data),connected:!!e.session,status:e.status,dirty:e.dirty,running:e.running,conflict:e.conflict,archiveSending:e.archiveSending};}
+// A browser network flag is not a publication acknowledgement. Never label a
+// local/test/unassigned match live or treat an old acknowledgement as current.
+export function livePublicationStatus(info,matchId,now=Date.now()){
+ const d=info.data;
+ if(!d.enabled)return {state:'local',text:'Локальный матч · трансляция выключена'};
+ if(d.publisherPaused||info.conflict)return {state:'blocked',text:'Не в эфире · отправка остановлена или конфликтует'};
+ if(!info.connected)return {state:'auth',text:'Не в эфире · войдите для публикации'};
+ if(d.activeId!==matchId)return {state:'local',text:'Не в эфире · трансляция этого матча не запущена'};
+ if(info.running||info.dirty||d.pendingWrite)return {state:'pending',text:'Отправка счёта · подтверждение сервера ожидается'};
+ const age=now-d.confirmedAt;
+ if(!Number.isFinite(d.confirmedAt)||age<0||age>90000)return {state:'pending',text:'Нет свежего подтверждения сервера · проверьте связь'};
+ return {state:'confirmed',text:'В эфире · счёт подтверждён сервером'};
+}
 export function watchPortal(id,fn){const e=entry(id);e.listeners.add(fn);return ()=>e.listeners.delete(fn);}
 export function defaultPageCode(id){
  for(let i=0;i<localStorage.length;i++){
