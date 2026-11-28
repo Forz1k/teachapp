@@ -12,9 +12,9 @@ async function exchangeRefresh(apiKey,refresh,fetcher){
 }
 function firebaseSession(apiKey,uid,initial,fetcher){
  let {token,refresh}=initial,expiry=Date.now()+Number(initial.expires||3600)*1000,closed=false,refreshing=null,handler=null;
- async function getToken(){
+ async function getToken(force=false){
   assert(!closed,'Войдите в Firebase снова');
-  if(Date.now()<expiry-60000)return token;
+  if(!force&&Date.now()<expiry-60000)return token;
   if(!refreshing)refreshing=(async()=>{const a=await exchangeRefresh(apiKey,refresh,fetcher);
     assert(!closed&&a.user_id===uid&&a.id_token&&a.refresh_token,'Firebase: повторите вход');token=a.id_token;refresh=a.refresh_token;expiry=Date.now()+Number(a.expires_in||3600)*1000;
     if(handler)try{if(await handler(refresh)===false)handler=null;}catch{handler=null;}
