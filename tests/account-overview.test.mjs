@@ -6,12 +6,13 @@ test('Local account overview distinguishes missing access, retained revisions an
  const checkpoints={school:{revision:7,endpoint:'SECRET_ENDPOINT'},coach:null};
  const unconfigured=accountOverview({checkpoints});
  assert.deepEqual(unconfigured.areas,[{area:'school',state:'disconnected',revision:7},{area:'coach',state:'unconfigured',revision:null}]);
- const bound=accountOverview({identity:'personal',scopes:['school','coach'],checkpoints});
+ const bound=accountOverview({identity:'personal',identityEndpoint:'SECRET_ENDPOINT',scopes:['school','coach'],checkpoints});
  assert.deepEqual(bound.areas,[{area:'school',state:'configured',revision:7},{area:'coach',state:'setup',revision:null}]);
  assert.doesNotMatch(JSON.stringify(bound),/SECRET_ENDPOINT/);
- assert.equal(accountOverview({identity:'device',scopes:['school'],checkpoints,online:false}).areas[0].state,'offline');
+ assert.equal(accountOverview({identity:'device',identityEndpoint:'SECRET_ENDPOINT',scopes:['school'],checkpoints,online:false}).areas[0].state,'offline');
  assert.equal(accountOverview({identity:'device',scopes:['school'],checkpoints,bindings:{school:'v3-pending'}}).areas[0].state,'blocked');
  assert.equal(accountOverview({identity:'invalid',checkpoints}).areas[0].state,'invalid');
+ assert.equal(accountOverview({identity:'device',identityEndpoint:'OTHER',scopes:['school'],checkpoints}).areas[0].state,'mismatch');
 });
 test('Account overview never implies LIVE when only local portal credentials or remembered login exist',()=>{
  const data={owner:'PRIVATE_UID',slug:'private-slug',apiKey:'SECRET',enabled:true,rememberLogin:true};
