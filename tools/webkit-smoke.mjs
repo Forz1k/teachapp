@@ -32,6 +32,42 @@ try{
  page.on('pageerror',error=>errors.push(error.message));
  await page.goto(origin+'/index.html');
  await page.locator('.workspace-nav').waitFor();
+ // Real WebKit reload with synthetic REST responses, isolated from Firebase.
+ const authContext=await browser.newContext({...devices['iPhone 13'],serviceWorkers:'block'});
+ try{
+  const url=origin+'/portal-auth-smoke.html',id='webkit-remembered-login';
+  await authContext.route(url,route=>route.fulfill({status:200,contentType:'text/html',body:'<!doctype html><title>Portal session smoke</title>'}));
+  const tab=await authContext.newPage();await tab.goto(url);
+  const initial=await tab.evaluate(async id=>{
+   const P=await import('/js/public-publisher.js');
+   const opts={origin:'https://synthetic.firebaseio.com',apiKey:'synthetic_api_key',email:'synthetic@example.test',password:'SYNTHETIC_PASSWORD',slug:'demo',team:'Synthetic',remember:true};
+   const fake=async url=>url.includes('identitytoolkit.googleapis.com')?new Response(JSON.stringify({localId:'synthetic-owner',idToken:'SYNTHETIC_ACCESS',refreshToken:'SYNTHETIC_REFRESH',expiresIn:'3600'})):new Response('null',{headers:{ETag:'null_etag'}});
+   await P.connectPortal(id,opts,fake);
+   return {connected:P.portalInfo(id).connected,remember:P.portalInfo(id).data.rememberLogin,leaked:Object.values(localStorage).some(x=>/SYNTHETIC_PASSWORD|SYNTHETIC_ACCESS|SYNTHETIC_REFRESH/.test(x))};
+  },id);
+  assert.deepEqual(initial,{connected:true,remember:true,leaked:false});
+  await tab.reload();
+  const restored=await tab.evaluate(async id=>{
+   const P=await import('/js/public-publisher.js'),S=await import('/js/portal-session-storage.js');
+   const before=P.portalInfo(id).connected;
+   let exchanged=false,wrong=false;
+   const fake=async(url,options={})=>{
+    if(url.includes('identitytoolkit.googleapis.com')){wrong=true;throw Error('Unexpected password login');}
+    if(url.includes('securetoken.googleapis.com')){exchanged=options.body.get('refresh_token')==='SYNTHETIC_REFRESH';return new Response(JSON.stringify({user_id:'synthetic-owner',id_token:'ROTATED_ACCESS',refresh_token:'ROTATED_REFRESH',expires_in:'3600'}));}
+    return new Response('null',{headers:{ETag:'null_etag'}});
+   };
+   const offline=await P.restorePortal(id,async()=>{throw Error('Synthetic network outage');});
+   const retained=P.portalInfo(id).data.rememberLogin;
+   const ok=await P.restorePortal(id,fake);
+   const binding={id,origin:'https://synthetic.firebaseio.com',apiKey:'synthetic_api_key',uid:'synthetic-owner',slug:'demo'};
+   const rotated=(await S.portalSessionStorage().load(binding))?.refreshToken==='ROTATED_REFRESH';
+   await P.disconnectPortal(id);
+   return {before,offline,retained,ok,exchanged,wrong,rotated,forgotten:await S.portalSessionStorage().load(binding)===null};
+  },id);
+  assert.deepEqual(restored,{before:false,offline:false,retained:true,ok:true,exchanged:true,wrong:false,rotated:true,forgotten:true});
+  await tab.reload();assert.equal(await tab.evaluate(async id=>(await import('/js/public-publisher.js')).restorePortal(id,()=>{throw Error('Unexpected login');}),id),false);
+ }finally{await authContext.close();}
+ console.log('WEBKIT PORTAL SESSION PASS: real IndexedDB CryptoKey, reload, offline retry, token rotation and logout; synthetic REST only.');
  const vault=await page.evaluate(async()=>{
   const V=await import('/tools/prototypes/local-vault.mjs'),password='synthetic-webkit-password',data={students:[{id:'synthetic',name:'Synthetic'}]},db=await V.openVaultLab('teachapp-vault-lab-webkit'),dest=await V.openVaultLab('teachapp-vault-lab-webkit-restore');
   try{await V.stageVaultLab(db,{scope:'school',password,data});const old=await V.readVaultLab(db,{scope:'school',password});const update=await V.replaceVaultLab(db,{scope:'school',password,expectedRevision:old.revision,data:{students:[{id:'synthetic',name:'Changed'}]}});const file=await V.exportVaultLab(db,{scope:'school',password});await V.restoreVaultLab(dest,{scope:'school',password,file});const restored=await V.readVaultLab(dest,{scope:'school',password});return {changed:update.revision!==old.revision,independent:restored.revision!==update.revision,name:restored.data.students[0].name,plaintext:file.includes('Changed')};}
