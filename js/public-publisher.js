@@ -5,8 +5,9 @@ import {primaryPortal,buildPortal,readPortal,projectMatch,archiveMatch,matchingS
 import {firebaseSignIn,firebaseResume,firebasePublisher,samePortalContent} from './firebase-portal.js';
 import {portalSessionStorage} from './portal-session-storage.js';
 import {isEncryptedStorage} from './db.js';
+import {accountRuntime} from './account-runtime.js';
 const PREFIX='teachapp:public-portal:',states=new Map();
-const initial=()=>({origin:'',apiKey:'',owner:'',slug:'',team:'',schedule:[],archive:[],match:null,activeId:null,enabled:false,rememberLogin:false,publisherPaused:false,pendingDelete:false,confirmedEtag:null,confirmedAt:null,pendingWrite:null,archivePending:[],settings:{events:true,numbers:false,stats:true,auto:true,permanent:false}});
+const initial=()=>({origin:'',apiKey:'',owner:'',slug:'',team:'',schedule:[],archive:[],match:null,activeId:null,enabled:false,rememberLogin:false,accountLinked:false,publisherPaused:false,pendingDelete:false,confirmedEtag:null,confirmedAt:null,pendingWrite:null,archivePending:[],settings:{events:true,numbers:false,stats:true,auto:true,permanent:false}});
 const clone=x=>structuredClone(x);
 const key=id=>PREFIX+id,pauseKey=id=>'teachapp:portal-paused:'+id,fenceKey=id=>'teachapp:portal-fence:'+id;
 const readFence=id=>{try{return localStorage.getItem(fenceKey(id))||'';}catch{return null;}};
@@ -29,7 +30,7 @@ function entry(id){
 }
 function notify(e){for(const f of e.listeners){try{f();}catch{}}}
 function status(e,t){e.status=t;notify(e);}
-export function portalInfo(id){const e=entry(id);isPaused(e);return {data:clone(e.data),connected:!!e.session,status:e.status,dirty:e.dirty,running:e.running,conflict:e.conflict,archiveSending:e.archiveSending};}
+export function portalInfo(id){const e=entry(id);isPaused(e);return {data:clone(e.data),connected:!!e.session&&(!e.session.accountLinked||e.session.isActive()),status:e.status,dirty:e.dirty,running:e.running,conflict:e.conflict,archiveSending:e.archiveSending};}
 // A browser network flag is not a publication acknowledgement. Never label a
 // local/test/unassigned match live or treat an old acknowledgement as current.
 export function livePublicationStatus(info,matchId,now=Date.now()){
@@ -95,7 +96,7 @@ async function flush(e){
 }
 function portalBinding(e){const d=e.data;return {id:e.id,origin:d.origin,apiKey:d.apiKey,uid:d.owner,slug:d.slug};}
 export const canRememberPortalLogin=()=>!isEncryptedStorage()&&!!globalThis.indexedDB&&!!globalThis.crypto?.subtle;
-async function attachPortalSession(e,{origin,apiKey,slug='',team},session,epoch,fetcher,restored=false){
+async function attachPortalSession(e,{origin,apiKey,slug='',team},session,epoch,fetcher,restored=false,readOnlyAttach=false){
  const d=e.data;
  try{
   if(e.epoch!==epoch)throw Error('Подключение изменилось. Повторите вход.');
@@ -117,7 +118,7 @@ async function attachPortalSession(e,{origin,apiKey,slug='',team},session,epoch,
   Object.assign(d,{origin,apiKey,owner:session.uid,slug:chosen,team:d.team||String(team).trim()});
   if(safe){d.confirmedEtag=version.etag;d.confirmedAt=version.data?.updatedAt??null;d.pendingWrite=null;}
   save(e);status(e,d.publisherPaused?'Отправка приостановлена · продолжите из локального матча':e.conflict?'Конфликт публикации · проверьте серверную версию.':'Подключено · '+(d.enabled?'публикация включена':'публикация выключена'));
-  if(!d.publisherPaused&&(d.pendingDelete||d.enabled)&&(!restored||!safe||e.dirty||d.pendingDelete||!samePortalContent(version.data,snapshot(e))))enqueue(e);
+  if(!readOnlyAttach&&!d.publisherPaused&&(d.pendingDelete||d.enabled)&&(!restored||!safe||e.dirty||d.pendingDelete||!samePortalContent(version.data,snapshot(e))))enqueue(e);
   return portalInfo(e.id);
  }catch(err){session.close();throw err;}
 }
@@ -127,6 +128,7 @@ export async function connectPortal(id,{origin,apiKey,email,password,slug='',tea
  if(d.origin&&d.origin!==origin)throw Error('Адрес существующей страницы нельзя менять. Используйте исходную базу.');
  const session=await firebaseSignIn(apiKey,email,password,fetcher);
  await attachPortalSession(e,{origin,apiKey,slug,team},session,epoch,fetcher);
+ d.accountLinked=false;
  const connectedEpoch=e.epoch,previous=d.rememberLogin===true;
  d.rememberLogin=false;save(e);
  if(!remember||!canRememberPortalLogin()){
@@ -155,8 +157,37 @@ export async function connectPortal(id,{origin,apiKey,email,password,slug='',tea
  }
  return portalInfo(id);
 }
+/** Explicitly link an existing page, not a new page or a new publisher.
+ * Initial attachment reads its ETag only. Later normal publication remains
+ * subject to existing consent, pause and conflict checks. */
+async function attachAccountPortal(e,fetcher){
+ const d=e.data,epoch=e.epoch;
+ if(!d.owner||!d.slug||!d.origin||!d.apiKey||!accountRuntime().configured)throw Error('Сначала привяжите существующую страницу и войдите в TeachApp ID');
+ const session=await accountRuntime().borrowFirebase(d.apiKey,d.owner);
+ if(e.epoch!==epoch){session.close();throw Error('Подключение изменилось');}
+ return attachPortalSession(e,{origin:d.origin,apiKey:d.apiKey,slug:d.slug,team:d.team},session,epoch,fetcher,true,true);
+}
+export async function linkPortalAccount(id,fetcher=globalThis.fetch){
+ const e=entry(id);if(e.running||e.archiveSending||e.restoring)throw Error('Дождитесь завершения обмена');
+ await attachAccountPortal(e,fetcher);
+ e.data.accountLinked=true;if(!save(e)){e.data.accountLinked=false;e.session?.close();e.session=null;e.publisher=null;throw Error('Не удалось сохранить привязку');}
+ notify(e);return portalInfo(id);
+}
+export function unlinkPortalAccount(id){
+ const e=entry(id);if(e.running||e.archiveSending)throw Error('Дождитесь завершения обмена');
+ if(e.session?.accountLinked){e.epoch++;e.session.close();e.session=null;e.publisher=null;if(e.timer)clearTimeout(e.timer);e.timer=null;}
+ e.data.accountLinked=false;if(!save(e))throw Error('Не удалось сохранить настройку');
+ status(e,'Привязка TeachApp ID снята · обычное подключение сохранено');
+}
 export async function restorePortal(id,fetcher=globalThis.fetch){
- const e=entry(id),d=e.data;if(e.session)return true;
+ const e=entry(id),d=e.data;
+ if(e.session?.accountLinked&&!e.session.isActive()){e.epoch++;e.session.close();e.session=null;e.publisher=null;if(e.timer)clearTimeout(e.timer);e.timer=null;}
+ if(e.session)return true;
+ if(d.accountLinked&&accountRuntime().configured){
+  if(e.restoring)return e.restoring;
+  const attempt=attachAccountPortal(e,fetcher).then(()=>true).catch(()=>{status(e,'Войдите в TeachApp ID для сайта');return false;});
+  e.restoring=attempt;try{return await attempt;}finally{if(e.restoring===attempt)e.restoring=null;}
+ }
  if(!d.rememberLogin||!canRememberPortalLogin()||!d.owner||!d.slug||!d.origin||!d.apiKey||globalThis.navigator?.onLine===false)return false;
  if(e.restoring)return e.restoring;
  const epoch=e.epoch,binding=portalBinding(e);
@@ -197,7 +228,7 @@ export async function restorePortal(id,fetcher=globalThis.fetch){
 }
 export async function disconnectPortal(id){
  const e=entry(id),d=e.data,remembered=d.rememberLogin===true;e.epoch++;e.session?.close();e.session=null;e.publisher=null;if(e.timer)clearTimeout(e.timer);e.timer=null;
- d.rememberLogin=false;const saved=save(e);status(e,'Отключено · публичная страница сохраняет последний результат');
+ d.rememberLogin=false;d.accountLinked=false;const saved=save(e);status(e,'Отключено · публичная страница сохраняет последний результат');
  if(remembered)try{await portalSessionStorage().forget(id);}catch{throw Error('Не удалось удалить сохранённый вход с устройства');}
  if(!saved)throw Error('Не удалось сохранить настройку выхода');
 }
