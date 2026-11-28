@@ -55,15 +55,15 @@ export default {async fetch(request,env){
   const signedRestore=settings.candidate&&path==='identity/restore',restore=path==='workspace/restore'||signedRestore;
   if(restore&&(request.method!=='POST'||(signedRestore?identityHash!==settings.operatorIdentity:auth!==settings.rootHash)))return json(401,{error:'unauthorized'},cors);
   const packet=request.method==='GET'?{body:null}:await bodyOf(request,restore?BACKUP_BODY_LIMIT:BODY_LIMIT);if(packet.error)return json(packet.error,{error:'packet'},cors);
-  if(identityRoute&&['identity/bind','identity/redeem','identity/bootstrap','identity/recover','identity/restore','identity/device-renew'].includes(path)){
+  if(identityRoute&&['identity/bind','identity/redeem','identity/bootstrap','identity/setup','identity/recover','identity/restore','identity/device-renew'].includes(path)){
    const value=packet.body;
-   const expected=path==='identity/bootstrap'?'credential,name':signedRestore?'credential,packet,sourceWorkspaceId':'credential';
+   const expected=path==='identity/setup'?'credential,name,recoveryHash':path==='identity/bootstrap'?'credential,name':signedRestore?'credential,packet,sourceWorkspaceId':'credential';
    if(!value||Array.isArray(value)||Object.keys(value).sort().join(',')!==expected||typeof value.credential!=='string'||! /^[a-f0-9]{64}$/.test(value.credential))return json(400,{error:'packet'},cors);
    const credentialHash=await digestToken(value.credential);
    if(signedRestore){
     if(credentialHash!==settings.rootHash)return json(401,{error:'unauthorized'},cors);
     path='workspace/restore';auth=credentialHash;packet.body={packet:value.packet,sourceWorkspaceId:value.sourceWorkspaceId};
-   }else packet.body={credentialHash,...(path==='identity/bootstrap'?{name:value.name}:{})};
+   }else packet.body={credentialHash,...(path==='identity/setup'?{name:value.name,recoveryHash:value.recoveryHash}:path==='identity/bootstrap'?{name:value.name}:{})};
   }
   const issuedSecret=secret(),issued={id:crypto.randomUUID(),hash:await digestToken(issuedSecret),secret:issuedSecret};
   const stub=env.WORKSPACES.get(env.WORKSPACES.idFromName(r[1]));
