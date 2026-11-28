@@ -1,7 +1,7 @@
 /* Password sign-in for the separately reviewed HTTPS candidate only.
  * The Firebase session stays in memory; no raw JWT in DOM or storage.
  * The server verifies the ID token and assigns role, never this client. */
-import {firebaseSignIn,firebaseResume} from '../js/firebase-portal.js';
+import {firebaseSignIn,firebaseResume,firebaseGoogleSignIn} from '../js/firebase-portal.js';
 import {platformCandidateIdentityClient,platformCandidateClient} from '../js/platform-client.js';
 import {portalSessionStorage} from '../js/portal-session-storage.js';
 const project=x=>typeof x==='string'&&/^[a-z][a-z0-9-]{4,28}[a-z0-9]$/.test(x);
@@ -12,8 +12,9 @@ export function candidateFirebaseConfig(config,location=globalThis.location){
  try{
   const origin=new URL(config.origin),api=new URL(config.apiOrigin),firebase=config.firebase;
   if(origin.protocol!=='https:'||api.protocol!=='https:'||origin.origin!==config.origin||api.origin!==config.apiOrigin||origin.origin===api.origin||origin.username||api.username||loopback.has(origin.hostname)||loopback.has(api.hostname)||location.origin!==origin.origin||! /\/platform-candidate\/(?:index\.html)?$/.test(location.pathname)||location.search||location.hash)return null;
-  if(!firebase||Object.keys(firebase).sort().join(',')!=='apiKey,projectId'||!project(firebase.projectId)||typeof firebase.apiKey!=='string'||! /^[A-Za-z0-9_-]{10,150}$/.test(firebase.apiKey))return null;
-  return {apiKey:firebase.apiKey,projectId:firebase.projectId};
+  if(!firebase||!['apiKey,projectId','apiKey,googleClientId,projectId'].includes(Object.keys(firebase).sort().join(','))||!project(firebase.projectId)||typeof firebase.apiKey!=='string'||! /^[A-Za-z0-9_-]{10,150}$/.test(firebase.apiKey))return null;
+  if(firebase.googleClientId!==undefined&&(typeof firebase.googleClientId!=='string'||! /^[0-9]+-[A-Za-z0-9_-]+\.apps\.googleusercontent\.com$/.test(firebase.googleClientId)))return null;
+  return {apiKey:firebase.apiKey,projectId:firebase.projectId,...(firebase.googleClientId?{googleClientId:firebase.googleClientId}:{})};
  }catch{return null;}
 }
 export async function exchangeFirebaseCandidate({config,workspace,email,password,mode,credential='',name='',location=globalThis.location,fetcher=globalThis.fetch,permitted=()=>true}){
@@ -55,7 +56,7 @@ export function firebaseDeviceVault(config,workspace,{location=globalThis.locati
   forget(generation){return store.forget(binding.id,generation);}
  };
 }
-export async function openFirebaseDevice({config,workspace,email,password,deviceName,remember=false,restore=false,renewBefore=60000,location=globalThis.location,fetcher=globalThis.fetch,storageFactory=portalSessionStorage,permitted=()=>true}){
+export async function openFirebaseDevice({config,workspace,email,password,googleCredential,deviceName,remember=false,restore=false,renewBefore=60000,location=globalThis.location,fetcher=globalThis.fetch,storageFactory=portalSessionStorage,permitted=()=>true}){
  const f=candidateFirebaseConfig(config,location);if(!f||!id(workspace)||!permitted())throw Error('Вход недоступен');
  if(!restore&&(typeof deviceName!=='string'||!deviceName.trim()||deviceName.trim().length>60))throw Error('Укажите название устройства');
  const guarded=()=>{if(!permitted())throw Error('Вход прерван');};
@@ -73,7 +74,9 @@ export async function openFirebaseDevice({config,workspace,email,password,device
   }else{
    // Do not silently replace an existing grant, which may still be active.
    if(vault&&await vault.load())throw Error('Сначала выйдите из запомненного аккаунта');
-   guarded();firebase=await firebaseSignIn(f.apiKey,email,password,authFetch);
+   guarded();
+   if(googleCredential!==undefined){if(!f.googleClientId)throw Error('Google вход не настроен');firebase=await firebaseGoogleSignIn(f.apiKey,googleCredential,config.origin+'/platform-candidate/',authFetch);}
+   else firebase=await firebaseSignIn(f.apiKey,email,password,authFetch);
   }
   guarded();await firebase.rememberRefresh(token=>{refreshToken=token;return true;});
   const signed=await firebase.getToken();guarded();
