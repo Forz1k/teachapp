@@ -4,11 +4,11 @@ import {createHash,randomBytes} from 'node:crypto';
 import {readFileSync,writeFileSync,mkdirSync,realpathSync,existsSync,lstatSync} from 'node:fs';
 import {resolve,relative,sep,dirname,join} from 'node:path';
 import {pathToFileURL} from 'node:url';
+import {execFileSync} from 'node:child_process';
 import {primaryPortal} from '../js/public-portal.js';
 const check=(ok,msg)=>{if(!ok)throw Error(msg);};
 const digest=v=>createHash('sha256').update(v).digest('hex');
 const fresh=()=>randomBytes(32).toString('hex');
-const exact=(o,keys)=>o&&typeof o==='object'&&!Array.isArray(o)&&Object.keys(o).sort().join('|')===keys.slice().sort().join('|');
 const hash=x=>typeof x==='string'&&/^[a-f0-9]{64}$/.test(x);
 const dedicatedWorker='teachapp-platform-https-candidate';
 const outside=(root,p)=>{const rel=relative(root,p);return rel==='..'||rel.startsWith('..'+sep);};
@@ -30,6 +30,8 @@ export function accountActivationPlan({apiOrigin,workspace,sourceSha,portal=prim
 }
 export function prepareAccountActivation({root,output,apiOrigin,workspace,sourceSha}){
  root=realpathSync(root);output=resolve(output);
+ const git=args=>execFileSync('git',args,{cwd:root,encoding:'utf8',stdio:['ignore','pipe','pipe']}).trim();
+ check(realpathSync(git(['rev-parse','--show-toplevel']))===root&&git(['rev-parse','HEAD'])===sourceSha&&!git(['status','--porcelain','--untracked-files=no']),'Check out the exact reviewed SHA with no tracked modifications.');
  check(!existsSync(output),'Use a new private output directory.');
  const parent=realpathSync(dirname(output));
  check(!lstatSync(parent).isSymbolicLink()&&parent===dirname(output)&&outside(root,output),'Output must be outside the repository (no symlink).');
