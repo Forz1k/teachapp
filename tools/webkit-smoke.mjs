@@ -190,7 +190,7 @@ try{
   assert.equal(await unifiedPage.evaluate(async()=>JSON.stringify(await (await import('/js/db.js')).dumpAll())),before);
   await unifiedPage.reload();await unifiedPage.locator('.workspace-nav').waitFor();
   await unifiedPage.evaluate(async id=>{const P=await import('/js/public-publisher.js');if(!await P.restorePortal(id))throw Error('Linked portal not restored');P.setPortalEnabled(id,true,'Unified team');},teamId);
-  await unifiedPage.waitForFunction(async id=>{const P=await import('/js/public-publisher.js');return P.portalInfo(id).data.confirmedEtag==='write_1';},teamId);
+  await unifiedPage.waitForFunction(id=>JSON.parse(localStorage.getItem('teachapp:public-portal:'+id)||'null')?.confirmedEtag==='write_1',teamId);
   assert.equal(passwords,1);assert.equal(issued,1);assert.equal(writes,1);assert.ok(refreshes>=1);
   await unifiedPage.evaluate(async()=>{const A=await import('/js/account-runtime.js');await A.accountRuntime().logout();});
   const disconnected=await unifiedPage.evaluate(async id=>{const P=await import('/js/public-publisher.js');return {connected:P.portalInfo(id).connected,linked:P.portalInfo(id).data.accountLinked,restored:await P.restorePortal(id)};},teamId);
