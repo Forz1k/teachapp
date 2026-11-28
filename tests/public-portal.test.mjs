@@ -72,3 +72,17 @@ test('viewer freshness separates transport and age; public sorting is immutable 
  assert.equal(viewerFreshness(data,{connected:true,awaitingSnapshot:false,now:1000}).clockMismatch,true);
  const rows=[{side:'ours',number:1,points:5,ace:1},{side:'ours',number:2,points:3,ace:3},{side:'theirs',number:1,points:8,ace:8}];const original=structuredClone(rows);assert.deepEqual(publicStatRows(rows,'ours','ace').map(r=>r.number),[2,1]);assert.deepEqual(rows,original);
 });
+
+test('Home shows published result through the match day, then the next future fixture',()=>{
+ const now=new Date(2026,10,28,18).getTime(),tomorrow=new Date(2026,10,29,12).getTime();
+ const result={id:'result_manual',opponent:'Гости',startedAt:Date.parse('2026-11-28T12:00:00Z'),setsWon:{ours:3,theirs:1},sets:[{ours:25,theirs:18},{ours:22,theirs:25},{ours:25,theirs:20},{ours:25,theirs:17}]};
+ const old={id:'old',opponent:'Гости',startAt:new Date(2026,10,28,10).getTime()},next={id:'next',opponent:'Другие',startAt:new Date(2026,11,5,12).getTime()};
+ const data=buildPortal('Наши',[old,next],null,[result],now);
+ assert.equal(portalState(data,now).mode,'finished');
+ assert.deepEqual(portalState(data,now).result,result);
+ assert.equal(portalState(data,tomorrow).next.id,'next');
+ assert.equal(portalState(buildPortal('Наши',[old],null,[result],now),tomorrow).result.id,result.id);
+ assert.equal(portalState(buildPortal('Наши',[old],null,[],now),tomorrow).mode,'empty');
+ const live=projectMatch(d);
+ assert.equal(portalState(buildPortal('Наши',[old,next],live,[result],now),now).mode,'live');
+});
