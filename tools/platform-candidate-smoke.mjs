@@ -122,5 +122,33 @@ try{
  assert.equal((await call('firebase-w','identity/session',firebaseRenewal,'POST',{})).status,401,'Replay must stay rejected after restart');
  assert.equal((await call('firebase-w','me',renewed.token)).status,200);
  console.log('TEACHAPP ID FIREBASE PASS: synthetic signed project, owner proof, workspace isolation, key cache, session exchange, durable replay rejection.');
+ // Separate owner devices retain one member and independent grants.
+ const pc=await call('firebase-w','identity/device',await firebaseToken('firebase-owner'),'POST',{name:'PC'}),phone=await call('firebase-w','identity/device',await firebaseToken('firebase-owner'),'POST',{name:'iPhone'});
+ assert.equal(pc.status,201,JSON.stringify({status:pc.status,error:pc.error}));assert.equal(phone.status,201);
+ const pcMe=await call('firebase-w','me',pc.token),phoneMe=await call('firebase-w','me',phone.token);
+ assert.equal(pcMe.member.id,phoneMe.member.id);assert.notEqual(pcMe.deviceId,phoneMe.deviceId);assert.equal((await call('firebase-w','members',phone.token)).members.length,1);
+ assert.equal((await call('firebase-w','devices',pc.token)).devices.length,2);
+ assert.equal((await call('firebase-w','teams',pc.token,'POST',{id:'device-team',name:'Team',players:[{id:'p',name:'Player',number:1}]})).status,201);
+ assert.equal((await call('firebase-w','matches',pc.token,'POST',{id:'device-match',teamId:'device-team',opponent:'Opponent',bestOf:3,target:25,decider:15})).status,201);
+ const lease=await call('firebase-w','matches/device-match/acquire',pc.token,'POST',{expectedRevision:0});assert.equal(lease.status,200);
+ assert.equal(lease.match.lease.holderDeviceId,pc.device.id);
+ assert.equal((await call('firebase-w','matches/device-match/acquire',phone.token,'POST',{expectedRevision:0})).status,409);
+ assert.equal((await call('firebase-w','matches/device-match/score',phone.token,'POST',{generation:lease.match.generation,expectedRevision:0,opId:'phone-blocked',side:'ours'})).status,409);
+ const renewedPC=await call('firebase-w','identity/device-renew',await firebaseToken('firebase-owner'),'POST',{credential:pc.token});assert.equal(renewedPC.status,200);assert.equal(renewedPC.device.id,pc.device.id);
+ assert.equal((await call('firebase-w','me',pc.token)).status,401);assert.equal((await call('firebase-w','me',phone.token)).status,200);
+ assert.equal((await call('firebase-w','identity/device-renew',await firebaseToken('firebase-owner'),'POST',{credential:pc.token})).status,401);
+ assert.equal((await call('firebase-w','matches/device-match/score',renewedPC.token,'POST',{generation:lease.match.generation,expectedRevision:0,opId:'pc-score',side:'ours'})).status,200);
+ assert.equal((await call('firebase-w','devices/revoke',phone.token,'POST',{deviceId:pc.device.id})).status,200);
+ assert.equal((await call('firebase-w','identity/device-renew',await firebaseToken('firebase-owner'),'POST',{credential:renewedPC.token})).status,401);
+ assert.equal((await call('firebase-w','me',renewedPC.token)).status,401);
+ const handoff=await call('firebase-w','matches/device-match/acquire',phone.token,'POST',{expectedRevision:1});assert.equal(handoff.status,200);assert.equal(handoff.match.lease.holderDeviceId,phone.device.id);
+ await mf.dispose();mf=createRuntime();
+ assert.equal((await call('firebase-w','me',phone.token)).status,200);
+ assert.equal((await call('firebase-w','me',renewedPC.token)).status,401);
+ assert.equal((await call('firebase-w','session/revoke',phone.token,'POST',{})).status,200);
+ assert.equal((await call('firebase-w','identity/device-renew',await firebaseToken('firebase-owner'),'POST',{credential:phone.token})).status,401);
+ assert.equal((await call('firebase-w','me',renewed.token)).status,200);
+ console.log('TEACHAPP ID DEVICES PASS: simultaneous PC and phone, same member, independent renewal/revocation, fenced LIVE handoff, restart.');
+
 
 }finally{await mf.dispose();await rm(dir,{recursive:true,force:true});}
