@@ -22,7 +22,7 @@ function createClient(endpoint,workspace,secret,identity,{fetcher=globalThis.fet
  return {async request(path,method='GET',body){
   if(closed)throw Error('Сессия закрыта');
   if(!/^[A-Za-z0-9_-]+(?:\/[A-Za-z0-9_-]+)*$/.test(path)||!['GET','POST','PUT'].includes(method))throw Error('Некорректный запрос');
-  if(identity&&(method!=='POST'||!(candidate?['identity/session','identity/redeem','identity/bootstrap','identity/recover','identity/restore','identity/device','identity/device-renew']:['identity/session','identity/bind','identity/redeem']).includes(path)))throw Error('Только обмен подписанного токена');
+  if(identity&&(method!=='POST'||!(candidate?['identity/session','identity/redeem','identity/bootstrap','identity/setup','identity/recover','identity/restore','identity/device','identity/device-renew']:['identity/session','identity/bind','identity/redeem']).includes(path)))throw Error('Только обмен подписанного токена');
   const controller=new AbortController(),timer=setTimeout(()=>controller.abort(),10000);
   pending.add(controller);
   const checkActive=()=>{if(closed)throw Error('Сессия закрыта');if(controller.signal.aborted)throw Error('Время ожидания запроса истекло');};
