@@ -1,6 +1,6 @@
 /* Isolated synthetic workspace service. State and authorization decisions live
  * inside one workspace transaction. No access to the personal relay or Firebase. */
-import {deviceByHash,issueDevice,listDevices,revokeDevice} from './platform-devices.mjs';
+import {deviceByHash,issueDevice,listDevices,revokeDevice,renewDevice,releaseDeviceLeases} from './platform-devices.mjs';
 import {authorizeWorkspace,assistantProjection,athleteProjection} from './workspace-policy.mjs';
 import {notificationLabState,changeNotificationLab,queueAthleteNoticeLab,notificationInboxLab,acknowledgeNoticeLab,claimNoticeDeliveryLab,finishNoticeDeliveryLab,noticeDeliveryCurrentLab} from './platform-notification-lab.mjs';
 export const BODY_LIMIT=64*1024, STATE_LIMIT=512*1024;
@@ -42,7 +42,7 @@ export function workspaceRatePolicy(s,{auth,rootHash,method,path,now}){
  if(method==='POST'&&path==='recover'&&hash(s.recoveryHash)&&auth===s.recoveryHash&&auth!==rootHash)return {key:'recovery',limit:6};
  if(method==='POST'&&path==='redeem'&&s.invites.some(i=>i.hash===auth&&i.usedAt===null&&i.expiresAt>now))return {key:'redeem',limit:64};
  const actor=memberByHash(s,auth,now);if(!actor)return null;
- const kind=method==='GET'?(path==='workspace/backup'?'access':'read'):/^(owner\/recovery|invite|invites\/cancel|revoke|members\/prune|session\/(?:revoke|rotate|identity-refresh|device-issue)|devices\/revoke|notification-lab|notification-lab\/ack|notification-lab\/delivery\/(?:claim|finish|check))$/.test(path)?'access':'write';
+ const kind=method==='GET'?(path==='workspace/backup'?'access':'read'):/^(owner\/recovery|invite|invites\/cancel|revoke|members\/prune|session\/(?:revoke|rotate|identity-refresh|device-issue|device-renew)|devices\/revoke|notification-lab|notification-lab\/ack|notification-lab\/delivery\/(?:claim|finish|check))$/.test(path)?'access':'write';
  return {key:'member:'+actor.id+':'+kind,limit:kind==='read'?240:kind==='access'?24:180};
 }
 /** Rolling fixed-minute windows, bounded retry interval; a clock regression
@@ -90,6 +90,7 @@ export function dispatchWorkspace(current,{workspaceId,method,path,auth,rootHash
   }
   const actor=memberByHash(s,auth,now);require(actor,401,'unauthorized');
   const device=deviceByHash(actor,auth,now,epoch),deviceId=device?.id??null;
+  require(actor.tokenHash===auth||candidate===true&&hash(epoch)&&deviceId,401,'unauthorized');
   const owner=()=>require(allowed(s,actor,'workspace.manage',resource(s,'workspace')),403,'forbidden');
   const result=()=>{
    // Owner-only simulated execution on the already isolated local Worker.
@@ -138,6 +139,10 @@ export function dispatchWorkspace(current,{workspaceId,method,path,auth,rootHash
     require(candidate===true&&actor.identityHash===identityHash&&hash(identityHash)&&exact(body,['name']),401,'unauthorized');
     return issueDevice(s,actor,{name:body.name,issued,now,epoch,expiresAt:identityExpiresAt,rootHash});
    }
+   if(method==='POST'&&path==='session/device-renew'){
+    require(candidate===true&&actor.identityHash===identityHash&&hash(identityHash)&&exact(body,['credentialHash']),401,'unauthorized');
+    return renewDevice(s,actor,{credentialHash:body.credentialHash,issued,now,epoch,expiresAt:identityExpiresAt,rootHash});
+   }
    if(method==='GET'&&path==='devices'){
     require(candidate===true&&hash(epoch)&&hash(actor.identityHash)&&['owner','coach'].includes(actor.role),403,'forbidden');return ok({devices:listDevices(actor,now,epoch,deviceId)});
    }
@@ -168,7 +173,7 @@ export function dispatchWorkspace(current,{workspaceId,method,path,auth,rootHash
     }
     actor.tokenHash=issued.hash;
     if(!refresh)s.invites=s.invites.filter(i=>i.issuerId!==actor.id);
-    releaseMemberLeases(s,new Set([actor.id]));
+    releaseDeviceLeases(s,actor.id,null);
     audit(s,actor,refresh?'session.identity-refresh':'session.rotate',actor.id,now);
     return ok({workspaceId:s.id,member:publicMember(actor),token:issued.secret},200,true);
    }
