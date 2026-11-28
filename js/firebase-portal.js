@@ -30,6 +30,15 @@ export async function firebaseSignIn(apiKey,email,password,fetcher=globalThis.fe
  assert(auth?.localId&&auth.idToken&&auth.refreshToken,'Firebase: неполный ответ авторизации');
  return firebaseSession(apiKey,auth.localId,{token:auth.idToken,refresh:auth.refreshToken,expires:auth.expiresIn},fetcher);
 }
+/** Google credential is exchanged by Firebase; never use Google email as UID. */
+export async function firebaseGoogleSignIn(apiKey,credential,requestUri,fetcher=globalThis.fetch){
+ validateApiKey(apiKey);
+ assert(typeof credential==='string'&&credential.length<=8192&&/^[A-Za-z0-9_-]+\.[A-Za-z0-9_-]+\.[A-Za-z0-9_-]+$/.test(credential),'Google: неверный токен');
+ const uri=new URL(requestUri);assert(uri.protocol==='https:'&&!uri.username&&!uri.password&&!uri.search&&!uri.hash,'Google: неверный адрес входа');
+ const auth=await request(fetcher,'https://identitytoolkit.googleapis.com/v1/accounts:signInWithIdp?key='+encodeURIComponent(apiKey),{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({requestUri:uri.href,postBody:new URLSearchParams({id_token:credential,providerId:'google.com'}).toString(),returnSecureToken:true,autoCreate:false})});
+ assert(!auth?.needConfirmation&&!auth?.errorMessage&&!auth?.mfaPendingCredential&&auth?.localId&&auth.idToken&&auth.refreshToken,'Google: войдите в исходный аккаунт или завершите настройку провайдера');
+ return firebaseSession(apiKey,auth.localId,{token:auth.idToken,refresh:auth.refreshToken,expires:auth.expiresIn},fetcher);
+}
 export async function firebaseResume(apiKey,uid,refreshToken,fetcher=globalThis.fetch){
  validateApiKey(apiKey);assert(typeof uid==='string'&&uid&&typeof refreshToken==='string'&&refreshToken,'Сохранённый вход недоступен');
  const auth=await exchangeRefresh(apiKey,refreshToken,fetcher);
