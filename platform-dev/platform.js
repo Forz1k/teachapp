@@ -1,5 +1,6 @@
 import {platformClient,platformIdentityClient,platformCandidateClient,platformCandidateIdentityClient,isLocalPlatformPage} from '../js/platform-client.js';
 import {candidateConfig} from '../platform-candidate/config.js';
+import {candidateFirebaseConfig,exchangeFirebaseCandidate} from '../platform-candidate/firebase-login.js';
 import {inspectProviderPush,enableProviderPush,disableProviderPush} from '../platform-candidate/push-client.js';
 const candidatePath=/\/platform-candidate\/(?:index\.html)?$/.test(location.pathname);
 const candidatePage=location.protocol==='https:'&&location.origin===candidateConfig?.origin&&candidatePath&&!location.search&&!location.hash;
@@ -26,18 +27,24 @@ function login(){
  const endpoint=input('Адрес тестового Worker','http://127.0.0.1:8788'),workspace=input('ID пространства','demo'),secret=input('Секретный код','','password'),name=input('Название пространства','Синтетическая команда');
  if(candidatePage){endpoint.value=candidateConfig.apiOrigin;endpoint.readOnly=true;}
  const assertion=input(candidatePage?'Подписанный access-токен':'Подписанный access-токен LAB','','password');
- const form=candidatePage?box('Подключение',p('Отдельный HTTPS-кандидат. Для каждого успешного входа нужен новый подписанный access-токен утверждённого поставщика. После неопределённого результата не повторяйте обмен тем же токеном. До приёмки — только синтетические данные.'),field('API',endpoint),field('Пространство',workspace),field('Код приглашения / восстановления / оператора',secret),field('Название (первый запуск)',name),field('Access-токен',assertion),row(button('Войти через identity',()=>connect('identity/session'),true),button('Принять приглашение через identity',()=>connect('identity/redeem')),button('Создать пространство',()=>connect('identity/bootstrap')),button('Восстановить владельца',()=>connect('identity/recover')))):box('Подключение',p('Секрет хранится только до выхода, закрытия или приостановки страницы. Не вводите реальные ключи и персональные данные.'),e('div','',{class:'fields'},[field('Worker',endpoint),field('Пространство',workspace),field('Секрет / приглашение',secret),field('Название (для первого запуска)',name),button('Войти',()=>connect('login'),true),button('Активировать приглашение',()=>connect('redeem')),button('Восстановить владельца',()=>connect('recover')),button('Создать тестовое пространство',()=>connect('bootstrap'))]),p('Внешняя identity · только синтетический подписанный access-токен. Код приглашения или текущей сессии нужен для первой привязки.'),field('Access-токен',assertion),row(button('Войти через identity',()=>connect('identity/session')),button('Привязать текущую сессию',()=>connect('identity/bind')),button('Принять приглашение через identity',()=>connect('identity/redeem'))));
+ const firebase=candidatePage?candidateFirebaseConfig(candidateConfig):null,email=input('Почта TeachApp ID','','email'),password=input('Пароль TeachApp ID','','password');
+ email.autocomplete='username';password.autocomplete='current-password';
+ if(candidatePage&&candidateConfig.firebase&&!firebase){root.replaceChildren(box('Недоступно',p('Конфигурация TeachApp ID не прошла проверку.')));return;}
+ const form=candidatePage?box('Подключение',p(firebase?'Тестовый TeachApp ID. Войдите с почтой и паролем Firebase. До приёмки — только синтетические данные.':'Отдельный HTTPS-кандидат. Для каждого успешного входа нужен новый подписанный access-токен утверждённого поставщика. После неопределённого результата не повторяйте обмен тем же токеном. До приёмки — только синтетические данные.'),field('API',endpoint),field('Пространство',workspace),field('Код приглашения / восстановления / оператора',secret),field('Название (первый запуск)',name),...(firebase?[field('Почта',email),field('Пароль',password)]:[field('Access-токен',assertion)]),row(button(firebase?'Войти в TeachApp ID':'Войти через identity',()=>connect('identity/session'),true),button('Принять приглашение через identity',()=>connect('identity/redeem')),button('Создать пространство',()=>connect('identity/bootstrap')),button('Восстановить владельца',()=>connect('identity/recover')))):box('Подключение',p('Секрет хранится только до выхода, закрытия или приостановки страницы. Не вводите реальные ключи и персональные данные.'),e('div','',{class:'fields'},[field('Worker',endpoint),field('Пространство',workspace),field('Секрет / приглашение',secret),field('Название (для первого запуска)',name),button('Войти',()=>connect('login'),true),button('Активировать приглашение',()=>connect('redeem')),button('Восстановить владельца',()=>connect('recover')),button('Создать тестовое пространство',()=>connect('bootstrap'))]),p('Внешняя identity · только синтетический подписанный access-токен. Код приглашения или текущей сессии нужен для первой привязки.'),field('Access-токен',assertion),row(button('Войти через identity',()=>connect('identity/session')),button('Привязать текущую сессию',()=>connect('identity/bind')),button('Принять приглашение через identity',()=>connect('identity/redeem'))));
  root.replaceChildren(form,e('p','',{id:'status',role:'status',class:'status'}));
  async function connect(mode){await run(async(epoch)=>{
   const address=endpoint.value,space=workspace.value,workspaceName=name.value.trim();
-  const identity=mode.startsWith('identity/'),credential=secret.value,signed=assertion.value;
-  secret.value='';assertion.value='';
-  const temp=identity?identityClient(address,space,signed):ordinaryClient(address,space,credential);connecting=temp;
-  let result,issued=null;try{
+  const identity=mode.startsWith('identity/'),credential=secret.value,signed=assertion.value,loginEmail=email.value,loginPassword=password.value;
+  secret.value='';assertion.value='';password.value='';
+  let temp=null,result,issued=null;try{
+   if(firebase&&identity){issued=await exchangeFirebaseCandidate({config:candidateConfig,workspace:space,email:loginEmail,password:loginPassword,mode,credential,name:workspaceName,permitted:()=>epoch===serial&&document.visibilityState!=='hidden'});if(epoch!==serial)return;api=ordinaryClient(address,space,issued.token);result=await api.request('me');}
+   else{
+   temp=identity?identityClient(address,space,signed):ordinaryClient(address,space,credential);connecting=temp;
    if(mode==='login'){result=await temp.request('me');if(epoch!==serial){temp.close();return;}api=temp;}
    else{issued=await temp.request(mode,'POST',mode==='bootstrap'?{name:workspaceName}:mode==='identity/bootstrap'?{credential,name:workspaceName}:['identity/bind','identity/redeem','identity/recover'].includes(mode)?{credential}:{});temp.close();if(epoch!==serial)return;api=ordinaryClient(address,space,issued.token);result=await api.request('me');}
+   }
    if(epoch!==serial)return;member=result.member;sessionAddress=address;sessionSpace=space;await render(result.name,candidatePage?null:issued?.token);
-  }catch(err){temp.close();if(epoch===serial){api?.close();api=null;member=null;}throw err;}
+  }catch(err){temp?.close();if(epoch===serial){api?.close();api=null;member=null;}throw err;}
   finally{if(connecting===temp)connecting=null;}
  });}
 }
