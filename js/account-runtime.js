@@ -30,15 +30,16 @@ export function createAccountRuntime({config=teachappIdConfig,location=globalThi
  }
  async function ensure(e){
   guard(e);
-  if(state?.expiresAt>Date.now()+60000){
-   if(!state.remembered)return state;
+  const expected=state?{deviceId:state.deviceId,uid:state.provider.uid,generation:state.generation}:null;
+  if(state?.remembered){
    const row=await firebaseDeviceVault(cfg,workspace,{location}).load();guard(e);
-   if(row?.generation===state.generation&&row.value.token===state.token)return state;
-   state.api.close();state.provider.close();state=null;
-  }
+   if(row?.generation!==state.generation||row?.value.deviceId!==state.deviceId||row?.value.uid!==state.provider.uid){clear();throw Error('Сохранённый аккаунт изменился. Войдите явно.');}
+   if(state.expiresAt>Date.now()+60000&&row.value.token===state.token)return state;
+  }else if(state?.expiresAt>Date.now()+60000)return state;
   if(!remembered())throw Error('Войдите в TeachApp ID');
   const opened=await openFirebaseDevice({config:cfg,workspace,location,fetcher,restore:true,retainProvider:true,permitted:()=>e===epoch&&active()});
   if(!opened)throw Error('Запомненного входа нет');
+  if(expected&&(opened.deviceId!==expected.deviceId||opened.provider.uid!==expected.uid||opened.generation!==expected.generation)){opened.provider.close();clear();throw Error('Аккаунт изменился. Войдите явно.');}
   return accept(opened,e);
  }
  return {
@@ -48,7 +49,7 @@ export function createAccountRuntime({config=teachappIdConfig,location=globalThi
   remembered,
   async signIn({email,password,deviceName,rememberLogin=false,googleCredential}){
    const e=epoch;
-   return serial(async()=>{guard(e);if(state)throw Error('Сначала выйдите из аккаунта');if(rememberLogin&&(!locks?.request||encrypted()))throw Error('На этом устройстве сохранение входа недоступно');
+   return serial(async()=>{guard(e);if(state||remembered())throw Error('Сначала восстановите или отключите сохранённый аккаунт');if(rememberLogin&&(!locks?.request||encrypted()))throw Error('На этом устройстве сохранение входа недоступно');
     const opened=await openFirebaseDevice({config:cfg,workspace,email,password,googleCredential,deviceName,remember:rememberLogin,retainProvider:true,location,fetcher,permitted:()=>e===epoch&&active()});
     accept(opened,e);try{remember(!!opened.remembered);}catch{clear();throw Error('Не удалось сохранить настройку входа');}return visible();});
   },
@@ -58,10 +59,10 @@ export function createAccountRuntime({config=teachappIdConfig,location=globalThi
   async borrowFirebase(apiKey,uid){
    const e=epoch;
    if(!cfg||cfg.firebase.apiKey!==apiKey||typeof uid!=='string'||!uid)throw Error('Этот сайт не связан с проектом TeachApp ID');
-   const original=await serial(()=>ensure(e));if(original.provider.uid!==uid)throw Error('Войдите в исходный аккаунт владельца страницы');
+   const original=await serial(async()=>{const s=await ensure(e);const me=await s.api.request('me');guard(e);if(me.deviceId!==s.deviceId||me.workspaceId!==workspace)throw Error('Сервер не подтвердил устройство');return s;});if(original.provider.uid!==uid)throw Error('Войдите в исходный аккаунт владельца страницы');
    const device=original.deviceId;let closed=false;
    return {uid,accountLinked:true,isActive:()=>!closed&&e===epoch&&!!state&&state.deviceId===device&&state.provider.uid===uid,async getToken(){
-    if(closed)throw Error('Вход сайта закрыт');return serial(async()=>{const s=await ensure(e);if(closed||s.deviceId!==device||s.provider.uid!==uid)throw Error('Аккаунт изменился');const token=await s.provider.getToken();guard(e);if(closed)throw Error('Вход сайта закрыт');return token;});
+    if(closed)throw Error('Вход сайта закрыт');return serial(async()=>{const s=await ensure(e);if(closed||s.deviceId!==device||s.provider.uid!==uid)throw Error('Аккаунт изменился');const me=await s.api.request('me');guard(e);if(me.deviceId!==s.deviceId||me.workspaceId!==workspace)throw Error('Сервер не подтвердил устройство');const token=await s.provider.getToken();guard(e);if(closed)throw Error('Вход сайта закрыт');return token;});
    },close(){closed=true;}};
   },
   async logout(){const e=epoch;return serial(async()=>{guard(e);let revoked=false,forgotten=false;const current=state;
