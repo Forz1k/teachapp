@@ -17,9 +17,9 @@ export function candidateFirebaseConfig(config,location=globalThis.location){
   return {apiKey:firebase.apiKey,projectId:firebase.projectId,...(firebase.googleClientId?{googleClientId:firebase.googleClientId}:{})};
  }catch{return null;}
 }
-export async function exchangeFirebaseCandidate({config,workspace,email,password,mode,credential='',name='',location=globalThis.location,fetcher=globalThis.fetch,permitted=()=>true}){
+export async function exchangeFirebaseCandidate({config,workspace,email,password,mode,credential='',name='',recoveryCode='',location=globalThis.location,fetcher=globalThis.fetch,permitted=()=>true}){
  const firebase=candidateFirebaseConfig(config,location);
- if(!firebase||!id(workspace)||!['identity/session','identity/redeem','identity/bootstrap','identity/recover'].includes(mode)||mode!=='identity/session'&&!code(credential))throw Error('Кандидат TeachApp ID не настроен или неверный код доступа');
+ if(!firebase||!id(workspace)||!['identity/session','identity/redeem','identity/bootstrap','identity/setup','identity/recover'].includes(mode)||mode!=='identity/session'&&!code(credential)||mode==='identity/setup'&&(!code(recoveryCode)||recoveryCode===credential))throw Error('Кандидат TeachApp ID не настроен или неверный код доступа');
  if(typeof permitted!=='function'||!permitted())throw Error('Вход прерван');
  let session=null,client=null;
  try{
@@ -27,7 +27,9 @@ export async function exchangeFirebaseCandidate({config,workspace,email,password
   if(!permitted())throw Error('Вход прерван');
   const token=await session.getToken();if(!permitted())throw Error('Вход прерван');
   client=platformCandidateIdentityClient(config,workspace,token,{location,fetcher});
-  const body=mode==='identity/session'?{}:mode==='identity/bootstrap'?{credential,name}:{credential};
+  const recoveryHash=mode==='identity/setup'?Array.from(new Uint8Array(await crypto.subtle.digest('SHA-256',new TextEncoder().encode(recoveryCode))),x=>x.toString(16).padStart(2,'0')).join(''):null;
+  if(!permitted())throw Error('Вход прерван');
+  const body=mode==='identity/session'?{}:mode==='identity/setup'?{credential,name,recoveryHash}:mode==='identity/bootstrap'?{credential,name}:{credential};
   const issued=await client.request(mode,'POST',body);
   if(!permitted())throw Error('Вход прерван');
   if(!code(issued?.token)||issued.workspaceId!==workspace)throw Error('Неожиданный ответ сервера');
@@ -105,4 +107,22 @@ export async function openFirebaseDevice({config,workspace,email,password,google
   }
   return await retain({token:issued.token,deviceId:me.deviceId,member:me.member,remembered,generation,expiresAt:me.deviceExpiresAt});
  }finally{api?.close();identity?.close();firebase?.close();}
+}
+
+/** Renew an explicitly non-persistent session, without writing a vault or
+ * issuing a new grant. The existing provider is owned by the runtime. */
+export async function renewFirebaseDeviceInMemory({config,workspace,session,location=globalThis.location,fetcher=globalThis.fetch,permitted=()=>true}){
+ if(!candidateFirebaseConfig(config,location)||!id(workspace)||!session?.provider||!code(session.token)||!id(session.deviceId)||session.remembered||!permitted())throw Error('Вход недоступен');
+ let identity=null,api=null;
+ const guard=()=>{if(!permitted())throw Error('Вход прерван');};
+ try{
+  const signed=await session.provider.getToken(true);guard();
+  identity=platformCandidateIdentityClient(config,workspace,signed,{location,fetcher});
+  const issued=await identity.request('identity/device-renew','POST',{credential:session.token});guard();
+  if(!code(issued?.token)||issued.workspaceId!==workspace||issued.device?.id!==session.deviceId)throw Error('Неожиданный ответ сервера');
+  api=platformCandidateClient(config,workspace,issued.token,{location,fetcher});
+  const me=await api.request('me');guard();
+  if(me.workspaceId!==workspace||me.deviceId!==session.deviceId||!Number.isFinite(me.deviceExpiresAt)||me.deviceExpiresAt<=Date.now())throw Error('Неожиданный ответ сервера');
+  return {token:issued.token,deviceId:me.deviceId,member:me.member,remembered:false,generation:null,expiresAt:me.deviceExpiresAt,provider:session.provider};
+ }finally{identity?.close();api?.close();}
 }
