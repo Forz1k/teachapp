@@ -75,3 +75,19 @@ test('Configured Google login sends Google credential only to Firebase and recei
  await assert.rejects(openFirebaseDevice({...params,googleCredential,deviceName:'PC',fetcher}),/Google вход не настроен/);
  assert.equal(calls.length,3);
 });
+
+
+test('Atomic owner setup hashes independent recovery locally; only root credential reaches the signed Worker',async()=>{
+ const root='a'.repeat(64),recoveryCode='b'.repeat(64),calls=[];
+ const fetcher=async(url,opts)=>{
+  calls.push({url,opts});
+  if(url.startsWith('https://identitytoolkit.googleapis.com/'))return new Response(JSON.stringify({localId:'m',idToken:token,refreshToken:'refresh',expiresIn:'3600'}));
+  return new Response(JSON.stringify(issued));
+ };
+ await exchangeFirebaseCandidate({...params,mode:'identity/setup',credential:root,recoveryCode,name:'TeachApp',fetcher});
+ assert.equal(calls.length,2);assert.ok(calls[1].url.endsWith('/identity/setup'));
+ const packet=JSON.parse(calls[1].opts.body),expected=Buffer.from(await crypto.subtle.digest('SHA-256',new TextEncoder().encode(recoveryCode))).toString('hex');
+ assert.deepEqual(packet,{credential:root,name:'TeachApp',recoveryHash:expected});assert.ok(!JSON.stringify(calls).includes(recoveryCode));
+ await assert.rejects(exchangeFirebaseCandidate({...params,mode:'identity/setup',credential:root,recoveryCode:root,name:'TeachApp',fetcher}),/неверный код/);
+ assert.equal(calls.length,2);
+});
