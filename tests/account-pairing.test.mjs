@@ -45,8 +45,7 @@ test('Pairing rejects tampered ciphertext and wrong selected source, expires and
  const code='TAD2.'+Buffer.from(crypto.getRandomValues(new Uint8Array(16))).toString('base64url');
  const local=await createPairingRequest(target,workspace,'target','trusted');
  await approvePairing(source,workspace,local.row,local.fingerprint,code);
- f.owner.syncPairing[0].envelope.ciphertext='A'+f.owner.syncPairing[0].envelope.ciphertext.slice(1);
- // Flip a real character even if it was originally A.
+ // Flip a real character, including when it was originally A.
  const c=f.owner.syncPairing[0].envelope.ciphertext;f.owner.syncPairing[0].envelope.ciphertext=(c[0]==='A'?'B':'A')+c.slice(1);
  await assert.rejects(receivePairing(target,workspace,local));
  const fresh=await createPairingRequest(target,workspace,'target','trusted');f.revoke('trusted');
