@@ -47,7 +47,7 @@ export default {async fetch(request,env){
   const epoch=settings.candidate?await identitySessionEpoch(settings.identity,settings.operatorIdentity):null;
   if(identityRoute){
    const config=settings.identity??identityConfig(env.TEACHAPP_PLATFORM_IDENTITY);
-   if(!config)return json(503,{error:'identity-disabled'},cors);
+   if(!config||config.provider==='firebase'&&!settings.candidate)return json(503,{error:'identity-disabled'},cors);
    const verified=await verifyIdentityAssertion(config,assertion[1]);
    if(!verified)return json(401,{error:'unauthorized'},cors);
    ({identityHash,assertionHash,expiresAt:identityExpiresAt}=verified);
