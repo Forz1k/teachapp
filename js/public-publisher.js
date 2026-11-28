@@ -95,7 +95,7 @@ async function flush(e){
 }
 function portalBinding(e){const d=e.data;return {id:e.id,origin:d.origin,apiKey:d.apiKey,uid:d.owner,slug:d.slug};}
 export const canRememberPortalLogin=()=>!isEncryptedStorage()&&!!globalThis.indexedDB&&!!globalThis.crypto?.subtle;
-async function attachPortalSession(e,{origin,apiKey,slug='',team},session,epoch,fetcher){
+async function attachPortalSession(e,{origin,apiKey,slug='',team},session,epoch,fetcher,restored=false){
  const d=e.data;
  try{
   if(e.epoch!==epoch)throw Error('Подключение изменилось. Повторите вход.');
@@ -117,7 +117,7 @@ async function attachPortalSession(e,{origin,apiKey,slug='',team},session,epoch,
   Object.assign(d,{origin,apiKey,owner:session.uid,slug:chosen,team:d.team||String(team).trim()});
   if(safe){d.confirmedEtag=version.etag;d.confirmedAt=version.data?.updatedAt??null;d.pendingWrite=null;}
   save(e);status(e,d.publisherPaused?'Отправка приостановлена · продолжите из локального матча':e.conflict?'Конфликт публикации · проверьте серверную версию.':'Подключено · '+(d.enabled?'публикация включена':'публикация выключена'));
-  if(!d.publisherPaused&&(d.pendingDelete||d.enabled))enqueue(e);
+  if(!d.publisherPaused&&(d.pendingDelete||d.enabled)&&(!restored||!safe||e.dirty||d.pendingDelete||!samePortalContent(version.data,snapshot(e))))enqueue(e);
   return portalInfo(e.id);
  }catch(err){session.close();throw err;}
 }
@@ -184,7 +184,7 @@ export async function restorePortal(id,fetcher=globalThis.fetch){
     try{const ok=await storage.rotate(binding,credential.generation,token);if(!ok)await invalidate();return ok;}catch{await invalidate();return false;}
    });
    if(rotated===false||!current()){session.close();return false;}
-   await attachPortalSession(e,{origin:binding.origin,apiKey:binding.apiKey,slug:binding.slug,team:d.team},session,epoch,fetcher);
+   await attachPortalSession(e,{origin:binding.origin,apiKey:binding.apiKey,slug:binding.slug,team:d.team},session,epoch,fetcher,true);
    leaseEpoch=e.epoch;return true;
   }catch{
    session?.close();
