@@ -55,7 +55,7 @@ export default {async fetch(request,env){
   const signedRestore=settings.candidate&&path==='identity/restore',restore=path==='workspace/restore'||signedRestore;
   if(restore&&(request.method!=='POST'||(signedRestore?identityHash!==settings.operatorIdentity:auth!==settings.rootHash)))return json(401,{error:'unauthorized'},cors);
   const packet=request.method==='GET'?{body:null}:await bodyOf(request,restore?BACKUP_BODY_LIMIT:BODY_LIMIT);if(packet.error)return json(packet.error,{error:'packet'},cors);
-  if(identityRoute&&['identity/bind','identity/redeem','identity/bootstrap','identity/recover','identity/restore'].includes(path)){
+  if(identityRoute&&['identity/bind','identity/redeem','identity/bootstrap','identity/recover','identity/restore','identity/device-renew'].includes(path)){
    const value=packet.body;
    const expected=path==='identity/bootstrap'?'credential,name':signedRestore?'credential,packet,sourceWorkspaceId':'credential';
    if(!value||Array.isArray(value)||Object.keys(value).sort().join(',')!==expected||typeof value.credential!=='string'||! /^[a-f0-9]{64}$/.test(value.credential))return json(400,{error:'packet'},cors);
