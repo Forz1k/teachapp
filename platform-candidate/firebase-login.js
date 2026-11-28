@@ -68,7 +68,7 @@ export async function openFirebaseDevice({config,workspace,email,password,google
    stored=await vault.load();guarded();if(!stored)return null;
    // Reload does not rotate an otherwise valid bearer or issue a new device.
    api=platformCandidateClient(config,workspace,stored.value.token,{location,fetcher});
-   try{const me=await api.request('me');guarded();if(me.deviceId!==stored.value.deviceId||me.workspaceId!==workspace)throw Error('Неожиданный ответ сервера');if(!Number.isFinite(me.deviceExpiresAt)||me.deviceExpiresAt>Date.now()+renewBefore)return {token:stored.value.token,deviceId:me.deviceId,member:me.member,remembered:true,expiresAt:me.deviceExpiresAt};}
+   try{const me=await api.request('me');guarded();if(me.deviceId!==stored.value.deviceId||me.workspaceId!==workspace)throw Error('Неожиданный ответ сервера');if(!Number.isFinite(me.deviceExpiresAt)||me.deviceExpiresAt>Date.now()+renewBefore)return {token:stored.value.token,deviceId:me.deviceId,member:me.member,remembered:true,generation:stored.generation,expiresAt:me.deviceExpiresAt};}
    catch(error){if(error.status!==401)throw error;}finally{api.close();api=null;}
    firebase=await firebaseResume(f.apiKey,stored.value.uid,stored.value.refreshToken,authFetch);
   }else{
@@ -85,13 +85,13 @@ export async function openFirebaseDevice({config,workspace,email,password,google
   if(!code(issued?.token)||issued.workspaceId!==workspace||!id(issued.device?.id)||restore&&issued.device.id!==stored.value.deviceId)throw Error('Неожиданный ответ сервера');
   api=platformCandidateClient(config,workspace,issued.token,{location,fetcher});
   const me=await api.request('me');guarded();if(me.workspaceId!==workspace||me.deviceId!==issued.device.id)throw Error('Неожиданный ответ сервера');
-  let remembered=false;
+  let remembered=false,generation=null;
   if(vault){
    const value={uid:firebase.uid,refreshToken,token:issued.token,deviceId:issued.device.id};
-   if(restore){if(!await vault.rotate(stored.generation,value))throw Error('Запомненный вход изменился в другой вкладке');}
-   else await vault.remember(value);
+   if(restore){if(!await vault.rotate(stored.generation,value))throw Error('Запомненный вход изменился в другой вкладке');generation=stored.generation;}
+   else generation=await vault.remember(value);
    remembered=true;
   }
-  return {token:issued.token,deviceId:me.deviceId,member:me.member,remembered,expiresAt:me.deviceExpiresAt};
+  return {token:issued.token,deviceId:me.deviceId,member:me.member,remembered,generation,expiresAt:me.deviceExpiresAt};
  }finally{api?.close();identity?.close();firebase?.close();}
 }
