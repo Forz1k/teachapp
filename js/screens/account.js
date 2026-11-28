@@ -5,7 +5,7 @@ import {readSyncIdentity,identityAreas,hasTrustedProfileRecord,readTrustedProfil
 import {parsePersonalCode} from '../personal-sync.js';
 import {syncStatus,migrationBindingStatus} from '../sync.js';
 import {isEncryptedStorage,getAll} from '../db.js';
-import {portalInfo,connectPortal,restorePortal,canRememberPortalLogin,linkPortalAccount,unlinkPortalAccount} from '../public-publisher.js';
+import {portalInfo,connectPortal,restorePortal,canRememberPortalLogin,linkPortalAccount,unlinkPortalAccount,checkLiveReadiness} from '../public-publisher.js';
 import {accountRuntime} from '../account-runtime.js';
 import {openTeachAppId} from './teachapp-id.js';
 import {openSync} from './sync.js';
@@ -19,6 +19,15 @@ const labels={school:'Школа',coach:'Тренер'};
 const syncLabels={blocked:'Обмен приостановлен',invalid:'Проверьте профиль',disconnected:'Есть локальная ревизия · нет доступа',unconfigured:'Не подключено',setup:'Нужно первое подтверждение',mismatch:'Проверьте сервер подключения',offline:'Нет сети',configured:'Подключение настроено'};
 const publicLabels={unconfigured:'Не подключено',blocked:'Требуется проверка публикации',disabled:'Публикация выключена',remembered:'Вход запомнен · требуется восстановление',signin:'Требуется вход',offline:'Нет сети',pending:'Ожидается подтверждение',connected:'Учётная запись подключена'};
 const identityLabels={none:'Нет подключения',personal:'Личный код сохранён',device:'Профиль устройства сохранён',invalid:'Профиль требует проверки'};
+function liveCheck(id){
+ const status=el('p',{role:'status'}),check=button('Проверить готовность к LIVE',async()=>{
+  check.disabled=true;status.textContent='Проверяем…';
+  try{const result=await checkLiveReadiness(id);if(status.isConnected)status.textContent=result.text;}
+  catch{if(status.isConnected)status.textContent='Не удалось проверить готовность.';}
+  finally{check.disabled=false;}
+ });
+ return el('div',{class:'coach-stack'},[check,status]);
+}
 function openSiteLogin(team){
  const id=team.id,d=portalInfo(id).data;
  // Existing, bound pages only; no implicit creation or replacement of a page.
@@ -47,9 +56,9 @@ export function openAccount(){
    const account=accountRuntime(),accountStatus=account.status();
    content.replaceChildren(...[
     account.configured?card('TeachApp ID',p(accountStatus?'Аккаунт подключён':account.remembered()?'Вход сохранён':'Войдите один раз на этом устройстве'),button(accountStatus?'Аккаунт и устройства':'Войти в TeachApp ID',()=>openTeachAppId(openAccount),true)):null,
-    card('Это устройство',el('strong',{text:identityLabels[model.identity]}),p(model.online?'Сеть доступна по данным устройства':'Нет сети · локальные данные доступны'),model.encrypted?p('Защищённый сеанс: повторный вход после блокировки.'):null,button(model.identity==='none'?'Подключить синхронизацию':'Настроить синхронизацию',()=>openSync({fromAccount:true,back:openAccount}),true),button('Доверенные устройства · расширенные',()=>openTrustedDevices(openAccount))),
-    card('Синхронизация данных',...model.areas.map(r=>el('div',{class:'row-item'},[el('span',{text:labels[r.area]}),el('span',{text:syncLabels[r.state]+(r.revision===null?'':' · рев. '+r.revision)})])),p('Ревизия сохранена локально и не подтверждает текущий обмен.'),button('Подключить компьютер или телефон',()=>openSync({fromAccount:true,back:openAccount}))),
-    card('Зрительский сайт',...(model.portals.length?model.portals.map(row=>el('div',{class:'card-block coach-stack'},[el('strong',{text:row.name}),p(publicLabels[row.state]),account.configured&&portalInfo(row.id).data.owner&&portalInfo(row.id).data.slug?(portalInfo(row.id).data.accountLinked?button('Отвязать TeachApp ID',async()=>{try{if(!await confirmDialog({title:'Отвязать сайт от аккаунта?',text:'Публикация и записи сохранятся. Для следующего подключения используйте отдельный вход Firebase.',ok:'Отвязать'}))return;unlinkPortalAccount(row.id);await draw();}catch(e){toast(e.message);}}):button('Использовать вход TeachApp ID',async()=>{try{if(!await confirmDialog({title:'Связать существующий сайт с TeachApp ID?',text:'Проверим исходный проект и владельца страницы. В момент привязки ничего не публикуется. Далее действуют прежние настройки трансляции.',ok:'Связать'}))return;await linkPortalAccount(row.id);await draw();}catch(e){toast(e.message);}})):null,['remembered','signin','offline'].includes(row.state)&&!portalInfo(row.id).connected?button('Войти для сайта',()=>openSiteLogin(active.find(t=>t.id===row.id)),true):null,button('Управление публикацией',()=>openPublicPortal(active.find(t=>t.id===row.id),openAccount))])):[p('Нет активных команд.')]),p(account.configured?'Привязка существующей страницы требует подтверждения её владельца.':'Подключение сайта и синхронизация данных пока независимы.'))
+    card('Это устройство',el('strong',{text:identityLabels[model.identity]}),p(model.online?'Сеть доступна по данным устройства':'Нет сети · локальные данные доступны'),model.encrypted?p('Защищённый сеанс: повторный вход после блокировки.'):null,button(model.identity==='none'?'Подключить синхронизацию':'Настроить синхронизацию',()=>account.configured&&model.identity==='none'?openTeachAppId(openAccount):openSync({fromAccount:true,back:openAccount}),true),button('Доверенные устройства · расширенные',()=>openTrustedDevices(openAccount))),
+    card('Синхронизация данных',...model.areas.map(r=>el('div',{class:'row-item'},[el('span',{text:labels[r.area]}),el('span',{text:syncLabels[r.state]+(r.revision===null?'':' · рев. '+r.revision)})])),p('Ревизия сохранена локально и не подтверждает текущий обмен.'),button('Подключить компьютер или телефон',()=>account.configured?openTeachAppId(openAccount):openSync({fromAccount:true,back:openAccount})),account.configured?button('Прежние настройки синхронизации',()=>openSync({fromAccount:true,back:openAccount})):null),
+    card('Зрительский сайт',...(model.portals.length?model.portals.map(row=>el('div',{class:'card-block coach-stack'},[el('strong',{text:row.name}),p(publicLabels[row.state]),liveCheck(row.id),account.configured&&portalInfo(row.id).data.owner&&portalInfo(row.id).data.slug?(portalInfo(row.id).data.accountLinked?button('Отвязать TeachApp ID',async()=>{try{if(!await confirmDialog({title:'Отвязать сайт от аккаунта?',text:'Публикация и записи сохранятся. Для следующего подключения используйте отдельный вход Firebase.',ok:'Отвязать'}))return;unlinkPortalAccount(row.id);await draw();}catch(e){toast(e.message);}}):button('Использовать вход TeachApp ID',async()=>{try{if(!await confirmDialog({title:'Связать существующий сайт с TeachApp ID?',text:'Проверим исходный проект и владельца страницы. В момент привязки ничего не публикуется. Далее действуют прежние настройки трансляции.',ok:'Связать'}))return;await linkPortalAccount(row.id);await draw();}catch(e){toast(e.message);}})):null,['remembered','signin','offline'].includes(row.state)&&!portalInfo(row.id).connected?button('Войти для сайта',()=>openSiteLogin(active.find(t=>t.id===row.id)),true):null,button('Управление публикацией',()=>openPublicPortal(active.find(t=>t.id===row.id),openAccount))])):[p('Нет активных команд.')]),p(account.configured?'Привязка существующей страницы требует подтверждения её владельца.':'Подключение сайта и синхронизация данных пока независимы.'))
    ].filter(Boolean));
   }catch{if(current===seq&&root.isConnected){content.replaceChildren(p('Не удалось прочитать локальные настройки.'),button('Открыть синхронизацию',openSync));toast('Проверьте локальное хранилище');}}
   finally{if(current===seq)refresh.disabled=false;}

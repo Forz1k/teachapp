@@ -122,20 +122,7 @@ export function openDetailedSetup(team,players,back,refresh,preset=null,{matches
    const rules=currentRules();if(!validMatchFormat(rules)||!V.validMatchLimits(rules.limits))throw Error('Проверьте формат и пользовательский регламент');
    await C.probeLiveStorage();
    await Portal.restorePortal(team.id);
-   const readiness=Portal.portalInfo(team.id),existing=await C.listLiveMatches(team.id);
-   let warning='Публичная трансляция выключена.';
-   let ready=false;
-   if(readiness.data.enabled){
-    if(readiness.conflict||readiness.data.publisherPaused)warning='Публичная отправка остановлена или конфликтует.';
-    else if(!readiness.connected)warning='Нет входа в аккаунт публикации. Зрители не получат счёт.';
-    else if(readiness.data.activeId)warning='Уже есть активная трансляция. Этот матч не будет автоматически опубликован.';
-    else if(navigator.onLine===false)warning='Нет сети. Зрители не получат счёт до восстановления связи.';
-    else try{
-     const server=await Portal.inspectPortal(team.id);
-     ready=server.exists&&server.contentEqual&&!server.conflict&&!server.paused&&!server.pending;
-     warning=ready?'Связь со страницей проверена. Начало эфира подтверждается только после отправки счёта.':'Серверная версия не подтверждена. Проверьте публикацию.';
-    }catch{warning='Не удалось проверить связь с сервером. Зрители могут не получить счёт.';}
-   }
+   const {ready,text:warning}=await Portal.checkLiveReadiness(team.id),existing=await C.listLiveMatches(team.id);
    const check='Локальная запись проверена. '+warning+(existing.length?' Уже есть черновики ('+existing.length+').':'');
    if(!await ui.confirmDialog({title:ready?'Начать матч и LIVE?':'Начать без подтверждённого эфира?',text:check+' Подтвердите фактические составы и регламент.',ok:ready?'Начать LIVE':'Начать без гарантии эфира'}))return;
    const d=await C.startDetailedMatch({teamId:team.id,teamName:team.name,opponent:opp.value,date:date.value,competition:comp.value,venue:venue.value,

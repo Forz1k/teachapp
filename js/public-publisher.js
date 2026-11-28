@@ -44,6 +44,30 @@ export function livePublicationStatus(info,matchId,now=Date.now()){
  if(!Number.isFinite(d.confirmedAt)||age<0||age>90000)return {state:'pending',text:'Нет свежего подтверждения сервера · проверьте связь'};
  return {state:'confirmed',text:'В эфире · счёт подтверждён сервером'};
 }
+// A pre-match check is read-only. It cannot guarantee that a subsequent PUT
+// will be accepted; existing ETag and publication consent remain mandatory.
+export function liveReadiness(info,server=null,online=true){
+ const d=info?.data||{};
+ const result=(state,text)=>({state,ready:state==='ready',text});
+ if(!d.enabled)return result('disabled','Публичная трансляция выключена.');
+ if(d.publisherPaused||info.conflict)return result('blocked','Публичная отправка остановлена или конфликтует.');
+ if(!online)return result('offline','Нет сети. Зрители не получат счёт до восстановления связи.');
+ if(!info.connected)return result('auth','Нет входа в аккаунт публикации. Зрители не получат счёт.');
+ if(d.activeId)return result('active','Уже есть активная трансляция. Продолжите текущий матч.');
+ if(info.running||info.dirty||d.pendingWrite||d.pendingDelete)return result('pending','Есть неподтверждённая отправка. Сначала проверьте публикацию.');
+ if(!server)return result('check','Требуется проверка серверной версии.');
+ if(['live','break'].includes(server.match?.status))return result('active','На сайте уже идёт матч. Сначала сверяйте действующую трансляцию.');
+ if(!server.exists||!server.contentEqual||server.conflict||server.paused||server.pending)return result('mismatch','Серверная версия не подтверждена. Проверьте публикацию.');
+ return result('ready','Связь со страницей проверена. Начало эфира подтверждается только после отправки счёта.');
+}
+export async function checkLiveReadiness(id){
+ const before=liveReadiness(portalInfo(id),null,globalThis.navigator?.onLine!==false);
+ if(before.state!=='check')return before;
+ try{
+  const server=await inspectPortal(id);
+  return liveReadiness(portalInfo(id),server,globalThis.navigator?.onLine!==false);
+ }catch{return {state:'error',ready:false,text:'Не удалось проверить связь с сервером. Зрители могут не получить счёт.'};}
+}
 export function watchPortal(id,fn){const e=entry(id);e.listeners.add(fn);return ()=>e.listeners.delete(fn);}
 export function defaultPageCode(id){
  for(let i=0;i<localStorage.length;i++){

@@ -1,6 +1,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import {accountOverview} from '../js/account-overview.js';
+import {liveReadiness} from '../js/public-publisher.js';
 
 test('Local account overview distinguishes missing access, retained revisions and first setup',()=>{
  const checkpoints={school:{revision:7,endpoint:'SECRET_ENDPOINT'},coach:null};
@@ -22,4 +23,23 @@ test('Account overview never implies LIVE when only local portal credentials or 
  assert.equal(portal({connected:true,conflict:true}).state,'blocked');
  assert.equal(portal({connected:true}).state,'connected');
  assert.doesNotMatch(JSON.stringify(portal({connected:true})),/PRIVATE_UID|private-slug|SECRET/);
+});
+
+test('Pre-match status never treats local settings, outstanding writes or another LIVE as readiness',()=>{
+ const info={data:{enabled:true},connected:true};
+ const server={exists:true,contentEqual:true};
+ assert.equal(liveReadiness(info).state,'check');
+ assert.equal(liveReadiness(info,server).ready,true);
+ assert.equal(liveReadiness(info,server,false).state,'offline');
+ assert.equal(liveReadiness({...info,connected:false},server).state,'auth');
+ assert.equal(liveReadiness({...info,dirty:true},server).state,'pending');
+ assert.equal(liveReadiness({...info,data:{enabled:true,pendingWrite:{}}},server).state,'pending');
+ assert.equal(liveReadiness({...info,data:{enabled:true,publisherPaused:true}},server).state,'blocked');
+ assert.equal(liveReadiness({...info,data:{enabled:true,activeId:'a'}},server).state,'active');
+ assert.equal(liveReadiness(info,{...server,match:{status:'live'}}).state,'active');
+ assert.equal(liveReadiness(info,{...server,match:{status:'break'}}).state,'active');
+ assert.equal(liveReadiness(info,{...server,contentEqual:false}).state,'mismatch');
+ assert.equal(liveReadiness(info,{...server,exists:false}).state,'mismatch');
+ assert.equal(liveReadiness(info,{...server,pending:true}).state,'mismatch');
+ assert.equal(liveReadiness({data:{enabled:false}},server).state,'disabled');
 });

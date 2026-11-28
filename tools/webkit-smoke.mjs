@@ -191,11 +191,13 @@ try{
    await (await import('/js/coach.js')).saveTeam({id:teamId,name:'Unified team'});
    (await import('/js/screens/account.js')).openAccount();return JSON.stringify(await (await import('/js/db.js')).dumpAll());
   },{teamId,portalOrigin});
-  await unifiedPage.getByRole('button',{name:'Войти в TeachApp ID',exact:true}).click();
+  await unifiedPage.getByRole('button',{name:'Подключить компьютер или телефон',exact:true}).click();
   await unifiedPage.getByLabel('Почта TeachApp ID').fill('unified@example.invalid');await unifiedPage.getByLabel('Пароль TeachApp ID').fill('synthetic-password');await unifiedPage.getByLabel('Название устройства').fill('iPhone');
   const canRemember=await unifiedPage.evaluate(async()=> (await import('/js/account-runtime.js')).accountRuntime().canRemember());assert.equal(canRemember,true);
   await unifiedPage.getByLabel('Запомнить вход').check();await unifiedPage.getByRole('button',{name:'Войти',exact:true}).click();await unifiedPage.getByText('TeachApp ID подключён',{exact:true}).waitFor();
   assert.equal(passwords,1);assert.equal(issued,1);
+  await unifiedPage.getByText('Войдите в тот же аккаунт на устройстве с данными, затем обновите список устройств.',{exact:true}).waitFor();
+  assert.equal(await unifiedPage.getByRole('button',{name:'Запросить подключение к данным',exact:true}).count(),0);
   await unifiedPage.locator('.sheet.show').getByRole('button',{name:'Назад',exact:true}).click();
   await unifiedPage.getByRole('button',{name:'Использовать вход TeachApp ID',exact:true}).waitFor();
   await unifiedPage.getByRole('button',{name:'Использовать вход TeachApp ID',exact:true}).click();
@@ -207,6 +209,10 @@ try{
   await unifiedPage.evaluate(async id=>{const P=await import('/js/public-publisher.js');if(!await P.restorePortal(id))throw Error('Linked portal not restored');P.setPortalEnabled(id,true,'Unified team');},teamId);
   await unifiedPage.waitForFunction(id=>JSON.parse(localStorage.getItem('teachapp:public-portal:'+id)||'null')?.confirmedEtag==='write_1',teamId);
   assert.equal(passwords,1);assert.equal(issued,1);assert.equal(writes,1);assert.ok(refreshes>=1);
+  await unifiedPage.evaluate(async()=>{(await import('/js/screens/account.js')).openAccount();});
+  await unifiedPage.getByRole('button',{name:'Проверить готовность к LIVE',exact:true}).click();
+  await unifiedPage.getByText('Связь со страницей проверена. Начало эфира подтверждается только после отправки счёта.',{exact:true}).waitFor();
+  assert.equal(writes,1);
   await unifiedPage.evaluate(async()=>{const A=await import('/js/account-runtime.js');await A.accountRuntime().logout();});
   const disconnected=await unifiedPage.evaluate(async id=>{const P=await import('/js/public-publisher.js');return {connected:P.portalInfo(id).connected,linked:P.portalInfo(id).data.accountLinked,restored:await P.restorePortal(id)};},teamId);
   assert.deepEqual(disconnected,{connected:false,linked:true,restored:false});assert.equal(writes,1);assert.equal(revoked,true);
