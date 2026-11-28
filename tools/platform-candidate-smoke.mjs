@@ -113,6 +113,8 @@ try{
  assert.equal((await call('firebase-w','identity/session',firebaseOwnerJwt,'POST',{})).status,401);
  assert.equal((await call('firebase-w','identity/session',await firebaseToken('other'),'POST',{})).status,401);
  assert.equal((await call('firebase-other','identity/session',await firebaseToken('firebase-owner'),'POST',{})).status,401);
+ const noRecovery=await call('firebase-w','identity/session',await firebaseToken('firebase-owner'),'POST',{});assert.equal(noRecovery.status,409);assert.equal(noRecovery.error,'recovery-required');
+ assert.equal((await call('firebase-w','owner/recovery',firebaseOwner.token,'POST',{recoveryHash:await digestToken(random()),expectedVersion:0})).status,200);
  const firebaseRenewal=await firebaseToken('firebase-owner'),renewed=await call('firebase-w','identity/session',firebaseRenewal,'POST',{});
  assert.equal(renewed.status,200);assert.equal((await call('firebase-w','me',firebaseOwner.token)).status,401);assert.equal((await call('firebase-w','me',renewed.token)).status,200);
  assert.equal(firebaseKeyReads,1,'Google key set must be cached');
