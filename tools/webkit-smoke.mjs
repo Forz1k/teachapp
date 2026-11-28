@@ -68,6 +68,29 @@ try{
   await tab.reload();assert.equal(await tab.evaluate(async id=>(await import('/js/public-publisher.js')).restorePortal(id,()=>{throw Error('Unexpected login');}),id),false);
  }finally{await authContext.close();}
  console.log('WEBKIT PORTAL SESSION PASS: real IndexedDB CryptoKey, reload, offline retry, token rotation and logout; synthetic REST only.');
+ const accountContext=await browser.newContext({...devices['iPhone 13'],locale:'ru-RU',serviceWorkers:'block'});
+ try{
+  const accountPage=await accountContext.newPage(),outbound=[];
+  await accountContext.route('**/*',route=>{if(new URL(route.request().url()).origin!==origin){outbound.push(route.request().url());return route.abort();}return route.continue();});
+  await accountPage.goto(origin+'/index.html');await accountPage.locator('.workspace-nav').waitFor();
+  const snapshot=await accountPage.evaluate(async()=>{await (await import('./js/coach.js')).saveTeam({name:'Synthetic account team'});return JSON.stringify(await (await import('./js/db.js')).dumpAll());});
+  await accountPage.locator('.workspace-nav [aria-label="Ещё"]').click();await accountPage.locator('.sheet.show').getByRole('button',{name:'Настройки',exact:true}).click();
+  await accountPage.getByRole('button',{name:'Открыть аккаунт и устройства',exact:true}).click();
+  const account=accountPage.locator('.sheet.show');await account.getByRole('heading',{name:'Синхронизация данных',exact:true}).waitFor();
+  assert.match(await account.textContent(),/Нет подключения/);assert.match(await account.textContent(),/Synthetic account team/);assert.match(await account.textContent(),/Не подключено/);
+  assert.equal(await accountPage.evaluate(()=>document.documentElement.scrollWidth<=innerWidth+1),true);
+  assert.equal(await accountPage.evaluate(async()=>JSON.stringify(await (await import('./js/db.js')).dumpAll())),snapshot);
+  assert.deepEqual(outbound,[]);
+  await account.getByRole('button',{name:'Управление публикацией',exact:true}).click();
+  await account.getByRole('heading',{name:'Публичная страница · Synthetic account team',exact:true}).waitFor();
+  await account.getByRole('button',{name:'Назад',exact:true}).click();
+  await account.getByRole('heading',{name:'Аккаунт и устройства',exact:true}).waitFor();
+  await account.getByRole('button',{name:'Подключить синхронизацию',exact:true}).click();
+  await account.getByRole('heading',{name:'Синхронизация устройств · бета',exact:true}).waitFor();
+  assert.deepEqual(outbound,[]);
+ }finally{await accountContext.close();}
+ console.log('WEBKIT ACCOUNT CENTER PASS: settings entry, local-only overview, portal and sync navigation, no record writes or outbound requests.');
+
  const vault=await page.evaluate(async()=>{
   const V=await import('/tools/prototypes/local-vault.mjs'),password='synthetic-webkit-password',data={students:[{id:'synthetic',name:'Synthetic'}]},db=await V.openVaultLab('teachapp-vault-lab-webkit'),dest=await V.openVaultLab('teachapp-vault-lab-webkit-restore');
   try{await V.stageVaultLab(db,{scope:'school',password,data});const old=await V.readVaultLab(db,{scope:'school',password});const update=await V.replaceVaultLab(db,{scope:'school',password,expectedRevision:old.revision,data:{students:[{id:'synthetic',name:'Changed'}]}});const file=await V.exportVaultLab(db,{scope:'school',password});await V.restoreVaultLab(dest,{scope:'school',password,file});const restored=await V.readVaultLab(dest,{scope:'school',password});return {changed:update.revision!==old.revision,independent:restored.revision!==update.revision,name:restored.data.students[0].name,plaintext:file.includes('Changed')};}
