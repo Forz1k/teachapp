@@ -101,7 +101,7 @@ export function candidateSessionAllowed(state,auth,now,epoch){
  * existing opaque candidate bearer without deleting memberships or consent. */
 export async function identitySessionEpoch(config,operatorIdentity){
  if(!config||!hash(operatorIdentity))throw Error('identity configuration');
- const binding=config.provider==='firebase'?['teachapp-firebase-session-v1',config.projectId,config.epoch,operatorIdentity]:['teachapp-candidate-session-v1',config.issuer,config.audience,config.clientId,config.key.kid,config.key.n,config.key.e,operatorIdentity];
+ const binding=config.provider==='firebase'?['teachapp-firebase-session-v1',config.projectId,config.apiKey,config.epoch,operatorIdentity]:['teachapp-candidate-session-v1',config.issuer,config.audience,config.clientId,config.key.kid,config.key.n,config.key.e,operatorIdentity];
  const bytes=await crypto.subtle.digest('SHA-256',enc.encode(JSON.stringify(binding)));
  return Array.from(new Uint8Array(bytes),b=>b.toString(16).padStart(2,'0')).join('');
 }
