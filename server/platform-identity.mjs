@@ -52,6 +52,10 @@ export function identityPlan(current,input){
  if(!hash(identityHash)||method!=='POST'||current&&current.id!==input.workspaceId)return {error:fail(401,'unauthorized')};
  if(input.candidate){
   if(!Number.isSafeInteger(input.identityExpiresAt)||input.identityExpiresAt<=now||path==='identity/bind'||path==='identity/redeem'&&identityHash===input.operatorIdentity)return {error:fail(401,'unauthorized')};
+  if(path==='identity/setup'){
+   if(input.identityProvider!=='firebase'||identityHash!==input.operatorIdentity||!exact(body,['credentialHash','name','recoveryHash'])||!hash(body.credentialHash)||!hash(body.recoveryHash))return {error:fail(401,'unauthorized')};
+   return {input:{...input,path:'bootstrap',auth:body.credentialHash,body:{name:body.name,recoveryHash:body.recoveryHash}},bind:true};
+  }
   if(path==='identity/bootstrap'){
    if(identityHash!==input.operatorIdentity||!exact(body,['credentialHash','name'])||!hash(body.credentialHash))return {error:fail(401,'unauthorized')};
    return {input:{...input,path:'bootstrap',auth:body.credentialHash,body:{name:body.name}},bind:true};
@@ -63,6 +67,12 @@ export function identityPlan(current,input){
  }
  if(!current)return {error:fail(401,'unauthorized')};
  const active=current.members.filter(m=>m.revokedAt===null&&m.expiresAt>now),bound=active.filter(m=>m.identityHash===identityHash);
+ // A previously bound, non-revoked Firebase owner with an independent recovery code
+ // may explicitly sign in after a legacy membership expiry. Never revive expired grants.
+ if(path==='identity/device'&&input.candidate&&input.identityProvider==='firebase'&&identityHash===input.operatorIdentity&&hash(current.recoveryHash)&&!bound.length){
+  const old=current.members.filter(m=>m.role==='owner'&&m.revokedAt===null&&m.identityHash===identityHash);
+  if(old.length===1)bound.push(old[0]);
+ }
  if(['identity/device','identity/device-renew'].includes(path)){
   if(!input.candidate||input.identityProvider!=='firebase'||!exact(body,path==='identity/device'?['name']:['credentialHash'])||bound.length!==1||!['owner','coach'].includes(bound[0].role)||bound[0].role==='owner'&&identityHash!==input.operatorIdentity)return {error:fail(401,'unauthorized')};
   return {input:{...input,path:path==='identity/device'?'session/device-issue':'session/device-renew',auth:bound[0].tokenHash},bind:false,device:true};
