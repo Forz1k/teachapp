@@ -243,7 +243,16 @@ def verify_archives(review, sha, paths, expected_pr=116):
                      file_limit=MAX_FILE, read_contents=account)
     require(bool(ui), "Empty UI artifact")
     if account:
-        require(all(name.endswith(".png") and raw.startswith(b"\x89PNG\r\n\x1a\n") for name, raw in ui.items()),
+        require("report.json" in ui, "Missing account UI report")
+        ui_report = strict_json(ui.pop("report.json"))
+        require(exact(ui_report, ("screens", "exceptions")) and ui_report["exceptions"] == [] and
+                type(ui_report["screens"]) is list and len(ui_report["screens"]) > 0 and
+                all(type(row) is dict and isinstance(row.get("name"), str) and
+                    safe_name(row["name"] + ".png") for row in ui_report["screens"]),
+                "Invalid account UI report")
+        screen_names = [row["name"] + ".png" for row in ui_report["screens"]]
+        require(len(screen_names) == len(set(screen_names)) and set(screen_names) == set(ui) and
+                all(name.endswith(".png") and raw.startswith(b"\x89PNG\r\n\x1a\n") for name, raw in ui.items()),
                 "Unexpected account UI artifact")
     return {"sha": sha, "base": review["base"], **({"mergeSha": package_sha, "stableSha": review["stableSha"],
             "manualPending": review["manualPending"]} if account else {}), "version": version, "staticFiles": len(package),

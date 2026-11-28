@@ -120,7 +120,8 @@ class ReviewTests(unittest.TestCase):
         self.files[config] = b"export const teachappIdConfig=null;\n"
         self.files["sw.js"] = self.files["sw.js"].replace(b"const PRECACHE = [", b"const PRECACHE = ['./js/teachapp-id-config.js',")
         self.manifest = make_manifest(self.files, "8.1.0-rc.5", merge)
-        review, paths = self.check(ui=zipped([("synthetic.png", b"\x89PNG\r\n\x1a\nsynthetic")]))
+        review, paths = self.check(ui=zipped([("synthetic.png", b"\x89PNG\r\n\x1a\nsynthetic"),
+                                    ("report.json", b'{"screens":[{"name":"synthetic"}],"exceptions":[]}')]))
         review.update(format=2, pr=216, mergeSha=merge, stableSha=stable, manualPending=R.ACCOUNT_GATES)
         review["checks"] = [row for row in review["checks"] if row["event"] == "pull_request"]
         for row in review["artifacts"]:
@@ -142,7 +143,8 @@ class ReviewTests(unittest.TestCase):
             R.verify_archives(review, SHA, paths, expected_pr=215)
         self.files[config] = b"export const teachappIdConfig={};"
         self.manifest = make_manifest(self.files, "8.1.0-rc.5", merge)
-        fresh, paths = self.check(ui=zipped([("synthetic.png", b"\x89PNG\r\n\x1a\nsynthetic")]))
+        fresh, paths = self.check(ui=zipped([("synthetic.png", b"\x89PNG\r\n\x1a\nsynthetic"),
+                                    ("report.json", b'{"screens":[{"name":"synthetic"}],"exceptions":[]}')]))
         review["artifacts"] = fresh["artifacts"]
         for row in review["artifacts"]:
             row["runId"] = 101
