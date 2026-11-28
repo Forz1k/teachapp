@@ -112,7 +112,11 @@ def inspect_zip(raw, *, total_limit, entry_limit, file_limit, read_contents):
         return files
 
 
+ACCOUNT_GATES = ["backup-school-coach","cloudflare-firebase-owner","dedicated-worker-health-cors","configured-build-exact-sha-ci","owner-recovery","pc-iphone-remembered-login","device-revocation-pairing","first-sync-both-areas","spectator-live-finish","physical-rollback","security-review"]
+
 def review_metadata(review, sha, expected_pr=116):
+    if type(review) is dict and review.get("format") == 2:
+        return account_review_metadata(review, sha, expected_pr)
     require(sha_ok(sha) and exact(review, ("format", "sha", "base", "pr", "checks", "artifacts",
                                           "automaticReviewReady", "manualPending", "releaseAuthorized")) and
             review["format"] == 1 and review["sha"] == sha and sha_ok(review["base"]) and
@@ -150,8 +154,44 @@ def review_metadata(review, sha, expected_pr=116):
     return result
 
 
+def account_review_metadata(review, sha, expected_pr):
+    require(expected_pr == 216 and exact(review, ("format", "sha", "base", "stableSha", "mergeSha", "pr",
+             "checks", "artifacts", "automaticReviewReady", "manualPending", "releaseAuthorized")) and
+            review["pr"] == 216 and review["sha"] == sha and
+            all(sha_ok(review[k]) for k in ("sha", "base", "stableSha", "mergeSha")) and
+            len({review[k] for k in ("sha", "base", "stableSha", "mergeSha")}) == 4 and
+            review["automaticReviewReady"] is True and review["releaseAuthorized"] is False and
+            review["manualPending"] == ACCOUNT_GATES, "Account review snapshot not ready or wrong chain")
+    checks = review["checks"]
+    require(type(checks) is list and len(checks) == len(WORKFLOWS), "Incomplete account PR CI evidence")
+    seen, runs, primary = set(), set(), None
+    for row in checks:
+        require(exact(row, ("name", "event", "id", "attempt", "status")) and row["name"] in WORKFLOWS and
+                row["event"] == "pull_request" and row["status"] == "passed" and positive(row["id"]) and
+                positive(row["attempt"]) and row["name"] not in seen and row["id"] not in runs,
+                "Invalid or duplicate account CI evidence")
+        seen.add(row["name"])
+        runs.add(row["id"])
+        if row["name"] == "TeachApp":
+            primary = row["id"]
+    rows = review["artifacts"]
+    require(type(rows) is list and len(rows) == 3 and primary is not None, "Incomplete account artifact evidence")
+    result, ids = {}, set()
+    for row in rows:
+        require(exact(row, ("name", "id", "digest", "bytes", "runId")) and row["name"] in ARTIFACTS and
+                row["name"] not in result and positive(row["id"]) and row["id"] not in ids and
+                row["runId"] == primary and positive(row["bytes"]) and row["bytes"] <= MAX_ZIP and
+                isinstance(row["digest"], str) and re.fullmatch(r"sha256:[0-9a-f]{64}", row["digest"]),
+                "Invalid account artifact evidence")
+        result[row["name"]] = row
+        ids.add(row["id"])
+    return result
+
+
 def verify_archives(review, sha, paths, expected_pr=116):
     records = review_metadata(review, sha, expected_pr)
+    account = review["format"] == 2
+    package_sha = review["mergeSha"] if account else sha
     require(set(paths) == set(ARTIFACTS), "Missing local artifact")
     raw = {}
     for name, record in records.items():
@@ -164,7 +204,7 @@ def verify_archives(review, sha, paths, expected_pr=116):
     require(set(manifest_files) == {"teachapp-static-manifest.json"}, "Unexpected manifest archive")
     manifest = strict_json(manifest_files["teachapp-static-manifest.json"])
     require(exact(manifest, ("format", "sha", "version", "files")) and manifest["format"] == 1 and
-            manifest["sha"] == sha and isinstance(manifest["version"], str) and
+            manifest["sha"] == package_sha and isinstance(manifest["version"], str) and
             re.fullmatch(r"(?:8\.0\.(?:0(?:-rc\.[1-9][0-9]*)?|1)|8\.1\.0-rc\.[1-9][0-9]*)", manifest["version"]) and
             type(manifest["files"]) is list and 0 < len(manifest["files"]) <= 1000,
             "Manifest SHA or format mismatch")
@@ -183,6 +223,11 @@ def verify_archives(review, sha, paths, expected_pr=116):
         paths_in_manifest.append(row["path"])
     require(paths_in_manifest == sorted(package), "Missing, duplicate or extra static file")
     version = manifest["version"]
+    if account:
+        require(re.fullmatch(r"8\.1\.0-rc\.[1-9][0-9]*", version) and
+                re.search(rb"^\s*export const teachappIdConfig\s*=\s*null;\s*$",
+                          package.get("js/teachapp-id-config.js", b""), re.M),
+                "Account candidate must be an unactivated 8.1 RC")
     worker = package["sw.js"].decode("utf-8")
     require(package[".nojekyll"] == b"" and
             package["js/version.js"].decode("utf-8").strip() == "export const APP_VERSION = '" + version + "';" and
@@ -195,9 +240,13 @@ def verify_archives(review, sha, paths, expected_pr=116):
             set(package) == (set(precache) - {""}) | {"sw.js", ".nojekyll"}, "Static precache mismatch")
     # UI artifact provenance and bounded structure only; never interpret screenshots.
     ui = inspect_zip(raw["teachapp-ui-smoke"], total_limit=MAX_ZIP, entry_limit=1000,
-                     file_limit=MAX_FILE, read_contents=False)
+                     file_limit=MAX_FILE, read_contents=account)
     require(bool(ui), "Empty UI artifact")
-    return {"sha": sha, "base": review["base"], "version": version, "staticFiles": len(package),
+    if account:
+        require(all(name.endswith(".png") and raw.startswith(b"\x89PNG\r\n\x1a\n") for name, raw in ui.items()),
+                "Unexpected account UI artifact")
+    return {"sha": sha, "base": review["base"], **({"mergeSha": package_sha, "stableSha": review["stableSha"],
+            "manualPending": review["manualPending"]} if account else {}), "version": version, "staticFiles": len(package),
             "verifiedZipArtifacts": 3, "releaseAuthorized": False, "manualAcceptanceVerified": False}
 
 

@@ -83,10 +83,10 @@ class ReviewTests(unittest.TestCase):
             R.verify_archives(review, SHA, paths)
 
     def test_patch_release_version_is_supported_without_loosening_version_gate(self):
-        for version in ("8.0.0", "8.0.1", "8.1.0-rc.1", "8.1.0-rc.2", "8.1.0-rc.3", "8.1.0-rc.4", "8.0.2", "8.0.1-rc.1", "8.1.0", "8.1.0-rc.0", "8.2.0-rc.1"):
+        for version in ("8.0.0", "8.0.1", "8.1.0-rc.1", "8.1.0-rc.2", "8.1.0-rc.3", "8.1.0-rc.4", "8.1.0-rc.5", "8.0.2", "8.0.1-rc.1", "8.1.0", "8.1.0-rc.0", "8.2.0-rc.1"):
             self.files, self.manifest = synthetic(version)
             review, paths = self.check()
-            if version in ("8.0.0", "8.0.1", "8.1.0-rc.1", "8.1.0-rc.2", "8.1.0-rc.3", "8.1.0-rc.4"):
+            if version in ("8.0.0", "8.0.1", "8.1.0-rc.1", "8.1.0-rc.2", "8.1.0-rc.3", "8.1.0-rc.4", "8.1.0-rc.5"):
                 self.assertEqual(R.verify_archives(review, SHA, paths)["version"], version)
             else:
                 with self.assertRaisesRegex(ValueError, "Manifest"):
@@ -112,6 +112,42 @@ class ReviewTests(unittest.TestCase):
         self.assertFalse(R.verify_archives(review, SHA, paths, expected_pr=214)["releaseAuthorized"])
         with self.assertRaises(ValueError):
             R.verify_archives(review, SHA, paths, expected_pr=215)
+
+    def test_account_stack_verifies_merge_manifest_and_never_authorizes_release(self):
+        merge, stable = "c" * 40, "d" * 40
+        self.files, _ = synthetic("8.1.0-rc.5")
+        config = "js/teachapp-id-config.js"
+        self.files[config] = b"export const teachappIdConfig=null;\n"
+        self.files["sw.js"] = self.files["sw.js"].replace(b"const PRECACHE = [", b"const PRECACHE = ['./js/teachapp-id-config.js',")
+        self.manifest = make_manifest(self.files, "8.1.0-rc.5", merge)
+        review, paths = self.check(ui=zipped([("synthetic.png", b"\x89PNG\r\n\x1a\nsynthetic")]))
+        review.update(format=2, pr=216, mergeSha=merge, stableSha=stable, manualPending=R.ACCOUNT_GATES)
+        review["checks"] = [row for row in review["checks"] if row["event"] == "pull_request"]
+        for row in review["artifacts"]:
+            row["runId"] = 101
+        report = R.verify_archives(review, SHA, paths, expected_pr=216)
+        self.assertEqual(report["mergeSha"], merge)
+        self.assertFalse(report["releaseAuthorized"])
+        self.assertFalse(report["manualAcceptanceVerified"])
+        for change in (lambda r: r.update(mergeSha="e" * 40),
+                       lambda r: r.update(manualPending=[]),
+                       lambda r: r["checks"][0].update(status="pending"),
+                       lambda r: r["checks"][0].update(event="push"),
+                       lambda r: r["artifacts"][0].update(runId=100)):
+            bad = copy.deepcopy(review)
+            change(bad)
+            with self.assertRaises(ValueError):
+                R.verify_archives(bad, SHA, paths, expected_pr=216)
+        with self.assertRaises(ValueError):
+            R.verify_archives(review, SHA, paths, expected_pr=215)
+        self.files[config] = b"export const teachappIdConfig={};"
+        self.manifest = make_manifest(self.files, "8.1.0-rc.5", merge)
+        fresh, paths = self.check(ui=zipped([("synthetic.png", b"\x89PNG\r\n\x1a\nsynthetic")]))
+        review["artifacts"] = fresh["artifacts"]
+        for row in review["artifacts"]:
+            row["runId"] = 101
+        with self.assertRaisesRegex(ValueError, "unactivated"):
+            R.verify_archives(review, SHA, paths, expected_pr=216)
 
     def test_changed_static_even_with_matching_zip_digest(self):
         self.files["js/app.js"] = b"modified"
