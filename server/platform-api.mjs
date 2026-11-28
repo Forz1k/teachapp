@@ -134,7 +134,7 @@ export function dispatchWorkspace(current,{workspaceId,method,path,auth,rootHash
      return ok(result.body,200,result.changed);
     }
    }
-   if(method==='GET'&&path==='me')return ok({workspaceId:s.id,name:s.name,member:publicMember(actor),...(deviceId?{deviceId}:{})});
+   if(method==='GET'&&path==='me')return ok({workspaceId:s.id,name:s.name,member:publicMember(actor),...(deviceId?{deviceId,deviceExpiresAt:device.until,deviceGrantUntil:device.grantUntil}:{})});
    if(method==='POST'&&path==='session/device-issue'){
     require(candidate===true&&actor.identityHash===identityHash&&hash(identityHash)&&exact(body,['name']),401,'unauthorized');
     return issueDevice(s,actor,{name:body.name,issued,now,epoch,expiresAt:identityExpiresAt,rootHash});
