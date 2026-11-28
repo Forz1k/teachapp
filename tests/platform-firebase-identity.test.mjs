@@ -47,3 +47,16 @@ test('Firebase lookup requires matching enabled user and non-revoked authenticat
  assert.equal(await lookup(valid,503),false);
  const signed=await sign();assert.equal(await verifyFirebaseAssertion(config,signed,now,async()=>jwk,async()=>false),null);
 });
+
+
+test('Production key cache has request-local in-flight fetches and reuses only completed public data',async()=>{
+ let calls=0,release;
+ const wait=new Promise(resolve=>{release=resolve;});
+ const getKey=firebaseKeySource({coalesce:false,clock:()=>now,fetcher:async()=>{
+  calls++;await wait;return new Response(JSON.stringify({keys:[jwk]}),{headers:{'Cache-Control':'public, max-age=30'}});
+ }});
+ const requests=Array.from({length:5},()=>getKey('key1'));
+ assert.equal(calls,4);release();
+ const results=await Promise.all(requests);assert.deepEqual(results.slice(0,4),[jwk,jwk,jwk,jwk]);assert.equal(results[4],null);
+ assert.deepEqual(await getKey('key1'),jwk);assert.equal(calls,4);
+});
