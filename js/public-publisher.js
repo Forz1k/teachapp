@@ -59,13 +59,13 @@ function snapshot(e){const d=e.data;return buildPortal(d.team,d.schedule,d.match
 function ensurePublishingAllowed(e){if(isPaused(e))throw Error('Отправка с этого устройства приостановлена. Сначала явно продолжите управление или примите завершённую серверную версию.');}
 function enqueue(e){
  if(isPaused(e))return;
- e.dirty=true;if(!e.publisher){status(e,'Сохранено на устройстве · войдите для публикации');return;}
+ e.dirty=true;if(!e.publisher||e.session?.accountLinked&&!e.session.isActive()){status(e,'Сохранено на устройстве · войдите для публикации');return;}
  if(e.conflict)return;
  if(e.timer){clearTimeout(e.timer);e.timer=null;}
  void flush(e);
 }
 async function flush(e){
- if(e.running||!e.dirty||!e.publisher||e.conflict||isPaused(e))return;e.running=true;const epoch=e.epoch,client=e.publisher;
+ if(e.running||!e.dirty||!e.publisher||e.session?.accountLinked&&!e.session.isActive()||e.conflict||isPaused(e))return;e.running=true;const epoch=e.epoch,client=e.publisher;
  try{
   while(e.dirty&&e.publisher===client&&e.epoch===epoch&&!isPaused(e)){
    e.dirty=false;status(e,'Синхронизация…');
@@ -160,12 +160,12 @@ export async function connectPortal(id,{origin,apiKey,email,password,slug='',tea
 /** Explicitly link an existing page, not a new page or a new publisher.
  * Initial attachment reads its ETag only. Later normal publication remains
  * subject to existing consent, pause and conflict checks. */
-async function attachAccountPortal(e,fetcher){
+async function attachAccountPortal(e,fetcher,readOnlyAttach=true){
  const d=e.data,epoch=e.epoch;
  if(!d.owner||!d.slug||!d.origin||!d.apiKey||!accountRuntime().configured)throw Error('Сначала привяжите существующую страницу и войдите в TeachApp ID');
  const session=await accountRuntime().borrowFirebase(d.apiKey,d.owner);
  if(e.epoch!==epoch){session.close();throw Error('Подключение изменилось');}
- return attachPortalSession(e,{origin:d.origin,apiKey:d.apiKey,slug:d.slug,team:d.team},session,epoch,fetcher,true,true);
+ return attachPortalSession(e,{origin:d.origin,apiKey:d.apiKey,slug:d.slug,team:d.team},session,epoch,fetcher,true,readOnlyAttach);
 }
 export async function linkPortalAccount(id,fetcher=globalThis.fetch){
  const e=entry(id);if(e.running||e.archiveSending||e.restoring)throw Error('Дождитесь завершения обмена');
@@ -185,7 +185,7 @@ export async function restorePortal(id,fetcher=globalThis.fetch){
  if(e.session)return true;
  if(d.accountLinked&&accountRuntime().configured){
   if(e.restoring)return e.restoring;
-  const attempt=attachAccountPortal(e,fetcher).then(()=>true).catch(()=>{status(e,'Войдите в TeachApp ID для сайта');return false;});
+  const attempt=attachAccountPortal(e,fetcher,false).then(()=>true).catch(()=>{status(e,'Войдите в TeachApp ID для сайта');return false;});
   e.restoring=attempt;try{return await attempt;}finally{if(e.restoring===attempt)e.restoring=null;}
  }
  if(!d.rememberLogin||!canRememberPortalLogin()||!d.owner||!d.slug||!d.origin||!d.apiKey||globalThis.navigator?.onLine===false)return false;
@@ -485,3 +485,10 @@ export function archiveMigrationOperation(id,operation,{expected,backup,confirme
   throw Error('Неизвестная операция миграции');
  });
 }
+
+if(typeof window!=='undefined')window.addEventListener('teachapp:account-changed',()=>{
+ for(const e of states.values())if(e.session?.accountLinked&&!e.session.isActive()){
+  e.epoch++;e.session.close();e.session=null;e.publisher=null;if(e.timer)clearTimeout(e.timer);e.timer=null;
+  status(e,'Вход TeachApp ID закрыт · отправка приостановлена');
+ }
+});
