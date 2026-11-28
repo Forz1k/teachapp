@@ -26,6 +26,8 @@ import {animateOnce} from './motion.js';
 import {readSyncIdentity} from './device-trust.js';
 import {installPrivacyShield,screenLockEnabled} from './privacy-shield.js';
 import {openSyncSession,runPersonalSync,autoSyncStatus,syncRetryDelay} from './auto-sync.js';
+import {accountRuntime} from './account-runtime.js';
+const restoreRememberedAccount=()=>{const account=accountRuntime();if(account.configured&&account.remembered()&&navigator.onLine!==false&&document.visibilityState!=='hidden'&&!document.body.classList.contains('privacy-covered')&&encryptedStorageAllowed())void account.restore().catch(()=>{});};
 import {installReminders} from './reminder-controller.js';
 import {calendarReminderEntries} from './screens/work-calendar.js';
 const { el, icon } = ui;
@@ -306,6 +308,7 @@ async function boot() {
   const shortcut=location.hash.slice(1),hint=readLiveResume(),resume=['coach','journal','quick'].includes(shortcut)?null:hint;
   if(hint&&!resume)clearLiveResume(hint);
   // Never run startup sync before restoring an interrupted LIVE screen.
+  restoreRememberedAccount();
   if(!resume)await maybeAutoSync(true);
   if(shortcut==='coach')navigation=saveNavigation({...navigation,workspace:'coach'});
   else if(shortcut==='journal'||shortcut==='quick')navigation=saveNavigation({...navigation,workspace:'school',school:shortcut==='journal'?'journal':'today'});
@@ -330,12 +333,13 @@ async function boot() {
   window.addEventListener('pageshow',e=>{if(e.persisted&&readLiveResume())location.reload();});
   installPrivacyShield({cover:()=>ui.coverPrivacy()});
   window.addEventListener('storage',e=>{if(e.key==='teachapp.screen-lock.v1'&&screenLockEnabled())ui.coverPrivacy();});
-  window.addEventListener('online',()=>{clearAutoRetry(true);autoAttempt=0;syncHint='';updateSyncIndicator();void maybeAutoSync();});
+  window.addEventListener('online',()=>{restoreRememberedAccount();clearAutoRetry(true);autoAttempt=0;syncHint='';updateSyncIndicator();void maybeAutoSync();});
   window.addEventListener('offline',()=>{clearAutoRetry(true);syncHint='';updateSyncIndicator();});
   const refreshPeriod=()=>{if(store.refreshSchoolPeriod())store.notify();};
-  document.addEventListener('visibilitychange',()=>{if(document.visibilityState==='visible'){refreshPeriod();autoAttempt=0;void maybeAutoSync();}});
+  document.addEventListener('visibilitychange',()=>{if(document.visibilityState==='visible'){restoreRememberedAccount();refreshPeriod();autoAttempt=0;void maybeAutoSync();}});
   window.addEventListener('focus',refreshPeriod);
-  setInterval(()=>{refreshPeriod();void maybeAutoSync();},60000);
+  window.addEventListener('teachapp:privacy-visibility',restoreRememberedAccount);
+  setInterval(()=>{refreshPeriod();restoreRememberedAccount();void maybeAutoSync();},60000);
 
   // Следим за системной темой в режиме «как в системе»
   window.matchMedia('(prefers-color-scheme: dark)').addEventListener('change', () => {
