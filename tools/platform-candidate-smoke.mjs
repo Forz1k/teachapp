@@ -8,6 +8,7 @@ import {tmpdir} from 'node:os';
 import {setTimeout as sleep} from 'node:timers/promises';
 import {DatabaseSync} from 'node:sqlite';
 import {digestToken} from '../server/cloudflare-protocol.mjs';
+import {FIREBASE_JWKS} from '../server/platform-firebase-identity.mjs';
 const [bundle]=process.argv.slice(2),entries=(await readdir(bundle)).filter(n=>/\.(m?js)$/.test(n));assert.equal(entries.length,1);
 const script=await readFile(resolve(bundle,entries[0]),'utf8'),dir=await mkdtemp(join(tmpdir(),'teachapp-platform-candidate-'));
 const apiOrigin='https://platform-api.example.invalid',origin='https://platform-ui.example.invalid',issuer='https://identity.example.invalid/',audience='teachapp-candidate',clientId='candidate-test';
@@ -22,7 +23,9 @@ async function token(sub,extra={}){
  return unsigned+'.'+b64(await crypto.subtle.sign('RSASSA-PKCS1-v1_5',signing.privateKey,new TextEncoder().encode(unsigned)));
 }
 const endpoint='https://fcm.googleapis.com/fcm/send/synthetic-candidate',sent=[];
+let firebaseKeyReads=0;
 const createRuntime=()=>new Miniflare(convertV4MiniflareOptions({name:'teachapp-platform-candidate',modules:true,script,compatibilityDate:'2026-11-01',bindings,durableObjects:{WORKSPACES:{className:'PlatformWorkspace',useSQLite:true},INGRESS:{className:'PlatformIngress',useSQLite:true}},ratelimits:{EDGE_LIMIT:{namespace_id:'80000601',simple:{limit:120,period:60}}},resourcePersistencePath:dir,enableDevRegistry:false,cf:{colo:'TST',country:'GB'},upstream:apiOrigin,verbose:false,outboundService:async req=>{
+  if(req.url===FIREBASE_JWKS){assert.equal(req.method,'GET');assert.equal(req.headers.get('Authorization'),null);firebaseKeyReads++;return new Response(JSON.stringify({keys:[{kid:'firebase-test',kty:'RSA',alg:'RS256',use:'sig',e:pub.e,n:pub.n}]}),{headers:{'Cache-Control':'public, max-age=300','Content-Type':'application/json'}});}
   const bytes=new Uint8Array(await req.arrayBuffer());
   sent.push({url:req.url,method:req.method,encoding:req.headers.get('Content-Encoding'),authorization:req.headers.get('Authorization'),bytes});
   return new Response(null,{status:req.url===endpoint?201:403});
@@ -92,4 +95,30 @@ try{
  assert.equal((await call('w','me',owner.token)).status,401);
  console.log('RC8 IDENTITY EPOCH PASS: signing pin rotation denies old sessions and tokens, preserves role and data.');
  console.log('PLATFORM HTTPS CANDIDATE PASS: signed bootstrap/enrollment, single-use assertion race, expiry, role isolation, encrypted subscription, actual durable alarm and intercepted provider POST, acknowledgement, opt-out, encrypted restore.');
+ // Exercise actual bundled worker with a distinct Firebase project and
+ // synthetic signed tokens. Google key retrieval is intercepted above.
+ await mf.dispose();
+ const firebaseProject='teachapp-synthetic',firebaseIssuer='https://securetoken.google.com/'+firebaseProject;
+ bindings.TEACHAPP_PLATFORM_IDENTITY=JSON.stringify({provider:'firebase',projectId:firebaseProject,epoch:'a'.repeat(64)});
+ bindings.TEACHAPP_PLATFORM_OPERATOR_IDENTITY=await digestToken(JSON.stringify([firebaseIssuer,'firebase-owner']));
+ async function firebaseToken(uid,extra={}){
+  const now=Math.floor(Date.now()/1000),unsigned=encode({alg:'RS256',typ:'JWT',kid:'firebase-test'})+'.'+encode({iss:firebaseIssuer,aud:firebaseProject,sub:uid,user_id:uid,iat:now,auth_time:now-1,exp:now+3600,firebase:{sign_in_provider:'password'},syntheticNonce:crypto.randomUUID(),...extra});
+  return unsigned+'.'+b64(await crypto.subtle.sign('RSASSA-PKCS1-v1_5',signing.privateKey,new TextEncoder().encode(unsigned)));
+ }
+ mf=createRuntime();
+ assert.equal((await call('firebase-w','identity/bootstrap',await firebaseToken('firebase-owner',{aud:'foreign-project'}),'POST',{credential:root,name:'Blocked'})).status,401);
+ assert.equal((await call('firebase-w','identity/bootstrap',await firebaseToken('other',{role:'owner'}),'POST',{credential:root,name:'Blocked'})).status,401);
+ const firebaseOwnerJwt=await firebaseToken('firebase-owner'),firebaseOwner=await call('firebase-w','identity/bootstrap',firebaseOwnerJwt,'POST',{credential:root,name:'Synthetic Firebase'});
+ assert.equal(firebaseOwner.status,201,JSON.stringify({status:firebaseOwner.status,error:firebaseOwner.error}));assert.equal(firebaseOwner.member.role,'owner');
+ assert.equal((await call('firebase-w','identity/session',firebaseOwnerJwt,'POST',{})).status,401);
+ assert.equal((await call('firebase-w','identity/session',await firebaseToken('other'),'POST',{})).status,401);
+ assert.equal((await call('firebase-other','identity/session',await firebaseToken('firebase-owner'),'POST',{})).status,401);
+ const firebaseRenewal=await firebaseToken('firebase-owner'),renewed=await call('firebase-w','identity/session',firebaseRenewal,'POST',{});
+ assert.equal(renewed.status,200);assert.equal((await call('firebase-w','me',firebaseOwner.token)).status,401);assert.equal((await call('firebase-w','me',renewed.token)).status,200);
+ assert.equal(firebaseKeyReads,1,'Google key set must be cached');
+ await mf.dispose();mf=createRuntime();
+ assert.equal((await call('firebase-w','identity/session',firebaseRenewal,'POST',{})).status,401,'Replay must stay rejected after restart');
+ assert.equal((await call('firebase-w','me',renewed.token)).status,200);
+ console.log('TEACHAPP ID FIREBASE PASS: synthetic signed project, owner proof, workspace isolation, key cache, session exchange, durable replay rejection.');
+
 }finally{await mf.dispose();await rm(dir,{recursive:true,force:true});}
