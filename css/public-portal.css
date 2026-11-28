@@ -65,3 +65,9 @@ body{background:radial-gradient(ellipse at 85% 0%,#5578c119,transparent 44%),var
 .fan-stat-sort{max-width:100%;width:100%;min-height:44px;border-radius:10px;padding:8px 10px;background:var(--card);color:var(--text);border:1px solid currentColor}
 .fan-stat-lead{overflow-wrap:anywhere;font-weight:650}
 .notice .archive-link{margin-top:6px;min-height:44px}
+
+/* Four full labels must remain readable, including narrow iPhone viewports. */
+.portal-nav{display:grid;grid-template-columns:repeat(4,minmax(0,1fr))}
+.portal-nav button{min-width:0;white-space:normal;overflow-wrap:normal;text-align:center}
+@media(max-width:439px){.portal-nav{grid-template-columns:repeat(2,minmax(0,1fr));gap:5px;padding:5px}.portal-nav button{min-height:44px;padding:8px 5px;font-size:13px;line-height:1.2}}
+.portal-nav[hidden],.fan-fullscreen .portal-nav{display:none}
