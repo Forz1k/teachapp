@@ -108,10 +108,17 @@ export function portalState(data,now=Date.now()){
  if(!data)return {mode:'empty'};
  const m=data.match;
  if(m&&['live','break'].includes(m.status))return {mode:m.status,match:m};
+ // A published result today wins over an obsolete waiting fixture. Manual
+ // results encode a calendar date at UTC noon; detailed matches use local time.
+ const today=localDay(now),results=fanResults(data);
+ const result=results.find(x=>(x.id.startsWith('result_')?new Date(x.startedAt).toISOString().slice(0,10):localDay(x.startedAt))===today);
+ if(result)return m?.status==='finished'&&m.id===result.id?{mode:'finished',match:m}:{mode:'finished',result};
  const groups=scheduleSections(data,now);
- const next=groups.today.find(x=>x.startAt>now)||groups.today.at(-1)||groups.future[0]||groups.past[0];
+ const next=groups.today.find(x=>x.startAt>now)||groups.today.at(-1)||groups.future[0];
  if(next)return {mode:next.startAt>now?'upcoming':'waiting',next,remaining:Math.max(0,next.startAt-now),last:m?.status==='finished'?m:null};
- return m?.status==='finished'?{mode:'finished',match:m}:{mode:'empty'};
+ const last=results[0];
+ if(last)return m?.status==='finished'&&m.id===last.id?{mode:'finished',match:m}:{mode:'finished',result:last};
+ return {mode:'empty'};
 }
 export function countdown(ms){const s=Math.max(0,Math.ceil(ms/1000));return [Math.floor(s/86400),Math.floor(s/3600)%24,Math.floor(s/60)%60,s%60];}
 /** Reader validates untrusted Firebase data; no arbitrary HTML, images or URLs. Empty arrays are omitted by RTDB. */
