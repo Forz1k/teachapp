@@ -1,0 +1,83 @@
+/* Account runtime for the approved main PWA. No account config is enabled in
+ * public builds. Firebase token stays in the provider and opaque bearer stays
+ * in memory/explicit opt-in encrypted vault. Old sync credentials stay separate. */
+import {teachappIdConfig} from './teachapp-id-config.js';
+import {candidateFirebaseConfig,openFirebaseDevice,firebaseDeviceVault} from './account-login.js';
+import {platformCandidateClient} from './platform-client.js';
+import {isEncryptedStorage,encryptedStorageAllowed} from './db.js';
+const pref='teachapp-id:pwa-remember';
+const id=x=>typeof x==='string'&&/^[A-Za-z0-9_-]{1,64}$/.test(x);
+export function accountConfiguration(config=teachappIdConfig,location=globalThis.location){
+ if(!config?.appPath||!id(config.workspace)||!candidateFirebaseConfig(config,location))return null;
+ return config;
+}
+export function createAccountRuntime({config=teachappIdConfig,location=globalThis.location,storage=globalThis.localStorage,fetcher=globalThis.fetch,permitted=()=>!globalThis.document?.body?.classList.contains('privacy-covered')&&globalThis.document?.visibilityState!=='hidden'&&encryptedStorageAllowed(),encrypted=isEncryptedStorage,locks=globalThis.navigator?.locks,notify=()=>{}}={}){
+ const cfg=accountConfiguration(config,location),workspace=cfg?.workspace;
+ const lockName=cfg?'teachapp-id:'+cfg.origin+cfg.appPath+workspace:'';
+ let state=null,queue=Promise.resolve(),epoch=0;
+ const active=()=>!!cfg&&permitted()&&(!encrypted()||encryptedStorageAllowed());
+ const guard=e=>{if(e!==epoch||!active())throw Error('Вход недоступен или прерван');};
+ const remembered=()=>{try{return !!cfg&&!encrypted()&&storage?.getItem(pref)===lockName;}catch{return false;}};
+ const remember=value=>{if(!storage)return;if(value)storage.setItem(pref,lockName);else if(storage.getItem(pref)===lockName)storage.removeItem(pref);};
+ const serial=fn=>{const run=queue.then(()=>locks?.request?locks.request(lockName,fn):fn());queue=run.catch(()=>{});return run;};
+ const clear=()=>{epoch++;state?.api.close();state?.provider.close();state=null;notify();};
+ const visible=()=>state?{signedIn:true,deviceId:state.deviceId,uid:state.provider.uid,member:state.member,remembered:state.remembered,expiresAt:state.expiresAt,workspace}:null;
+ function accept(opened,e){
+  if(!opened?.provider)throw Error('Сервер не подтвердил вход');
+  try{guard(e);}catch(error){opened.provider.close();throw error;}
+  const api=platformCandidateClient(cfg,workspace,opened.token,{location,fetcher});
+  state?.api.close();state?.provider.close();state={...opened,api};notify();return state;
+ }
+ async function ensure(e){
+  guard(e);
+  if(state?.expiresAt>Date.now()+60000){
+   if(!state.remembered)return state;
+   const row=await firebaseDeviceVault(cfg,workspace,{location}).load();guard(e);
+   if(row?.generation===state.generation&&row.value.token===state.token)return state;
+   state.api.close();state.provider.close();state=null;
+  }
+  if(!remembered())throw Error('Войдите в TeachApp ID');
+  const opened=await openFirebaseDevice({config:cfg,workspace,location,fetcher,restore:true,retainProvider:true,permitted:()=>e===epoch&&active()});
+  if(!opened)throw Error('Запомненного входа нет');
+  return accept(opened,e);
+ }
+ return {
+  configured:!!cfg,
+  canRemember:()=>!!cfg&&!encrypted()&&!!locks?.request&&!!globalThis.indexedDB,
+  status:visible,
+  remembered,
+  async signIn({email,password,deviceName,rememberLogin=false,googleCredential}){
+   const e=epoch;
+   return serial(async()=>{guard(e);if(state)throw Error('Сначала выйдите из аккаунта');if(rememberLogin&&(!locks?.request||encrypted()))throw Error('На этом устройстве сохранение входа недоступно');
+    const opened=await openFirebaseDevice({config:cfg,workspace,email,password,googleCredential,deviceName,remember:rememberLogin,retainProvider:true,location,fetcher,permitted:()=>e===epoch&&active()});
+    accept(opened,e);try{remember(!!opened.remembered);}catch{clear();throw Error('Не удалось сохранить настройку входа');}return visible();});
+  },
+  async restore(){const e=epoch;if(!cfg||!active()||!state&&!remembered())return null;return serial(async()=>{await ensure(e);return visible();});},
+  async request(path,method='GET',body){const e=epoch;return serial(async()=>{const s=await ensure(e),v=await s.api.request(path,method,body);guard(e);return v;});},
+  /** Non-owning view. Closing a public portal must not sign out TeachApp ID. */
+  async borrowFirebase(apiKey,uid){
+   const e=epoch;
+   if(!cfg||cfg.firebase.apiKey!==apiKey||typeof uid!=='string'||!uid)throw Error('Этот сайт не связан с проектом TeachApp ID');
+   const original=await serial(()=>ensure(e));if(original.provider.uid!==uid)throw Error('Войдите в исходный аккаунт владельца страницы');
+   const device=original.deviceId;let closed=false;
+   return {uid,accountLinked:true,isActive:()=>!closed&&e===epoch&&!!state&&state.deviceId===device&&state.provider.uid===uid,async getToken(){
+    if(closed)throw Error('Вход сайта закрыт');return serial(async()=>{const s=await ensure(e);if(closed||s.deviceId!==device||s.provider.uid!==uid)throw Error('Аккаунт изменился');const token=await s.provider.getToken();guard(e);if(closed)throw Error('Вход сайта закрыт');return token;});
+   },close(){closed=true;}};
+  },
+  async logout(){const e=epoch;return serial(async()=>{guard(e);let revoked=false,forgotten=false;const current=state;
+   try{const s=await ensure(e);await s.api.request('session/revoke','POST',{});revoked=true;}catch{}
+   try{if(remembered()||current?.remembered){const vault=firebaseDeviceVault(cfg,workspace,{location}),row=await vault.load();if(row&&(!current||row.value.deviceId===current.deviceId))forgotten=await vault.forget(row.generation);else forgotten=!row;}else forgotten=true;}catch{}
+   try{remember(false);}catch{}clear();return {revoked,forgotten};});},
+  close:clear
+ };
+}
+let singleton;
+export function accountRuntime(){
+ if(!singleton)singleton=createAccountRuntime({notify:()=>globalThis.window?.dispatchEvent(new Event('teachapp:account-changed'))});
+ return singleton;
+}
+if(typeof window!=='undefined'){
+ window.addEventListener('teachapp:encrypted-locked',()=>singleton?.close());
+ window.addEventListener('teachapp:privacy-visibility',()=>{if(document.body.classList.contains('privacy-covered'))singleton?.close();});
+ window.addEventListener('pagehide',()=>singleton?.close());
+}
