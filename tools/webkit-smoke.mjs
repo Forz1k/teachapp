@@ -90,6 +90,54 @@ try{
   assert.deepEqual(outbound,[]);
  }finally{await accountContext.close();}
  console.log('WEBKIT ACCOUNT CENTER PASS: settings entry, local-only overview, portal and sync navigation, no record writes or outbound requests.');
+ // Run the actual HTTPS-candidate UI in WebKit with an isolated, synthetic
+ // config and intercepted Firebase/Worker calls. No real network or account.
+ const idContext=await browser.newContext({...devices['iPhone 13'],locale:'ru-RU',serviceWorkers:'block'});
+ try{
+  const uiOrigin='https://teachapp-id-ui.example.invalid',apiOrigin='https://teachapp-id-api.example.invalid',cfg={origin:uiOrigin,apiOrigin,firebase:{projectId:'synthetic-project',apiKey:'synthetic_public_key'}};
+  const bearer1='a'.repeat(64),bearer2='b'.repeat(64),firebaseToken='synthetic.header.signature',member={id:'owner-id',role:'owner',expiresAt:Date.now()+86400000};
+  let issued=0,renewed=0,passwords=0,refreshes=0,revokes=0,expired=false,current=bearer1;
+  await idContext.route('**/*',async route=>{
+   const request=route.request(),u=new URL(request.url()),headers={'Access-Control-Allow-Origin':uiOrigin,'Access-Control-Allow-Methods':'GET, POST, OPTIONS','Access-Control-Allow-Headers':'Authorization, Content-Type','Content-Type':'application/json'};
+   const reply=(status,body)=>route.fulfill({status,headers,body:JSON.stringify(body)});
+   if(request.method()==='OPTIONS')return route.fulfill({status:204,headers});
+   if(u.origin===uiOrigin){
+    if(u.pathname==='/platform-candidate/config.js')return route.fulfill({status:200,contentType:'text/javascript',body:'export const candidateConfig = '+JSON.stringify(cfg)+';'});
+    const pathname=u.pathname==='/platform-candidate/'?'/platform-candidate/index.html':u.pathname;
+    const local=resolve(root,'.'+pathname);assert.ok(local.startsWith(root+sep));
+    return route.fulfill({status:200,contentType:mime[extname(local)]||'application/octet-stream',body:await readFile(local)});
+   }
+   if(u.origin==='https://identitytoolkit.googleapis.com'){
+    passwords++;const body=request.postDataJSON();assert.equal(body.password,'synthetic-password');return reply(200,{localId:'owner',idToken:firebaseToken,refreshToken:'synthetic-refresh-1',expiresIn:'3600'});
+   }
+   if(u.origin==='https://securetoken.googleapis.com'){
+    refreshes++;assert.match(request.postData(),/synthetic-refresh-1/);return reply(200,{user_id:'owner',id_token:firebaseToken,refresh_token:'synthetic-refresh-2',expires_in:'3600'});
+   }
+   if(u.origin===apiOrigin){
+    const p=u.pathname.split('/').slice(4).join('/');
+    if(p==='identity/device'){issued++;assert.deepEqual(request.postDataJSON(),{name:'WebKit iPhone'});return reply(201,{workspaceId:'demo',token:bearer1,device:{id:'iphone'}});}
+    if(p==='identity/device-renew'){renewed++;assert.equal(request.postDataJSON().credential,bearer1);current=bearer2;expired=false;return reply(200,{workspaceId:'demo',token:bearer2,device:{id:'iphone'}});}
+    if(p==='me'){if(expired||request.headers().authorization!=='Bearer '+current)return reply(401,{error:'unauthorized'});return reply(200,{workspaceId:'demo',name:'Synthetic ID',member,deviceId:'iphone',deviceExpiresAt:Date.now()+600000,deviceGrantUntil:Date.now()+86400000});}
+    if(p==='session/revoke'){revokes++;assert.equal(request.headers().authorization,'Bearer '+bearer2);return reply(200,{revoked:true});}
+    if(p==='devices')return reply(200,{devices:[{id:'iphone',name:'WebKit iPhone',current:true,expiresAt:Date.now()+600000}]});
+   }
+   throw Error('Unexpected synthetic ID request: '+u.origin+u.pathname);
+  });
+  const idPage=await idContext.newPage();await idPage.goto(uiOrigin+'/platform-candidate/');
+  await idPage.getByRole('textbox',{name:'Почта TeachApp ID'}).fill('synthetic@example.invalid');await idPage.getByLabel('Пароль TeachApp ID').fill('synthetic-password');
+  await idPage.getByLabel('Название устройства').fill('WebKit iPhone');await idPage.getByLabel('Запомнить это устройство').check();
+  await idPage.getByRole('button',{name:'Войти в TeachApp ID',exact:true}).click();await idPage.getByRole('heading',{name:'Synthetic ID',exact:true}).waitFor();
+  assert.equal(issued,1);assert.equal(passwords,1);
+  assert.equal(await idPage.evaluate(()=>Object.values(localStorage).some(v=>/synthetic-password|synthetic-refresh|a{64}/.test(v))),false);
+  await idPage.reload();await idPage.getByRole('heading',{name:'Synthetic ID',exact:true}).waitFor();assert.equal(issued,1);assert.equal(passwords,1);assert.equal(refreshes,0);
+  expired=true;await idPage.reload();await idPage.getByRole('heading',{name:'Synthetic ID',exact:true}).waitFor();assert.equal(renewed,1);assert.equal(refreshes,1);assert.equal(issued,1);
+  await idPage.getByRole('button',{name:'Обновить устройства',exact:true}).click();await idPage.getByText('WebKit iPhone · это устройство',{exact:false}).waitFor();
+  await idPage.getByRole('button',{name:'Выйти',exact:true}).click();await idPage.getByRole('button',{name:'Войти в TeachApp ID',exact:true}).waitFor();assert.equal(revokes,1);
+  const forgotten=await idPage.evaluate(async cfg=>!(await (await import('/platform-candidate/firebase-login.js')).firebaseDeviceVault(cfg,'demo').load()),cfg);assert.equal(forgotten,true);
+  await idPage.reload();await idPage.getByRole('button',{name:'Войти в TeachApp ID',exact:true}).waitFor();assert.equal(issued,1);
+ }finally{await idContext.close();}
+ console.log('WEBKIT TEACHAPP ID PASS: actual configured candidate UI, encrypted remembered device, reload, renew, list and logout; intercepted HTTPS only.');
+
 
  const vault=await page.evaluate(async()=>{
   const V=await import('/tools/prototypes/local-vault.mjs'),password='synthetic-webkit-password',data={students:[{id:'synthetic',name:'Synthetic'}]},db=await V.openVaultLab('teachapp-vault-lab-webkit'),dest=await V.openVaultLab('teachapp-vault-lab-webkit-restore');
