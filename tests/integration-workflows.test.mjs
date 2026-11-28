@@ -11,7 +11,7 @@ test('Exact-SHA evidence workflows run on integration pushes without production 
 test('Published 6.0.2 is pinned for a real PWA upgrade check',()=>{
  const yaml=read('.github/workflows/webkit.yml'),sha='d4cb5bb3c4cae0658e7b2d4816679f367f8d4a19';
  assert.ok(yaml.includes('git fetch --no-tags --depth=1 origin '+sha));assert.ok(yaml.includes('git archive '+sha));assert.ok(yaml.includes('node tools/upgrade-smoke.mjs "$RUNNER_TEMP/teachapp-6.0.2"'));
- assert.match(read('tools/upgrade-smoke.mjs'),/\['5\.1\.0','5\.1\.1','6\.0\.0','6\.0\.2','6\.0\.6','6\.0\.7','8\.0\.0-rc\.9'\]\.includes\(baselineVersion\)/);
+ assert.match(read('tools/upgrade-smoke.mjs'),/\['5\.1\.0','5\.1\.1','6\.0\.0','6\.0\.2','6\.0\.6','6\.0\.7','8\.0\.0-rc\.9','8\.0\.0'\]\.includes\(baselineVersion\)/);
 });
 
 test('Stable 6.0.6 upgrade is pinned and includes live assist and rehearsal',()=>{const yaml=read('.github/workflows/webkit.yml'),sha='4d04398ee48d5f9ea359e50d5f43cd5dfb9b2d0c';assert.ok(yaml.includes('git fetch --no-tags --depth=1 origin '+sha));assert.ok(yaml.includes('node tools/upgrade-smoke.mjs "$RUNNER_TEMP/teachapp-6.0.6"'));assert.match(read('tools/upgrade-smoke.mjs'),/LIVE UPGRADE PASS/);});
@@ -21,3 +21,10 @@ test('Actual candidate upgrades run against the allowlisted static package and e
 test('Stable 6.0.7 is pinned for exact candidate upgrade and rollback',()=>{const yaml=read('.github/workflows/webkit.yml'),sha='1017f187a3cc8c26b46e4936f9c60773b4512783';assert.ok(yaml.includes('git fetch --no-tags --depth=1 origin '+sha));assert.ok(yaml.includes('git archive '+sha));assert.ok(yaml.includes('node tools/upgrade-smoke.mjs "$RUNNER_TEMP/teachapp-6.0.7" "$RUNNER_TEMP/teachapp-candidate"'));const script=read('tools/upgrade-smoke.mjs');assert.match(script,/6\.0\.7/);assert.match(script,/PWA ROLLBACK PASS/);});
 
 test('Public RC9 upgrade and native rollback pinned to actual published main',()=>{const yaml=read('.github/workflows/webkit.yml'),sha='0df7c36e2593014fb0d28a9228999db11fbccb06';assert.ok(yaml.includes('git fetch --no-tags --depth=1 origin '+sha));assert.ok(yaml.includes('node tools/upgrade-smoke.mjs "$RUNNER_TEMP/teachapp-rc9"'));assert.match(read('tools/upgrade-smoke.mjs'),/8\.0\.0-rc\.9/);});
+
+test('Published 8.0.0 is pinned for direct upgrade and rollback to 8.0.1',()=>{
+ const yaml=read('.github/workflows/webkit.yml'),sha='143ea39ed8e590ea690bf3e24488a3b01cebf535';
+ assert.ok(yaml.includes('git fetch --no-tags --depth=1 origin '+sha));assert.ok(yaml.includes('git archive '+sha));
+ assert.ok(yaml.includes('node tools/upgrade-smoke.mjs "$RUNNER_TEMP/teachapp-8.0.0" "$RUNNER_TEMP/teachapp-candidate"'));
+ assert.match(read('tools/upgrade-smoke.mjs'),/PWA ROLLBACK PASS/);
+});
