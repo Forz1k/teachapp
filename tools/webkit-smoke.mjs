@@ -75,6 +75,21 @@ try{
   await accountPage.goto(origin+'/index.html');await accountPage.locator('.workspace-nav').waitFor();
   const snapshot=await accountPage.evaluate(async()=>{await (await import('./js/coach.js')).saveTeam({name:'Synthetic account team'});return JSON.stringify(await (await import('./js/db.js')).dumpAll());});
   await accountPage.locator('.workspace-nav [aria-label="Ещё"]').click();await accountPage.locator('.sheet.show').getByRole('button',{name:'Настройки',exact:true}).click();
+  const sections=accountPage.locator('.settings-group:visible');
+  assert.equal(await sections.count(),1);
+  await accountPage.getByRole('button',{name:'Безопасность',exact:true}).click();
+  await accountPage.locator('.settings-group[data-group="security"]').waitFor();
+  assert.equal(await sections.count(),1);
+  const search=accountPage.getByRole('searchbox',{name:'Найти настройку'});
+  await search.fill('Резервная копия');
+  await accountPage.locator('.settings-group[data-group="data"]').waitFor();
+  assert.equal(await accountPage.locator('.settings-group[data-group="security"]').isVisible(),false);
+  await search.fill('zzzz-no-setting-123');
+  await accountPage.getByText('Настройки не найдены',{exact:true}).waitFor();
+  assert.equal(await sections.count(),0);
+  await accountPage.getByRole('button',{name:'Очистить поиск',exact:true}).click();
+  await accountPage.locator('.settings-group[data-group="security"]').waitFor();
+  await accountPage.getByRole('button',{name:'Аккаунт',exact:true}).click();
   await accountPage.getByRole('button',{name:'Открыть аккаунт и устройства',exact:true}).click();
   const account=accountPage.locator('.sheet.show');await account.getByRole('heading',{name:'Синхронизация данных',exact:true}).waitFor();
   assert.match(await account.textContent(),/Нет подключения/);assert.match(await account.textContent(),/Synthetic account team/);assert.match(await account.textContent(),/Не подключено/);
@@ -1024,6 +1039,7 @@ try{
  let relayRequests=0;page.on('request',r=>{if(r.url().includes('/v1/snapshot/'))relayRequests++;});
  await page.locator('.workspace-nav [aria-label="Ещё"]').click();
  await page.locator('.sheet.show').getByRole('button',{name:'Настройки',exact:true}).click();
+ await page.getByRole('button',{name:'Данные',exact:true}).click();
  // Verify a selected encrypted file through the actual settings UI offline,
  // rather than only invoking the helper. No restore or backup timestamp write.
  await page.bringToFront();

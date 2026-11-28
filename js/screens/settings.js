@@ -735,17 +735,56 @@ function showTsvHelp() {
   ui.openSheet(sheet);
 }
 
-/** Keep original controls and handlers; group them without rebuilding inputs. */
+/** Keep original controls and handlers mounted; only the selected tab is visible. */
+let settingsTab='account';
 export function organizeSettings(body){
- const groups=[{name:'Аккаунт',id:'account',match:/^Аккаунт и устройства$/},{name:'Рабочие инструменты',id:'tools',match:/Аналитика|Режим тренера|Методические|Рабочий календарь|Соревнования|Генератор документов|Спортивный инвентарь/},{name:'Учебный год и классы',id:'school',match:/Учебный год|Учебные периоды|Каникулы|^Классы$|КТП/},{name:'Данные и безопасность',id:'data',match:/^Импорт$|^Экспорт$|Резервная копия|Диагностика базы|Конфиденциальность|Демонстрационные/},{name:'Приложение',id:'app',match:/Оформление|О приложении/}];
- const cards=[...body.children],sections=[];
- for(const g of groups){const list=cards.filter(c=>g.match.test(c.querySelector('.head')?.textContent||''));if(!list.length)continue;const section=el('section',{class:'settings-group','data-group':g.id},[dashboardHeading(g.name),...list]);sections.push(section);}
- const extras=cards.filter(c=>!sections.some(s=>s.contains(c)));if(extras.length)sections.push(el('section',{class:'settings-group'},extras));
- const search=el('input',{type:'search',placeholder:'Найти настройку','aria-label':'Найти настройку'}),empty=el('p',{class:'empty',text:'Настройки не найдены',hidden:true});
- const nav=el('div',{class:'settings-nav'},groups.map(g=>el('button',{type:'button',class:'chip',text:g.name,onclick:()=>{search.value='';filter();sections.find(s=>s.dataset.group===g.id)?.scrollIntoView({behavior:'auto',block:'start'});}})));
- function filter(){const q=search.value.trim().toLocaleLowerCase('ru');let n=0;for(const section of sections){let visible=0;for(const c of section.querySelectorAll(':scope > .card-block')){c.hidden=!!q&&!c.textContent.toLocaleLowerCase('ru').includes(q);if(!c.hidden){visible++;n++;}}section.hidden=!!q&&!visible;}empty.hidden=!q||n>0;}
+ const groups=[
+  {name:'Аккаунт',id:'account',match:/^Аккаунт и устройства$/},
+  {name:'Школа',id:'school',match:/Учебный год|Учебные периоды|Каникулы|^Классы$|^КТП/},
+  {name:'Инструменты',id:'tools',match:/Аналитика|Режим тренера|Методические|Инструктажи|Рабочий календарь|Соревнования|Генератор документов|Спортивный инвентарь/},
+  {name:'Данные',id:'data',match:/^Импорт$|^Экспорт$|Резервная копия|Диагностика базы|Демонстрационные/},
+  {name:'Безопасность',id:'security',match:/Конфиденциальность|Локальная блокировка|Шифрование локальной базы/},
+  {name:'Оформление',id:'app',match:/Оформление|О приложении|Режим спортивного зала/}
+ ];
+ const buckets=new Map(groups.map(g=>[g.id,[]]));
+ for(const card of [...body.children]){
+  const title=card.querySelector('.head')?.textContent||'';
+  const group=groups.find(g=>g.match.test(title));
+  // Future cards remain reachable even if a title has not been classified.
+  buckets.get(group?.id||'tools').push(card);
+ }
+ const entries=groups.filter(g=>buckets.get(g.id).length).map(g=>({g,cards:buckets.get(g.id)}));
+ if(!entries.length)return;
+ const search=el('input',{type:'search',placeholder:'Найти во всех настройках','aria-label':'Найти настройку'});
+ const empty=el('p',{class:'empty',text:'Настройки не найдены',role:'status',hidden:true});
+ const nav=el('div',{class:'settings-nav',role:'group','aria-label':'Разделы настроек'});
+ const reset=el('button',{type:'button',class:'btn small',text:'Очистить поиск',hidden:true,onclick:()=>{search.value='';filter();search.focus();}});
+ let selected=entries.some(e=>e.g.id===settingsTab)?settingsTab:entries[0].g.id;
+ for(const e of entries){
+  e.section=el('section',{class:'settings-group','data-group':e.g.id,'aria-label':e.g.name},[dashboardHeading(e.g.name),...e.cards]);
+  e.button=el('button',{type:'button',class:'chip','aria-controls':'settings-panel-'+e.g.id,text:e.g.name,onclick:()=>{settingsTab=selected=e.g.id;search.value='';filter();}});
+  e.section.id='settings-panel-'+e.g.id;
+  nav.append(e.button);
+ }
+ function filter(){
+  const q=search.value.trim().toLocaleLowerCase('ru');let count=0;
+  for(const e of entries){
+   let matches=0;
+   for(const c of e.cards){
+    c.hidden=!!q&&!c.textContent.toLocaleLowerCase('ru').includes(q);
+    if(!c.hidden)matches++;
+   }
+   e.section.hidden=q?!matches:e.g.id!==selected;
+   const active=!q&&e.g.id===selected;
+   e.button.classList.toggle('active',active);
+   e.button.setAttribute('aria-pressed',String(active));
+   if(q)count+=matches;
+  }
+  reset.hidden=!q;empty.hidden=!q||count>0;
+ }
  search.oninput=filter;
- body.replaceChildren(search,nav,...sections,empty);
+ body.replaceChildren(el('div',{class:'settings-search'},[search,reset]),nav,...entries.map(e=>e.section),empty);
+ filter();
 }
 
 

@@ -274,8 +274,13 @@ button:focus-visible,a:focus-visible,summary:focus-visible,[tabindex]:focus-visi
 
 /* Settings, archive and backup */
 .settings-directory{max-width:960px;gap:14px}
-.settings-nav{display:flex;overflow-x:auto;gap:6px;scrollbar-width:thin;padding:3px}
-.settings-nav .chip{font-size:12px}
+.settings-search{display:flex;align-items:center;gap:8px;min-width:0}
+.settings-search input{min-width:0;flex:1}
+.settings-nav{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:6px;padding:3px}
+.settings-nav .chip{font-size:13px;white-space:normal;min-height:42px;min-width:0;text-align:center}
+.settings-nav .chip.active{background:var(--accent);color:white;border-color:var(--accent)}
+.settings-directory [hidden]{display:none!important}
+@media(min-width:720px){.settings-nav{grid-template-columns:repeat(6,minmax(0,1fr))}}
 .settings-group{display:grid;gap:10px;scroll-margin-top:80px;min-width:0}
 .settings-group>.card-block{margin:0}
 .settings-group>.card-block>.head{font-size:15px;padding:14px 16px;background:var(--card-2)}
