@@ -23,9 +23,12 @@ async function token(sub,extra={}){
  return unsigned+'.'+b64(await crypto.subtle.sign('RSASSA-PKCS1-v1_5',signing.privateKey,new TextEncoder().encode(unsigned)));
 }
 const endpoint='https://fcm.googleapis.com/fcm/send/synthetic-candidate',sent=[];
-let firebaseKeyReads=0;
+let firebaseKeyReads=0,revokedSince=0,disabledUid=null;
 const createRuntime=()=>new Miniflare(convertV4MiniflareOptions({name:'teachapp-platform-candidate',modules:true,script,compatibilityDate:'2026-11-01',bindings,durableObjects:{WORKSPACES:{className:'PlatformWorkspace',useSQLite:true},INGRESS:{className:'PlatformIngress',useSQLite:true}},ratelimits:{EDGE_LIMIT:{namespace_id:'80000601',simple:{limit:120,period:60}}},resourcePersistencePath:dir,enableDevRegistry:false,cf:{colo:'TST',country:'GB'},upstream:apiOrigin,verbose:false,outboundService:async req=>{
   if(new URL(req.url).origin==='https://www.googleapis.com'&&decodeURIComponent(new URL(req.url).pathname)===new URL(FIREBASE_JWKS).pathname){assert.equal(req.method,'GET');assert.equal(req.headers.get('Authorization'),null);firebaseKeyReads++;return new Response(JSON.stringify({keys:[{kid:'firebase-test',kty:'RSA',alg:'RS256',use:'sig',e:pub.e,n:pub.n}]}),{headers:{'Cache-Control':'public, max-age=300','Content-Type':'application/json'}});}
+  if(new URL(req.url).origin==='https://identitytoolkit.googleapis.com'&&new URL(req.url).pathname==='/v1/accounts:lookup'){
+   assert.equal(req.method,'POST');assert.equal(new URL(req.url).searchParams.get('key'),'synthetic_public_key');const {idToken}=await req.json(),claims=JSON.parse(Buffer.from(idToken.split('.')[1],'base64url').toString('utf8'));return new Response(JSON.stringify({users:[{localId:claims.sub,validSince:String(revokedSince),disabled:claims.sub===disabledUid}]}),{headers:{'Content-Type':'application/json'}});
+  }
   const bytes=new Uint8Array(await req.arrayBuffer());
   sent.push({url:req.url,method:req.method,encoding:req.headers.get('Content-Encoding'),authorization:req.headers.get('Authorization'),bytes});
   return new Response(null,{status:req.url===endpoint?201:403});
@@ -99,7 +102,7 @@ try{
  // synthetic signed tokens. Google key retrieval is intercepted above.
  await mf.dispose();
  const firebaseProject='teachapp-synthetic',firebaseIssuer='https://securetoken.google.com/'+firebaseProject;
- bindings.TEACHAPP_PLATFORM_IDENTITY=JSON.stringify({provider:'firebase',projectId:firebaseProject,epoch:'a'.repeat(64)});
+ bindings.TEACHAPP_PLATFORM_IDENTITY=JSON.stringify({provider:'firebase',projectId:firebaseProject,epoch:'a'.repeat(64),apiKey:'synthetic_public_key'});
  bindings.TEACHAPP_PLATFORM_OPERATOR_IDENTITY=await digestToken(JSON.stringify([firebaseIssuer,'firebase-owner']));
  async function firebaseToken(uid,extra={}){
   const now=Math.floor(Date.now()/1000),unsigned=encode({alg:'RS256',typ:'JWT',kid:'firebase-test'})+'.'+encode({iss:firebaseIssuer,aud:firebaseProject,sub:uid,user_id:uid,iat:now,auth_time:now-1,exp:now+3600,firebase:{sign_in_provider:'password'},syntheticNonce:crypto.randomUUID(),...extra});
@@ -148,6 +151,9 @@ try{
  assert.equal((await call('firebase-w','session/revoke',phone.token,'POST',{})).status,200);
  assert.equal((await call('firebase-w','identity/device-renew',await firebaseToken('firebase-owner'),'POST',{credential:phone.token})).status,401);
  assert.equal((await call('firebase-w','me',renewed.token)).status,200);
+ revokedSince=Math.floor(Date.now()/1000);assert.equal((await call('firebase-w','identity/device',await firebaseToken('firebase-owner'),'POST',{name:'Revoked'})).status,401);revokedSince=0;
+ disabledUid='firebase-owner';assert.equal((await call('firebase-w','identity/device',await firebaseToken('firebase-owner'),'POST',{name:'Disabled'})).status,401);disabledUid=null;
+ console.log('TEACHAPP ID ACCOUNT STATUS PASS: revoked authentication and disabled account rejected by Firebase lookup.');
  console.log('TEACHAPP ID DEVICES PASS: simultaneous PC and phone, same member, independent renewal/revocation, fenced LIVE handoff, restart.');
 
 
