@@ -24,12 +24,13 @@ test('Firebase identity verifies signed UID and exact project, ignores client ro
 });
 test('Google key cache uses only fixed HTTPS endpoint; coalesces refresh, denies unknown kid and stale keys',async()=>{
  let clock=now,calls=0,fail=false;
- const getKey=firebaseKeySource({clock:()=>clock,fetcher:async(url,opts)=>{calls++;assert.equal(url,FIREBASE_JWKS);assert.equal(opts.redirect,'error');assert.equal(opts.credentials,'omit');return fail?new Response('',{status:503}):new Response(JSON.stringify({keys:[jwk]}),{headers:{'Cache-Control':'public, max-age=30','Age':'5'}});}});
+ const getKey=firebaseKeySource({clock:()=>clock,fetcher:async(url,opts)=>{calls++;assert.equal(url,FIREBASE_JWKS);assert.equal(opts.redirect,'manual');assert.equal(opts.credentials,'omit');return fail?new Response('',{status:503}):new Response(JSON.stringify({keys:[jwk]}),{headers:{'Cache-Control':'public, max-age=30','Age':'5'}});}});
  assert.deepEqual(await Promise.all([getKey('key1'),getKey('key1')]),[jwk,jwk]);assert.equal(calls,1);
  assert.equal(await getKey('unknown'),null);assert.equal(calls,1);
  clock+=24999;assert.deepEqual(await getKey('key1'),jwk);assert.equal(calls,1);
  clock+=1;fail=true;assert.equal(await getKey('key1'),null);assert.equal(await getKey('key1'),null);assert.equal(calls,2);
  clock+=10000;fail=false;assert.deepEqual(await getKey('key1'),jwk);assert.equal(calls,3);
+ const redirected=firebaseKeySource({clock:()=>now,fetcher:async()=>new Response(null,{status:302,headers:{Location:'https://foreign.invalid/keys'}})});assert.equal(await redirected('key1'),null);
 });
 test('Firebase configuration is explicit; session epoch invalidates prior bearers without key pin change',async()=>{
  assert.ok(config);for(const c of [{provider:'firebase',projectId,epoch,issuer:'https://evil.invalid'},{provider:'firebase',projectId:'https://evil.invalid',epoch},{provider:'firebase',projectId,epoch:'bad'}])assert.equal(identityConfig(JSON.stringify(c)),null);
