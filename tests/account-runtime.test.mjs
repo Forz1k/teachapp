@@ -41,3 +41,26 @@ test('Approved PWA account restores encrypted device, shares only exact Firebase
  const result=await after.logout();assert.equal(result.revoked,false);assert.equal(result.forgotten,true);assert.equal(after.remembered(),false);
  assert.equal(await firebaseDeviceVault(cfg,'demo',{location}).load(),null);
 });
+
+
+test('Non-remembered PWA device renews in memory without reissue or IndexedDB writes',async()=>{
+ const config={...cfg,workspace:'memory'},mem=new Map(),st={getItem:k=>mem.get(k)??null,setItem:(k,v)=>mem.set(k,v),removeItem:k=>mem.delete(k)};
+ let current=token1,issues=0,refreshes=0,renews=0,revoked=false;
+ const fetcher=async(url,opts)=>{
+  if(url.startsWith('https://identitytoolkit.googleapis.com/'))return reply({localId:'owner-uid',idToken,refreshToken:'memory-refresh',expiresIn:'3600'});
+  if(url.startsWith('https://securetoken.googleapis.com/')){refreshes++;return reply({user_id:'owner-uid',id_token:'fresh.header.signature',refresh_token:'rotated',expires_in:'3600'});}
+  const path=new URL(url).pathname.split('/').slice(4).join('/');
+  if(path==='identity/device'){issues++;return reply({workspaceId:'memory',token:current,device:{id:'pc'}},201);}
+  if(path==='identity/device-renew'){assert.equal(opts.headers.Authorization,'Bearer fresh.header.signature');assert.equal(JSON.parse(opts.body).credential,current);renews++;current=token2;return reply({workspaceId:'memory',token:current,device:{id:'pc'}});}
+  assert.equal(opts.headers.Authorization,'Bearer '+current);
+  if(path==='me')return revoked?reply({error:'unauthorized'},401):reply({workspaceId:'memory',member,deviceId:'pc',deviceExpiresAt:Date.now()+(renews?600000:30000)});
+  if(path==='session/revoke'){revoked=true;return reply({revoked:true});}
+  throw Error(path);
+ };
+ const runtime=createAccountRuntime({config,location,storage:st,fetcher,permitted:()=>true,encrypted:()=>false});
+ await runtime.signIn({email:'synthetic@example.invalid',password:'synthetic-password',deviceName:'Memory',rememberLogin:false});
+ assert.equal((await runtime.request('me')).deviceId,'pc');
+ assert.equal(issues,1);assert.equal(renews,1);assert.equal(refreshes,1);assert.equal(mem.size,0);
+ assert.equal(await firebaseDeviceVault(config,'memory',{location}).load(),null);
+ assert.deepEqual(await runtime.logout(),{revoked:true,forgotten:true});assert.equal(runtime.status(),null);
+});
