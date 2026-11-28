@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import {candidateFirebaseConfig,exchangeFirebaseCandidate} from '../platform-candidate/firebase-login.js';
+import {candidateFirebaseConfig,exchangeFirebaseCandidate,openFirebaseDevice,firebaseDeviceVault} from '../platform-candidate/firebase-login.js';
 const config={origin:'https://app.example.invalid',apiOrigin:'https://api.example.invalid',firebase:{projectId:'synthetic-project',apiKey:'synthetic_public_key'}};
 const location=new URL(config.origin+'/platform-candidate/'),token='synthetic.header.signature',issued={workspaceId:'demo',token:'a'.repeat(64),member:{id:'m',role:'owner'}};
 const params={config,location,workspace:'demo',email:'synthetic@example.invalid',password:'synthetic-only',mode:'identity/session'};
@@ -26,4 +26,34 @@ test('TeachApp ID cannot run from public app, LAB, malformed config or after can
  let allowed=true;
  await assert.rejects(exchangeFirebaseCandidate({...params,permitted:()=>allowed,fetcher:async()=>{calls++;allowed=false;return new Response(JSON.stringify({localId:'m',idToken:token,refreshToken:'synthetic-refresh',expiresIn:'3600'}));}}),/прерван/);
  assert.equal(calls,1,'No Worker exchange after cancellation');
+});
+
+test('Remembered device uses same bearer on reload, renews only with previous credential, and stops after revocation',async()=>{
+ let row=null,calls=[],expired=false,revoked=false,current='b'.repeat(64);
+ const storageFactory=()=>({
+  async load(){return row;},
+  async remember(binding,value){row={generation:'g',refreshToken:value,binding};return 'g';},
+  async rotate(binding,generation,value){if(row?.generation!==generation)return false;row={generation,refreshToken:value,binding};return true;},
+  async forget(){row=null;return true;}
+ });
+ const me={workspaceId:'demo',deviceId:'pc',member:issued.member},response=(v,status=200)=>new Response(JSON.stringify(v),{status});
+ const fetcher=async(url,opts)=>{
+  calls.push({url,opts});
+  if(url.startsWith('https://identitytoolkit.googleapis.com/'))return response({localId:'m',idToken:token,refreshToken:'refresh1',expiresIn:'3600'});
+  if(url.startsWith('https://securetoken.googleapis.com/'))return response({user_id:'m',id_token:token,refresh_token:'refresh2',expires_in:'3600'});
+  if(url.endsWith('/me'))return expired||revoked?response({error:'unauthorized'},401):response(me);
+  if(url.endsWith('/identity/device'))return response({workspaceId:'demo',token:current,device:{id:'pc'}},201);
+  if(url.endsWith('/identity/device-renew')){
+   assert.equal(JSON.parse(opts.body).credential,current);if(revoked)return response({error:'unauthorized'},401);
+   current='c'.repeat(64);expired=false;return response({workspaceId:'demo',token:current,device:{id:'pc'}});
+  }
+  throw Error('Unexpected URL');
+ };
+ const args={...params,deviceName:'PC',remember:true,storageFactory,fetcher};
+ const first=await openFirebaseDevice(args);assert.equal(first.deviceId,'pc');assert.equal(first.remembered,true);
+ assert.equal(JSON.parse(row.refreshToken).refreshToken,'refresh1');
+ calls=[];const second=await openFirebaseDevice({...args,restore:true});assert.equal(second.token,first.token);assert.equal(calls.length,1);assert.ok(calls[0].url.endsWith('/me'));
+ calls=[];expired=true;const renewed=await openFirebaseDevice({...args,restore:true});assert.equal(renewed.deviceId,'pc');assert.equal(renewed.token,'c'.repeat(64));assert.equal(JSON.parse(row.refreshToken).refreshToken,'refresh2');assert.ok(calls.some(x=>x.url.endsWith('/identity/device-renew')));
+ calls=[];revoked=true;await assert.rejects(openFirebaseDevice({...args,restore:true}),/401/);assert.ok(!calls.some(x=>x.url.endsWith('/identity/device')));
+ await firebaseDeviceVault(config,'demo',{location,storageFactory}).forget();assert.equal(row,null);
 });
