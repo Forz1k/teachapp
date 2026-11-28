@@ -32,8 +32,8 @@ function parseKeys(body){
 }
 /** A single bounded cache for Google's shared securetoken key set.
  * Unknown kids do not trigger unlimited refreshes. Never use stale keys. */
-export function firebaseKeySource({fetcher=(url,options)=>globalThis.fetch(url,options),clock=Date.now}={}){
- let keys=null,until=0,pending=null,retryAt=0;
+export function firebaseKeySource({fetcher=(url,options)=>globalThis.fetch(url,options),clock=Date.now,coalesce=true}={}){
+ let keys=null,until=0,pending=null,retryAt=0,inFlight=0;
  async function fetchKeys(){
   const response=await fetcher(FIREBASE_JWKS,{method:'GET',redirect:'manual',credentials:'omit',cache:'no-store',signal:AbortSignal.timeout(5000)});
   if(response.status!==200||!response.ok)throw Error('keys unavailable');
@@ -52,6 +52,14 @@ export function firebaseKeySource({fetcher=(url,options)=>globalThis.fetch(url,o
   if(!kid(id))return null;
   const now=clock();
   if(keys&&now<until)return keys.get(id)??null;
+  // Cloudflare request I/O cannot be awaited from another request context.
+  // Production caches completed public key data only; concurrent cold requests
+  // own their fetch (bounded per isolate), while local tests may coalesce.
+  if(!coalesce){
+   if(now<retryAt||inFlight>=4)return null;
+   inFlight++;
+   try{return (await fetchKeys()).get(id)??null;}catch{retryAt=clock()+10000;console.warn('TeachApp public signing-key refresh failed');return null;}finally{inFlight--;}
+  }
   if(!pending&&now<retryAt)return null;
   if(!pending){retryAt=now+10000;pending=fetchKeys().finally(()=>{pending=null;});}
   try{return (await pending).get(id)??null;}catch(error){
@@ -88,7 +96,7 @@ export async function verifyFirebaseAssertion(config,token,now=Date.now(),getKey
   if(!Number.isSafeInteger(claims.iat)||!Number.isSafeInteger(claims.exp)||!Number.isSafeInteger(claims.auth_time)||claims.auth_time<0||claims.auth_time>claims.iat||claims.iat>t||claims.exp<=t||claims.exp<=claims.iat||claims.exp-claims.iat>3600)return null;
   if(claims.nbf!==undefined&&(!Number.isSafeInteger(claims.nbf)||claims.nbf<0||claims.nbf>t||claims.nbf>=claims.exp))return null;
   if(!plain(claims.firebase)||!['password','google.com'].includes(claims.firebase.sign_in_provider)||claims.firebase.tenant!==undefined)return null;
-  if(!getKey){defaultSource??=firebaseKeySource();getKey=defaultSource;}
+  if(!getKey){defaultSource??=firebaseKeySource({coalesce:false});getKey=defaultSource;}
   const jwk=await getKey(header.kid);if(!jwk||jwk.kid!==header.kid)return null;
   const key=await crypto.subtle.importKey('jwk',jwk,{name:'RSASSA-PKCS1-v1_5',hash:'SHA-256'},false,['verify']);
   if(!await crypto.subtle.verify('RSASSA-PKCS1-v1_5',key,decode(s,1024),enc.encode(h+'.'+p)))return null;
