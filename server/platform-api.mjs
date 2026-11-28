@@ -1,5 +1,6 @@
 /* Isolated synthetic workspace service. State and authorization decisions live
  * inside one workspace transaction. No access to the personal relay or Firebase. */
+import {dispatchAccountPairing} from './platform-pairing.mjs';
 import {deviceByHash,issueDevice,listDevices,revokeDevice,renewDevice,releaseDeviceLeases} from './platform-devices.mjs';
 import {authorizeWorkspace,assistantProjection,athleteProjection} from './workspace-policy.mjs';
 import {notificationLabState,changeNotificationLab,queueAthleteNoticeLab,notificationInboxLab,acknowledgeNoticeLab,claimNoticeDeliveryLab,finishNoticeDeliveryLab,noticeDeliveryCurrentLab} from './platform-notification-lab.mjs';
@@ -59,7 +60,7 @@ function exactRevision(m,revision){require(int(revision)&&revision===m.revision,
 function validateSetScore(m){const target=m.set===m.bestOf?m.decider:m.target;return Math.max(m.score.ours,m.score.theirs)>=target&&Math.abs(m.score.ours-m.score.theirs)>=2;}
 /** The adapter must commit returned state atomically, only if changed. Tokens
  * and request bodies are already bounded and hashed by the HTTP entrypoint. */
-export function dispatchWorkspace(current,{workspaceId,method,path,auth,rootHash,body,issued,now,candidate,identityHash,identityExpiresAt,epoch}){
+export function dispatchWorkspace(current,{workspaceId,method,path,auth,rootHash,body,issued,now,candidate,identityHash,identityExpiresAt,epoch,identityProvider}){
  const s=current?clone(current):null;
  try{
   require(id(workspaceId)&&hash(auth)&&int(now),401,'unauthorized');
@@ -142,6 +143,10 @@ export function dispatchWorkspace(current,{workspaceId,method,path,auth,rootHash
    if(method==='POST'&&path==='session/device-renew'){
     require(candidate===true&&actor.identityHash===identityHash&&hash(identityHash)&&exact(body,['credentialHash']),401,'unauthorized');
     return renewDevice(s,actor,{credentialHash:body.credentialHash,issued,now,epoch,expiresAt:identityExpiresAt,rootHash});
+   }
+   if(path==='sync-pairing'||path.startsWith('sync-pairing/')){
+    if(!candidate)return err(404,'route');
+    return dispatchAccountPairing(s,actor,device,{path,method,body,now,epoch,issued,identityProvider});
    }
    if(method==='GET'&&path==='devices'){
     require(candidate===true&&hash(epoch)&&hash(actor.identityHash)&&['owner','coach'].includes(actor.role),403,'forbidden');return ok({devices:listDevices(actor,now,epoch,deviceId)});
