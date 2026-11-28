@@ -31,7 +31,7 @@ function parseKeys(body){
 }
 /** A single bounded cache for Google's shared securetoken key set.
  * Unknown kids do not trigger unlimited refreshes. Never use stale keys. */
-export function firebaseKeySource({fetcher=globalThis.fetch,clock=Date.now}={}){
+export function firebaseKeySource({fetcher=(url,options)=>globalThis.fetch(url,options),clock=Date.now}={}){
  let keys=null,until=0,pending=null,retryAt=0;
  async function fetchKeys(){
   const response=await fetcher(FIREBASE_JWKS,{method:'GET',redirect:'error',credentials:'omit',cache:'no-store',signal:AbortSignal.timeout(5000)});
