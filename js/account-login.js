@@ -66,11 +66,11 @@ export async function openFirebaseDevice({config,workspace,email,password,google
   if(!retainProvider)return result;
   if(!firebase){firebase=await firebaseResume(f.apiKey,stored.value.uid,stored.value.refreshToken,authFetch);guarded();}
   const provider=firebase;
-  if(vault&&result.generation){await provider.rememberRefresh(async refresh=>{
+  if(vault&&result.generation){const saved=await provider.rememberRefresh(async refresh=>{
    if(!permitted())return false;
    const latest=await vault.load();if(latest?.generation!==result.generation||latest.value.token!==result.token||latest.value.deviceId!==result.deviceId)return false;
    return vault.rotate(result.generation,{...latest.value,refreshToken:refresh});
-  });}
+  });if(!saved)throw Error('Сохранённый вход изменился в другой вкладке');}
   guarded();firebase=null;return {...result,provider};
  }
  try{
