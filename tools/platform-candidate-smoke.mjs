@@ -25,7 +25,7 @@ async function token(sub,extra={}){
 const endpoint='https://fcm.googleapis.com/fcm/send/synthetic-candidate',sent=[];
 let firebaseKeyReads=0;
 const createRuntime=()=>new Miniflare(convertV4MiniflareOptions({name:'teachapp-platform-candidate',modules:true,script,compatibilityDate:'2026-11-01',bindings,durableObjects:{WORKSPACES:{className:'PlatformWorkspace',useSQLite:true},INGRESS:{className:'PlatformIngress',useSQLite:true}},ratelimits:{EDGE_LIMIT:{namespace_id:'80000601',simple:{limit:120,period:60}}},resourcePersistencePath:dir,enableDevRegistry:false,cf:{colo:'TST',country:'GB'},upstream:apiOrigin,verbose:false,outboundService:async req=>{
-  if(req.url===FIREBASE_JWKS){assert.equal(req.method,'GET');assert.equal(req.headers.get('Authorization'),null);firebaseKeyReads++;return new Response(JSON.stringify({keys:[{kid:'firebase-test',kty:'RSA',alg:'RS256',use:'sig',e:pub.e,n:pub.n}]}),{headers:{'Cache-Control':'public, max-age=300','Content-Type':'application/json'}});}
+  if(new URL(req.url).origin==='https://www.googleapis.com'&&decodeURIComponent(new URL(req.url).pathname)===new URL(FIREBASE_JWKS).pathname){assert.equal(req.method,'GET');assert.equal(req.headers.get('Authorization'),null);firebaseKeyReads++;return new Response(JSON.stringify({keys:[{kid:'firebase-test',kty:'RSA',alg:'RS256',use:'sig',e:pub.e,n:pub.n}]}),{headers:{'Cache-Control':'public, max-age=300','Content-Type':'application/json'}});}
   const bytes=new Uint8Array(await req.arrayBuffer());
   sent.push({url:req.url,method:req.method,encoding:req.headers.get('Content-Encoding'),authorization:req.headers.get('Authorization'),bytes});
   return new Response(null,{status:req.url===endpoint?201:403});
@@ -109,7 +109,7 @@ try{
  assert.equal((await call('firebase-w','identity/bootstrap',await firebaseToken('firebase-owner',{aud:'foreign-project'}),'POST',{credential:root,name:'Blocked'})).status,401);
  assert.equal((await call('firebase-w','identity/bootstrap',await firebaseToken('other',{role:'owner'}),'POST',{credential:root,name:'Blocked'})).status,401);
  const firebaseOwnerJwt=await firebaseToken('firebase-owner'),firebaseOwner=await call('firebase-w','identity/bootstrap',firebaseOwnerJwt,'POST',{credential:root,name:'Synthetic Firebase'});
- assert.equal(firebaseOwner.status,201,JSON.stringify({status:firebaseOwner.status,error:firebaseOwner.error}));assert.equal(firebaseOwner.member.role,'owner');
+ assert.equal(firebaseOwner.status,201,JSON.stringify({status:firebaseOwner.status,error:firebaseOwner.error,keyReads:firebaseKeyReads,otherOutbound:sent.map(x=>new URL(x.url).origin)}));assert.equal(firebaseOwner.member.role,'owner');
  assert.equal((await call('firebase-w','identity/session',firebaseOwnerJwt,'POST',{})).status,401);
  assert.equal((await call('firebase-w','identity/session',await firebaseToken('other'),'POST',{})).status,401);
  assert.equal((await call('firebase-other','identity/session',await firebaseToken('firebase-owner'),'POST',{})).status,401);
