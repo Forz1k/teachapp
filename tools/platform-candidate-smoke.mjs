@@ -110,6 +110,19 @@ try{
   return unsigned+'.'+b64(await crypto.subtle.sign('RSASSA-PKCS1-v1_5',signing.privateKey,new TextEncoder().encode(unsigned)));
  }
  mf=createRuntime();
+ // Atomic setup cannot strand a new owner without recovery or overwrite data.
+ const initialRecovery=random(),initialHash=await digestToken(initialRecovery),setupBody={credential:root,name:'Atomic Firebase setup',recoveryHash:initialHash};
+ assert.equal((await call('firebase-setup','identity/setup',await firebaseToken('other'),'POST',setupBody)).status,401);
+ assert.equal((await call('firebase-setup','identity/setup',await firebaseToken('firebase-owner'),'POST',{...setupBody,recoveryHash:await digestToken(root)})).status,400);
+ const setup=await call('firebase-setup','identity/setup',await firebaseToken('firebase-owner'),'POST',setupBody);assert.equal(setup.status,201);
+ const ready=await call('firebase-setup','owner/recovery',setup.token);assert.equal(ready.configured,true);assert.equal(ready.version,1);
+ assert.equal((await call('firebase-setup','identity/setup',await firebaseToken('firebase-owner'),'POST',setupBody)).status,409);
+ const setupDevice=await call('firebase-setup','identity/device',await firebaseToken('firebase-owner'),'POST',{name:'Setup PC'});assert.equal(setupDevice.status,201);
+ assert.ok(setupDevice.device.grantUntil>Date.now()+29*86400000);
+ const recoveredSetup=await call('firebase-setup','identity/recover',await firebaseToken('firebase-owner'),'POST',{credential:initialRecovery});assert.equal(recoveredSetup.status,201);
+ assert.equal((await call('firebase-setup','me',setupDevice.token)).status,401);
+ assert.equal((await call('firebase-setup','identity/device',await firebaseToken('firebase-owner'),'POST',{name:'Recovered PC'})).status,201);
+ console.log('TEACHAPP ID SETUP PASS: atomic owner and independent recovery; overwrite denied, recovery invalidates prior devices.');
  assert.equal((await call('firebase-w','identity/bootstrap',await firebaseToken('firebase-owner',{aud:'foreign-project'}),'POST',{credential:root,name:'Blocked'})).status,401);
  assert.equal((await call('firebase-w','identity/bootstrap',await firebaseToken('other',{role:'owner'}),'POST',{credential:root,name:'Blocked'})).status,401);
  const firebaseOwnerJwt=await firebaseToken('firebase-owner'),firebaseOwner=await call('firebase-w','identity/bootstrap',firebaseOwnerJwt,'POST',{credential:root,name:'Synthetic Firebase'});
