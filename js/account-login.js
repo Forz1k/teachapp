@@ -41,7 +41,7 @@ export async function exchangeFirebaseCandidate({config,workspace,email,password
 function deviceBinding(config,workspace,location){
  const f=candidateFirebaseConfig(config,location);
  if(!f||!id(workspace))throw Error('TeachApp ID не настроен');
- return {id:'teachapp-id-device:'+workspace,origin:config.origin,apiKey:f.apiKey,uid:f.projectId,slug:config.apiOrigin};
+ return {id:(config.appPath?'teachapp-id-pwa-device:'+config.appPath+':':'teachapp-id-device:')+workspace,origin:config.origin,apiKey:f.apiKey,uid:f.projectId,slug:config.apiOrigin};
 }
 export function firebaseDeviceVault(config,workspace,{location=globalThis.location,storageFactory=portalSessionStorage}={}){
  const binding=deviceBinding(config,workspace,location),store=storageFactory();
@@ -56,19 +56,30 @@ export function firebaseDeviceVault(config,workspace,{location=globalThis.locati
   forget(generation){return store.forget(binding.id,generation);}
  };
 }
-export async function openFirebaseDevice({config,workspace,email,password,googleCredential,deviceName,remember=false,restore=false,renewBefore=60000,location=globalThis.location,fetcher=globalThis.fetch,storageFactory=portalSessionStorage,permitted=()=>true}){
+export async function openFirebaseDevice({config,workspace,email,password,googleCredential,deviceName,remember=false,restore=false,renewBefore=60000,retainProvider=false,location=globalThis.location,fetcher=globalThis.fetch,storageFactory=portalSessionStorage,permitted=()=>true}){
  const f=candidateFirebaseConfig(config,location);if(!f||!id(workspace)||!permitted())throw Error('Вход недоступен');
  if(!restore&&(typeof deviceName!=='string'||!deviceName.trim()||deviceName.trim().length>60))throw Error('Укажите название устройства');
  const guarded=()=>{if(!permitted())throw Error('Вход прерван');};
  const authFetch=(url,opts)=>fetcher(url,{...opts,redirect:'error',credentials:'omit'});
  let firebase=null,identity=null,api=null,stored=null,refreshToken=null,vault=null;
+ async function retain(result){
+  if(!retainProvider)return result;
+  if(!firebase){firebase=await firebaseResume(f.apiKey,stored.value.uid,stored.value.refreshToken,authFetch);guarded();}
+  const provider=firebase;
+  if(vault&&result.generation){await provider.rememberRefresh(async refresh=>{
+   if(!permitted())return false;
+   const latest=await vault.load();if(latest?.generation!==result.generation||latest.value.token!==result.token||latest.value.deviceId!==result.deviceId)return false;
+   return vault.rotate(result.generation,{...latest.value,refreshToken:refresh});
+  });}
+  guarded();firebase=null;return {...result,provider};
+ }
  try{
   if(restore||remember)vault=firebaseDeviceVault(config,workspace,{location,storageFactory});
   if(restore){
    stored=await vault.load();guarded();if(!stored)return null;
    // Reload does not rotate an otherwise valid bearer or issue a new device.
    api=platformCandidateClient(config,workspace,stored.value.token,{location,fetcher});
-   try{const me=await api.request('me');guarded();if(me.deviceId!==stored.value.deviceId||me.workspaceId!==workspace)throw Error('Неожиданный ответ сервера');if(!Number.isFinite(me.deviceExpiresAt)||me.deviceExpiresAt>Date.now()+renewBefore)return {token:stored.value.token,deviceId:me.deviceId,member:me.member,remembered:true,generation:stored.generation,expiresAt:me.deviceExpiresAt};}
+   try{const me=await api.request('me');guarded();if(me.deviceId!==stored.value.deviceId||me.workspaceId!==workspace)throw Error('Неожиданный ответ сервера');if(!Number.isFinite(me.deviceExpiresAt)||me.deviceExpiresAt>Date.now()+renewBefore)return await retain({token:stored.value.token,deviceId:me.deviceId,member:me.member,remembered:true,generation:stored.generation,expiresAt:me.deviceExpiresAt});}
    catch(error){if(error.status!==401)throw error;}finally{api.close();api=null;}
    firebase=await firebaseResume(f.apiKey,stored.value.uid,stored.value.refreshToken,authFetch);
   }else{
@@ -92,6 +103,6 @@ export async function openFirebaseDevice({config,workspace,email,password,google
    else generation=await vault.remember(value);
    remembered=true;
   }
-  return {token:issued.token,deviceId:me.deviceId,member:me.member,remembered,generation,expiresAt:me.deviceExpiresAt};
+  return await retain({token:issued.token,deviceId:me.deviceId,member:me.member,remembered,generation,expiresAt:me.deviceExpiresAt});
  }finally{api?.close();identity?.close();firebase?.close();}
 }
