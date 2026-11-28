@@ -25,9 +25,8 @@ def zipped(items):
     return out.getvalue()
 
 
-def synthetic():
+def synthetic(version="8.0.0-rc.8"):
     files = {p: b"synthetic" for p in R.REQUIRED}
-    version = "8.0.0-rc.8"
     files[".nojekyll"] = b""
     files["js/version.js"] = ("export const APP_VERSION = '" + version + "';\n").encode()
     files["sw.js"] = ("const VERSION = 'v" + version + "';\nconst PRECACHE = [" +
@@ -82,6 +81,16 @@ class ReviewTests(unittest.TestCase):
         path.write_bytes(path.read_bytes() + b"x")
         with self.assertRaisesRegex(ValueError, "ZIP size or digest"):
             R.verify_archives(review, SHA, paths)
+
+    def test_patch_release_version_is_supported_without_loosening_version_gate(self):
+        for version in ("8.0.0", "8.0.1", "8.0.2", "8.0.1-rc.1"):
+            self.files, self.manifest = synthetic(version)
+            review, paths = self.check()
+            if version in ("8.0.0", "8.0.1"):
+                self.assertEqual(R.verify_archives(review, SHA, paths)["version"], version)
+            else:
+                with self.assertRaisesRegex(ValueError, "Manifest"):
+                    R.verify_archives(review, SHA, paths)
 
     def test_wrong_sha_unfinished_duplicate_ci_and_authorization(self):
         review, paths = self.check()
