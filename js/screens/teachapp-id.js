@@ -7,12 +7,13 @@ import {readPersonalCode,savePersonalCode} from '../personal-sync.js';
 import {createDeviceInvite,redeemDeviceInvite,parseInvite} from '../device-invite.js';
 import {readSyncIdentity,readTrustedProfile,hasTrustedProfileRecord,createTrustedInvite,redeemTrustedInvite,parseTrustedInvite,saveTrustedProfile} from '../device-trust.js';
 import {syncAreas,syncStatus,migrationBindingStatus} from '../sync.js';
-import {isEncryptedStorage,encryptedStorageAllowed} from '../db.js';
+import {syncCredentialStorage} from '../sync-credential-storage.js';
+import {encryptedStorageAllowed} from '../db.js';
 import * as S from '../store.js';
 import {el,openSheet,closeSheet,toast,promptDialog,confirmDialog} from '../ui.js';
 const p=text=>el('p',{text}),btn=(text,onclick,primary=false)=>el('button',{type:'button',class:'btn wide'+(primary?' primary':''),text,onclick}),field=(name,node)=>el('label',{class:'field'},[el('span',{text:name}),node]);
 async function recipientReady(){
- if(readSyncIdentity()||hasTrustedProfileRecord())throw Error('На этом устройстве уже есть подключение. Сначала согласуйте его в настройках, не удаляя данные.');
+ if(readSyncIdentity()||hasTrustedProfileRecord()||syncCredentialStorage().getItem('teachapp.personal-sync.v1')!==null)throw Error('На этом устройстве уже есть подключение. Сначала согласуйте его в настройках, не удаляя данные.');
  for(const area of Object.keys(syncAreas)){
   const [cp,binding]=await Promise.all([syncStatus(area),migrationBindingStatus(area)]);
   if(cp||binding.status!=='none')throw Error('На устройстве есть контрольная точка или незавершённый перенос. Сначала согласуйте существующее подключение.');
@@ -31,13 +32,13 @@ export function openTeachAppId(back=closeSheet){
    const email=el('input',{type:'email',autocomplete:'username','aria-label':'Почта TeachApp ID'}),password=el('input',{type:'password',autocomplete:'current-password','aria-label':'Пароль TeachApp ID'}),name=el('input',{value:'Моё устройство',maxlength:60,'aria-label':'Название устройства'}),remember=el('input',{type:'checkbox','aria-label':'Запомнить вход',checked:runtime.canRemember()});
    content.append(p('Войдите один раз на личном устройстве. Существующие записи и ключи остаются на месте.'),field('Почта',email),field('Пароль',password),field('Устройство',name),runtime.canRemember()?field('Запомнить вход',remember):p('В этом режиме вход хранится только до закрытия защищённого сеанса.'),btn('Войти',run(async()=>{const secret=password.value;password.value='';await runtime.signIn({email:email.value.trim(),password:secret,deviceName:name.value.trim(),rememberLogin:remember.checked&&runtime.canRemember()});guard();await draw();}),true),runtime.remembered()?btn('Восстановить вход',run(async()=>{await runtime.restore();guard();await draw();})):null,runtime.remembered()?btn('Забыть / отключить сохранённое устройство',run(async()=>{const result=await runtime.logout();notice.textContent=result.revoked&&result.forgotten?'Устройство отключено':'Вход закрыт. Серверный отзыв или удаление сохранённого входа не подтверждены.';await draw();})):null);return;
   }
-  const devices=el('div',{class:'coach-stack'}),requests=el('div',{class:'coach-stack'}),pair=el('div',{class:'coach-stack'});
+  let peers=[];const devices=el('div',{class:'coach-stack'}),requests=el('div',{class:'coach-stack'}),pair=el('div',{class:'coach-stack'});
   async function refreshDevices(){
-   const {devices:list}=await request('devices');guard();devices.replaceChildren(...list.map(d=>el('div',{class:'card-block'},[el('strong',{text:d.name+(d.current?' · это устройство':'')}),p(d.expiresAt>Date.now()?'Сессия активна':'Вход сохранён'),d.current?null:btn('Отключить устройство',run(async()=>{if(!await confirmDialog({title:'Отключить '+d.name+'?',text:'Сессия TeachApp ID будет отозвана. Старые ключи relay и уже скачанные данные не удаляются; доступ relay отзывается отдельно.',ok:'Отключить',danger:true}))return;await request('devices/revoke','POST',{deviceId:d.id});await refreshDevices();}))])));
+   const {devices:list}=await request('devices');guard();peers=list.filter(d=>!d.current);devices.replaceChildren(...list.map(d=>el('div',{class:'card-block'},[el('strong',{text:d.name+(d.current?' · это устройство':'')}),p(d.expiresAt>Date.now()?'Сессия активна':'Вход сохранён'),d.current?null:btn('Отключить устройство',run(async()=>{if(!await confirmDialog({title:'Отключить '+d.name+'?',text:'Сессия TeachApp ID будет отозвана. Старые ключи relay и уже скачанные данные не удаляются; доступ relay отзывается отдельно.',ok:'Отключить',danger:true}))return;await request('devices/revoke','POST',{deviceId:d.id});await refreshDevices();}))])));
   }
   async function refreshRequests(){
    const {requests:list}=await request('sync-pairing');guard();
-   requests.replaceChildren(...list.filter(r=>r.target!==state.deviceId&&!r.ready).map(r=>el('div',{class:'card-block'},[p('Запрос устройства · до '+new Date(r.expiresAt).toLocaleTimeString('ru-RU')),btn('Подтвердить подключение',run(async()=>{
+   requests.replaceChildren(...list.filter(r=>r.source===state.deviceId&&!r.ready).map(r=>el('div',{class:'card-block'},[p('Запрос устройства · до '+new Date(r.expiresAt).toLocaleTimeString('ru-RU')),btn('Подтвердить подключение',run(async()=>{
     const fingerprint=await pairingFingerprint(state.workspace,r),entered=await promptDialog({title:'Проверьте новое устройство',text:'Введите код проверки, который видите на новом устройстве. Не подтверждайте запросы, которые не создавали.',ok:'Проверить'});if(entered===null)return;
     if(entered.replace(/\s/g,'').toUpperCase()!==fingerprint.replace(/\s/g,''))throw Error('Код проверки не совпал');
     guard();const profile=readTrustedProfile(),personal=profile?null:readPersonalCode();if(!profile&&!personal)throw Error('На этом устройстве нет действующих ключей синхронизации');
@@ -56,7 +57,8 @@ export function openTeachAppId(back=closeSheet){
    }))])));
    if(!requests.childNodes.length)requests.append(p('Нет ожидающих запросов от других устройств.'));
    const mine=list.find(r=>r.target===state.deviceId);
-   pair.replaceChildren(local?p('Код проверки: '+local.fingerprint):null,local&&mine?.ready?btn('Получить подключение',run(async()=>{
+   const source=el('select',{'aria-label':'Устройство с данными'},[el('option',{value:'',text:'Выберите устройство с данными'}),...peers.map(d=>el('option',{value:d.id,text:d.name+' · '+d.id.slice(0,8)}))]);
+   pair.replaceChildren(!mine?field('Устройство с данными',source):null,local?p('Код проверки: '+local.fingerprint):null,local&&mine?.ready?btn('Получить подключение',run(async()=>{
     await recipientReady();guard();received=await receivePairing(runtime,state.workspace,local);local=null;
     const endpoint=received.kind==='device'?parseTrustedInvite(received.code).endpoint:parseInvite(received.code).endpoint;
     if(!await confirmDialog({title:'Принять подключение?',text:'Сервер: '+endpoint+'. Существующие записи не заменяются. Первую сверку подтвердите в настройках синхронизации.',ok:'Подключить'})){received=null;return;}
@@ -64,11 +66,11 @@ export function openTeachAppId(back=closeSheet){
     if(received.kind==='device'){const profile=await redeemTrustedInvite(received.code);await recipientReady();guard();saveTrustedProfile(profile);}
     else{const code=await redeemDeviceInvite(received.code);await recipientReady();guard();savePersonalCode(code);}
     received=null;S.notify();notice.textContent='Подключение сохранено. Откройте синхронизацию и подтвердите первую сверку.';await refreshRequests();
-   }),true):null,mine?btn('Отменить мой запрос',run(async()=>{await request('sync-pairing/cancel','POST',{id:mine.id});local=null;received=null;await refreshRequests();})):btn('Запросить подключение к данным',run(async()=>{await recipientReady();guard();local=await createPairingRequest(runtime,state.workspace,state.deviceId);guard();await refreshRequests();}),true));
+   }),true):null,mine?btn('Отменить мой запрос',run(async()=>{await request('sync-pairing/cancel','POST',{id:mine.id});local=null;received=null;await refreshRequests();})):btn('Запросить подключение к данным',run(async()=>{await recipientReady();guard();if(!source.value)throw Error('Выберите доверенное устройство с данными');local=await createPairingRequest(runtime,state.workspace,state.deviceId,source.value);guard();await refreshRequests();}),true));
   }
   content.append(el('strong',{text:'TeachApp ID подключён'}),p(state.remembered?'Вход запомнен на этом устройстве':'Вход до завершения сеанса'),btn('Выйти',run(async()=>{const result=await runtime.logout();local=null;received=null;notice.textContent=result.revoked&&result.forgotten?'Устройство отключено':'Вход закрыт. Проверьте серверный отзыв и сохранённый вход.';await draw();})),el('h3',{text:'Устройства'}),btn('Обновить устройства',run(refreshDevices)),devices);
-  if(state.member.role==='owner'){content.append(el('h3',{text:'Синхронизация через аккаунт'}),p('На новом устройстве запросите подключение. На устройстве с данными сравните код проверки и подтвердите запрос. Ключи передаются зашифрованными.'),btn('Обновить запросы',run(refreshRequests)),pair,requests);await refreshRequests();}
   await refreshDevices();
+  if(state.member.role==='owner'){content.append(el('h3',{text:'Синхронизация через аккаунт'}),p('На новом устройстве запросите подключение. На устройстве с данными сравните код проверки и подтвердите запрос. Ключи передаются зашифрованными.'),btn('Обновить запросы',run(refreshRequests)),pair,requests);await refreshRequests();}
  }
  root.append(el('h2',{text:'TeachApp ID'}),notice,content,btn('Назад',back));openSheet(root,{fullHeight:true,onClose:()=>{closed=true;local=null;received=null;}});
  void (async()=>{try{if(runtime.remembered())await runtime.restore();}catch(e){notice.textContent=e.message;}if(allowed())try{await draw();}catch(e){notice.textContent=e.message;}})();
