@@ -57,3 +57,21 @@ test('Remembered device uses same bearer on reload, renews only with previous cr
  calls=[];revoked=true;await assert.rejects(openFirebaseDevice({...args,restore:true}),/401/);assert.ok(!calls.some(x=>x.url.endsWith('/identity/device')));
  await firebaseDeviceVault(config,'demo',{location,storageFactory}).forget();assert.equal(row,null);
 });
+
+test('Configured Google login sends Google credential only to Firebase and receives server-authorized device',async()=>{
+ const googleClientId='12345-synthetic.apps.googleusercontent.com',cfg={...config,firebase:{...config.firebase,googleClientId}};
+ const googleCredential='synthetic.google.credential',calls=[];
+ const fetcher=async(url,opts)=>{
+  calls.push({url,opts});
+  if(url.startsWith('https://identitytoolkit.googleapis.com/')){
+   assert.ok(url.includes('accounts:signInWithIdp'));const body=JSON.parse(opts.body),p=new URLSearchParams(body.postBody);
+   assert.equal(p.get('id_token'),googleCredential);assert.equal(p.get('providerId'),'google.com');assert.equal(body.requestUri,cfg.origin+'/platform-candidate/');
+   return new Response(JSON.stringify({localId:'m',idToken:token,refreshToken:'synthetic-refresh',expiresIn:'3600'}));
+  }
+  if(url.endsWith('/identity/device')){assert.equal(opts.headers.Authorization,'Bearer '+token);assert.ok(!JSON.stringify(opts).includes(googleCredential));return new Response(JSON.stringify({workspaceId:'demo',token:'b'.repeat(64),device:{id:'pc'}}));}
+  return new Response(JSON.stringify({workspaceId:'demo',deviceId:'pc',member:issued.member}));
+ };
+ const opened=await openFirebaseDevice({...params,config:cfg,googleCredential,deviceName:'PC',fetcher});assert.equal(opened.deviceId,'pc');assert.equal(calls.length,3);
+ await assert.rejects(openFirebaseDevice({...params,googleCredential,deviceName:'PC',fetcher}),/Google вход не настроен/);
+ assert.equal(calls.length,3);
+});
