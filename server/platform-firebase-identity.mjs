@@ -34,7 +34,7 @@ function parseKeys(body){
 export function firebaseKeySource({fetcher=(url,options)=>globalThis.fetch(url,options),clock=Date.now}={}){
  let keys=null,until=0,pending=null,retryAt=0;
  async function fetchKeys(){
-  const response=await fetcher(FIREBASE_JWKS,{method:'GET',redirect:'error',credentials:'omit',cache:'no-store',signal:AbortSignal.timeout(5000)});
+  const response=await fetcher(FIREBASE_JWKS,{method:'GET',redirect:'manual',credentials:'omit',cache:'no-store',signal:AbortSignal.timeout(5000)});
   if(response.status!==200||!response.ok)throw Error('keys unavailable');
   const cc=response.headers.get('Cache-Control')||'',match=/(?:^|,)\s*max-age=(\d+)(?:\s*,|\s*$)/i.exec(cc);
   const age=Number(response.headers.get('Age')||0),ttl=match?Math.min(3600,Math.max(0,Number(match[1])-age)):0;
@@ -55,7 +55,7 @@ export function firebaseKeySource({fetcher=(url,options)=>globalThis.fetch(url,o
   if(!pending){retryAt=now+10000;pending=fetchKeys().finally(()=>{pending=null;});}
   try{return (await pending).get(id)??null;}catch(error){
    // Only the fixed public key fetch is logged, never the JWT or user claims.
-   console.warn('TeachApp public signing-key refresh failed:',String(error?.message??'unknown').replace(/[\r\n]/g,' ').slice(0,180));return null;
+   console.warn('TeachApp public signing-key refresh failed');return null;
   }
  };
 }
