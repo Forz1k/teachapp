@@ -63,9 +63,9 @@ export function identityPlan(current,input){
  }
  if(!current)return {error:fail(401,'unauthorized')};
  const active=current.members.filter(m=>m.revokedAt===null&&m.expiresAt>now),bound=active.filter(m=>m.identityHash===identityHash);
- if(path==='identity/device'){
-  if(!input.candidate||input.identityProvider!=='firebase'||!exact(body,['name'])||bound.length!==1||!['owner','coach'].includes(bound[0].role)||bound[0].role==='owner'&&identityHash!==input.operatorIdentity)return {error:fail(401,'unauthorized')};
-  return {input:{...input,path:'session/device-issue',auth:bound[0].tokenHash},bind:false,device:true};
+ if(['identity/device','identity/device-renew'].includes(path)){
+  if(!input.candidate||input.identityProvider!=='firebase'||!exact(body,path==='identity/device'?['name']:['credentialHash'])||bound.length!==1||!['owner','coach'].includes(bound[0].role)||bound[0].role==='owner'&&identityHash!==input.operatorIdentity)return {error:fail(401,'unauthorized')};
+  return {input:{...input,path:path==='identity/device'?'session/device-issue':'session/device-renew',auth:bound[0].tokenHash},bind:false,device:true};
  }
  if(path==='identity/session'){
   if(!exact(body,[])||bound.length!==1||input.candidate&&bound[0].role==='owner'&&identityHash!==input.operatorIdentity)return {error:fail(401,'unauthorized')};
