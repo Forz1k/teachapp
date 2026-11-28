@@ -5,6 +5,7 @@ import {courtTimeLabel} from '../court-time.js';
 import {courtPlayerTimeline} from '../match-protocol.js';
 import {openOpponents,openTrainingOverview,openPreMatchDossier} from './coach-opponents.js';
 import {openAssistant} from './assistant.js';
+import {openAccount} from './account.js';
 import {openStudio} from './studio.js';
 /* Тренерский интерфейс: отдельная навигация и данные, без связи со школьным журналом. */
 import * as C from '../coach.js';
@@ -255,7 +256,7 @@ export function openCoachSearchResult(data,r,refresh){
 export async function renderCoach(root,ctx={}){
   root.replaceChildren();
   if(['home','roster','trainings','matches','analytics'].includes(ctx.section))selectedSection=ctx.section;
-  const header=el('div',{class:'topbar'},[el('div',{class:'topbar-row'},[el('h1',{text:'Волейбол'}),btn('Школа',()=>ctx.onBack?.(),'small')]),el('div',{class:'subtitle',text:'Автономный режим тренера'})]);
+  const header=el('div',{class:'topbar'},[el('div',{class:'topbar-row'},[el('h1',{text:'Волейбол'}),btn('Аккаунт',openAccount,'small'),btn('Школа',()=>ctx.onBack?.(),'small')]),el('div',{class:'subtitle',text:'Автономный режим тренера'})]);
   const body=el('div',{class:'coach-body'},[p('Загрузка…')]);root.append(header,body);
   let sequence=0;
   async function refresh(){
