@@ -18,13 +18,13 @@ const area=(name,value='')=>{const n=e('textarea','',{'aria-label':name});n.valu
 const row=(...children)=>e('div','',{class:'row'},children);
 const button=(title,fn,primary=false)=>{const b=e('button',title,{type:'button',class:primary?'primary':''});b.onclick=fn;return b;};
 const json=v=>JSON.stringify(v,null,2);
-let api=null,connecting=null,member=null,deviceId=null,remembered=false,deviceExpiry=null,renewTimer=null,sessionAddress=null,sessionSpace=null,serial=0,busy=false,scoreTimer=null,active=null,pending=null;
+let api=null,connecting=null,member=null,deviceId=null,remembered=false,rememberGeneration=null,deviceExpiry=null,renewTimer=null,sessionAddress=null,sessionSpace=null,serial=0,busy=false,scoreTimer=null,active=null,pending=null;
 const rememberedSpaceKey='teachapp-id:last-workspace';
 const lastWorkspace=()=>{try{return localStorage.getItem(rememberedSpaceKey);}catch{return null;}};
 const setLastWorkspace=value=>{try{if(value)localStorage.setItem(rememberedSpaceKey,value);else localStorage.removeItem(rememberedSpaceKey);}catch{}};
 const ownLease=lease=>!!lease&&lease.holderId===member?.id&&(lease.holderDeviceId??null)===deviceId;
 const stopTimer=()=>{if(scoreTimer)clearInterval(scoreTimer);scoreTimer=null;};
-function close(){serial++;stopTimer();if(renewTimer)clearTimeout(renewTimer);renewTimer=null;deviceExpiry=null;connecting?.close();connecting=null;api?.close();api=null;member=null;deviceId=null;remembered=false;sessionAddress=null;sessionSpace=null;active=null;pending=null;busy=false;login();}
+function close(){serial++;stopTimer();if(renewTimer)clearTimeout(renewTimer);renewTimer=null;deviceExpiry=null;connecting?.close();connecting=null;api?.close();api=null;member=null;deviceId=null;remembered=false;rememberGeneration=null;sessionAddress=null;sessionSpace=null;active=null;pending=null;busy=false;login();}
 function status(text,error=false){const n=root.querySelector('#status');if(n){n.textContent=text;n.className=error?'status error':'status';}}
 function scheduleDeviceRenew(delay=null){
  if(renewTimer)clearTimeout(renewTimer);renewTimer=null;
@@ -41,12 +41,12 @@ async function renewRememberedDevice(){
   const opened=await openFirebaseDevice({config:candidateConfig,workspace:space,restore:true,renewBefore:60000,permitted:()=>epoch===serial&&api===old&&document.visibilityState!=='hidden'});
   if(epoch!==serial||api!==old)return;
   if(!opened||opened.deviceId!==expected)throw Error('Вход устройства недоступен');
-  const replacement=ordinaryClient(sessionAddress,space,opened.token);old.close();api=replacement;deviceExpiry=opened.expiresAt;
+  const replacement=ordinaryClient(sessionAddress,space,opened.token);old.close();api=replacement;deviceExpiry=opened.expiresAt;rememberGeneration=opened.generation;
   status('Вход устройства обновлён');scheduleDeviceRenew();
  }catch(error){if(epoch===serial&&api===old){status('Не удалось продлить вход. Проверьте сеть или восстановите вход; незавершённые операции не повторяются.',true);if(error.status===401){close();status('Вход отозван или истёк. Восстановите вход или подключите устройство заново.',true);}else if(Date.now()<deviceExpiry)scheduleDeviceRenew(15000);}}
  finally{if(epoch===serial)busy=false;}
 }
-async function run(fn){if(busy)return;busy=true;const epoch=serial;try{await fn(epoch);if(epoch===serial)status('Готово');}catch(err){if(epoch===serial){status(err.message,true);if(err.status===401&&api){close();status('Сессия недействительна или отозвана. Войдите заново.',true);}}}finally{if(epoch===serial)busy=false;}}
+async function run(fn){if(busy)return;busy=true;const epoch=serial;try{await fn(epoch);if(epoch===serial)status('Готово');}catch(err){if(epoch===serial){status(err.message,true);if(err.status===401&&api){const restore=remembered;close();if(restore)login(true);status('Сессия истекла или отозвана. Операция не повторяется автоматически.',true);}}}finally{if(epoch===serial)busy=false;}}
 function login(auto=false){
  if(!candidatePage&&(candidatePath||!isLocalPlatformPage())){root.replaceChildren(box('Недоступно',p('Кабинеты LAB запускаются только локально. Рабочие данные не принимаются.')));return;}
  const endpoint=input('Адрес тестового Worker','http://127.0.0.1:8788'),workspace=input('ID пространства','demo'),secret=input('Секретный код','','password'),name=input('Название пространства','Синтетическая команда');
@@ -67,7 +67,7 @@ function login(auto=false){
    if(firebase&&['identity/device','restore'].includes(mode)){
     const opened=await openFirebaseDevice({config:candidateConfig,workspace:space,email:loginEmail,password:loginPassword,googleCredential,deviceName:deviceName.value,remember:remember.checked,restore:mode==='restore',permitted:()=>epoch===serial&&document.visibilityState!=='hidden'});
     if(!opened){status('Запомненного входа нет. Войдите в аккаунт.');return;}
-    if(epoch!==serial)return;api=ordinaryClient(address,space,opened.token);result=await api.request('me');remembered=opened.remembered;deviceId=opened.deviceId;deviceExpiry=opened.expiresAt;if(remembered)setLastWorkspace(space);
+    if(epoch!==serial)return;api=ordinaryClient(address,space,opened.token);result=await api.request('me');remembered=opened.remembered;deviceId=opened.deviceId;deviceExpiry=opened.expiresAt;rememberGeneration=opened.generation;if(remembered)setLastWorkspace(space);
    }else if(firebase&&identity){issued=await exchangeFirebaseCandidate({config:candidateConfig,workspace:space,email:loginEmail,password:loginPassword,mode,credential,name:workspaceName,permitted:()=>epoch===serial&&document.visibilityState!=='hidden'});if(epoch!==serial)return;api=ordinaryClient(address,space,issued.token);result=await api.request('me');}
    else{
    temp=identity?identityClient(address,space,signed):ordinaryClient(address,space,credential);connecting=temp;
@@ -103,7 +103,7 @@ async function rotateSession(epoch,name){
 async function logoutDevice(){
  const space=sessionSpace,session=api;let failed=false;
  try{await session.request('session/revoke','POST',{});}catch{failed=true;}
- try{if(remembered)await firebaseDeviceVault(candidateConfig,space).forget();}catch{failed=true;}
+ try{if(remembered&&rememberGeneration&&!await firebaseDeviceVault(candidateConfig,space).forget(rememberGeneration))failed=true;}catch{failed=true;}
  setLastWorkspace(null);close();status(failed?'Локальная сессия закрыта. Серверный отзыв или удаление записи не подтверждены — проверьте список устройств.':'Устройство отключено.',failed);
 }
 function devicesCard(){
