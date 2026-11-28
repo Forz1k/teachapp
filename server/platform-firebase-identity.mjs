@@ -53,7 +53,10 @@ export function firebaseKeySource({fetcher=(url,options)=>globalThis.fetch(url,o
   if(keys&&now<until)return keys.get(id)??null;
   if(!pending&&now<retryAt)return null;
   if(!pending){retryAt=now+10000;pending=fetchKeys().finally(()=>{pending=null;});}
-  try{return (await pending).get(id)??null;}catch{return null;}
+  try{return (await pending).get(id)??null;}catch(error){
+   // Only the fixed public key fetch is logged, never the JWT or user claims.
+   console.warn('TeachApp public signing-key refresh failed:',String(error?.message??'unknown').replace(/[\r\n]/g,' ').slice(0,180));return null;
+  }
  };
 }
 let defaultSource;
