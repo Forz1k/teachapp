@@ -136,9 +136,10 @@ export function openDetailedSetup(team,players,back,refresh,preset=null,{matches
     }catch{warning='Не удалось проверить связь с сервером. Зрители могут не получить счёт.';}
    }
    const check='Локальная запись проверена. '+warning+(existing.length?' Уже есть черновики ('+existing.length+').':'');
-   if(!await ui.confirmDialog({title:ready?'Начать матч?':'Начать без подтверждённого эфира?',text:check+' Подтвердите фактические составы и регламент.',ok:ready?'Начать':'Начать без гарантии эфира'}))return;
+   if(!await ui.confirmDialog({title:ready?'Начать матч и LIVE?':'Начать без подтверждённого эфира?',text:check+' Подтвердите фактические составы и регламент.',ok:ready?'Начать LIVE':'Начать без гарантии эфира'}))return;
    const d=await C.startDetailedMatch({teamId:team.id,teamName:team.name,opponent:opp.value,date:date.value,competition:comp.value,venue:venue.value,
      roster:eligible.map(p=>p.id),ourPlayers:eligible,awayPlayers,awayLineup:away,lineup:line,libero:libero.value||null,libero2:libero2.value||null,...rules,firstServe:serve.value,ourSide:ourSide.value,liveTiming:true,scheme:scheme.value,boardColors:colors.get(),boardLogos:colors.getLogos()});
+   if(ready){try{Portal.syncPortalMatch(d,{start:true});}catch(e){toast('Матч сохранён локально. Публикация: '+e.message);}}
    openDetailedMatch(d,back,refresh);
   }catch(e){toast(e.message);}finally{save.disabled=false;}
  },'primary wide');
@@ -203,7 +204,7 @@ export function openDetailedMatch(initial,back,refresh,rehearsal=null){
  const clockTicker=window.setInterval(tickClock,1000);
  const publish=(options={})=>{if(rehearsal)return false;try{return Portal.syncPortalMatch(d,options);}catch(e){toast('Публикация: '+e.message);return false;}};
  publish();const heartbeat=rehearsal?null:window.setInterval(()=>{if(!blocked&&!stopped)Portal.heartbeatPortal(d.teamId,d.id);},30000);
- const updateBroadcast=()=>{const n=body.querySelector('[data-live-network]');if(!n)return;const live=rehearsal?{state:'local',text:'Тестовый матч · без публикации'}:Portal.livePublicationStatus(Portal.portalInfo(d.teamId),d.id);n.textContent=live.text;n.dataset.publicationState=live.state;};
+ const updateBroadcast=()=>{const n=body.querySelector('[data-live-network]');if(!n)return;const live=rehearsal?{state:'local',text:'Тестовый матч · без публикации'}:Portal.livePublicationStatus(Portal.portalInfo(d.teamId),d.id);const offline=!rehearsal&&navigator.onLine===false&&live.state==='confirmed';n.textContent=offline?'Нет сети · актуальность эфира не подтверждена':live.text;n.dataset.publicationState=offline?'pending':live.state;};
  const unwatch=rehearsal?()=>{}:Portal.watchPortal(d.teamId,()=>{updateBroadcast();for(const n of body.querySelectorAll('.vp-portal-live-status'))n.textContent=Portal.portalInfo(d.teamId).status;});
  let saving=false,saveFailure='',savedScreenFailure=false;
  const updateSaveStatus=()=>{
