@@ -5,7 +5,7 @@ import {readSyncIdentity,identityAreas,hasTrustedProfileRecord,readTrustedProfil
 import {parsePersonalCode} from '../personal-sync.js';
 import {syncStatus,migrationBindingStatus} from '../sync.js';
 import {isEncryptedStorage,getAll} from '../db.js';
-import {portalInfo} from '../public-publisher.js';
+import {portalInfo,connectPortal,restorePortal,canRememberPortalLogin} from '../public-publisher.js';
 import {openSync} from './sync.js';
 import {openTrustedDevices} from './trusted-devices.js';
 import {openPublicPortal} from './public-portal.js';
@@ -17,6 +17,19 @@ const labels={school:'Школа',coach:'Тренер'};
 const syncLabels={blocked:'Обмен приостановлен',invalid:'Проверьте профиль',disconnected:'Есть локальная ревизия · нет доступа',unconfigured:'Не подключено',setup:'Нужно первое подтверждение',mismatch:'Проверьте сервер подключения',offline:'Нет сети',configured:'Подключение настроено'};
 const publicLabels={unconfigured:'Не подключено',blocked:'Требуется проверка публикации',disabled:'Публикация выключена',remembered:'Вход запомнен · требуется восстановление',signin:'Требуется вход',offline:'Нет сети',pending:'Ожидается подтверждение',connected:'Учётная запись подключена'};
 const identityLabels={none:'Нет подключения',personal:'Личный код сохранён',device:'Профиль устройства сохранён',invalid:'Профиль требует проверки'};
+function openSiteLogin(team){
+ const id=team.id,d=portalInfo(id).data;
+ // Existing, bound pages only; no implicit creation or replacement of a page.
+ if(!d.owner||!d.slug||!d.origin||!d.apiKey){openPublicPortal(team,openAccount);return;}
+ const root=el('div',{class:'coach-stack'}),email=el('input',{type:'email',autocomplete:'username','aria-label':'Почта Firebase'}),password=el('input',{type:'password',autocomplete:'current-password','aria-label':'Пароль Firebase'}),remember=el('input',{type:'checkbox','aria-label':'Запомнить вход'}),info=el('p',{role:'status'});remember.checked=!!d.rememberLogin;let busy=false;
+ const submit=async restore=>{if(busy)return;busy=true;const value=password.value;password.value='';try{
+  if(restore){if(!await restorePortal(id))throw Error('Сохранённый вход недоступен. Введите почту и пароль.');}
+  else await connectPortal(id,{origin:d.origin,apiKey:d.apiKey,email:email.value.trim(),password:value,slug:d.slug,team:team.name,remember:remember.checked});
+  if(root.isConnected)openAccount();
+ }catch(error){if(root.isConnected)info.textContent=error.message;}finally{busy=false;}};
+ root.append(el('h2',{text:'Вход для сайта · '+team.name}),p('Подключение существующей страницы. Публикация будет работать по ранее выбранным настройкам.'),d.rememberLogin?button('Восстановить сохранённый вход',()=>submit(true),true):null,el('label',{class:'field'},[el('span',{text:'Почта'}),email]),el('label',{class:'field'},[el('span',{text:'Пароль'}),password]),canRememberPortalLogin()?el('label',{class:'field'},[remember,el('span',{text:'Запомнить вход на личном устройстве'})]):null,button('Войти',()=>submit(false),true),info,button('Расширенные настройки сайта',()=>openPublicPortal(team,openAccount)),button('Назад',openAccount));
+ openSheet(root,{fullHeight:true});
+}
 export function openAccount(){
  const root=el('div',{class:'coach-stack'}),content=el('div',{class:'coach-stack','aria-live':'polite'}),refresh=button('Обновить статус',()=>void draw());let seq=0;
  root.append(el('h2',{text:'Аккаунт и устройства'}),content,refresh,button('Закрыть',closeSheet));
@@ -30,9 +43,9 @@ export function openAccount(){
    if(current!==seq||!root.isConnected)return;
    const active=teams.filter(t=>!t.archived),model=accountOverview({identity,identityEndpoint,scopes,checkpoints:{school,coach},bindings:{school:schoolBinding.status,coach:coachBinding.status},online:navigator.onLine!==false,encrypted:isEncryptedStorage(),portals:active.map(t=>({id:t.id,name:t.name,info:portalInfo(t.id)}))});
    content.replaceChildren(
-    card('Это устройство',el('strong',{text:identityLabels[model.identity]}),p(model.online?'Сеть доступна по данным устройства':'Нет сети · локальные данные доступны'),model.encrypted?p('Защищённый сеанс: повторный вход после блокировки.'):null,button(model.identity==='none'?'Подключить синхронизацию':'Настроить синхронизацию',openSync,true),button('Доверенные устройства · расширенные',()=>openTrustedDevices(openAccount))),
-    card('Синхронизация данных',...model.areas.map(r=>el('div',{class:'row-item'},[el('span',{text:labels[r.area]}),el('span',{text:syncLabels[r.state]+(r.revision===null?'':' · рев. '+r.revision)})])),p('Ревизия сохранена локально и не подтверждает текущий обмен.')),
-    card('Зрительский сайт',...(model.portals.length?model.portals.map(row=>el('div',{class:'card-block coach-stack'},[el('strong',{text:row.name}),p(publicLabels[row.state]),button('Управление публикацией',()=>openPublicPortal(active.find(t=>t.id===row.id),openAccount))])):[p('Нет активных команд.')]),p('Подключение сайта и синхронизация данных пока независимы.'))
+    card('Это устройство',el('strong',{text:identityLabels[model.identity]}),p(model.online?'Сеть доступна по данным устройства':'Нет сети · локальные данные доступны'),model.encrypted?p('Защищённый сеанс: повторный вход после блокировки.'):null,button(model.identity==='none'?'Подключить синхронизацию':'Настроить синхронизацию',()=>openSync({fromAccount:true,back:openAccount}),true),button('Доверенные устройства · расширенные',()=>openTrustedDevices(openAccount))),
+    card('Синхронизация данных',...model.areas.map(r=>el('div',{class:'row-item'},[el('span',{text:labels[r.area]}),el('span',{text:syncLabels[r.state]+(r.revision===null?'':' · рев. '+r.revision)})])),p('Ревизия сохранена локально и не подтверждает текущий обмен.'),button('Подключить компьютер или телефон',()=>openSync({fromAccount:true,back:openAccount}))),
+    card('Зрительский сайт',...(model.portals.length?model.portals.map(row=>el('div',{class:'card-block coach-stack'},[el('strong',{text:row.name}),p(publicLabels[row.state]),['remembered','signin','offline'].includes(row.state)&&!portalInfo(row.id).connected?button('Войти для сайта',()=>openSiteLogin(active.find(t=>t.id===row.id)),true):null,button('Управление публикацией',()=>openPublicPortal(active.find(t=>t.id===row.id),openAccount))])):[p('Нет активных команд.')]),p('Подключение сайта и синхронизация данных пока независимы.'))
    );
   }catch{if(current===seq&&root.isConnected){content.replaceChildren(p('Не удалось прочитать локальные настройки.'),button('Открыть синхронизацию',openSync));toast('Проверьте локальное хранилище');}}
   finally{if(current===seq)refresh.disabled=false;}
