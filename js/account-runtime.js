@@ -2,7 +2,7 @@
  * public builds. Firebase token stays in the provider and opaque bearer stays
  * in memory/explicit opt-in encrypted vault. Old sync credentials stay separate. */
 import {teachappIdConfig} from './teachapp-id-config.js';
-import {candidateFirebaseConfig,openFirebaseDevice,firebaseDeviceVault} from './account-login.js';
+import {candidateFirebaseConfig,openFirebaseDevice,firebaseDeviceVault,renewFirebaseDeviceInMemory,exchangeFirebaseCandidate} from './account-login.js';
 import {platformCandidateClient} from './platform-client.js';
 import {isEncryptedStorage,encryptedStorageAllowed} from './db.js';
 const pref='teachapp-id:pwa-remember';
@@ -26,7 +26,7 @@ export function createAccountRuntime({config=teachappIdConfig,location=globalThi
   if(!opened?.provider)throw Error('Сервер не подтвердил вход');
   try{guard(e);}catch(error){opened.provider.close();throw error;}
   const api=platformCandidateClient(cfg,workspace,opened.token,{location,fetcher});
-  state?.api.close();state?.provider.close();state={...opened,api};notify();return state;
+  state?.api.close();if(state?.provider!==opened.provider)state?.provider.close();state={...opened,api};notify();return state;
  }
  async function ensure(e){
   guard(e);
@@ -35,7 +35,11 @@ export function createAccountRuntime({config=teachappIdConfig,location=globalThi
    const row=await firebaseDeviceVault(cfg,workspace,{location}).load();guard(e);
    if(row?.generation!==state.generation||row?.value.deviceId!==state.deviceId||row?.value.uid!==state.provider.uid){clear();throw Error('Сохранённый аккаунт изменился. Войдите явно.');}
    if(state.expiresAt>Date.now()+60000&&row.value.token===state.token)return state;
-  }else if(state?.expiresAt>Date.now()+60000)return state;
+  }else if(state){
+   if(state.expiresAt>Date.now()+60000)return state;
+   try{const opened=await renewFirebaseDeviceInMemory({config:cfg,workspace,session:state,location,fetcher,permitted:()=>e===epoch&&active()});return accept(opened,e);}
+   catch(error){if(error.status===401){clear();}throw error;}
+  }
   if(!remembered())throw Error('Войдите в TeachApp ID');
   const opened=await openFirebaseDevice({config:cfg,workspace,location,fetcher,restore:true,retainProvider:true,permitted:()=>e===epoch&&active()});
   if(!opened)throw Error('Запомненного входа нет');
@@ -52,6 +56,11 @@ export function createAccountRuntime({config=teachappIdConfig,location=globalThi
    return serial(async()=>{guard(e);if(state||remembered())throw Error('Сначала восстановите или отключите сохранённый аккаунт');if(rememberLogin&&(!locks?.request||encrypted()))throw Error('На этом устройстве сохранение входа недоступно');
     const opened=await openFirebaseDevice({config:cfg,workspace,email,password,googleCredential,deviceName,remember:rememberLogin,retainProvider:true,location,fetcher,permitted:()=>e===epoch&&active()});
     accept(opened,e);try{remember(!!opened.remembered);}catch{clear();throw Error('Не удалось сохранить настройку входа');}return visible();});
+  },
+  async provision({email,password,name,credential,recoveryCode,mode}){
+   const e=epoch;return serial(async()=>{guard(e);if(state||remembered())throw Error('Сначала выйдите из аккаунта');if(!['identity/setup','identity/recover'].includes(mode))throw Error('Неизвестная операция');
+    const result=await exchangeFirebaseCandidate({config:cfg,workspace,email,password,name,credential,recoveryCode,mode,location,fetcher,permitted:()=>e===epoch&&active()});guard(e);
+    if(result.member?.role!=='owner')throw Error('Владелец не подтверждён');return {configured:true};});
   },
   async restore(){const e=epoch;if(!cfg||!active()||!state&&!remembered())return null;return serial(async()=>{await ensure(e);return visible();});},
   async request(path,method='GET',body){const e=epoch;return serial(async()=>{const s=await ensure(e),v=await s.api.request(path,method,body);guard(e);return v;});},
