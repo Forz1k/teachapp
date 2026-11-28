@@ -145,11 +145,11 @@ try{
  const accountApi=secret=>({async request(path,method='GET',body){const result=await call('firebase-w',path,secret,method,body);if(result.status>=400)throw Object.assign(Error(result.error),{status:result.status});return result;}});
  const source=accountApi(renewedPC.token),target=accountApi(phone.token);
  const localPair=await createPairingRequest(target,'firebase-w',phone.device.id,pc.device.id);
- const invite='TAD2.'+Buffer.from(crypto.getRandomValues(new Uint8Array(16))).toString('base64url');
+ const pairInvite='TAD2.'+Buffer.from(crypto.getRandomValues(new Uint8Array(16))).toString('base64url');
  assert.equal((await call('firebase-w','sync-pairing',renewed.token)).status,403);
- await approvePairing(source,'firebase-w',localPair.row,localPair.fingerprint,invite);
+ await approvePairing(source,'firebase-w',localPair.row,localPair.fingerprint,pairInvite);
  await assert.rejects(receivePairing(source,'firebase-w',localPair),e=>e.status===403);
- assert.deepEqual(await receivePairing(target,'firebase-w',localPair),{kind:'device',code:invite});
+ assert.deepEqual(await receivePairing(target,'firebase-w',localPair),{kind:'device',code:pairInvite});
  await assert.rejects(receivePairing(target,'firebase-w',localPair),e=>e.status===404);
  const revokedPair=await createPairingRequest(target,'firebase-w',phone.device.id,pc.device.id);
  assert.equal((await call('firebase-w','devices/revoke',phone.token,'POST',{deviceId:pc.device.id})).status,200);
