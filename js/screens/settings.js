@@ -23,6 +23,7 @@ import {openTournaments} from './tournaments.js';
 import {openWorkCalendar} from './work-calendar.js';
 import {openSelectiveBackup} from './selective-backup.js';
 import {openSync,openKtpDiagnostics} from './sync.js';
+import {openAccount} from './account.js';
 import {openInventory,openAchievements} from './resources.js';
 import {openDocuments} from './documents.js';
 import {openRubrics} from './school-tools.js';
@@ -42,6 +43,7 @@ export function renderSettings(root, ctx = {}) {
 
   const body = el('div', { class:'list settings-directory' });
   root.append(body);
+  body.append(el('div',{class:'card-block'},[el('div',{class:'head',text:'Аккаунт и устройства'}),el('button',{class:'btn wide primary',type:'button',text:'Открыть аккаунт и устройства',onclick:openAccount})]));
   const gym=el('input',{type:'checkbox',checked:readGymMode()});gym.onchange=()=>applyGymMode(gym.checked);body.append(el('div',{class:'card-block'},[el('div',{class:'head',text:'Режим спортивного зала'}),el('label',{class:'row-item'},[gym,el('span',{text:'Крупные кнопки, высокий контраст, минимум анимации'})])]));
   if(ctx.onAnalytics)body.append(el('div',{class:'card-block'},[el('div',{class:'head',text:'Аналитика и итоговые оценки'}),el('button',{class:'btn wide',type:'button',text:'Открыть аналитику',onclick:ctx.onAnalytics})]));
   if(ctx.onCoach)body.append(el('div',{class:'card-block'},[el('div',{class:'head',text:'Режим тренера'}),el('button',{class:'btn wide',type:'button',text:'Волейбол · команды и тренировки',onclick:ctx.onCoach})]));
@@ -735,7 +737,7 @@ function showTsvHelp() {
 
 /** Keep original controls and handlers; group them without rebuilding inputs. */
 export function organizeSettings(body){
- const groups=[{name:'Рабочие инструменты',id:'tools',match:/Аналитика|Режим тренера|Методические|Рабочий календарь|Соревнования|Генератор документов|Спортивный инвентарь/},{name:'Учебный год и классы',id:'school',match:/Учебный год|Учебные периоды|Каникулы|^Классы$|КТП/},{name:'Данные и безопасность',id:'data',match:/^Импорт$|^Экспорт$|Резервная копия|Диагностика базы|Конфиденциальность|Демонстрационные/},{name:'Приложение',id:'app',match:/Оформление|О приложении/}];
+ const groups=[{name:'Аккаунт',id:'account',match:/^Аккаунт и устройства$/},{name:'Рабочие инструменты',id:'tools',match:/Аналитика|Режим тренера|Методические|Рабочий календарь|Соревнования|Генератор документов|Спортивный инвентарь/},{name:'Учебный год и классы',id:'school',match:/Учебный год|Учебные периоды|Каникулы|^Классы$|КТП/},{name:'Данные и безопасность',id:'data',match:/^Импорт$|^Экспорт$|Резервная копия|Диагностика базы|Конфиденциальность|Демонстрационные/},{name:'Приложение',id:'app',match:/Оформление|О приложении/}];
  const cards=[...body.children],sections=[];
  for(const g of groups){const list=cards.filter(c=>g.match.test(c.querySelector('.head')?.textContent||''));if(!list.length)continue;const section=el('section',{class:'settings-group','data-group':g.id},[dashboardHeading(g.name),...list]);sections.push(section);}
  const extras=cards.filter(c=>!sections.some(s=>s.contains(c)));if(extras.length)sections.push(el('section',{class:'settings-group'},extras));
