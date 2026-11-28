@@ -67,7 +67,7 @@ export default {async fetch(request,env){
   }
   const issuedSecret=secret(),issued={id:crypto.randomUUID(),hash:await digestToken(issuedSecret),secret:issuedSecret};
   const stub=env.WORKSPACES.get(env.WORKSPACES.idFromName(r[1]));
-  const response=await stub.fetch(new Request('https://internal/dispatch',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({workspaceId:r[1],path,method:request.method,auth,identityHash,identityExpiresAt,assertionHash,epoch,candidate:settings.candidate===true,operatorIdentity:settings.operatorIdentity,rootHash:settings.rootHash,body:packet.body,issued})}));
+  const response=await stub.fetch(new Request('https://internal/dispatch',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({workspaceId:r[1],path,method:request.method,auth,identityHash,identityExpiresAt,assertionHash,epoch,identityProvider:settings.identity?.provider??null,candidate:settings.candidate===true,operatorIdentity:settings.operatorIdentity,rootHash:settings.rootHash,body:packet.body,issued})}));
   const retry=response.headers.get('Retry-After');return new Response(response.body,{status:response.status,headers:{...H,...cors,...(retry?{'Retry-After':retry}:{})}});
  }catch{return json(503,{error:'unavailable'},cors);}
 }};
@@ -113,7 +113,7 @@ export class PlatformWorkspace extends DurableObject{
     const state=this.readState(),now=Date.now();
     if(!candidateSessionAllowed(state,input.auth,now,input.epoch))return json(401,{error:'unauthorized'});
     providerActor=state.members.find(m=>m.tokenHash===input.auth);
-    if(providerActor.role!=='athlete')return json(403,{error:'forbidden'});
+    if(!providerActor||providerActor.role!=='athlete')return json(403,{error:'forbidden'});
     push=await this.pushConfig;if(!push)return json(503,{error:'push-disabled'});
     if(input.path==='notification/provider'&&input.method==='PUT'){
      const b=input.body;if(!b||Object.keys(b).sort().join(',')!=='expectedRevision,subscription'||!Number.isSafeInteger(b.expectedRevision)||b.expectedRevision<0||!Number.isSafeInteger(b.expectedRevision+1))return json(400,{error:'packet'});
@@ -166,7 +166,7 @@ export class PlatformWorkspace extends DurableObject{
    }
    let result=dispatchWorkspace(current,recovery?{...effective,path:'bootstrap',body:{name:recovery.name}}:effective);
    if(recovery&&result.changed){try{result=restoreWorkspaceData(result,recovery,now);}catch{return {status:409,body:{error:'backup-invalid'}};}}
-   if(plan?.bind||input.candidate&&(plan||recovery))result=bindIdentityResult(result,input.identityHash,STATE_LIMIT,{candidate:input.candidate,expiresAt:input.identityExpiresAt,now,bind:plan?.bind??true,epoch:input.epoch});
+   if(!plan?.device&&(plan?.bind||input.candidate&&(plan||recovery)))result=bindIdentityResult(result,input.identityHash,STATE_LIMIT,{candidate:input.candidate,expiresAt:input.identityExpiresAt,now,bind:plan?.bind??true,epoch:input.epoch});
    if(result.changed){this.saveState(result.state);if(exchange)this.sql.exec('INSERT INTO identity_exchanges(digest,expires) VALUES(?,?)',input.assertionHash,input.identityExpiresAt);}return result;
   });
   if(profileWrite&&out.changed)await this.ensureAlarm(Date.now()+1000);
