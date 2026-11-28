@@ -1,5 +1,6 @@
 /* Signed access-token candidate. Explicit pinned key, no discovery, no network,
  * no caller-controlled role or workspace membership. Local Worker only. */
+import {deviceByHash} from './platform-devices.mjs';
 import {firebaseIdentityConfig,verifyFirebaseAssertion} from './platform-firebase-identity.mjs';
 const enc=new TextEncoder(),dec=new TextDecoder('utf-8',{fatal:true});
 const plain=x=>x!==null&&typeof x==='object'&&!Array.isArray(x);
@@ -62,6 +63,10 @@ export function identityPlan(current,input){
  }
  if(!current)return {error:fail(401,'unauthorized')};
  const active=current.members.filter(m=>m.revokedAt===null&&m.expiresAt>now),bound=active.filter(m=>m.identityHash===identityHash);
+ if(path==='identity/device'){
+  if(!input.candidate||input.identityProvider!=='firebase'||!exact(body,['name'])||bound.length!==1||!['owner','coach'].includes(bound[0].role)||bound[0].role==='owner'&&identityHash!==input.operatorIdentity)return {error:fail(401,'unauthorized')};
+  return {input:{...input,path:'session/device-issue',auth:bound[0].tokenHash},bind:false,device:true};
+ }
  if(path==='identity/session'){
   if(!exact(body,[])||bound.length!==1||input.candidate&&bound[0].role==='owner'&&identityHash!==input.operatorIdentity)return {error:fail(401,'unauthorized')};
   return {input:{...input,path:input.candidate?'session/identity-refresh':'session/rotate',body:{},auth:bound[0].tokenHash},bind:false};
@@ -89,7 +94,7 @@ export function bindIdentityResult(result,identityHash,stateLimit,{candidate=fal
 }
 
 export function candidateSessionAllowed(state,auth,now,epoch){
- return hash(epoch)&&!!state?.members?.some(m=>m.identityEpoch===epoch&&m.tokenHash===auth&&m.revokedAt===null&&m.expiresAt>now&&hash(m.identityHash)&&Number.isSafeInteger(m.identitySessionUntil)&&m.identitySessionUntil>now);
+ return hash(epoch)&&!!state?.members?.some(m=>(m.identityEpoch===epoch&&m.tokenHash===auth&&m.revokedAt===null&&m.expiresAt>now&&hash(m.identityHash)&&Number.isSafeInteger(m.identitySessionUntil)&&m.identitySessionUntil>now)||!!deviceByHash(m,auth,now,epoch));
 }
 
 /** Changing an approved signing pin or operator identity invalidates every
