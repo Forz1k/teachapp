@@ -27,6 +27,8 @@ test('Approved PWA account restores encrypted device, shares only exact Firebase
  const runtime=createAccountRuntime(options);assert.ok(runtime.configured);assert.ok(runtime.canRemember());
  assert.equal(accountConfiguration(cfg,new URL(cfg.origin+'/platform-candidate/')),null);
  assert.equal(accountConfiguration(cfg,new URL(cfg.origin+cfg.appPath+'?origin=evil')),null);
+ assert.equal(accountConfiguration(cfg,new URL(cfg.origin+cfg.appPath+'index.html#coach')),cfg);
+ assert.equal(accountConfiguration(cfg,new URL(cfg.origin+cfg.appPath+'index.html#unknown')),null);
  assert.equal(accountConfiguration(null,location),null);
  await runtime.signIn({email:'synthetic@example.invalid',password:'synthetic-password',deviceName:'PC',rememberLogin:true});assert.equal(passwords,1);assert.equal(issues,1);
  assert.ok(!JSON.stringify([...map]).includes('synthetic-password'));assert.ok(!JSON.stringify([...map]).includes(token1));
