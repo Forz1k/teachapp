@@ -122,8 +122,21 @@ export function openDetailedSetup(team,players,back,refresh,preset=null,{matches
    const rules=currentRules();if(!validMatchFormat(rules)||!V.validMatchLimits(rules.limits))throw Error('Проверьте формат и пользовательский регламент');
    await C.probeLiveStorage();
    const readiness=Portal.portalInfo(team.id),existing=await C.listLiveMatches(team.id);
-   const check='Локальная запись проверена. Заявка: '+eligible.length+' · старт: 6 · соперник: '+(awayPlayers.length||'без состава')+' · '+(navigator.onLine===false?'нет сети, счёт доступен офлайн':'сеть доступна по данным браузера')+'. '+(readiness.data.enabled?(readiness.conflict||readiness.data.publisherPaused?'Публичная отправка требует разрешения конфликта или возобновления.':readiness.connected?'Публичная страница подключена; отправка зависит от сети.':'Для публикации нужно войти в Firebase.'):'Публичная страница выключена.')+(existing.length?' Внимание: уже есть черновики ('+existing.length+').':'');
-   if(!await ui.confirmDialog({title:'Начать матч?',text:check+' Подтвердите фактические составы и регламент.',ok:'Начать'}))return;
+   let warning='Публичная трансляция выключена.';
+   let ready=false;
+   if(readiness.data.enabled){
+    if(readiness.conflict||readiness.data.publisherPaused)warning='Публичная отправка остановлена или конфликтует.';
+    else if(!readiness.connected)warning='Нет входа в аккаунт публикации. Зрители не получат счёт.';
+    else if(readiness.data.activeId)warning='Уже есть активная трансляция. Этот матч не будет автоматически опубликован.';
+    else if(navigator.onLine===false)warning='Нет сети. Зрители не получат счёт до восстановления связи.';
+    else try{
+     const server=await Portal.inspectPortal(team.id);
+     ready=server.exists&&server.contentEqual&&!server.conflict&&!server.paused&&!server.pending;
+     warning=ready?'Связь со страницей проверена. Начало эфира подтверждается только после отправки счёта.':'Серверная версия не подтверждена. Проверьте публикацию.';
+    }catch{warning='Не удалось проверить связь с сервером. Зрители могут не получить счёт.';}
+   }
+   const check='Локальная запись проверена. '+warning+(existing.length?' Уже есть черновики ('+existing.length+').':'');
+   if(!await ui.confirmDialog({title:ready?'Начать матч?':'Начать без подтверждённого эфира?',text:check+' Подтвердите фактические составы и регламент.',ok:ready?'Начать':'Начать без гарантии эфира'}))return;
    const d=await C.startDetailedMatch({teamId:team.id,teamName:team.name,opponent:opp.value,date:date.value,competition:comp.value,venue:venue.value,
      roster:eligible.map(p=>p.id),ourPlayers:eligible,awayPlayers,awayLineup:away,lineup:line,libero:libero.value||null,libero2:libero2.value||null,...rules,firstServe:serve.value,ourSide:ourSide.value,liveTiming:true,scheme:scheme.value,boardColors:colors.get(),boardLogos:colors.getLogos()});
    openDetailedMatch(d,back,refresh);
@@ -190,13 +203,14 @@ export function openDetailedMatch(initial,back,refresh,rehearsal=null){
  const clockTicker=window.setInterval(tickClock,1000);
  const publish=(options={})=>{if(rehearsal)return false;try{return Portal.syncPortalMatch(d,options);}catch(e){toast('Публикация: '+e.message);return false;}};
  publish();const heartbeat=rehearsal?null:window.setInterval(()=>{if(!blocked&&!stopped)Portal.heartbeatPortal(d.teamId,d.id);},30000);
- const unwatch=rehearsal?()=>{}:Portal.watchPortal(d.teamId,()=>{for(const n of body.querySelectorAll('.vp-portal-live-status'))n.textContent=Portal.portalInfo(d.teamId).status;});
+ const updateBroadcast=()=>{const n=body.querySelector('[data-live-network]');if(!n)return;const live=rehearsal?{state:'local',text:'Тестовый матч · без публикации'}:Portal.livePublicationStatus(Portal.portalInfo(d.teamId),d.id);n.textContent=live.text;n.dataset.publicationState=live.state;};
+ const unwatch=rehearsal?()=>{}:Portal.watchPortal(d.teamId,()=>{updateBroadcast();for(const n of body.querySelectorAll('.vp-portal-live-status'))n.textContent=Portal.portalInfo(d.teamId).status;});
  let saving=false,saveFailure='',savedScreenFailure=false;
  const updateSaveStatus=()=>{
   const n=body.querySelector('[data-live-save-status]');if(n)n.textContent=saving?'Сохранение события…':saveFailure?(savedScreenFailure?'Ввод остановлен: ':blocked?'Запись не подтверждена; ввод остановлен: ':'Действие отклонено: ')+saveFailure:'Сохранено на устройстве · событий '+d.events.length+' · рев. '+d.revision;
   const recovery=body.querySelector('[data-live-recovery]');if(recovery)recovery.hidden=!saveFailure;
   if(blocked)for(const b of body.querySelectorAll('.vp-points button,.vp-timeout-button,.vp-author-grid button'))b.disabled=true;
-  const net=body.querySelector('[data-live-network]');if(net)net.textContent=navigator.onLine===false?'Нет сети по данным браузера · локальная запись доступна':'Сеть доступна по данным браузера';
+  updateBroadcast();
  };
  const refreshNetwork=()=>updateSaveStatus();
  const online=()=>{refreshNetwork();if(!rehearsal&&!stopped&&!blocked)Portal.heartbeatPortal(d.teamId,d.id);};
@@ -257,7 +271,7 @@ export function openDetailedMatch(initial,back,refresh,rehearsal=null){
   body.replaceChildren(el('div',{class:'vp-match-head'},[el('div',{class:'vp-match-title'},[el('span',{class:'match-live-label',text:(rehearsal?'ТЕСТ · ':'')+(s.finished?'ЗАВЕРШЁН':s.setEnded?'ПЕРЕРЫВ':'● LIVE')}),el('strong',{text:'Партия '+set})]),displayScore,el('div',{class:'match-sets'},s.sets.length?s.sets.map((x,i)=>el('span',{class:'match-set',text:(i+1)+' · '+score(x)})):[el('span',{text:'Первая партия'})])]),
    el('div',{class:'vp-tabs',role:'group','aria-label':'Раздел матча'},[['match','Матч'],['stats','Статистика'],['events','События']].map(([id,t])=>btn(t,()=>{if(busy||pointDraft)return;section=id;historyEdit=null;benchOpen=false;selected=null;draw();},section===id?'primary':''))));
   const liveStatus=el('div',{class:'vp-stack','aria-label':'Состояние записи матча'},[
-   el('small',{'data-live-save-status':'',role:'status'}),el('small',{'data-live-network':''}),
+   el('small',{'data-live-save-status':'',role:'status'}),el('small',{'data-live-network':'',role:'status'}),
    !rehearsal&&Portal.portalInfo(d.teamId).data.enabled?el('small',{class:'vp-portal-live-status',role:'status',text:Portal.portalInfo(d.teamId).status}):null,
    el('button',{type:'button',class:'btn wide','data-live-recovery':'',hidden:true,text:'Восстановить сохранённый черновик',onclick:async()=>{if(busy)return;if(pointDraft&&!await ui.confirmDialog({title:'Восстановить черновик?',text:'Незаписанное уточнение очка будет закрыто. Сохранённые события останутся.',ok:'Восстановить'}))return;await recover();}})
   ]);body.insertBefore(liveStatus,body.children[1]);updateSaveStatus();
