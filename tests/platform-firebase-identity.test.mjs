@@ -1,17 +1,17 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import {FIREBASE_JWKS,firebaseKeySource,verifyFirebaseAssertion} from '../server/platform-firebase-identity.mjs';
+import {FIREBASE_JWKS,firebaseKeySource,verifyFirebaseAssertion,firebaseAccountCurrent} from '../server/platform-firebase-identity.mjs';
 import {identityConfig,identitySessionEpoch,identityPlan} from '../server/platform-identity.mjs';
 import {digestToken} from '../server/cloudflare-protocol.mjs';
 const now=1800000000000,t=now/1000,projectId='teachapp-synthetic',epoch='a'.repeat(64);
-const config=identityConfig(JSON.stringify({provider:'firebase',projectId,epoch}));
+const config=identityConfig(JSON.stringify({provider:'firebase',projectId,epoch,apiKey:'synthetic_public_key'}));
 const pair=await crypto.subtle.generateKey({name:'RSASSA-PKCS1-v1_5',modulusLength:2048,publicExponent:new Uint8Array([1,0,1]),hash:'SHA-256'},true,['sign','verify']);
 const pub=await crypto.subtle.exportKey('jwk',pair.publicKey),jwk={kid:'key1',kty:'RSA',alg:'RS256',use:'sig',e:pub.e,n:pub.n};
 const claims={iss:config.issuer,aud:projectId,sub:'owner',user_id:'owner',iat:t,exp:t+3600,auth_time:t-20,firebase:{sign_in_provider:'password'}};
 const header={alg:'RS256',typ:'JWT',kid:jwk.kid};
 const b64=x=>Buffer.from(x).toString('base64url'),json=x=>b64(JSON.stringify(x));
 const sign=async(p=claims,h=header,key=pair.privateKey)=>{const text=json(h)+'.'+json(p);return text+'.'+b64(await crypto.subtle.sign('RSASSA-PKCS1-v1_5',key,new TextEncoder().encode(text)));};
-const check=async(p,h,key)=>verifyFirebaseAssertion(config,await sign(p,h,key),now,async()=>jwk);
+const check=async(p,h,key)=>verifyFirebaseAssertion(config,await sign(p,h,key),now,async()=>jwk,async()=>true);
 test('Firebase identity verifies signed UID and exact project, ignores client role, and scopes one-use exchange',async()=>{
  const one=await check(),two=await check({...claims,email:'changed@example.invalid',role:'owner',workspaceId:'foreign'});
  assert.equal(one.identityHash,await digestToken(JSON.stringify([config.issuer,'owner'])));assert.equal(one.identityHash,two.identityHash);assert.notEqual(one.assertionHash,two.assertionHash);assert.equal(one.expiresAt,(t+3600)*1000);assert.deepEqual(await check(),one);
@@ -36,4 +36,14 @@ test('Firebase configuration is explicit; session epoch invalidates prior bearer
  assert.ok(config);for(const c of [{provider:'firebase',projectId,epoch,issuer:'https://evil.invalid'},{provider:'firebase',projectId:'https://evil.invalid',epoch},{provider:'firebase',projectId,epoch:'bad'}])assert.equal(identityConfig(JSON.stringify(c)),null);
  const id='c'.repeat(64),base=await identitySessionEpoch(config,id);
  assert.notEqual(base,await identitySessionEpoch({...config,epoch:'d'.repeat(64)},id));assert.notEqual(base,await identitySessionEpoch(config,'e'.repeat(64)));
+});
+
+test('Firebase lookup requires matching enabled user and non-revoked authentication time',async()=>{
+ const lookup=async(user,status=200)=>firebaseAccountCurrent(config,'signed.token.value','owner',t,{fetcher:async(url,opts)=>{
+  assert.equal(url,'https://identitytoolkit.googleapis.com/v1/accounts:lookup?key=synthetic_public_key');assert.equal(opts.redirect,'manual');assert.equal(opts.credentials,'omit');assert.deepEqual(JSON.parse(opts.body),{idToken:'signed.token.value'});return new Response(JSON.stringify({users:[user]}),{status});
+ }});
+ const valid={localId:'owner',validSince:String(t)};
+ assert.equal(await lookup(valid),true);for(const u of [{...valid,disabled:true},{...valid,localId:'other'},{...valid,validSince:String(t+1)},{...valid,validSince:undefined}])assert.equal(await lookup(u),false);
+ assert.equal(await lookup(valid,503),false);
+ const signed=await sign();assert.equal(await verifyFirebaseAssertion(config,signed,now,async()=>jwk,async()=>false),null);
 });
