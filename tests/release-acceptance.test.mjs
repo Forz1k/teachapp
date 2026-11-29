@@ -30,7 +30,10 @@ test('Публичная страница завершает две партии
  for(let i=0;i<15;i++)d=detailEvent(d,{type:'rally',side:'ours',kind:'point'});
  const m=projectMatch(d,{scheduledId:'a'});assert.equal(m.status,'finished');assert.deepEqual(m.setsWon,{ours:2,theirs:0});
  const schedule=[{id:'b',opponent:'Новые гости',startAt:Date.parse('2026-12-01T12:00:00Z')}],pub=readPortal(buildPortal('Наши',schedule,m,[archiveMatch(m)],Date.parse('2026-11-24T13:00:00Z')));
- assert.equal(portalState(pub,Date.parse('2026-11-24T13:00:00Z')).mode,'upcoming');
+ const today=portalState(pub,new Date(2026,10,24,18).getTime());
+ assert.equal(today.mode,'finished');assert.deepEqual(today.match.setsWon,{ours:2,theirs:0});
+ const next=portalState(pub,new Date(2026,10,25,12).getTime());
+ assert.equal(next.mode,'upcoming');assert.equal(next.next.id,'b');
  assert.equal(pub.archive[0].setsWon.ours,2);assert.doesNotMatch(JSON.stringify(pub),/SECRET|private-player|private-team|private-match/);
 });
 

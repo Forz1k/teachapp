@@ -2,6 +2,7 @@
  * Never downloads/unpacks artifacts, approves PR, changes version or deploys. */
 import {pathToFileURL} from 'node:url';
 import {workflowIds} from './release-ci-evidence.mjs';
+import {collectAccountReview} from './account-candidate-review.mjs';
 import {releaseEvidenceTemplate,assessReleaseEvidence} from './release-readiness.mjs';
 const repo='Forz1k/teachapp',repoId=1456225721,legacyBranch='roadmap/8.0-integration',api='https://api.github.com';
 const shaOK=s=>typeof s==='string'&&/^[a-f0-9]{40}$/.test(s);
@@ -86,11 +87,17 @@ export async function collectCandidateReview(sha,{fetcher=globalThis.fetch,token
 }
 if(process.argv[1]&&import.meta.url===pathToFileURL(process.argv[1]).href){
  try{
-  const args=process.argv.slice(2),final=args[0]==='--final';
+  const args=process.argv.slice(2),final=args[0]==='--final',account=args[0]==='--account';
+  if(account){
+   require(args.length===2&&shaOK(args[1]),'Usage: node tools/release-candidate-review.mjs --account SHA');
+   const result=await collectAccountReview(args[1],{token:process.env.GH_TOKEN||undefined});
+   console.log(JSON.stringify(result,null,2));process.exitCode=result.automaticReviewReady?0:2;
+  }else{
   const sha=final?args[2]:args[0],finalPr=final?Number(args[1]):undefined;
   require(shaOK(sha)&&args.length===(final?3:1)&&(!final||/^[1-9][0-9]{0,9}$/.test(args[1])),'Usage: node tools/release-candidate-review.mjs [--final PR] SHA');
   const result=await collectCandidateReview(sha,{token:process.env.GH_TOKEN||undefined,finalPr});
   console.log(JSON.stringify(result,null,2));
   process.exitCode=result.automaticReviewReady?0:2;
+  }
  }catch(e){console.error('Candidate review refused: '+e.message);process.exitCode=1;}
 }

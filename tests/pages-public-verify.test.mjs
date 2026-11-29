@@ -17,3 +17,10 @@ test('RC9 public Pages verifier refuses stale/foreign, duplicate, missing and al
  await assert.rejects(verifyPublishedPackage(manifest,sha,{fetcher:async url=>new Response(new URL(url).pathname.endsWith('/js/version.js')?'old':'wrong')}),/mismatch/);
  await assert.rejects(verifyPublishedPackage(manifest,sha,{fetcher:async(url,opts)=>new URL(url).pathname.endsWith('/css/app.css')?new Response('missing',{status:404}):fetcher(url,opts)}),/HTTP 404/);
 });
+
+test('8.0.1 public manifest is supported while unrelated versions remain refused',()=>{
+ assert.equal(validatePublicManifest({...manifest,version:'8.0.1'},sha).length,manifest.files.length-1);
+ assert.equal(validatePublicManifest({...manifest,version:'8.1.0-rc.11'},sha).length,manifest.files.length-1);
+ assert.throws(()=>validatePublicManifest({...manifest,version:'8.1.0-rc.10'},sha),/identity/);
+ for(const version of ['8.0.2','8.0.1-rc.1','9.0.0'])assert.throws(()=>validatePublicManifest({...manifest,version},sha),/identity/);
+});

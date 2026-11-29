@@ -8,6 +8,8 @@ import {tmpdir} from 'node:os';
 import {setTimeout as sleep} from 'node:timers/promises';
 import {DatabaseSync} from 'node:sqlite';
 import {digestToken} from '../server/cloudflare-protocol.mjs';
+import {createPairingRequest,approvePairing,receivePairing} from '../js/account-pairing.js';
+import {FIREBASE_JWKS} from '../server/platform-firebase-identity.mjs';
 const [bundle]=process.argv.slice(2),entries=(await readdir(bundle)).filter(n=>/\.(m?js)$/.test(n));assert.equal(entries.length,1);
 const script=await readFile(resolve(bundle,entries[0]),'utf8'),dir=await mkdtemp(join(tmpdir(),'teachapp-platform-candidate-'));
 const apiOrigin='https://platform-api.example.invalid',origin='https://platform-ui.example.invalid',issuer='https://identity.example.invalid/',audience='teachapp-candidate',clientId='candidate-test';
@@ -22,7 +24,12 @@ async function token(sub,extra={}){
  return unsigned+'.'+b64(await crypto.subtle.sign('RSASSA-PKCS1-v1_5',signing.privateKey,new TextEncoder().encode(unsigned)));
 }
 const endpoint='https://fcm.googleapis.com/fcm/send/synthetic-candidate',sent=[];
+let firebaseKeyReads=0,revokedSince=0,disabledUid=null;
 const createRuntime=()=>new Miniflare(convertV4MiniflareOptions({name:'teachapp-platform-candidate',modules:true,script,compatibilityDate:'2026-11-01',bindings,durableObjects:{WORKSPACES:{className:'PlatformWorkspace',useSQLite:true},INGRESS:{className:'PlatformIngress',useSQLite:true}},ratelimits:{EDGE_LIMIT:{namespace_id:'80000601',simple:{limit:120,period:60}}},resourcePersistencePath:dir,enableDevRegistry:false,cf:{colo:'TST',country:'GB'},upstream:apiOrigin,verbose:false,outboundService:async req=>{
+  if(new URL(req.url).origin==='https://www.googleapis.com'&&decodeURIComponent(new URL(req.url).pathname)===new URL(FIREBASE_JWKS).pathname){assert.equal(req.method,'GET');assert.equal(req.headers.get('Authorization'),null);firebaseKeyReads++;return new Response(JSON.stringify({keys:[{kid:'firebase-test',kty:'RSA',alg:'RS256',use:'sig',e:pub.e,n:pub.n}]}),{headers:{'Cache-Control':'public, max-age=300','Content-Type':'application/json'}});}
+  if(new URL(req.url).origin==='https://identitytoolkit.googleapis.com'&&new URL(req.url).pathname==='/v1/accounts:lookup'){
+   assert.equal(req.method,'POST');assert.equal(new URL(req.url).searchParams.get('key'),'synthetic_public_key');const {idToken}=await req.json(),claims=JSON.parse(Buffer.from(idToken.split('.')[1],'base64url').toString('utf8'));return new Response(JSON.stringify({users:[{localId:claims.sub,validSince:String(revokedSince),disabled:claims.sub===disabledUid}]}),{headers:{'Content-Type':'application/json'}});
+  }
   const bytes=new Uint8Array(await req.arrayBuffer());
   sent.push({url:req.url,method:req.method,encoding:req.headers.get('Content-Encoding'),authorization:req.headers.get('Authorization'),bytes});
   return new Response(null,{status:req.url===endpoint?201:403});
@@ -92,4 +99,90 @@ try{
  assert.equal((await call('w','me',owner.token)).status,401);
  console.log('RC8 IDENTITY EPOCH PASS: signing pin rotation denies old sessions and tokens, preserves role and data.');
  console.log('PLATFORM HTTPS CANDIDATE PASS: signed bootstrap/enrollment, single-use assertion race, expiry, role isolation, encrypted subscription, actual durable alarm and intercepted provider POST, acknowledgement, opt-out, encrypted restore.');
+ // Exercise actual bundled worker with a distinct Firebase project and
+ // synthetic signed tokens. Google key retrieval is intercepted above.
+ await mf.dispose();
+ const firebaseProject='teachapp-synthetic',firebaseIssuer='https://securetoken.google.com/'+firebaseProject;
+ bindings.TEACHAPP_PLATFORM_IDENTITY=JSON.stringify({provider:'firebase',projectId:firebaseProject,epoch:'a'.repeat(64),apiKey:'synthetic_public_key'});
+ bindings.TEACHAPP_PLATFORM_OPERATOR_IDENTITY=await digestToken(JSON.stringify([firebaseIssuer,'firebase-owner']));
+ async function firebaseToken(uid,extra={}){
+  const now=Math.floor(Date.now()/1000),unsigned=encode({alg:'RS256',typ:'JWT',kid:'firebase-test'})+'.'+encode({iss:firebaseIssuer,aud:firebaseProject,sub:uid,user_id:uid,iat:now,auth_time:now-1,exp:now+3600,firebase:{sign_in_provider:'password'},syntheticNonce:crypto.randomUUID(),...extra});
+  return unsigned+'.'+b64(await crypto.subtle.sign('RSASSA-PKCS1-v1_5',signing.privateKey,new TextEncoder().encode(unsigned)));
+ }
+ mf=createRuntime();
+ // Atomic setup cannot strand a new owner without recovery or overwrite data.
+ const initialRecovery=random(),initialHash=await digestToken(initialRecovery),setupBody={credential:root,name:'Atomic Firebase setup',recoveryHash:initialHash};
+ assert.equal((await call('firebase-setup','identity/setup',await firebaseToken('other'),'POST',setupBody)).status,401);
+ assert.equal((await call('firebase-setup','identity/setup',await firebaseToken('firebase-owner'),'POST',{...setupBody,recoveryHash:await digestToken(root)})).status,400);
+ const setup=await call('firebase-setup','identity/setup',await firebaseToken('firebase-owner'),'POST',setupBody);assert.equal(setup.status,201);
+ const ready=await call('firebase-setup','owner/recovery',setup.token);assert.equal(ready.configured,true);assert.equal(ready.version,1);
+ assert.equal((await call('firebase-setup','identity/setup',await firebaseToken('firebase-owner'),'POST',setupBody)).status,409);
+ const setupDevice=await call('firebase-setup','identity/device',await firebaseToken('firebase-owner'),'POST',{name:'Setup PC'});assert.equal(setupDevice.status,201);
+ assert.ok(setupDevice.device.grantUntil>Date.now()+29*86400000);
+ const recoveredSetup=await call('firebase-setup','identity/recover',await firebaseToken('firebase-owner'),'POST',{credential:initialRecovery});assert.equal(recoveredSetup.status,201);
+ assert.equal((await call('firebase-setup','me',setupDevice.token)).status,401);
+ assert.equal((await call('firebase-setup','identity/device',await firebaseToken('firebase-owner'),'POST',{name:'Recovered PC'})).status,201);
+ console.log('TEACHAPP ID SETUP PASS: atomic owner and independent recovery; overwrite denied, recovery invalidates prior devices.');
+ assert.equal((await call('firebase-w','identity/bootstrap',await firebaseToken('firebase-owner',{aud:'foreign-project'}),'POST',{credential:root,name:'Blocked'})).status,401);
+ assert.equal((await call('firebase-w','identity/bootstrap',await firebaseToken('other',{role:'owner'}),'POST',{credential:root,name:'Blocked'})).status,401);
+ const firebaseOwnerJwt=await firebaseToken('firebase-owner'),firebaseOwner=await call('firebase-w','identity/bootstrap',firebaseOwnerJwt,'POST',{credential:root,name:'Synthetic Firebase'});
+ assert.equal(firebaseOwner.status,201,JSON.stringify({status:firebaseOwner.status,error:firebaseOwner.error,keyReads:firebaseKeyReads,otherOutbound:sent.map(x=>new URL(x.url).origin)}));assert.equal(firebaseOwner.member.role,'owner');
+ assert.equal((await call('firebase-w','identity/session',firebaseOwnerJwt,'POST',{})).status,401);
+ assert.equal((await call('firebase-w','identity/session',await firebaseToken('other'),'POST',{})).status,401);
+ assert.equal((await call('firebase-other','identity/session',await firebaseToken('firebase-owner'),'POST',{})).status,401);
+ const noRecovery=await call('firebase-w','identity/session',await firebaseToken('firebase-owner'),'POST',{});assert.equal(noRecovery.status,409);assert.equal(noRecovery.error,'recovery-required');
+ assert.equal((await call('firebase-w','owner/recovery',firebaseOwner.token,'POST',{recoveryHash:await digestToken(random()),expectedVersion:0})).status,200);
+ const firebaseRenewal=await firebaseToken('firebase-owner'),renewed=await call('firebase-w','identity/session',firebaseRenewal,'POST',{});
+ assert.equal(renewed.status,200);assert.equal((await call('firebase-w','me',firebaseOwner.token)).status,401);assert.equal((await call('firebase-w','me',renewed.token)).status,200);
+ assert.equal(firebaseKeyReads,1,'Google key set must be cached');
+ await mf.dispose();mf=createRuntime();
+ assert.equal((await call('firebase-w','identity/session',firebaseRenewal,'POST',{})).status,401,'Replay must stay rejected after restart');
+ assert.equal((await call('firebase-w','me',renewed.token)).status,200);
+ console.log('TEACHAPP ID FIREBASE PASS: synthetic signed project, owner proof, workspace isolation, key cache, session exchange, durable replay rejection.');
+ // Separate owner devices retain one member and independent grants.
+ const pc=await call('firebase-w','identity/device',await firebaseToken('firebase-owner'),'POST',{name:'PC'}),phone=await call('firebase-w','identity/device',await firebaseToken('firebase-owner'),'POST',{name:'iPhone'});
+ assert.equal(pc.status,201,JSON.stringify({status:pc.status,error:pc.error}));assert.equal(phone.status,201);
+ const pcMe=await call('firebase-w','me',pc.token),phoneMe=await call('firebase-w','me',phone.token);
+ assert.equal(pcMe.member.id,phoneMe.member.id);assert.notEqual(pcMe.deviceId,phoneMe.deviceId);assert.equal((await call('firebase-w','members',phone.token)).members.length,1);
+ assert.equal((await call('firebase-w','devices',pc.token)).devices.length,2);
+ assert.equal((await call('firebase-w','teams',pc.token,'POST',{id:'device-team',name:'Team',players:[{id:'p',name:'Player',number:1}]})).status,201);
+ assert.equal((await call('firebase-w','matches',pc.token,'POST',{id:'device-match',teamId:'device-team',opponent:'Opponent',bestOf:3,target:25,decider:15})).status,201);
+ const lease=await call('firebase-w','matches/device-match/acquire',pc.token,'POST',{expectedRevision:0});assert.equal(lease.status,200);
+ assert.equal(lease.match.lease.holderDeviceId,pc.device.id);
+ assert.equal((await call('firebase-w','matches/device-match/acquire',phone.token,'POST',{expectedRevision:0})).status,409);
+ assert.equal((await call('firebase-w','matches/device-match/score',phone.token,'POST',{generation:lease.match.generation,expectedRevision:0,opId:'phone-blocked',side:'ours'})).status,409);
+ const renewedPC=await call('firebase-w','identity/device-renew',await firebaseToken('firebase-owner'),'POST',{credential:pc.token});assert.equal(renewedPC.status,200);assert.equal(renewedPC.device.id,pc.device.id);
+ assert.equal((await call('firebase-w','me',pc.token)).status,401);assert.equal((await call('firebase-w','me',phone.token)).status,200);
+ assert.equal((await call('firebase-w','identity/device-renew',await firebaseToken('firebase-owner'),'POST',{credential:pc.token})).status,401);
+ assert.equal((await call('firebase-w','matches/device-match/score',renewedPC.token,'POST',{generation:lease.match.generation,expectedRevision:0,opId:'pc-score',side:'ours'})).status,200);
+ const accountApi=secret=>({async request(path,method='GET',body){const result=await call('firebase-w',path,secret,method,body);if(result.status>=400)throw Object.assign(Error(result.error),{status:result.status});return result;}});
+ const source=accountApi(renewedPC.token),target=accountApi(phone.token);
+ const localPair=await createPairingRequest(target,'firebase-w',phone.device.id,pc.device.id);
+ const pairInvite='TAD2.'+Buffer.from(crypto.getRandomValues(new Uint8Array(16))).toString('base64url');
+ assert.equal((await call('firebase-w','sync-pairing',renewed.token)).status,403);
+ await approvePairing(source,'firebase-w',localPair.row,localPair.fingerprint,pairInvite);
+ await assert.rejects(receivePairing(source,'firebase-w',localPair),e=>e.status===403);
+ assert.deepEqual(await receivePairing(target,'firebase-w',localPair),{kind:'device',code:pairInvite});
+ await assert.rejects(receivePairing(target,'firebase-w',localPair),e=>e.status===404);
+ const revokedPair=await createPairingRequest(target,'firebase-w',phone.device.id,pc.device.id);
+ assert.equal((await call('firebase-w','devices/revoke',phone.token,'POST',{deviceId:pc.device.id})).status,200);
+ assert.equal((await target.request('sync-pairing')).requests.length,0);
+ await assert.rejects(receivePairing(target,'firebase-w',revokedPair),e=>e.status===404);
+ console.log('TEACHAPP ID PAIRING PASS: selected device ECDH ciphertext, wrong recipient denied, single-use receive, revoked source invalidation.');
+
+ assert.equal((await call('firebase-w','identity/device-renew',await firebaseToken('firebase-owner'),'POST',{credential:renewedPC.token})).status,401);
+ assert.equal((await call('firebase-w','me',renewedPC.token)).status,401);
+ const handoff=await call('firebase-w','matches/device-match/acquire',phone.token,'POST',{expectedRevision:1});assert.equal(handoff.status,200);assert.equal(handoff.match.lease.holderDeviceId,phone.device.id);
+ await mf.dispose();mf=createRuntime();
+ assert.equal((await call('firebase-w','me',phone.token)).status,200);
+ assert.equal((await call('firebase-w','me',renewedPC.token)).status,401);
+ assert.equal((await call('firebase-w','session/revoke',phone.token,'POST',{})).status,200);
+ assert.equal((await call('firebase-w','identity/device-renew',await firebaseToken('firebase-owner'),'POST',{credential:phone.token})).status,401);
+ assert.equal((await call('firebase-w','me',renewed.token)).status,200);
+ revokedSince=Math.floor(Date.now()/1000);assert.equal((await call('firebase-w','identity/device',await firebaseToken('firebase-owner'),'POST',{name:'Revoked'})).status,401);revokedSince=0;
+ disabledUid='firebase-owner';assert.equal((await call('firebase-w','identity/device',await firebaseToken('firebase-owner'),'POST',{name:'Disabled'})).status,401);disabledUid=null;
+ console.log('TEACHAPP ID ACCOUNT STATUS PASS: revoked authentication and disabled account rejected by Firebase lookup.');
+ console.log('TEACHAPP ID DEVICES PASS: simultaneous PC and phone, same member, independent renewal/revocation, fenced LIVE handoff, restart.');
+
+
 }finally{await mf.dispose();await rm(dir,{recursive:true,force:true});}

@@ -2,7 +2,7 @@
 import {DurableObject} from 'cloudflare:workers';
 import {digestToken} from './cloudflare-protocol.mjs';
 import {dispatchWorkspace,BODY_LIMIT,STATE_LIMIT,workspaceRatePolicy,consumeWorkspaceRate} from './platform-api.mjs';
-import {platformConfig,edgeAddress} from './platform-config.mjs';
+import {platformConfig,edgeAddress,platformOriginAllowed} from './platform-config.mjs';
 import {identityConfig,verifyIdentityAssertion,identityPlan,bindIdentityResult,candidateSessionAllowed,identitySessionEpoch} from './platform-identity.mjs';
 import {sealWorkspaceBackup,openWorkspaceBackup,restoreWorkspaceData,BACKUP_BODY_LIMIT} from './platform-backup.mjs';
 import {providerConfiguration,sealProviderSubscription,openProviderSubscription,providerStatus,changeProviderSubscription,providerDeliveryDue} from './platform-provider-state.mjs';
@@ -22,8 +22,8 @@ export default {async fetch(request,env){
  const settings=platformConfig(env,request.url),u=new URL(request.url);if(u.pathname==='/healthz'&&request.method==='GET')return json(settings?200:503,{status:settings?(settings.candidate?'candidate-ready':'synthetic-ready'):'disabled'});
  if(!settings)return json(503,{error:'disabled'});
  const r=/^\/v1\/workspaces\/([A-Za-z0-9_-]{1,64})\/([A-Za-z0-9_/-]{1,200})$/.exec(u.pathname);if(!r||u.search||u.hash)return json(404,{error:'route'});
- const origin=request.headers.get('Origin'),cors=origin===settings.origin?{'Access-Control-Allow-Origin':origin,'Vary':'Origin','Access-Control-Expose-Headers':'Retry-After'}:{};if(origin&&origin!==settings.origin)return json(403,{error:'origin'});
- if(request.method==='OPTIONS')return origin===settings.origin?new Response(null,{status:204,headers:{...cors,'Access-Control-Allow-Methods':'GET, POST, PUT, OPTIONS','Access-Control-Allow-Headers':'Authorization, Content-Type','Access-Control-Max-Age':'300'}}):json(403,{error:'origin'});
+ const origin=request.headers.get('Origin'),allowed=platformOriginAllowed(settings,origin),cors=allowed?{'Access-Control-Allow-Origin':origin,'Vary':'Origin','Access-Control-Expose-Headers':'Retry-After'}:{};if(origin&&!allowed)return json(403,{error:'origin'});
+ if(request.method==='OPTIONS')return allowed?new Response(null,{status:204,headers:{...cors,'Access-Control-Allow-Methods':'GET, POST, PUT, OPTIONS','Access-Control-Allow-Headers':'Authorization, Content-Type','Access-Control-Max-Age':'300'}}):json(403,{error:'origin'});
  if(!['GET','POST','PUT'].includes(request.method))return json(405,{error:'method'},cors);
  // One bounded deployment-wide ingress bucket in the loopback rehearsal.
  // No caller header, token, workspace name or attacker-derived storage key.
@@ -47,7 +47,7 @@ export default {async fetch(request,env){
   const epoch=settings.candidate?await identitySessionEpoch(settings.identity,settings.operatorIdentity):null;
   if(identityRoute){
    const config=settings.identity??identityConfig(env.TEACHAPP_PLATFORM_IDENTITY);
-   if(!config)return json(503,{error:'identity-disabled'},cors);
+   if(!config||config.provider==='firebase'&&!settings.candidate)return json(503,{error:'identity-disabled'},cors);
    const verified=await verifyIdentityAssertion(config,assertion[1]);
    if(!verified)return json(401,{error:'unauthorized'},cors);
    ({identityHash,assertionHash,expiresAt:identityExpiresAt}=verified);
@@ -55,19 +55,19 @@ export default {async fetch(request,env){
   const signedRestore=settings.candidate&&path==='identity/restore',restore=path==='workspace/restore'||signedRestore;
   if(restore&&(request.method!=='POST'||(signedRestore?identityHash!==settings.operatorIdentity:auth!==settings.rootHash)))return json(401,{error:'unauthorized'},cors);
   const packet=request.method==='GET'?{body:null}:await bodyOf(request,restore?BACKUP_BODY_LIMIT:BODY_LIMIT);if(packet.error)return json(packet.error,{error:'packet'},cors);
-  if(identityRoute&&['identity/bind','identity/redeem','identity/bootstrap','identity/recover','identity/restore'].includes(path)){
+  if(identityRoute&&['identity/bind','identity/redeem','identity/bootstrap','identity/setup','identity/recover','identity/restore','identity/device-renew'].includes(path)){
    const value=packet.body;
-   const expected=path==='identity/bootstrap'?'credential,name':signedRestore?'credential,packet,sourceWorkspaceId':'credential';
+   const expected=path==='identity/setup'?'credential,name,recoveryHash':path==='identity/bootstrap'?'credential,name':signedRestore?'credential,packet,sourceWorkspaceId':'credential';
    if(!value||Array.isArray(value)||Object.keys(value).sort().join(',')!==expected||typeof value.credential!=='string'||! /^[a-f0-9]{64}$/.test(value.credential))return json(400,{error:'packet'},cors);
    const credentialHash=await digestToken(value.credential);
    if(signedRestore){
     if(credentialHash!==settings.rootHash)return json(401,{error:'unauthorized'},cors);
     path='workspace/restore';auth=credentialHash;packet.body={packet:value.packet,sourceWorkspaceId:value.sourceWorkspaceId};
-   }else packet.body={credentialHash,...(path==='identity/bootstrap'?{name:value.name}:{})};
+   }else packet.body={credentialHash,...(path==='identity/setup'?{name:value.name,recoveryHash:value.recoveryHash}:path==='identity/bootstrap'?{name:value.name}:{})};
   }
   const issuedSecret=secret(),issued={id:crypto.randomUUID(),hash:await digestToken(issuedSecret),secret:issuedSecret};
   const stub=env.WORKSPACES.get(env.WORKSPACES.idFromName(r[1]));
-  const response=await stub.fetch(new Request('https://internal/dispatch',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({workspaceId:r[1],path,method:request.method,auth,identityHash,identityExpiresAt,assertionHash,epoch,candidate:settings.candidate===true,operatorIdentity:settings.operatorIdentity,rootHash:settings.rootHash,body:packet.body,issued})}));
+  const response=await stub.fetch(new Request('https://internal/dispatch',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({workspaceId:r[1],path,method:request.method,auth,identityHash,identityExpiresAt,assertionHash,epoch,identityProvider:settings.identity?.provider??null,candidate:settings.candidate===true,operatorIdentity:settings.operatorIdentity,rootHash:settings.rootHash,body:packet.body,issued})}));
   const retry=response.headers.get('Retry-After');return new Response(response.body,{status:response.status,headers:{...H,...cors,...(retry?{'Retry-After':retry}:{})}});
  }catch{return json(503,{error:'unavailable'},cors);}
 }};
@@ -113,7 +113,7 @@ export class PlatformWorkspace extends DurableObject{
     const state=this.readState(),now=Date.now();
     if(!candidateSessionAllowed(state,input.auth,now,input.epoch))return json(401,{error:'unauthorized'});
     providerActor=state.members.find(m=>m.tokenHash===input.auth);
-    if(providerActor.role!=='athlete')return json(403,{error:'forbidden'});
+    if(!providerActor||providerActor.role!=='athlete')return json(403,{error:'forbidden'});
     push=await this.pushConfig;if(!push)return json(503,{error:'push-disabled'});
     if(input.path==='notification/provider'&&input.method==='PUT'){
      const b=input.body;if(!b||Object.keys(b).sort().join(',')!=='expectedRevision,subscription'||!Number.isSafeInteger(b.expectedRevision)||b.expectedRevision<0||!Number.isSafeInteger(b.expectedRevision+1))return json(400,{error:'packet'});
@@ -166,7 +166,7 @@ export class PlatformWorkspace extends DurableObject{
    }
    let result=dispatchWorkspace(current,recovery?{...effective,path:'bootstrap',body:{name:recovery.name}}:effective);
    if(recovery&&result.changed){try{result=restoreWorkspaceData(result,recovery,now);}catch{return {status:409,body:{error:'backup-invalid'}};}}
-   if(plan?.bind||input.candidate&&(plan||recovery))result=bindIdentityResult(result,input.identityHash,STATE_LIMIT,{candidate:input.candidate,expiresAt:input.identityExpiresAt,now,bind:plan?.bind??true,epoch:input.epoch});
+   if(!plan?.device&&(plan?.bind||input.candidate&&(plan||recovery)))result=bindIdentityResult(result,input.identityHash,STATE_LIMIT,{candidate:input.candidate,expiresAt:input.identityExpiresAt,now,bind:plan?.bind??true,epoch:input.epoch});
    if(result.changed){this.saveState(result.state);if(exchange)this.sql.exec('INSERT INTO identity_exchanges(digest,expires) VALUES(?,?)',input.assertionHash,input.identityExpiresAt);}return result;
   });
   if(profileWrite&&out.changed)await this.ensureAlarm(Date.now()+1000);

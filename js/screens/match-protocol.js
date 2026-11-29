@@ -121,11 +121,13 @@ export function openDetailedSetup(team,players,back,refresh,preset=null,{matches
    if(!V.validBoardColors(colors.get()))throw Error('Выберите два разных цвета команд');
    const rules=currentRules();if(!validMatchFormat(rules)||!V.validMatchLimits(rules.limits))throw Error('Проверьте формат и пользовательский регламент');
    await C.probeLiveStorage();
-   const readiness=Portal.portalInfo(team.id),existing=await C.listLiveMatches(team.id);
-   const check='Локальная запись проверена. Заявка: '+eligible.length+' · старт: 6 · соперник: '+(awayPlayers.length||'без состава')+' · '+(navigator.onLine===false?'нет сети, счёт доступен офлайн':'сеть доступна по данным браузера')+'. '+(readiness.data.enabled?(readiness.conflict||readiness.data.publisherPaused?'Публичная отправка требует разрешения конфликта или возобновления.':readiness.connected?'Публичная страница подключена; отправка зависит от сети.':'Для публикации нужно войти в Firebase.'):'Публичная страница выключена.')+(existing.length?' Внимание: уже есть черновики ('+existing.length+').':'');
-   if(!await ui.confirmDialog({title:'Начать матч?',text:check+' Подтвердите фактические составы и регламент.',ok:'Начать'}))return;
+   await Portal.restorePortal(team.id);
+   const {ready,text:warning}=await Portal.checkLiveReadiness(team.id),existing=await C.listLiveMatches(team.id);
+   const check='Локальная запись проверена. '+warning+(existing.length?' Уже есть черновики ('+existing.length+').':'');
+   if(!await ui.confirmDialog({title:ready?'Начать матч и LIVE?':'Начать без подтверждённого эфира?',text:check+' Подтвердите фактические составы и регламент.',ok:ready?'Начать LIVE':'Начать без гарантии эфира'}))return;
    const d=await C.startDetailedMatch({teamId:team.id,teamName:team.name,opponent:opp.value,date:date.value,competition:comp.value,venue:venue.value,
      roster:eligible.map(p=>p.id),ourPlayers:eligible,awayPlayers,awayLineup:away,lineup:line,libero:libero.value||null,libero2:libero2.value||null,...rules,firstServe:serve.value,ourSide:ourSide.value,liveTiming:true,scheme:scheme.value,boardColors:colors.get(),boardLogos:colors.getLogos()});
+   if(ready){try{Portal.syncPortalMatch(d,{start:true});}catch(e){toast('Матч сохранён локально. Публикация: '+e.message);}}
    openDetailedMatch(d,back,refresh);
   }catch(e){toast(e.message);}finally{save.disabled=false;}
  },'primary wide');
@@ -186,25 +188,28 @@ export function openDetailedMatch(initial,back,refresh,rehearsal=null){
  let d=initial,busy=false,selected=null,pointDraft=null,section='match',nextDraft=null,quick=false,captureMode='standard',swapped=false,scoutOpen=false,scoutSide='theirs',scoutKind='all',scoutSet=0,scoutEntry=false,historySet=0,historyEdit=null,historyLimit=80,historyType='all',historyQuery='',benchOpen=false,detailOpen=false,observationOpen=false;
  const body=el('div',{class:'vp-stack vp-live'});
  const wake=matchWakeLock();let observer=null,spectator=null,clockState=null,marker=null,renderEpoch=0,lastQuickAt=-Infinity,blocked=false,timeoutAutoFailed=false,matchTemplates=rehearsal?[{id:'test-serve',name:'Тест · на подачу',purpose:'serve',lineup:[...d.lineup]},{id:'test-receive',name:'Тест · на приём',purpose:'receive',lineup:[...d.lineup.slice(1),d.lineup[0]]}]:[];
- const tickClock=()=>{if(!clockState||!body.isConnected)return;const remaining=V.timeoutRemaining(clockState),count=body.querySelector('[data-timeout-remaining]');if(count&&remaining!==null)count.textContent='0:'+String(remaining).padStart(2,'0');if(remaining===0&&!busy&&!blocked&&!stopped&&!timeoutAutoFailed&&document.visibilityState!=='hidden'){timeoutAutoFailed=true;void perform({type:'timeoutEnd'},()=>{timeoutAutoFailed=false;});}const t=V.courtTime(clockState,Date.now());for(const n of body.querySelectorAll('[data-court-time]')){const id=n.dataset.courtTime,side=n.dataset.courtSide||'ours',set=n.dataset.courtSet?t.sets[Number(n.dataset.courtSet)-1]:null;n.textContent=courtTimeLabel(set?(set.started?(id?set.players[side][id]||0:set.elapsedMs):null):id?(t.measured?t.players[side][id]||0:null):(t.measured?t.elapsedMs:null));}};
+ const tickClock=()=>{if(!clockState||!body.isConnected)return;updateBroadcast();const remaining=V.timeoutRemaining(clockState),count=body.querySelector('[data-timeout-remaining]');if(count&&remaining!==null)count.textContent='0:'+String(remaining).padStart(2,'0');if(remaining===0&&!busy&&!blocked&&!stopped&&!timeoutAutoFailed&&document.visibilityState!=='hidden'){timeoutAutoFailed=true;void perform({type:'timeoutEnd'},()=>{timeoutAutoFailed=false;});}const t=V.courtTime(clockState,Date.now());for(const n of body.querySelectorAll('[data-court-time]')){const id=n.dataset.courtTime,side=n.dataset.courtSide||'ours',set=n.dataset.courtSet?t.sets[Number(n.dataset.courtSet)-1]:null;n.textContent=courtTimeLabel(set?(set.started?(id?set.players[side][id]||0:set.elapsedMs):null):id?(t.measured?t.players[side][id]||0:null):(t.measured?t.elapsedMs:null));}};
  const clockTicker=window.setInterval(tickClock,1000);
  const publish=(options={})=>{if(rehearsal)return false;try{return Portal.syncPortalMatch(d,options);}catch(e){toast('Публикация: '+e.message);return false;}};
  publish();const heartbeat=rehearsal?null:window.setInterval(()=>{if(!blocked&&!stopped)Portal.heartbeatPortal(d.teamId,d.id);},30000);
- const unwatch=rehearsal?()=>{}:Portal.watchPortal(d.teamId,()=>{for(const n of body.querySelectorAll('.vp-portal-live-status'))n.textContent=Portal.portalInfo(d.teamId).status;});
+ const updateBroadcast=()=>{const n=body.querySelector('[data-live-network]');if(!n)return;const live=rehearsal?{state:'local',text:'Тестовый матч · без публикации'}:Portal.livePublicationStatus(Portal.portalInfo(d.teamId),d.id);const offline=navigator.onLine===false;const unconfirmed=offline&&live.state==='confirmed';n.textContent=(offline?'Нет сети · ':'')+(unconfirmed?'актуальность эфира не подтверждена':live.text);n.dataset.publicationState=unconfirmed?'pending':live.state;};
+ const unwatch=rehearsal?()=>{}:Portal.watchPortal(d.teamId,()=>{updateBroadcast();for(const n of body.querySelectorAll('.vp-portal-live-status'))n.textContent=Portal.portalInfo(d.teamId).status;});
  let saving=false,saveFailure='',savedScreenFailure=false;
  const updateSaveStatus=()=>{
   const n=body.querySelector('[data-live-save-status]');if(n)n.textContent=saving?'Сохранение события…':saveFailure?(savedScreenFailure?'Ввод остановлен: ':blocked?'Запись не подтверждена; ввод остановлен: ':'Действие отклонено: ')+saveFailure:'Сохранено на устройстве · событий '+d.events.length+' · рев. '+d.revision;
   const recovery=body.querySelector('[data-live-recovery]');if(recovery)recovery.hidden=!saveFailure;
   if(blocked)for(const b of body.querySelectorAll('.vp-points button,.vp-timeout-button,.vp-author-grid button'))b.disabled=true;
-  const net=body.querySelector('[data-live-network]');if(net)net.textContent=navigator.onLine===false?'Нет сети по данным браузера · локальная запись доступна':'Сеть доступна по данным браузера';
+  updateBroadcast();
  };
  const refreshNetwork=()=>updateSaveStatus();
- const online=()=>{refreshNetwork();if(!rehearsal&&!stopped&&!blocked)Portal.heartbeatPortal(d.teamId,d.id);};
+ const reconnect=async()=>{if(rehearsal||stopped||blocked)return;const ok=await Portal.restorePortal(d.teamId);if(ok&&!stopped&&!blocked&&body.isConnected){publish();Portal.heartbeatPortal(d.teamId,d.id);}if(!stopped)updateBroadcast();};
+ const online=()=>{refreshNetwork();void reconnect();};
  window.addEventListener('online',online);window.addEventListener('offline',refreshNetwork);
  const liberoChange=async event=>{if(busy||blocked||stopped)return;const revision=d.revision,s=V.replayDetailed(d);if(V.liberoIntervalPending(d,s)){const reason=await ui.promptDialog({title:'Судейское исключение?',text:'Между записанными сменами либеро ещё не было розыгрыша. Только по фактическому решению судьи укажите причину (до 200 символов).',ok:'Записать исключение'});if(!reason)return;event={...event,exception:reason.trim()};}if(busy||blocked||stopped||d.revision!==revision)return;await perform(event,()=>{selected=null;benchOpen=false;});};
  const spectatorUpdate=(s,connected=true)=>{try{if(spectator&&!spectator.closed)renderSpectatorBoard(spectator.document,V.spectatorSnapshot(d,s),connected);else spectator=null;}catch{spectator=null;}};
  const spectatorOpen=()=>{try{if(!spectator||spectator.closed)spectator=window.open('','teachapp-score-'+d.id,'popup,width=1000,height=600');if(!spectator)return toast('Разрешите открытие отдельного окна');spectatorUpdate(V.replayDetailed(d));spectator?.focus?.();}catch{toast('Отдельное окно недоступно');}};
  let stopped=false;
+ if(!rehearsal)queueMicrotask(()=>void reconnect());
  const stop=(preserve=false)=>{if(stopped)return;stopped=true;if(!preserve)clearLiveResume(marker);window.clearInterval(heartbeat);window.clearInterval(clockTicker);unwatch();if(spectator&&!spectator.closed)spectatorUpdate(V.replayDetailed(d),false);spectator=null;wake.stop();observer?.disconnect();window.removeEventListener('pagehide',pagehide);window.removeEventListener('online',online);window.removeEventListener('offline',refreshNetwork);};
  const pagehide=()=>stop(true);window.addEventListener('pagehide',pagehide);
  const readCurrent=async()=>rehearsal?rehearsal.read():C.readLiveMatch(d.id);
@@ -257,7 +262,7 @@ export function openDetailedMatch(initial,back,refresh,rehearsal=null){
   body.replaceChildren(el('div',{class:'vp-match-head'},[el('div',{class:'vp-match-title'},[el('span',{class:'match-live-label',text:(rehearsal?'ТЕСТ · ':'')+(s.finished?'ЗАВЕРШЁН':s.setEnded?'ПЕРЕРЫВ':'● LIVE')}),el('strong',{text:'Партия '+set})]),displayScore,el('div',{class:'match-sets'},s.sets.length?s.sets.map((x,i)=>el('span',{class:'match-set',text:(i+1)+' · '+score(x)})):[el('span',{text:'Первая партия'})])]),
    el('div',{class:'vp-tabs',role:'group','aria-label':'Раздел матча'},[['match','Матч'],['stats','Статистика'],['events','События']].map(([id,t])=>btn(t,()=>{if(busy||pointDraft)return;section=id;historyEdit=null;benchOpen=false;selected=null;draw();},section===id?'primary':''))));
   const liveStatus=el('div',{class:'vp-stack','aria-label':'Состояние записи матча'},[
-   el('small',{'data-live-save-status':'',role:'status'}),el('small',{'data-live-network':''}),
+   el('small',{'data-live-save-status':'',role:'status'}),el('small',{'data-live-network':'',role:'status'}),
    !rehearsal&&Portal.portalInfo(d.teamId).data.enabled?el('small',{class:'vp-portal-live-status',role:'status',text:Portal.portalInfo(d.teamId).status}):null,
    el('button',{type:'button',class:'btn wide','data-live-recovery':'',hidden:true,text:'Восстановить сохранённый черновик',onclick:async()=>{if(busy)return;if(pointDraft&&!await ui.confirmDialog({title:'Восстановить черновик?',text:'Незаписанное уточнение очка будет закрыто. Сохранённые события останутся.',ok:'Восстановить'}))return;await recover();}})
   ]);body.insertBefore(liveStatus,body.children[1]);updateSaveStatus();

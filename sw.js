@@ -1,4 +1,4 @@
-const VERSION = 'v8.0.0';
+const VERSION = 'v8.1.0-rc.11';
 const PREFIX = `teachapp:${self.registration.scope}:`;
 const CACHE = PREFIX + VERSION;
 
@@ -6,7 +6,7 @@ const CACHE = PREFIX + VERSION;
 const PRECACHE = [
   './',
   './index.html',
-  './live/index.html','./css/public-portal.css','./js/public-view.js','./js/public-portal.js','./js/public-archive.js','./js/public-media.js','./js/public-media-drafts.js','./js/screens/public-media.js','./js/firebase-portal.js','./js/public-publisher.js','./js/screens/public-portal.js',
+  './live/index.html','./css/public-portal.css','./js/public-view.js','./js/public-portal.js','./js/public-archive.js','./js/public-media.js','./js/public-media-drafts.js','./js/screens/public-media.js','./js/firebase-portal.js','./js/portal-session-storage.js','./js/public-publisher.js','./js/screens/public-portal.js',
   './manifest.webmanifest',
   './css/app.css',
   './css/design.css','./css/next.css','./js/motion.js',
@@ -22,7 +22,7 @@ const PRECACHE = [
   './js/delta-anchor.js','./js/db.js',
   './js/backup.js',
   './js/sync.js','./js/sync-pairing.js','./js/personal-sync.js','./js/device-invite.js','./js/auto-sync.js',
-  './js/screens/sync.js',
+  './js/screens/sync.js','./js/account-overview.js','./js/screens/account.js','./js/teachapp-id-config.js','./js/account-login.js','./js/account-runtime.js','./js/account-pairing.js','./js/platform-client.js','./js/screens/teachapp-id.js',
   './js/store.js','./js/journal-commands.js',
   './js/model.js',
   './js/health.js',
@@ -127,7 +127,18 @@ self.addEventListener('fetch', event => {
     const publicPage=path===base+'live/'||path===base+'live/index.html'||path===base+'live';
     const key = request.mode === 'navigate' ? new URL(publicPage?'live/index.html':'index.html',self.registration.scope).href : request;
     const cached = await cache.match(key,{ignoreSearch:true});
-    if (cached) return cached;
+    if (cached) {
+      // Pages redirects index.html to its directory URL. Cache.addAll follows
+      // that redirect, but WebKit rejects a redirected Response supplied to a
+      // navigation with redirect mode manual. Only reconstruct same-scope
+      // canonical HTML; retain status, body and all headers (including CSP).
+      if (request.mode === 'navigate' && cached.redirected) {
+        const canonical = new URL(publicPage?'live/':'./',self.registration.scope).href;
+        if (cached.url!==canonical || !cached.ok || !/^text\/html(?:;|$)/i.test(cached.headers.get('Content-Type')||'')) return new Response('',{status:503});
+        return new Response(cached.body,{status:cached.status,statusText:cached.statusText,headers:cached.headers});
+      }
+      return cached;
+    }
     try { return await fetch(request); }
     catch { return new Response('',{status:503}); }
   })());

@@ -1,5 +1,7 @@
 /* Signed access-token candidate. Explicit pinned key, no discovery, no network,
  * no caller-controlled role or workspace membership. Local Worker only. */
+import {deviceByHash} from './platform-devices.mjs';
+import {firebaseIdentityConfig,verifyFirebaseAssertion} from './platform-firebase-identity.mjs';
 const enc=new TextEncoder(),dec=new TextDecoder('utf-8',{fatal:true});
 const plain=x=>x!==null&&typeof x==='object'&&!Array.isArray(x);
 const exact=(x,keys)=>plain(x)&&Object.keys(x).sort().join('|')===keys.slice().sort().join('|');
@@ -15,6 +17,7 @@ export function identityConfig(raw){
  try{
   if(typeof raw!=='string'||raw.length>8192)return null;
   const c=JSON.parse(raw);
+  if(c?.provider==='firebase')return firebaseIdentityConfig(c);
   if(!exact(c,['issuer','audience','clientId','key'])||!bounded(c.issuer,512)||!bounded(c.audience,256)||!bounded(c.clientId,256))return null;
   const u=new URL(c.issuer);
   if(u.protocol!=='https:'||u.username||u.password||u.search||u.hash||u.href!==c.issuer)return null;
@@ -25,6 +28,7 @@ export function identityConfig(raw){
  }catch{return null;}
 }
 export async function verifyIdentityAssertion(config,token,now=Date.now()){
+ if(config?.provider==='firebase')return verifyFirebaseAssertion(config,token,now);
  try{
   if(!config||typeof token!=='string'||token.length>8192||!Number.isSafeInteger(now)||now<0)return null;
   const [h,p,s,...rest]=token.split('.');if(rest.length||!s)return null;
@@ -48,6 +52,10 @@ export function identityPlan(current,input){
  if(!hash(identityHash)||method!=='POST'||current&&current.id!==input.workspaceId)return {error:fail(401,'unauthorized')};
  if(input.candidate){
   if(!Number.isSafeInteger(input.identityExpiresAt)||input.identityExpiresAt<=now||path==='identity/bind'||path==='identity/redeem'&&identityHash===input.operatorIdentity)return {error:fail(401,'unauthorized')};
+  if(path==='identity/setup'){
+   if(input.identityProvider!=='firebase'||identityHash!==input.operatorIdentity||!exact(body,['credentialHash','name','recoveryHash'])||!hash(body.credentialHash)||!hash(body.recoveryHash))return {error:fail(401,'unauthorized')};
+   return {input:{...input,path:'bootstrap',auth:body.credentialHash,body:{name:body.name,recoveryHash:body.recoveryHash}},bind:true};
+  }
   if(path==='identity/bootstrap'){
    if(identityHash!==input.operatorIdentity||!exact(body,['credentialHash','name'])||!hash(body.credentialHash))return {error:fail(401,'unauthorized')};
    return {input:{...input,path:'bootstrap',auth:body.credentialHash,body:{name:body.name}},bind:true};
@@ -59,6 +67,16 @@ export function identityPlan(current,input){
  }
  if(!current)return {error:fail(401,'unauthorized')};
  const active=current.members.filter(m=>m.revokedAt===null&&m.expiresAt>now),bound=active.filter(m=>m.identityHash===identityHash);
+ // A previously bound, non-revoked Firebase owner with an independent recovery code
+ // may explicitly sign in after a legacy membership expiry. Never revive expired grants.
+ if(path==='identity/device'&&input.candidate&&input.identityProvider==='firebase'&&identityHash===input.operatorIdentity&&hash(current.recoveryHash)&&!bound.length){
+  const old=current.members.filter(m=>m.role==='owner'&&m.revokedAt===null&&m.identityHash===identityHash);
+  if(old.length===1)bound.push(old[0]);
+ }
+ if(['identity/device','identity/device-renew'].includes(path)){
+  if(!input.candidate||input.identityProvider!=='firebase'||!exact(body,path==='identity/device'?['name']:['credentialHash'])||bound.length!==1||!['owner','coach'].includes(bound[0].role)||bound[0].role==='owner'&&identityHash!==input.operatorIdentity)return {error:fail(401,'unauthorized')};
+  return {input:{...input,path:path==='identity/device'?'session/device-issue':'session/device-renew',auth:bound[0].tokenHash},bind:false,device:true};
+ }
  if(path==='identity/session'){
   if(!exact(body,[])||bound.length!==1||input.candidate&&bound[0].role==='owner'&&identityHash!==input.operatorIdentity)return {error:fail(401,'unauthorized')};
   return {input:{...input,path:input.candidate?'session/identity-refresh':'session/rotate',body:{},auth:bound[0].tokenHash},bind:false};
@@ -86,13 +104,14 @@ export function bindIdentityResult(result,identityHash,stateLimit,{candidate=fal
 }
 
 export function candidateSessionAllowed(state,auth,now,epoch){
- return hash(epoch)&&!!state?.members?.some(m=>m.identityEpoch===epoch&&m.tokenHash===auth&&m.revokedAt===null&&m.expiresAt>now&&hash(m.identityHash)&&Number.isSafeInteger(m.identitySessionUntil)&&m.identitySessionUntil>now);
+ return hash(epoch)&&!!state?.members?.some(m=>(m.identityEpoch===epoch&&m.tokenHash===auth&&m.revokedAt===null&&m.expiresAt>now&&hash(m.identityHash)&&Number.isSafeInteger(m.identitySessionUntil)&&m.identitySessionUntil>now)||!!deviceByHash(m,auth,now,epoch));
 }
 
 /** Changing an approved signing pin or operator identity invalidates every
  * existing opaque candidate bearer without deleting memberships or consent. */
 export async function identitySessionEpoch(config,operatorIdentity){
  if(!config||!hash(operatorIdentity))throw Error('identity configuration');
- const bytes=await crypto.subtle.digest('SHA-256',enc.encode(JSON.stringify(['teachapp-candidate-session-v1',config.issuer,config.audience,config.clientId,config.key.kid,config.key.n,config.key.e,operatorIdentity])));
+ const binding=config.provider==='firebase'?['teachapp-firebase-session-v1',config.projectId,config.apiKey,config.epoch,operatorIdentity]:['teachapp-candidate-session-v1',config.issuer,config.audience,config.clientId,config.key.kid,config.key.n,config.key.e,operatorIdentity];
+ const bytes=await crypto.subtle.digest('SHA-256',enc.encode(JSON.stringify(binding)));
  return Array.from(new Uint8Array(bytes),b=>b.toString(16).padStart(2,'0')).join('');
 }
