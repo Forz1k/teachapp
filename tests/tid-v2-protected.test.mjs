@@ -17,6 +17,8 @@ import {tidLedgerSqlStorage,deriveTidLedgerKey,sealTidLedgerPacket} from '../ser
 import {tidBackupSqlStorage} from '../server/tid-backup-lab.mjs';
 import {tidMigrationSqlStorage,tidV2LabAllowed,prepareTidProtocolTransition,dispatchTidProtocol} from '../server/tid-migration-lab.mjs';
 import {tidDataDigest,buildTidDelta} from '../tools/tid-delta-lab.mjs';
+import {TID_KEY_EPOCH_SIZE,TID_LEDGER_LIMITS,normalizeTidLedgerPacket,tidPacketKey,openTidLedgerPacket} from '../js/tid-v2-wire.js';
+import {makeTidAnchor} from '../js/tid-v2-recovery.js';
 const identity='a'.repeat(64),auth='b'.repeat(64),epoch='c'.repeat(64),phone='d'.repeat(64),secret='e'.repeat(64),now=1000;
 const blank=()=>projectTidData(Object.fromEntries(Object.keys(SCHEMA).map(n=>[n,n==='meta'?[defaultSettings()]:[]])));
 async function fixture(t){
@@ -283,4 +285,44 @@ test('TID v2 capacity warnings are bounded and reject malformed inventory',()=>{
  const c=tidV2Capacity(h,copies);assert.equal(c.compactRecommended,true);assert.equal(c.backupNearLimit,true);assert.equal(c.receiptNearLimit,false);
  assert.throws(()=>tidV2Capacity(h,[...copies,copies[0]]),/история/i);
  assert.throws(()=>tidV2Capacity({...h,count:130},[]),/лимиты/i);
+});
+
+test('Protected TID v2 rotates epoch at a verified compact, keeps old receipts and unsent local records',async t=>{
+ const a=await setup(t);await a.prepare();await a.migrate();await a.sync({maintenance:false});
+ const f=a.f,k=f.keys.v2,scope=JSON.stringify(['demo',identity]),head=f.access.ledger.head(scope),data=marker(await a.access.dumpAll()).checkpoint.data;
+ const oldEntry=f.access.ledger.entry(scope,2).packet,oldDigest=await tidDataDigest(data);
+ // Test-only sparse setup: jump the adapter to a valid authenticated compact
+ // at the epoch boundary, without spending 16k network writes in CI.
+ const boundary=TID_KEY_EPOCH_SIZE;
+ const anchor=await sealTidLedgerPacket(await makeTidAnchor(data,{binding:k.binding,revision:boundary}),k.key,{binding:k.binding,requestId:'5'.repeat(32),kind:'compact',expectedRevision:boundary-1});
+ f.access.ledger.append(scope,k.binding,boundary,normalizeTidLedgerPacket(anchor,k.binding),head);
+ assert.equal(f.run({path:'account-sync/v2/head'}).body.count,1);
+ assert.equal(await tidPacketKey(k.key,k.binding,boundary-1),k.key);
+ assert.notEqual(await tidPacketKey(k.key,k.binding,boundary),k.key);
+ const next=structuredClone(data);next.classes.push({id:'uncommitted',name:'Unsent class',gradeLevel:7});
+ const rejected=await sealTidLedgerPacket(await buildTidDelta(data,next,{binding:k.binding,baseRevision:boundary}),k.key,{binding:k.binding,requestId:'6'.repeat(32),kind:'delta',expectedRevision:boundary});
+ assert.equal(f.run({path:'account-sync/v2/append',method:'PUT',body:rejected}).body.error,'epoch-rotation-required');
+ assert.equal(f.run({path:'account-sync/v2/append',method:'PUT',body:oldEntry}).body.replayed,true);
+ await a.access.edit('classes',next.classes.at(-1));
+ assert.equal((await a.sync({maintenance:false})).reason,'epoch-rotation-required');
+ assert.equal(marker(await a.access.dumpAll()).pending,null);
+ const maintain=options=>protectedTidV2Maintenance({runtime:a.runtime,access:a.access,enabled:true},options);
+ assert.equal((await maintain({action:'history'})).capacity.rotationRequired,true);
+ const backupFile=await exportEncryptedRecoveryCopy({data:await a.access.dumpAll(),backupPassword});
+ const compact=await maintain({action:'compact',backupFile,backupPassword,confirmed:true});
+ assert.equal(compact.revision,boundary+1);assert.equal(compact.capacity.epoch,2);assert.equal(compact.capacity.entries,1);
+ assert.equal((await a.access.dumpAll()).classes.some(r=>r.id==='uncommitted'),true);
+ const rotated=f.access.ledger.entry(scope,boundary+1).packet;
+ assert.equal((await openTidLedgerPacket(rotated,k.key,k.binding)).digest,oldDigest);
+ // Opening the new ciphertext with the old epoch's key cannot succeed.
+ const raw=Uint8Array.from(k.key.match(/../g),v=>parseInt(v,16)),iv=Uint8Array.from(atob(rotated.iv),c=>c.charCodeAt(0)),ciphertext=Uint8Array.from(atob(rotated.data),c=>c.charCodeAt(0));
+ const legacy=await crypto.subtle.importKey('raw',raw,{name:'AES-GCM'},false,['decrypt']);
+ const aad=new TextEncoder().encode(JSON.stringify(['teachapp-tid-ledger-lab-v1',rotated.binding,rotated.requestId,rotated.kind,rotated.expectedRevision]));
+ await assert.rejects(crypto.subtle.decrypt({name:'AES-GCM',iv,additionalData:aad},legacy,ciphertext));
+ assert.equal(f.run({path:'account-sync/v2/append',method:'PUT',body:oldEntry}).body.replayed,true);
+ await a.access.reopen();
+ assert.equal((await a.sync({maintenance:false})).revision,boundary+2);
+ assert.equal((await maintain({action:'backup'})).status,'verified');
+ const latest=await a.access.dumpAll();assert.equal(marker(latest).checkpoint.revision,boundary+2);assert.ok(latest.classes.some(r=>r.id==='uncommitted'));
+ assert.equal(tidV2Capacity({revision:TID_LEDGER_LIMITS.receipts,count:1,bytes:100},[]).receiptHardLimit,true);
 });
