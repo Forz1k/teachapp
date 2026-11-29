@@ -299,7 +299,7 @@ try{
    await page.evaluate(async()=>{(await import('/js/screens/teachapp-id.js')).openTeachAppId();});
    await page.getByLabel('Почта TeachApp ID').fill('synthetic@example.invalid');await page.getByLabel('Пароль TeachApp ID').fill('synthetic-password');await page.getByLabel('Название устройства').fill('Protected phone');
    await page.getByRole('button',{name:'Войти',exact:true}).click();await page.getByText('TeachApp ID подключён',{exact:true}).waitFor({timeout:90000});
-   await page.getByRole('button',{name:'Синхронизировать сейчас',exact:true}).click();
+   await page.locator('.sheet.show').getByRole('button',{name:'Синхронизировать сейчас',exact:true}).click();
    let adopted=false;for(let i=0;i<100&&!adopted;i++){adopted=await page.evaluate(async()=>!!(await (await import('/js/db.js')).get('meta','sync-checkpoint-tid-v2')));if(!adopted)await page.waitForTimeout(200);}
    assert.equal(adopted,true,'blank encrypted device must adopt without pairing');
    await page.evaluate(async()=>{(await import('/js/screens/teachapp-id.js')).openTeachAppId();});
