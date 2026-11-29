@@ -46,7 +46,7 @@ const createRuntime=()=>new Miniflare(convertV4MiniflareOptions({name:'teachapp-
 }}));
 let mf=createRuntime();
 async function call(w,path,secret,method='GET',body){
- const res=await mf.dispatchFetch(apiOrigin+'/v1/workspaces/'+w+'/'+path,{method,headers:{Origin:origin,'CF-Connecting-IP':w==='tid-migrate'?'192.0.2.11':w==='tid-ui'?'192.0.2.20':'192.0.2.10',Authorization:'Bearer '+secret,...(body===undefined?{}:{'Content-Type':'application/json'})},...(body===undefined?{}:{body:JSON.stringify(body)})});
+ const res=await mf.dispatchFetch(apiOrigin+'/v1/workspaces/'+w+'/'+path,{method,headers:{Origin:origin,'CF-Connecting-IP':w==='tid-migrate'?'192.0.2.11':w==='tid-ui'?'192.0.2.20':w==='tid-main'?'192.0.2.30':'192.0.2.10',Authorization:'Bearer '+secret,...(body===undefined?{}:{'Content-Type':'application/json'})},...(body===undefined?{}:{body:JSON.stringify(body)})});
  return {status:res.status,...await res.json()};
 }
 try{
@@ -251,6 +251,70 @@ try{
   assert.equal(await b.page.evaluate(()=>document.documentElement.scrollWidth<=innerWidth),true);
   assert.equal(await a.page.locator('#credential').inputValue(),'');assert.deepEqual(errors,[]);
   console.log('TID V2 BROWSER LAB PASS: real HTTP Worker, migration, independent PC and phone IndexedDB, delete review, selected restore, backup and compaction, reconnect and mobile layout.');
+  // Actual main PWA, protected v11, normal TID sign-in and the same real
+  // bundled Worker. A separate browser context and workspace contain no user data.
+  await a.context.close();await b.context.close();
+  const mainOwner=await call('tid-main','identity/setup',await firebaseToken('firebase-owner'),'POST',{credential:root,name:'Main protected UI',recoveryHash:await digestToken(random())});assert.equal(mainOwner.status,201);
+  const mainDevice=await call('tid-main','identity/device',await firebaseToken('firebase-owner'),'POST',{name:'Synthetic source'});assert.equal(mainDevice.status,201);
+  const mainCall=(path,method='GET',body)=>call('tid-main','account-sync/'+path,mainDevice.token,method,body);
+  const mainKey=await mainCall('key'),mainEnvelope=await encryptBackup({app:'teachapp-tid-sync',version:1,backupVersion:BACKUP_VERSION,binding:mainKey.binding,revision:1,data},mainKey.key);
+  assert.equal((await mainCall('snapshot','PUT',{expectedRevision:0,envelope:mainEnvelope})).revision,1);
+  assert.equal((await mainCall('v2/migrate','POST',confirm)).status,201);
+  const main=await browser.newContext({viewport:{width:390,height:844},locale:'ru-RU',serviceWorkers:'block'});
+  try{
+   const mainErrors=[],config={origin,apiOrigin,appPath:'/',workspace:'tid-main',tidSync:true,tidV2Lab:true,firebase:{projectId:firebaseProject,apiKey:'synthetic_public_key'}};
+   const mime={'.html':'text/html; charset=utf-8','.js':'text/javascript; charset=utf-8','.mjs':'text/javascript; charset=utf-8','.css':'text/css; charset=utf-8','.svg':'image/svg+xml','.json':'application/json','.webmanifest':'application/manifest+json','.png':'image/png'};
+   await main.route('**/*',async route=>{
+    const req=route.request(),u=new URL(req.url()),headers={'Access-Control-Allow-Origin':origin,'Access-Control-Allow-Methods':'GET, POST, PUT, OPTIONS','Access-Control-Allow-Headers':'Authorization, Content-Type','Content-Type':'application/json'};
+    if(u.origin===origin){
+     if(u.pathname==='/js/teachapp-id-config.js')return route.fulfill({status:200,contentType:'text/javascript',body:'export const teachappIdConfig = '+JSON.stringify(config)+';'});
+     const name=u.pathname==='/'?'/index.html':u.pathname;
+     if(!/^\/[A-Za-z0-9_./-]+$/.test(name)||name.includes('..'))return route.abort();
+     try{return route.fulfill({status:200,contentType:mime[name.slice(name.lastIndexOf('.'))]??'application/octet-stream',body:await readFile(resolve('.'+name))});}catch{return route.fulfill({status:404,body:''});}
+    }
+    if(u.origin==='https://identitytoolkit.googleapis.com'){
+     if(req.method()==='OPTIONS')return route.fulfill({status:204,headers});
+     if(u.pathname==='/v1/accounts:signInWithPassword')return route.fulfill({status:200,headers,body:JSON.stringify({localId:'firebase-owner',idToken:await firebaseToken('firebase-owner'),refreshToken:'synthetic-refresh',expiresIn:'3600'})});
+     return route.abort();
+    }
+    if(u.origin===apiOrigin&&u.pathname.startsWith('/v1/workspaces/tid-main/')){
+     const h=new Headers(await req.allHeaders());h.set('Origin',origin);h.set('CF-Connecting-IP','192.0.2.31');h.delete('content-length');h.delete('host');
+     const res=await mf.dispatchFetch(req.url(),{method:req.method(),headers:Object.fromEntries(h.entries()),...(req.postData()===null?{}:{body:req.postData()})});
+     return route.fulfill({status:res.status,headers:Object.fromEntries(res.headers.entries()),body:Buffer.from(await res.arrayBuffer())});
+    }
+    return route.abort();
+   });
+   const page=await main.newPage();page.on('pageerror',e=>mainErrors.push(e.message));
+   await page.goto(origin+'/index.html');await page.locator('.workspace-nav').waitFor({timeout:90000});
+   const passwords={school:'synthetic-school-ui',coach:'synthetic-coach-ui',workspace:'synthetic-workspace-ui'},backupPassword='synthetic-independent-ui';
+   await page.evaluate(async({passwords,backupPassword})=>{
+    const D=await import('/js/db.js'),M=await import('/js/model.js'),E=await import('/js/encrypted-storage.js');
+    await D.replaceAll(Object.fromEntries(Object.keys(D.SCHEMA).map(n=>[n,n==='meta'?[M.defaultSettings()]:[]])));
+    const file=await E.prepareNativeEncryptionCopy({backupPassword});
+    await E.activateNativeEncryption({passwords,backupPassword,file,confirmed:true});
+   },{passwords,backupPassword});
+   await page.reload();await page.getByRole('heading',{name:'Защищённый TeachApp'}).waitFor({timeout:90000});
+   for(const [scope,password] of Object.entries(passwords))await page.locator('input[name='+scope+']').fill(password);
+   await page.getByRole('button',{name:'Войти',exact:true}).click();await page.locator('.workspace-nav').waitFor({timeout:90000});
+   await page.evaluate(async()=>{(await import('/js/screens/teachapp-id.js')).openTeachAppId();});
+   await page.getByLabel('Почта TeachApp ID').fill('synthetic@example.invalid');await page.getByLabel('Пароль TeachApp ID').fill('synthetic-password');await page.getByLabel('Название устройства').fill('Protected phone');
+   await page.getByRole('button',{name:'Войти',exact:true}).click();await page.getByText('TeachApp ID подключён',{exact:true}).waitFor({timeout:90000});
+   await page.getByRole('button',{name:'Синхронизировать сейчас',exact:true}).click();
+   let adopted=false;for(let i=0;i<100&&!adopted;i++){adopted=await page.evaluate(async()=>!!(await (await import('/js/db.js')).get('meta','sync-checkpoint-tid-v2')));if(!adopted)await page.waitForTimeout(200);}
+   assert.equal(adopted,true,'blank encrypted device must adopt without pairing');
+   await page.evaluate(async()=>{(await import('/js/screens/teachapp-id.js')).openTeachAppId();});
+   await page.getByText('Устройство использует TID v2.',{exact:true}).waitFor();
+   await page.getByText('Резервные копии и история',{exact:true}).click();
+   await page.getByRole('button',{name:'Обновить историю',exact:true}).click();await page.getByText(/Копии: 1\/8/).waitFor();
+   await page.getByRole('button',{name:'Проверить выбранную копию',exact:true}).click();await page.getByText('Копия проверена · ревизия 1',{exact:true}).waitFor();
+   assert.ok(await page.getByLabel('Запись для восстановления').locator('option').count()>0);
+   assert.equal(await page.evaluate(async()=>{const d=await (await import('/js/db.js')).dumpAll();return d.classes.some(r=>r.id==='one');}),true);
+   assert.equal(await page.evaluate(()=>document.documentElement.scrollWidth<=innerWidth+1),true);
+   assert.equal((await mainCall('v2/head')).revision,1);
+   assert.deepEqual(mainErrors,[]);
+   console.log('TID V2 PROTECTED MAIN PWA PASS: actual encrypted vault, account login, blank-device adoption, history and verified backup UI against bundled Worker.');
+  }finally{await main.close();}
+
  }finally{await browser.close();}
 
 
