@@ -7,8 +7,6 @@ import {recoverTidLedger} from './tid-v2-recovery.js';
 import {TID_LEDGER_LIMITS as ledgerLimits,TID_KEY_EPOCH_SIZE,TID_KEY_EPOCHS,tidEpochBoundary} from './tid-v2-wire.js';
 import {TID_BACKUP_LIMITS as backupLimits} from './tid-v2-backup-wire.js';
 import {verifyCurrentEncryptedRecoveryCopy} from './encrypted-storage.js';
-import {projectTidData} from './tid-sync.js';
-import {tidDataDigest} from './tid-v2-delta.js';
 import {tidV2PilotClientAllowed} from './rollout-policy.js';
 const check=(ok,msg)=>{if(!ok)throw Error(msg);};
 const hash=x=>typeof x==='string'&&/^[a-f0-9]{64}$/.test(x);
