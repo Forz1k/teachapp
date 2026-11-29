@@ -573,11 +573,22 @@ test('Редизайн: полноэкранная шторка матча не 
  ui.closeSheet();
 });
 
-test('Настройки: поиск сохраняет исходные поля и действия',async()=>{
+test('Настройки: вкладки и общий поиск сохраняют исходные поля и действия',async()=>{
  await seed();const screen=doc.createElement('div');const {renderSettings}=await import('../js/screens/settings.js');renderSettings(screen,{});
  const search=screen.querySelector('input[aria-label="Найти настройку"]'),backup=[...screen.querySelectorAll('.settings-group>.card-block')].find(c=>c.querySelector('.head')?.textContent==='Резервная копия');
- assert.ok(backup);search.value='Резервная копия';search.dispatchEvent(new window.Event('input'));assert.equal(backup.hidden,false);assert.ok(screen.querySelector('.settings-group[data-group=school]').hidden);
- search.value='';search.dispatchEvent(new window.Event('input'));assert.ok(!screen.querySelector('.settings-group[data-group=school]').hidden);assert.equal(backup.querySelectorAll('input[type=file]').length,2);assert.ok(backup.querySelector('input[type=file][aria-label="Файл для восстановления"]'));assert.ok(backup.querySelector('input[type=file][aria-label="Файл для проверки копии"]'));
+ const panel=id=>screen.querySelector('.settings-group[data-group="'+id+'"]'),tab=id=>screen.querySelector('.settings-nav button[aria-controls="settings-panel-'+id+'"]');
+ const shown=()=>[...screen.querySelectorAll('.settings-group:not([hidden])')].map(n=>n.dataset.group);
+ assert.ok(backup);assert.equal(shown().length,1);
+ tab('school').click();assert.deepEqual(shown(),['school']);assert.equal(tab('school').getAttribute('aria-pressed'),'true');
+ const draft=panel('school').querySelector('input[aria-label="Название периода"]');assert.ok(draft);
+ draft.value='Несохранённый черновик';draft.dispatchEvent(new window.Event('input'));
+ tab('security').click();assert.deepEqual(shown(),['security']);assert.equal(tab('school').getAttribute('aria-pressed'),'false');
+ tab('school').click();assert.equal(panel('school').querySelector('input[aria-label="Название периода"]'),draft);assert.equal(draft.value,'Несохранённый черновик');
+ search.value='Резервная копия';search.dispatchEvent(new window.Event('input'));assert.equal(backup.hidden,false);assert.ok(panel('school').hidden);assert.ok(!panel('data').hidden);
+ search.value='zzzz-no-setting-123';search.dispatchEvent(new window.Event('input'));assert.deepEqual(shown(),[]);assert.equal(screen.querySelector('.empty[role=status]').hidden,false);
+ search.value='';search.dispatchEvent(new window.Event('input'));assert.deepEqual(shown(),['school']);assert.equal(draft.value,'Несохранённый черновик');
+ assert.equal(backup.querySelectorAll('input[type=file]').length,2);assert.ok(backup.querySelector('input[type=file][aria-label="Файл для восстановления"]'));assert.ok(backup.querySelector('input[type=file][aria-label="Файл для проверки копии"]'));
+ tab('account').click();assert.deepEqual(shown(),['account']);
 });
 
 test('expiry warning opens a fresh record list instead of analytics',async()=>{

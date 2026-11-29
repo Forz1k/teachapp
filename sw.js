@@ -1,4 +1,4 @@
-const VERSION = 'v8.0.1';
+const VERSION = 'v8.1.0-rc.5';
 const PREFIX = `teachapp:${self.registration.scope}:`;
 const CACHE = PREFIX + VERSION;
 
@@ -22,7 +22,7 @@ const PRECACHE = [
   './js/delta-anchor.js','./js/db.js',
   './js/backup.js',
   './js/sync.js','./js/sync-pairing.js','./js/personal-sync.js','./js/device-invite.js','./js/auto-sync.js',
-  './js/screens/sync.js',
+  './js/screens/sync.js','./js/account-overview.js','./js/screens/account.js','./js/teachapp-id-config.js','./js/account-login.js','./js/account-runtime.js','./js/account-pairing.js','./js/platform-client.js','./js/screens/teachapp-id.js',
   './js/store.js','./js/journal-commands.js',
   './js/model.js',
   './js/health.js',

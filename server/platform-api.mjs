@@ -1,5 +1,7 @@
 /* Isolated synthetic workspace service. State and authorization decisions live
  * inside one workspace transaction. No access to the personal relay or Firebase. */
+import {dispatchAccountPairing} from './platform-pairing.mjs';
+import {OWNER_MEMBERSHIP_UNTIL,deviceByHash,issueDevice,listDevices,revokeDevice,renewDevice,releaseDeviceLeases} from './platform-devices.mjs';
 import {authorizeWorkspace,assistantProjection,athleteProjection} from './workspace-policy.mjs';
 import {notificationLabState,changeNotificationLab,queueAthleteNoticeLab,notificationInboxLab,acknowledgeNoticeLab,claimNoticeDeliveryLab,finishNoticeDeliveryLab,noticeDeliveryCurrentLab} from './platform-notification-lab.mjs';
 export const BODY_LIMIT=64*1024, STATE_LIMIT=512*1024;
@@ -18,11 +20,11 @@ const ok=(body,status=200,changed=false)=>({status,body,changed});
 const exists=(rows,key)=>rows.find(x=>x.id===key);
 const require=(condition,status,error)=>{if(!condition)throw {status,error};};
 const publicMember=m=>({id:m.id,role:m.role,teamIds:m.teamIds,matchIds:m.matchIds,teamId:m.teamId,athleteId:m.athleteId,expiresAt:m.expiresAt,revokedAt:m.revokedAt});
-const publicMatch=(m,now)=>({id:m.id,teamId:m.teamId,opponent:m.opponent,status:m.status,revision:m.revision,set:m.set,score:clone(m.score),sets:clone(m.sets),lease:m.lease&&m.lease.until>now?{holderId:m.lease.holderId,generation:m.generation,until:m.lease.until}:null,generation:m.generation});
+const publicMatch=(m,now)=>({id:m.id,teamId:m.teamId,opponent:m.opponent,status:m.status,revision:m.revision,set:m.set,score:clone(m.score),sets:clone(m.sets),lease:m.lease&&m.lease.until>now?{holderId:m.lease.holderId,...(m.lease.holderDeviceId?{holderDeviceId:m.lease.holderDeviceId}:{}),generation:m.generation,until:m.lease.until}:null,generation:m.generation});
 const resource=(s,type,fields={})=>({workspaceId:s.id,type,...fields});
 function allowed(s,member,action,r){if(member.role==='assistant'&&action==='team.roster'&&!s.matches.some(m=>m.teamId===r.teamId&&m.status==='live'&&member.matchIds.includes(m.id)))return false;return authorizeWorkspace({id:member.id},{...member,userId:member.id,workspaceId:s.id,revoked:member.revokedAt!==null},r,action);}
 function audit(s,member,action,target,now){s.audit.push({at:now,actorId:member.id,action,target});if(s.audit.length>200)s.audit.splice(0,s.audit.length-200);}
-function memberByHash(s,auth,now){return s.members.find(m=>m.tokenHash===auth&&m.revokedAt===null&&m.expiresAt>now);}
+function memberByHash(s,auth,now){return s.members.find(m=>(m.tokenHash===auth||deviceByHash(m,auth,now))&&m.revokedAt===null&&m.expiresAt>now);}
 function validateRoster(body){require(exact(body,['id','name','players'])&&id(body.id)&&str(body.name)&&Array.isArray(body.players)&&body.players.length<=64,400,'team');require(body.players.every(p=>exact(p,['id','name','number'])&&id(p.id)&&str(p.name)&&int(p.number,0,99))&&uniq(body.players.map(p=>p.id))&&uniq(body.players.map(p=>p.number)),400,'roster');}
 function validateAthlete(body){require(exact(body,['expectedRevision','goals','assignments','schedule'])&&int(body.expectedRevision)&&['goals','assignments','schedule'].every(k=>Array.isArray(body[k])&&body[k].length<=32&&uniq(body[k].map(x=>x?.id))),400,'athlete');
  require(body.goals.every(g=>exact(g,['id','name','status','to'])&&id(g.id)&&str(g.name,160)&&['active','done','paused'].includes(g.status)&&date(g.to)),400,'goals');
@@ -41,7 +43,7 @@ export function workspaceRatePolicy(s,{auth,rootHash,method,path,now}){
  if(method==='POST'&&path==='recover'&&hash(s.recoveryHash)&&auth===s.recoveryHash&&auth!==rootHash)return {key:'recovery',limit:6};
  if(method==='POST'&&path==='redeem'&&s.invites.some(i=>i.hash===auth&&i.usedAt===null&&i.expiresAt>now))return {key:'redeem',limit:64};
  const actor=memberByHash(s,auth,now);if(!actor)return null;
- const kind=method==='GET'?(path==='workspace/backup'?'access':'read'):/^(owner\/recovery|invite|invites\/cancel|revoke|members\/prune|session\/(?:revoke|rotate|identity-refresh)|notification-lab|notification-lab\/ack|notification-lab\/delivery\/(?:claim|finish|check))$/.test(path)?'access':'write';
+ const kind=method==='GET'?(path==='workspace/backup'?'access':'read'):/^(owner\/recovery|invite|invites\/cancel|revoke|members\/prune|session\/(?:revoke|rotate|identity-refresh|device-issue|device-renew)|devices\/revoke|notification-lab|notification-lab\/ack|notification-lab\/delivery\/(?:claim|finish|check))$/.test(path)?'access':'write';
  return {key:'member:'+actor.id+':'+kind,limit:kind==='read'?240:kind==='access'?24:180};
 }
 /** Rolling fixed-minute windows, bounded retry interval; a clock regression
@@ -53,19 +55,21 @@ export function consumeWorkspaceRate(policy,bucket,now){
  return {allowed:true,start,count:count+1,retryAfter:0};
 }
 function releaseMemberLeases(s,ids){for(const m of s.matches)if(ids.has(m.lease?.holderId)){m.lease=null;m.generation++;}}
-function leaseFor(m,actor,body,now){require(m.status==='live',409,'finished');require(m.lease&&m.lease.until>now&&m.lease.holderId===actor.id&&body.generation===m.generation,409,'lease');}
+function leaseFor(m,actor,body,now,deviceId=null){require(m.status==='live',409,'finished');require(m.lease&&m.lease.until>now&&m.lease.holderId===actor.id&&(m.lease.holderDeviceId??null)===deviceId&&body.generation===m.generation,409,'lease');}
 function exactRevision(m,revision){require(int(revision)&&revision===m.revision,409,'revision');}
 function validateSetScore(m){const target=m.set===m.bestOf?m.decider:m.target;return Math.max(m.score.ours,m.score.theirs)>=target&&Math.abs(m.score.ours-m.score.theirs)>=2;}
 /** The adapter must commit returned state atomically, only if changed. Tokens
  * and request bodies are already bounded and hashed by the HTTP entrypoint. */
-export function dispatchWorkspace(current,{workspaceId,method,path,auth,rootHash,body,issued,now,candidate,identityHash,identityExpiresAt}){
+export function dispatchWorkspace(current,{workspaceId,method,path,auth,rootHash,body,issued,now,candidate,identityHash,identityExpiresAt,epoch,identityProvider,operatorIdentity}){
  const s=current?clone(current):null;
  try{
   require(id(workspaceId)&&hash(auth)&&int(now),401,'unauthorized');
   if(method==='POST'&&path==='bootstrap'){
-   require(auth===rootHash&&hash(rootHash),401,'unauthorized');require(!s,409,'exists');require(exact(body,['name'])&&str(body.name),400,'workspace');
+   require(auth===rootHash&&hash(rootHash),401,'unauthorized');require(!s,409,'exists');const setup=Object.hasOwn(body??{},'recoveryHash');
+   require((setup?candidate===true&&identityProvider==='firebase'&&hash(identityHash)&&identityHash===operatorIdentity&&exact(body,['name','recoveryHash'])&&hash(body.recoveryHash)&&body.recoveryHash!==rootHash&&body.recoveryHash!==issued.hash:exact(body,['name']))&&str(body.name),400,'workspace');
    const created={id:workspaceId,name:body.name,members:[],invites:[],teams:[],athletes:[],matches:[],audit:[]};
    const m=makeMember(created,{role:'owner',teamId:null,athleteId:null,teamIds:[],matchIds:[]},issued.id,issued.hash,now);audit(created,m,'workspace.bootstrap',workspaceId,now);
+   if(setup){created.recoveryHash=body.recoveryHash;created.recoveryVersion=1;m.expiresAt=OWNER_MEMBERSHIP_UNTIL;audit(created,m,'workspace.recovery.configure',workspaceId,now);}
    return {...ok({workspaceId,member:publicMember(m),token:issued.secret},201,true),state:created};
   }
   // Unknown workspaces do not disclose their existence to unauthenticated callers.
@@ -87,7 +91,9 @@ export function dispatchWorkspace(current,{workspaceId,method,path,auth,rootHash
    const scope=inviteScope(s,{role:invite.scope.role,teamId:invite.scope.teamId,athleteId:invite.scope.athleteId,matchId:invite.scope.matchIds[0]??null});
    const m=makeMember(s,scope,issued.id,issued.hash,now);invite.usedAt=now;audit(s,m,'member.redeem',m.id,now);require(new TextEncoder().encode(JSON.stringify(s)).length<=STATE_LIMIT,409,'workspace-limit');return {...ok({workspaceId,member:publicMember(m),token:issued.secret},201,true),state:s};
   }
-  const actor=memberByHash(s,auth,now);require(actor,401,'unauthorized');
+  const actor=memberByHash(s,auth,now)??(path==='session/device-issue'&&candidate===true&&identityProvider==='firebase'&&hash(identityHash)&&identityHash===operatorIdentity&&hash(s.recoveryHash)?s.members.find(m=>m.role==='owner'&&m.revokedAt===null&&m.identityHash===identityHash&&m.tokenHash===auth):null);require(actor,401,'unauthorized');
+  const device=deviceByHash(actor,auth,now,epoch),deviceId=device?.id??null;
+  require(actor.tokenHash===auth||candidate===true&&hash(epoch)&&deviceId,401,'unauthorized');
   const owner=()=>require(allowed(s,actor,'workspace.manage',resource(s,'workspace')),403,'forbidden');
   const result=()=>{
    // Owner-only simulated execution on the already isolated local Worker.
@@ -131,18 +137,36 @@ export function dispatchWorkspace(current,{workspaceId,method,path,auth,rootHash
      return ok(result.body,200,result.changed);
     }
    }
-   if(method==='GET'&&path==='me')return ok({workspaceId:s.id,name:s.name,member:publicMember(actor)});
+   if(method==='GET'&&path==='me')return ok({workspaceId:s.id,name:s.name,member:publicMember(actor),...(deviceId?{deviceId,deviceExpiresAt:device.until,deviceGrantUntil:device.grantUntil}:{})});
+   if(method==='POST'&&path==='session/device-issue'){
+    require(candidate===true&&identityProvider==='firebase'&&actor.identityHash===identityHash&&hash(identityHash)&&(actor.role!=='owner'||identityHash===operatorIdentity)&&exact(body,['name']),401,'unauthorized');
+    return issueDevice(s,actor,{name:body.name,issued,now,epoch,expiresAt:identityExpiresAt,rootHash});
+   }
+   if(method==='POST'&&path==='session/device-renew'){
+    require(candidate===true&&identityProvider==='firebase'&&actor.identityHash===identityHash&&hash(identityHash)&&(actor.role!=='owner'||identityHash===operatorIdentity)&&exact(body,['credentialHash']),401,'unauthorized');
+    return renewDevice(s,actor,{credentialHash:body.credentialHash,issued,now,epoch,expiresAt:identityExpiresAt,rootHash});
+   }
+   if(path==='sync-pairing'||path.startsWith('sync-pairing/')){
+    if(!candidate)return err(404,'route');
+    return dispatchAccountPairing(s,actor,device,{path,method,body,now,epoch,issued,identityProvider});
+   }
+   if(method==='GET'&&path==='devices'){
+    require(candidate===true&&hash(epoch)&&hash(actor.identityHash)&&['owner','coach'].includes(actor.role),403,'forbidden');return ok({devices:listDevices(actor,now,epoch,deviceId)});
+   }
+   if(method==='POST'&&path==='devices/revoke'){
+    require(candidate===true&&hash(epoch)&&hash(actor.identityHash)&&['owner','coach'].includes(actor.role),403,'forbidden');require(exact(body,['deviceId'])&&id(body.deviceId),400,'packet');return revokeDevice(s,actor,body.deviceId,now,epoch);
+   }
    if(method==='GET'&&path==='owner/recovery'){owner();return ok({configured:hash(s.recoveryHash),version:s.recoveryVersion??0});}
    if(method==='POST'&&path==='owner/recovery'){
     owner();require(exact(body,['recoveryHash','expectedVersion'])&&hash(body.recoveryHash)&&int(body.expectedVersion),400,'recovery');
     require(body.expectedVersion===(s.recoveryVersion??0),409,'revision');
-    require(body.recoveryHash!==rootHash&&!s.members.some(m=>m.tokenHash===body.recoveryHash)&&!s.invites.some(i=>i.hash===body.recoveryHash)&&body.recoveryHash!==s.recoveryHash,400,'recovery');
+    require(body.recoveryHash!==rootHash&&!s.members.some(m=>m.tokenHash===body.recoveryHash||m.deviceSessions?.some(d=>d.tokenHash===body.recoveryHash))&&!s.invites.some(i=>i.hash===body.recoveryHash)&&body.recoveryHash!==s.recoveryHash,400,'recovery');
     s.recoveryHash=body.recoveryHash;s.recoveryVersion=body.expectedVersion+1;audit(s,actor,'workspace.recovery.configure',s.id,now);
     return ok({configured:true,version:s.recoveryVersion},200,true);
    }
    if(method==='GET'&&path==='members'){owner();return ok({members:s.members.map(publicMember)});}
    if(method==='POST'&&['session/rotate','session/identity-refresh'].includes(path)){
-    const refresh=path==='session/identity-refresh';
+    require(!deviceId,409,'device-session');const refresh=path==='session/identity-refresh';
     if(refresh)require(candidate===true&&hash(identityHash)&&actor.identityHash===identityHash&&int(identityExpiresAt)&&identityExpiresAt>now,401,'unauthorized');
     require(exact(body,[]),400,'packet');
     // The existing session must still be valid. Rotation neither changes its
@@ -156,12 +180,12 @@ export function dispatchWorkspace(current,{workspaceId,method,path,auth,rootHash
     }
     actor.tokenHash=issued.hash;
     if(!refresh)s.invites=s.invites.filter(i=>i.issuerId!==actor.id);
-    releaseMemberLeases(s,new Set([actor.id]));
+    releaseDeviceLeases(s,actor.id,null);
     audit(s,actor,refresh?'session.identity-refresh':'session.rotate',actor.id,now);
     return ok({workspaceId:s.id,member:publicMember(actor),token:issued.secret},200,true);
    }
    if(method==='POST'&&path==='session/revoke'){
-    require(exact(body,[]),400,'packet');
+    require(exact(body,[]),400,'packet');if(deviceId)return revokeDevice(s,actor,deviceId,now,epoch);
     // An owner may end the server session only with an independent recovery code configured.
     require(actor.role!=='owner'||hash(s.recoveryHash),409,'recovery-required');
     actor.revokedAt=now;delete actor.notificationLab;s.invites=s.invites.filter(i=>i.issuerId!==actor.id);releaseMemberLeases(s,new Set([actor.id]));audit(s,actor,'session.revoke',actor.id,now);return ok({revoked:true},200,true);
@@ -232,11 +256,11 @@ export function dispatchWorkspace(current,{workspaceId,method,path,auth,rootHash
     const op=r[2];
     if(op==='acquire'){
      require(exact(body,['expectedRevision']),400,'packet');exactRevision(m,body.expectedRevision);require(m.status==='live',409,'finished');
-     if(m.lease&&m.lease.until>now){require(m.lease.holderId===actor.id,409,'lease-held');return ok({match:publicMatch(m,now)});}
-     m.generation++;m.lease={holderId:actor.id,until:now+LEASE_MS};audit(s,actor,'lease.acquire',m.id,now);return ok({match:publicMatch(m,now)},200,true);
+     if(m.lease&&m.lease.until>now){require(m.lease.holderId===actor.id&&(m.lease.holderDeviceId??null)===deviceId,409,'lease-held');return ok({match:publicMatch(m,now)});}
+     m.generation++;m.lease={holderId:actor.id,...(deviceId?{holderDeviceId:deviceId}:{}),until:now+LEASE_MS};audit(s,actor,'lease.acquire',m.id,now);return ok({match:publicMatch(m,now)},200,true);
     }
     if(op==='renew'||op==='release'){
-     require(exact(body,['generation'])&&int(body.generation),400,'packet');leaseFor(m,actor,body,now);
+     require(exact(body,['generation'])&&int(body.generation),400,'packet');leaseFor(m,actor,body,now,deviceId);
      if(op==='release'){m.lease=null;m.generation++;audit(s,actor,'lease.release',m.id,now);}else m.lease.until=now+LEASE_MS;
      return ok({match:publicMatch(m,now)},200,true);
     }
@@ -246,7 +270,7 @@ export function dispatchWorkspace(current,{workspaceId,method,path,auth,rootHash
      // Retry acknowledgement is scoped to the exact actor, generation and operation.
      const prior= m.ops.find(x=>x.id===body.opId);
      if(prior){require(prior.actorId===actor.id&&prior.generation===body.generation&&prior.expectedRevision===body.expectedRevision&&prior.op===op&&prior.side===(body.side??null),409,'op-conflict');return ok({match:publicMatch(m,now),appliedRevision:prior.revision,replayed:true});}
-     leaseFor(m,actor,body,now);exactRevision(m,body.expectedRevision);require(m.ops.length<5000,409,'operation-limit');
+     leaseFor(m,actor,body,now,deviceId);exactRevision(m,body.expectedRevision);require(m.ops.length<5000,409,'operation-limit');
      const ended=validateSetScore(m),wins=m.sets.filter(x=>x.ours>x.theirs).length,losses=m.sets.length-wins,needed=(m.bestOf+1)/2;
      if(op==='score'){require(!ended,409,'set-ended');require(m.score[body.side]<999,409,'score-limit');m.score[body.side]++;}
      if(op==='next'||op==='finish'){

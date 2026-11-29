@@ -1,5 +1,7 @@
 import {platformClient,platformIdentityClient,platformCandidateClient,platformCandidateIdentityClient,isLocalPlatformPage} from '../js/platform-client.js';
 import {candidateConfig} from '../platform-candidate/config.js';
+import {mountGoogleDeviceLogin} from '../platform-candidate/google-login.js';
+import {candidateFirebaseConfig,exchangeFirebaseCandidate,openFirebaseDevice,firebaseDeviceVault} from '../platform-candidate/firebase-login.js';
 import {inspectProviderPush,enableProviderPush,disableProviderPush} from '../platform-candidate/push-client.js';
 const candidatePath=/\/platform-candidate\/(?:index\.html)?$/.test(location.pathname);
 const candidatePage=location.protocol==='https:'&&location.origin===candidateConfig?.origin&&candidatePath&&!location.search&&!location.hash;
@@ -16,30 +18,67 @@ const area=(name,value='')=>{const n=e('textarea','',{'aria-label':name});n.valu
 const row=(...children)=>e('div','',{class:'row'},children);
 const button=(title,fn,primary=false)=>{const b=e('button',title,{type:'button',class:primary?'primary':''});b.onclick=fn;return b;};
 const json=v=>JSON.stringify(v,null,2);
-let api=null,connecting=null,member=null,sessionAddress=null,sessionSpace=null,serial=0,busy=false,scoreTimer=null,active=null,pending=null;
+let api=null,connecting=null,member=null,deviceId=null,remembered=false,rememberGeneration=null,deviceExpiry=null,renewTimer=null,sessionAddress=null,sessionSpace=null,serial=0,busy=false,scoreTimer=null,active=null,pending=null;
+const rememberedSpaceKey='teachapp-id:last-workspace';
+const lastWorkspace=()=>{try{return localStorage.getItem(rememberedSpaceKey);}catch{return null;}};
+const setLastWorkspace=value=>{try{if(value)localStorage.setItem(rememberedSpaceKey,value);else localStorage.removeItem(rememberedSpaceKey);}catch{}};
+const ownLease=lease=>!!lease&&lease.holderId===member?.id&&(lease.holderDeviceId??null)===deviceId;
 const stopTimer=()=>{if(scoreTimer)clearInterval(scoreTimer);scoreTimer=null;};
-function close(){serial++;stopTimer();connecting?.close();connecting=null;api?.close();api=null;member=null;sessionAddress=null;sessionSpace=null;active=null;pending=null;busy=false;login();}
+function close(){serial++;stopTimer();if(renewTimer)clearTimeout(renewTimer);renewTimer=null;deviceExpiry=null;connecting?.close();connecting=null;api?.close();api=null;member=null;deviceId=null;remembered=false;rememberGeneration=null;sessionAddress=null;sessionSpace=null;active=null;pending=null;busy=false;login();}
 function status(text,error=false){const n=root.querySelector('#status');if(n){n.textContent=text;n.className=error?'status error':'status';}}
-async function run(fn){if(busy)return;busy=true;const epoch=serial;try{await fn(epoch);if(epoch===serial)status('Готово');}catch(err){if(epoch===serial){status(err.message,true);if(err.status===401&&api){close();status('Сессия недействительна или отозвана. Войдите заново.',true);}}}finally{if(epoch===serial)busy=false;}}
-function login(){
+function scheduleDeviceRenew(delay=null){
+ if(renewTimer)clearTimeout(renewTimer);renewTimer=null;
+ if(!remembered||!deviceId||!Number.isFinite(deviceExpiry))return;
+ const wait=delay??Math.max(1000,deviceExpiry-Date.now()-60000);
+ renewTimer=setTimeout(()=>{renewTimer=null;void renewRememberedDevice();},wait);
+}
+async function renewRememberedDevice(){
+ if(!remembered||!deviceId||!api)return;
+ if(busy||pending||document.visibilityState==='hidden'||navigator.onLine===false){scheduleDeviceRenew(15000);return;}
+ if(deviceExpiry>Date.now()+60000){scheduleDeviceRenew();return;}
+ const epoch=serial,old=api,space=sessionSpace,expected=deviceId;
+ busy=true;try{
+  const opened=await openFirebaseDevice({config:candidateConfig,workspace:space,restore:true,renewBefore:60000,permitted:()=>epoch===serial&&api===old&&document.visibilityState!=='hidden'});
+  if(epoch!==serial||api!==old)return;
+  if(!opened||opened.deviceId!==expected)throw Error('Вход устройства недоступен');
+  const replacement=ordinaryClient(sessionAddress,space,opened.token);old.close();api=replacement;deviceExpiry=opened.expiresAt;rememberGeneration=opened.generation;
+  status('Вход устройства обновлён');scheduleDeviceRenew();
+ }catch(error){if(epoch===serial&&api===old){status('Не удалось продлить вход. Проверьте сеть или восстановите вход; незавершённые операции не повторяются.',true);if(error.status===401){close();status('Вход отозван или истёк. Восстановите вход или подключите устройство заново.',true);}else if(Date.now()<deviceExpiry)scheduleDeviceRenew(15000);}}
+ finally{if(epoch===serial)busy=false;}
+}
+async function run(fn){if(busy)return;busy=true;const epoch=serial;try{await fn(epoch);if(epoch===serial)status('Готово');}catch(err){if(epoch===serial){status(err.message,true);if(err.status===401&&api){const restore=remembered;close();if(restore)login(true);status('Сессия истекла или отозвана. Операция не повторяется автоматически.',true);}}}finally{if(epoch===serial)busy=false;}}
+function login(auto=false){
  if(!candidatePage&&(candidatePath||!isLocalPlatformPage())){root.replaceChildren(box('Недоступно',p('Кабинеты LAB запускаются только локально. Рабочие данные не принимаются.')));return;}
  const endpoint=input('Адрес тестового Worker','http://127.0.0.1:8788'),workspace=input('ID пространства','demo'),secret=input('Секретный код','','password'),name=input('Название пространства','Синтетическая команда');
  if(candidatePage){endpoint.value=candidateConfig.apiOrigin;endpoint.readOnly=true;}
  const assertion=input(candidatePage?'Подписанный access-токен':'Подписанный access-токен LAB','','password');
- const form=candidatePage?box('Подключение',p('Отдельный HTTPS-кандидат. Для каждого успешного входа нужен новый подписанный access-токен утверждённого поставщика. После неопределённого результата не повторяйте обмен тем же токеном. До приёмки — только синтетические данные.'),field('API',endpoint),field('Пространство',workspace),field('Код приглашения / восстановления / оператора',secret),field('Название (первый запуск)',name),field('Access-токен',assertion),row(button('Войти через identity',()=>connect('identity/session'),true),button('Принять приглашение через identity',()=>connect('identity/redeem')),button('Создать пространство',()=>connect('identity/bootstrap')),button('Восстановить владельца',()=>connect('identity/recover')))):box('Подключение',p('Секрет хранится только до выхода, закрытия или приостановки страницы. Не вводите реальные ключи и персональные данные.'),e('div','',{class:'fields'},[field('Worker',endpoint),field('Пространство',workspace),field('Секрет / приглашение',secret),field('Название (для первого запуска)',name),button('Войти',()=>connect('login'),true),button('Активировать приглашение',()=>connect('redeem')),button('Восстановить владельца',()=>connect('recover')),button('Создать тестовое пространство',()=>connect('bootstrap'))]),p('Внешняя identity · только синтетический подписанный access-токен. Код приглашения или текущей сессии нужен для первой привязки.'),field('Access-токен',assertion),row(button('Войти через identity',()=>connect('identity/session')),button('Привязать текущую сессию',()=>connect('identity/bind')),button('Принять приглашение через identity',()=>connect('identity/redeem'))));
+ const firebase=candidatePage?candidateFirebaseConfig(candidateConfig):null,email=input('Почта TeachApp ID','','email'),password=input('Пароль TeachApp ID','','password'),deviceName=input('Название устройства','Моё устройство'),remember=e('input','',{type:'checkbox','aria-label':'Запомнить это устройство'});
+ if(firebase)workspace.value=lastWorkspace()||'demo';
+ email.autocomplete='username';password.autocomplete='current-password';
+ const googleHost=e('div'),googleButton=firebase?.googleClientId?button('Войти через Google',()=>run(async(epoch)=>{await mountGoogleDeviceLogin({config:candidateConfig,container:googleHost,permitted:()=>serial===epoch&&!api&&document.visibilityState!=='hidden',onError:message=>status(message,true),onCredential:credential=>connect('identity/device',credential)});})):null;
+ if(candidatePage&&candidateConfig.firebase&&!firebase){root.replaceChildren(box('Недоступно',p('Конфигурация TeachApp ID не прошла проверку.')));return;}
+ const form=candidatePage?box('Подключение',p(firebase?'Тестовый TeachApp ID. Войдите с почтой и паролем Firebase. До приёмки — только синтетические данные.':'Отдельный HTTPS-кандидат. Для каждого успешного входа нужен новый подписанный access-токен утверждённого поставщика. После неопределённого результата не повторяйте обмен тем же токеном. До приёмки — только синтетические данные.'),field('API',endpoint),field('Пространство',workspace),field('Код приглашения / восстановления / оператора',secret),field('Название (первый запуск)',name),...(firebase?[field('Почта',email),field('Пароль',password)]:[field('Access-токен',assertion)]),...(firebase?[field('Название устройства',deviceName),field('Запомнить вход на личном устройстве',remember),button('Войти в TeachApp ID',()=>connect('identity/device'),true),googleButton,googleHost,button('Восстановить запомненный вход',()=>connect('restore')),button('Забыть вход на этом устройстве',()=>run(async()=>{await firebaseDeviceVault(candidateConfig,workspace.value).forget();setLastWorkspace(null);status('Локальный вход удалён. Отзовите старое устройство через другое доверенное устройство.');}))]:[]),row(button(firebase?'Первоначальный вход / настройка восстановления':'Войти через identity',()=>connect('identity/session'),!firebase),button('Принять приглашение через identity',()=>connect('identity/redeem')),button('Создать пространство',()=>connect('identity/bootstrap')),button('Восстановить владельца',()=>connect('identity/recover')))):box('Подключение',p('Секрет хранится только до выхода, закрытия или приостановки страницы. Не вводите реальные ключи и персональные данные.'),e('div','',{class:'fields'},[field('Worker',endpoint),field('Пространство',workspace),field('Секрет / приглашение',secret),field('Название (для первого запуска)',name),button('Войти',()=>connect('login'),true),button('Активировать приглашение',()=>connect('redeem')),button('Восстановить владельца',()=>connect('recover')),button('Создать тестовое пространство',()=>connect('bootstrap'))]),p('Внешняя identity · только синтетический подписанный access-токен. Код приглашения или текущей сессии нужен для первой привязки.'),field('Access-токен',assertion),row(button('Войти через identity',()=>connect('identity/session')),button('Привязать текущую сессию',()=>connect('identity/bind')),button('Принять приглашение через identity',()=>connect('identity/redeem'))));
  root.replaceChildren(form,e('p','',{id:'status',role:'status',class:'status'}));
- async function connect(mode){await run(async(epoch)=>{
+ async function connect(mode,googleCredential){await run(async(epoch)=>{
   const address=endpoint.value,space=workspace.value,workspaceName=name.value.trim();
-  const identity=mode.startsWith('identity/'),credential=secret.value,signed=assertion.value;
-  secret.value='';assertion.value='';
-  const temp=identity?identityClient(address,space,signed):ordinaryClient(address,space,credential);connecting=temp;
-  let result,issued=null;try{
+  const identity=mode.startsWith('identity/'),credential=secret.value,signed=assertion.value,loginEmail=email.value,loginPassword=password.value;
+  secret.value='';assertion.value='';password.value='';
+  let temp=null,result,issued=null;try{
+   if(firebase&&['identity/device','restore'].includes(mode)){
+    const opened=await openFirebaseDevice({config:candidateConfig,workspace:space,email:loginEmail,password:loginPassword,googleCredential,deviceName:deviceName.value,remember:remember.checked,restore:mode==='restore',permitted:()=>epoch===serial&&document.visibilityState!=='hidden'});
+    if(!opened){status('Запомненного входа нет. Войдите в аккаунт.');return;}
+    if(epoch!==serial)return;api=ordinaryClient(address,space,opened.token);result=await api.request('me');remembered=opened.remembered;deviceId=opened.deviceId;deviceExpiry=opened.expiresAt;rememberGeneration=opened.generation;if(remembered)setLastWorkspace(space);
+   }else if(firebase&&identity){issued=await exchangeFirebaseCandidate({config:candidateConfig,workspace:space,email:loginEmail,password:loginPassword,mode,credential,name:workspaceName,permitted:()=>epoch===serial&&document.visibilityState!=='hidden'});if(epoch!==serial)return;api=ordinaryClient(address,space,issued.token);result=await api.request('me');}
+   else{
+   temp=identity?identityClient(address,space,signed):ordinaryClient(address,space,credential);connecting=temp;
    if(mode==='login'){result=await temp.request('me');if(epoch!==serial){temp.close();return;}api=temp;}
    else{issued=await temp.request(mode,'POST',mode==='bootstrap'?{name:workspaceName}:mode==='identity/bootstrap'?{credential,name:workspaceName}:['identity/bind','identity/redeem','identity/recover'].includes(mode)?{credential}:{});temp.close();if(epoch!==serial)return;api=ordinaryClient(address,space,issued.token);result=await api.request('me');}
-   if(epoch!==serial)return;member=result.member;sessionAddress=address;sessionSpace=space;await render(result.name,candidatePage?null:issued?.token);
-  }catch(err){temp.close();if(epoch===serial){api?.close();api=null;member=null;}throw err;}
+   }
+   if(epoch!==serial)return;member=result.member;deviceId=result.deviceId??null;sessionAddress=address;sessionSpace=space;await render(result.name,candidatePage?null:issued?.token);scheduleDeviceRenew();
+  }catch(err){temp?.close();if(epoch===serial){api?.close();api=null;member=null;}throw err;}
   finally{if(connecting===temp)connecting=null;}
  });}
+ if(auto&&firebase&&lastWorkspace()&&document.visibilityState!=='hidden')void connect('restore');
 }
 function showSecret(title,value){const n=input(title,value,'password');n.readOnly=true;n.className='secret';return box(title,p('Показывается только сейчас. Храните тестовый код отдельно; не отправляйте его через общие каналы.'),n,row(button('Показать / скрыть',()=>{n.type=n.type==='password'?'text':'password';}),button('Скрыть код',()=>{n.value='';n.closest('.card').remove();}))); }
 async function rotateSession(epoch,name){
@@ -61,8 +100,19 @@ async function rotateSession(epoch,name){
   close();status('Результат смены кода неизвестен или сессия недействительна. Восстановите владельца или запросите новое приглашение.',true);
  }
 }
+async function logoutDevice(){
+ const space=sessionSpace,session=api;let failed=false;
+ try{await session.request('session/revoke','POST',{});}catch{failed=true;}
+ try{if(remembered&&rememberGeneration&&!await firebaseDeviceVault(candidateConfig,space).forget(rememberGeneration))failed=true;}catch{failed=true;}
+ setLastWorkspace(null);close();status(failed?'Локальная сессия закрыта. Серверный отзыв или удаление записи не подтверждены — проверьте список устройств.':'Устройство отключено.',failed);
+}
+function devicesCard(){
+ const rows=e('div'),refresh=async()=>{const result=await api.request('devices');rows.replaceChildren(...result.devices.map(d=>e('div','',{class:'entry'},[p(d.name+(d.current?' · это устройство':'')+' · '+(d.expiresAt>Date.now()?'На связи':'Вход сохранён')),d.current?null:button('Отключить '+d.name,()=>run(async()=>{if(!confirm('Отозвать вход этого устройства?'))return;await api.request('devices/revoke','POST',{deviceId:d.id});await refresh();}))])),...(!result.devices.length?[p('Нет подключённых устройств')]:[]));};
+ return box('Устройства TeachApp ID',p('До восьми устройств. Отзыв не удаляет данные с другого устройства.'),button('Обновить устройства',()=>run(refresh)),rows);
+}
 async function render(name,issued){
- stopTimer();root.replaceChildren(box(name,p(roles[member.role]||member.role),button('Выйти',close),button('Сменить код сессии',()=>run(epoch=>rotateSession(epoch,name))),button('Отозвать эту сессию',()=>run(async()=>{if(!confirm('Отозвать код этой сессии на сервере? Для нового входа понадобится приглашение или код восстановления владельца.'))return;await api.request('session/revoke','POST',{});close();status('Сессия отозвана на сервере.');}))),e('p','',{id:'status',role:'status',class:'status'}));
+ stopTimer();root.replaceChildren(box(name,p(roles[member.role]||member.role),button('Выйти',deviceId?()=>run(logoutDevice):close),deviceId?null:button('Сменить код сессии',()=>run(epoch=>rotateSession(epoch,name))),deviceId?null:button('Отозвать эту сессию',()=>run(async()=>{if(!confirm('Отозвать код этой сессии на сервере? Для нового входа понадобится приглашение или код восстановления владельца.'))return;await api.request('session/revoke','POST',{});close();status('Сессия отозвана на сервере.');}))),e('p','',{id:'status',role:'status',class:'status'}));
+ if(candidatePage&&candidateFirebaseConfig(candidateConfig)&&['owner','coach'].includes(member.role))root.append(devicesCard());
  if(issued)root.append(showSecret('Код новой сессии',issued));
  if(candidatePage&&member.role==='athlete')root.append(providerPushCard());
  if(!candidatePage&&['owner','coach','athlete'].includes(member.role))root.append(notificationCard());
@@ -106,20 +156,23 @@ function liveCard(){
  const load=async()=>{stopTimer();const requested=selector.value.trim();const res=await api.request(path());if(requested!==selector.value.trim())return;active=res.match;draw();};
  selector.oninput=()=>{stopTimer();active=null;body.replaceChildren(p('Откройте выбранный матч.'));};
  const modify=async(op,packet)=>{if(!same())throw Error('Сначала откройте матч');const requested=selector.value.trim(),epoch=serial;const res=await api.request(path()+'/'+op,'POST',packet);if(epoch!==serial||requested!==selector.value.trim())return;active=res.match;draw();};
- const op=async(action,side)=>{if(!same()||active.lease?.holderId!==member.id)throw Error('Сначала получите право управления');if(pending)throw Error('Сначала повторите или отмените неподтверждённый запрос');pending={matchId:active.id,action,body:{generation:active.generation,expectedRevision:active.revision,opId:crypto.randomUUID(),...(side?{side}:{})}};await retry();};
+ const op=async(action,side)=>{if(!same()||!ownLease(active.lease))throw Error('Сначала получите право управления');if(pending)throw Error('Сначала повторите или отмените неподтверждённый запрос');pending={matchId:active.id,action,body:{generation:active.generation,expectedRevision:active.revision,opId:crypto.randomUUID(),...(side?{side}:{})}};await retry();};
  async function retry(){if(!pending||pending.matchId!==selector.value.trim())throw Error('Нет запроса для этого матча');try{await modify(pending.action,pending.body);pending=null;draw();}catch(err){if(err.status>=400&&err.status<500)pending=null;draw();throw err;}}
  function draw(){
-  stopTimer();if(!active)return;const own=active.lease?.holderId===member.id&&active.lease.until>Date.now()&&active.status==='live';
+  stopTimer();if(!active)return;const own=ownLease(active.lease)&&active.lease.until>Date.now()&&active.status==='live';
   body.replaceChildren(e('h3',active.opponent),e('div',active.score.ours+' : '+active.score.theirs,{class:'score','aria-label':'Счёт'}),p('Партия '+active.set+' · ревизия '+active.revision+' · '+(active.status==='finished'?'Завершён':active.lease&&active.lease.until>Date.now()?own?'Управление у вас':'Другой участник управляет':'Свободно')),row(button('Обновить счёт',()=>run(load)),button('Получить управление',()=>run(()=>modify('acquire',{expectedRevision:active.revision})),true)),own?row(button('+ Наши',()=>run(()=>op('score','ours')),true),button('+ Соперник',()=>run(()=>op('score','theirs')),true)):null,own?row(button('Следующая партия',()=>run(()=>op('next'))),member.role!=='assistant'?button('Завершить матч',()=>run(()=>op('finish'))):null,button('Передать управление',()=>run(async()=>{if(pending)throw Error('Сначала подтвердите результат предыдущей операции');await modify('release',{generation:active.generation});}))):null,pending?row(button('Повторить последний запрос',()=>run(retry)),button('Отменить повтор',()=>{pending=null;void run(load);})):null);
   // Lease lives only in the foreground. Revocation or network failure ends renewals.
   if(own)scoreTimer=setInterval(()=>{if(document.visibilityState!=='visible'||busy||!same()||pending)return;void run(()=>modify('renew',{generation:active.generation}));},15000);
  }
  return box('Серверный LIVE · тест',p('Право вести счёт выдаётся на 45 секунд. Не связано с опубликованной страницей Firebase.'),field('ID матча',selector),button('Доступные матчи',()=>run(async()=>{const res=await api.request('matches');matches.replaceChildren(...res.matches.map(m=>button(m.opponent+' · '+m.id,()=>{selector.value=m.id;void run(load);})));})),matches,button('Открыть LIVE',()=>run(load)),body);
 }
-login();
+login(true);
 // No credentials or stale cabinet survive page suspension/BFCache. Local logout
 // does not revoke a server token or undo an already accepted request.
 window.addEventListener('pagehide',close);
+window.addEventListener('pageshow',event=>{if(event.persisted&&!api)login(true);});
+window.addEventListener('online',()=>{if(remembered)void renewRememberedDevice();});
+document.addEventListener('visibilitychange',()=>{if(document.visibilityState==='visible'&&remembered)void renewRememberedDevice();});
 document.addEventListener('freeze',close);
 
 function ownerRecovery(){

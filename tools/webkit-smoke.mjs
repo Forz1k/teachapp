@@ -68,6 +68,159 @@ try{
   await tab.reload();assert.equal(await tab.evaluate(async id=>(await import('/js/public-publisher.js')).restorePortal(id,()=>{throw Error('Unexpected login');}),id),false);
  }finally{await authContext.close();}
  console.log('WEBKIT PORTAL SESSION PASS: real IndexedDB CryptoKey, reload, offline retry, token rotation and logout; synthetic REST only.');
+ const accountContext=await browser.newContext({...devices['iPhone 13'],locale:'ru-RU',serviceWorkers:'block'});
+ try{
+  const accountPage=await accountContext.newPage(),outbound=[];
+  await accountContext.route('**/*',route=>{if(new URL(route.request().url()).origin!==origin){outbound.push(route.request().url());return route.abort();}return route.continue();});
+  await accountPage.goto(origin+'/index.html');await accountPage.locator('.workspace-nav').waitFor();
+  const snapshot=await accountPage.evaluate(async()=>{await (await import('./js/coach.js')).saveTeam({name:'Synthetic account team'});return JSON.stringify(await (await import('./js/db.js')).dumpAll());});
+  await accountPage.locator('.workspace-nav [aria-label="Ещё"]').click();await accountPage.locator('.sheet.show').getByRole('button',{name:'Настройки',exact:true}).click();
+  const sections=accountPage.locator('.settings-group:visible');
+  assert.equal(await sections.count(),1);
+  await accountPage.getByRole('button',{name:'Безопасность',exact:true}).click();
+  await accountPage.locator('.settings-group[data-group="security"]').waitFor();
+  assert.equal(await sections.count(),1);
+  const search=accountPage.getByRole('searchbox',{name:'Найти настройку'});
+  await search.fill('Резервная копия');
+  await accountPage.locator('.settings-group[data-group="data"]').waitFor();
+  assert.equal(await accountPage.locator('.settings-group[data-group="security"]').isVisible(),false);
+  await search.fill('zzzz-no-setting-123');
+  await accountPage.getByText('Настройки не найдены',{exact:true}).waitFor();
+  assert.equal(await sections.count(),0);
+  await accountPage.getByRole('button',{name:'Очистить поиск',exact:true}).click();
+  await accountPage.locator('.settings-group[data-group="security"]').waitFor();
+  await accountPage.getByRole('button',{name:'Аккаунт',exact:true}).click();
+  await accountPage.getByRole('button',{name:'Открыть аккаунт и устройства',exact:true}).click();
+  const account=accountPage.locator('.sheet.show');await account.getByRole('heading',{name:'Синхронизация данных',exact:true}).waitFor();
+  assert.match(await account.textContent(),/Нет подключения/);assert.match(await account.textContent(),/Synthetic account team/);assert.match(await account.textContent(),/Не подключено/);
+  assert.equal(await accountPage.evaluate(()=>document.documentElement.scrollWidth<=innerWidth+1),true);
+  assert.equal(await accountPage.evaluate(async()=>JSON.stringify(await (await import('./js/db.js')).dumpAll())),snapshot);
+  assert.deepEqual(outbound,[]);
+  await account.getByRole('button',{name:'Управление публикацией',exact:true}).click();
+  await account.getByRole('heading',{name:'Публичная страница · Synthetic account team',exact:true}).waitFor();
+  await account.getByRole('button',{name:'Назад',exact:true}).click();
+  await account.getByRole('heading',{name:'Аккаунт и устройства',exact:true}).waitFor();
+  await account.getByRole('button',{name:'Подключить синхронизацию',exact:true}).click();
+  await account.getByRole('heading',{name:'Синхронизация устройств · бета',exact:true}).waitFor();
+  assert.deepEqual(outbound,[]);
+ }finally{await accountContext.close();}
+ console.log('WEBKIT ACCOUNT CENTER PASS: settings entry, local-only overview, portal and sync navigation, no record writes or outbound requests.');
+ // Run the actual HTTPS-candidate UI in WebKit with an isolated, synthetic
+ // config and intercepted Firebase/Worker calls. No real network or account.
+ const idContext=await browser.newContext({...devices['iPhone 13'],locale:'ru-RU',serviceWorkers:'block'});
+ try{
+  const uiOrigin='https://teachapp-id-ui.example.invalid',apiOrigin='https://teachapp-id-api.example.invalid',cfg={origin:uiOrigin,apiOrigin,firebase:{projectId:'synthetic-project',apiKey:'synthetic_public_key'}};
+  const bearer1='a'.repeat(64),bearer2='b'.repeat(64),firebaseToken='synthetic.header.signature',member={id:'owner-id',role:'owner',expiresAt:Date.now()+86400000};
+  let issued=0,renewed=0,passwords=0,refreshes=0,revokes=0,expired=false,current=bearer1;
+  await idContext.route('**/*',async route=>{
+   const request=route.request(),u=new URL(request.url()),headers={'Access-Control-Allow-Origin':uiOrigin,'Access-Control-Allow-Methods':'GET, POST, OPTIONS','Access-Control-Allow-Headers':'Authorization, Content-Type','Content-Type':'application/json'};
+   const reply=(status,body)=>route.fulfill({status,headers,body:JSON.stringify(body)});
+   if(request.method()==='OPTIONS')return route.fulfill({status:204,headers});
+   if(u.origin===uiOrigin){
+    if(u.pathname==='/platform-candidate/config.js')return route.fulfill({status:200,contentType:'text/javascript',body:'export const candidateConfig = '+JSON.stringify(cfg)+';'});
+    const pathname=u.pathname==='/platform-candidate/'?'/platform-candidate/index.html':u.pathname;
+    const local=resolve(root,'.'+pathname);assert.ok(local.startsWith(root+sep));
+    return route.fulfill({status:200,contentType:mime[extname(local)]||'application/octet-stream',body:await readFile(local)});
+   }
+   if(u.origin==='https://identitytoolkit.googleapis.com'){
+    passwords++;const body=request.postDataJSON();assert.equal(body.password,'synthetic-password');return reply(200,{localId:'owner',idToken:firebaseToken,refreshToken:'synthetic-refresh-1',expiresIn:'3600'});
+   }
+   if(u.origin==='https://securetoken.googleapis.com'){
+    refreshes++;assert.match(request.postData(),/synthetic-refresh-1/);return reply(200,{user_id:'owner',id_token:firebaseToken,refresh_token:'synthetic-refresh-2',expires_in:'3600'});
+   }
+   if(u.origin===apiOrigin){
+    const p=u.pathname.split('/').slice(4).join('/');
+    if(p==='identity/device'){issued++;assert.deepEqual(request.postDataJSON(),{name:'WebKit iPhone'});return reply(201,{workspaceId:'demo',token:bearer1,device:{id:'iphone'}});}
+    if(p==='identity/device-renew'){renewed++;assert.equal(request.postDataJSON().credential,bearer1);current=bearer2;expired=false;return reply(200,{workspaceId:'demo',token:bearer2,device:{id:'iphone'}});}
+    if(p==='me'){if(expired||request.headers().authorization!=='Bearer '+current)return reply(401,{error:'unauthorized'});return reply(200,{workspaceId:'demo',name:'Synthetic ID',member,deviceId:'iphone',deviceExpiresAt:Date.now()+600000,deviceGrantUntil:Date.now()+86400000});}
+    if(p==='session/revoke'){revokes++;assert.equal(request.headers().authorization,'Bearer '+bearer2);return reply(200,{revoked:true});}
+    if(p==='devices')return reply(200,{devices:[{id:'iphone',name:'WebKit iPhone',current:true,expiresAt:Date.now()+600000}]});
+   }
+   throw Error('Unexpected synthetic ID request: '+u.origin+u.pathname);
+  });
+  const idPage=await idContext.newPage();await idPage.goto(uiOrigin+'/platform-candidate/');
+  await idPage.getByRole('textbox',{name:'Почта TeachApp ID'}).fill('synthetic@example.invalid');await idPage.getByLabel('Пароль TeachApp ID').fill('synthetic-password');
+  await idPage.getByLabel('Название устройства').fill('WebKit iPhone');await idPage.getByLabel('Запомнить это устройство').check();
+  await idPage.getByRole('button',{name:'Войти в TeachApp ID',exact:true}).click();await idPage.getByRole('heading',{name:'Synthetic ID',exact:true}).waitFor();
+  assert.equal(issued,1);assert.equal(passwords,1);
+  assert.equal(await idPage.evaluate(()=>Object.values(localStorage).some(v=>/synthetic-password|synthetic-refresh|a{64}/.test(v))),false);
+  await idPage.reload();await idPage.getByRole('heading',{name:'Synthetic ID',exact:true}).waitFor();assert.equal(issued,1);assert.equal(passwords,1);assert.equal(refreshes,0);
+  expired=true;await idPage.reload();await idPage.getByRole('heading',{name:'Synthetic ID',exact:true}).waitFor();assert.equal(renewed,1);assert.equal(refreshes,1);assert.equal(issued,1);
+  await idPage.getByRole('button',{name:'Обновить устройства',exact:true}).click();await idPage.getByText('WebKit iPhone · это устройство',{exact:false}).waitFor();
+  await idPage.getByRole('button',{name:'Выйти',exact:true}).click();await idPage.getByRole('button',{name:'Войти в TeachApp ID',exact:true}).waitFor();assert.equal(revokes,1);
+  const forgotten=await idPage.evaluate(async cfg=>!(await (await import('/platform-candidate/firebase-login.js')).firebaseDeviceVault(cfg,'demo').load()),cfg);assert.equal(forgotten,true);
+  await idPage.reload();await idPage.getByRole('button',{name:'Войти в TeachApp ID',exact:true}).waitFor();assert.equal(issued,1);
+ }finally{await idContext.close();}
+ console.log('WEBKIT TEACHAPP ID PASS: actual configured candidate UI, encrypted remembered device, reload, renew, list and logout; intercepted HTTPS only.');
+
+ // Main PWA on an approved synthetic HTTPS origin, not the candidate page.
+ const unified=await browser.newContext({...devices['iPhone 13'],locale:'ru-RU',serviceWorkers:'block'});
+ try{
+  const uiOrigin='https://unified-app.example.invalid',apiOrigin='https://unified-id.example.invalid',cfg={origin:uiOrigin,apiOrigin,appPath:'/',workspace:'demo',firebase:{projectId:'synthetic-project',apiKey:'synthetic_public_key'}};
+  const bearer='d'.repeat(64),idToken='synthetic.header.signature',member={id:'owner',role:'owner'},teamId='unified-team',portalOrigin='https://unified-demo.firebaseio.com';
+  let passwords=0,refreshes=0,issued=0,writes=0,revoked=false,remote=null,etag='null_etag';
+  await unified.route('**/*',async route=>{
+   const request=route.request(),u=new URL(request.url()),headers={'Access-Control-Allow-Origin':uiOrigin,'Access-Control-Allow-Methods':'GET, POST, PUT, DELETE, OPTIONS','Access-Control-Allow-Headers':'Authorization, Content-Type, X-Firebase-ETag, If-Match','Access-Control-Expose-Headers':'ETag','Content-Type':'application/json'};
+   const reply=(status,body,extra={})=>route.fulfill({status,headers:{...headers,...extra},body:JSON.stringify(body)});
+   if(request.method()==='OPTIONS')return route.fulfill({status:204,headers});
+   if(u.origin===uiOrigin){
+    if(u.pathname==='/js/teachapp-id-config.js')return route.fulfill({status:200,contentType:'text/javascript',body:'export const teachappIdConfig = '+JSON.stringify(cfg)+';'});
+    const local=resolve(root,'.'+(u.pathname==='/'?'/index.html':u.pathname));assert.ok(local.startsWith(root+sep));
+    try{return route.fulfill({status:200,contentType:mime[extname(local)]||'application/octet-stream',body:await readFile(local)});}catch{return route.fulfill({status:404,body:''});}
+   }
+   if(u.origin==='https://identitytoolkit.googleapis.com'){passwords++;return reply(200,{localId:'unified-owner',idToken,refreshToken:'unified-refresh',expiresIn:'3600'});}
+   if(u.origin==='https://securetoken.googleapis.com'){refreshes++;return reply(200,{user_id:'unified-owner',id_token:idToken,refresh_token:'unified-rotated',expires_in:'3600'});}
+   if(u.origin===apiOrigin){
+    const path=u.pathname.split('/').slice(4).join('/');
+    if(path==='identity/device'){issued++;assert.equal(request.headers().authorization,'Bearer '+idToken);return reply(201,{workspaceId:'demo',token:bearer,device:{id:'iphone'}});}
+    if(revoked||request.headers().authorization!=='Bearer '+bearer)return reply(401,{error:'unauthorized'});
+    if(path==='me')return reply(200,{workspaceId:'demo',name:'Unified account',member,deviceId:'iphone',deviceExpiresAt:Date.now()+600000});
+    if(path==='devices')return reply(200,{devices:[{id:'iphone',name:'iPhone',current:true,expiresAt:Date.now()+600000}]});
+    if(path==='sync-pairing')return reply(200,{requests:[]});
+    if(path==='session/revoke'){revoked=true;return reply(200,{revoked:true});}
+   }
+   if(u.origin===portalOrigin){
+    if(request.method()==='GET')return reply(200,remote,{ETag:etag});
+    if(request.method()==='PUT'){assert.equal(u.searchParams.get('auth'),idToken);assert.equal(request.headers()['if-match'],etag);writes++;remote=request.postDataJSON();remote.updatedAt=Date.now();etag='write_'+writes;return reply(200,remote);}
+   }
+   throw Error('Unexpected unified account request '+u.origin+u.pathname);
+  });
+  const unifiedPage=await unified.newPage();await unifiedPage.goto(uiOrigin+'/index.html');await unifiedPage.locator('.workspace-nav').waitFor();
+  const before=await unifiedPage.evaluate(async ({teamId,portalOrigin})=>{
+   localStorage.setItem('teachapp:public-portal:'+teamId,JSON.stringify({origin:portalOrigin,apiKey:'synthetic_public_key',owner:'unified-owner',slug:'demo',team:'Unified team',enabled:false}));
+   await (await import('/js/coach.js')).saveTeam({id:teamId,name:'Unified team'});
+   (await import('/js/screens/account.js')).openAccount();return JSON.stringify(await (await import('/js/db.js')).dumpAll());
+  },{teamId,portalOrigin});
+  await unifiedPage.getByRole('button',{name:'Подключить компьютер или телефон',exact:true}).click();
+  await unifiedPage.getByLabel('Почта TeachApp ID').fill('unified@example.invalid');await unifiedPage.getByLabel('Пароль TeachApp ID').fill('synthetic-password');await unifiedPage.getByLabel('Название устройства').fill('iPhone');
+  const canRemember=await unifiedPage.evaluate(async()=> (await import('/js/account-runtime.js')).accountRuntime().canRemember());assert.equal(canRemember,true);
+  await unifiedPage.getByLabel('Запомнить вход').check();await unifiedPage.getByRole('button',{name:'Войти',exact:true}).click();await unifiedPage.getByText('TeachApp ID подключён',{exact:true}).waitFor();
+  assert.equal(passwords,1);assert.equal(issued,1);
+  await unifiedPage.getByText('Войдите в тот же аккаунт на устройстве с данными, затем обновите список устройств.',{exact:true}).waitFor();
+  assert.equal(await unifiedPage.getByRole('button',{name:'Запросить подключение к данным',exact:true}).count(),0);
+  await unifiedPage.locator('.sheet.show').getByRole('button',{name:'Назад',exact:true}).click();
+  await unifiedPage.getByRole('button',{name:'Использовать вход TeachApp ID',exact:true}).waitFor();
+  await unifiedPage.getByRole('button',{name:'Использовать вход TeachApp ID',exact:true}).click();
+  await unifiedPage.getByRole('button',{name:'Связать',exact:true}).click();
+  await unifiedPage.getByRole('button',{name:'Отвязать TeachApp ID',exact:true}).waitFor();assert.equal(writes,0);
+  assert.equal(await unifiedPage.evaluate(async id=>(await import('/js/public-publisher.js')).portalInfo(id).connected,teamId),true);
+  assert.equal(await unifiedPage.evaluate(async()=>JSON.stringify(await (await import('/js/db.js')).dumpAll())),before);
+  await unifiedPage.reload();await unifiedPage.locator('.workspace-nav').waitFor();
+  await unifiedPage.evaluate(async id=>{const P=await import('/js/public-publisher.js');if(!await P.restorePortal(id))throw Error('Linked portal not restored');P.setPortalEnabled(id,true,'Unified team');},teamId);
+  await unifiedPage.waitForFunction(id=>JSON.parse(localStorage.getItem('teachapp:public-portal:'+id)||'null')?.confirmedEtag==='write_1',teamId);
+  assert.equal(passwords,1);assert.equal(issued,1);assert.equal(writes,1);assert.ok(refreshes>=1);
+  await unifiedPage.evaluate(async()=>{(await import('/js/screens/account.js')).openAccount();});
+  await unifiedPage.getByRole('button',{name:'Проверить готовность к LIVE',exact:true}).click();
+  await unifiedPage.getByText('Связь со страницей проверена. Начало эфира подтверждается только после отправки счёта.',{exact:true}).waitFor();
+  assert.equal(writes,1);
+  await unifiedPage.evaluate(async()=>{const A=await import('/js/account-runtime.js');await A.accountRuntime().logout();});
+  const disconnected=await unifiedPage.evaluate(async id=>{const P=await import('/js/public-publisher.js');return {connected:P.portalInfo(id).connected,linked:P.portalInfo(id).data.accountLinked,restored:await P.restorePortal(id)};},teamId);
+  assert.deepEqual(disconnected,{connected:false,linked:true,restored:false});assert.equal(writes,1);assert.equal(revoked,true);
+ }finally{await unified.close();}
+ console.log('WEBKIT UNIFIED PWA PASS: actual main account UI, exact owner portal link, no initial writes, remembered restore, explicit publication and logout fence.');
+
+
+
  const vault=await page.evaluate(async()=>{
   const V=await import('/tools/prototypes/local-vault.mjs'),password='synthetic-webkit-password',data={students:[{id:'synthetic',name:'Synthetic'}]},db=await V.openVaultLab('teachapp-vault-lab-webkit'),dest=await V.openVaultLab('teachapp-vault-lab-webkit-restore');
   try{await V.stageVaultLab(db,{scope:'school',password,data});const old=await V.readVaultLab(db,{scope:'school',password});const update=await V.replaceVaultLab(db,{scope:'school',password,expectedRevision:old.revision,data:{students:[{id:'synthetic',name:'Changed'}]}});const file=await V.exportVaultLab(db,{scope:'school',password});await V.restoreVaultLab(dest,{scope:'school',password,file});const restored=await V.readVaultLab(dest,{scope:'school',password});return {changed:update.revision!==old.revision,independent:restored.revision!==update.revision,name:restored.data.students[0].name,plaintext:file.includes('Changed')};}
@@ -892,6 +1045,7 @@ try{
  let relayRequests=0;page.on('request',r=>{if(r.url().includes('/v1/snapshot/'))relayRequests++;});
  await page.locator('.workspace-nav [aria-label="Ещё"]').click();
  await page.locator('.sheet.show').getByRole('button',{name:'Настройки',exact:true}).click();
+ await page.getByRole('button',{name:'Данные',exact:true}).click();
  // Verify a selected encrypted file through the actual settings UI offline,
  // rather than only invoking the helper. No restore or backup timestamp write.
  await page.bringToFront();
