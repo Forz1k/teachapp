@@ -1,6 +1,6 @@
 import test from 'node:test';import assert from 'node:assert/strict';
 import {makeRehearsal} from '../js/volleyball.js';
-import {detailEvent,replayDetailed,previewRallyCorrection,legalLiberoActions,legalSubstitutions} from '../js/match-protocol.js';
+import {detailEvent,replayDetailed,previewRallyCorrection,legalLiberoActions,legalSubstitutions,liveMatchOverview} from '../js/match-protocol.js';
 const base=()=>makeRehearsal({short:true,id:'controls',now:new Date('2026-11-27T12:00:00Z')});
 const rally=(side='ours',kind='point',player=null,assist)=>({type:'rally',side,kind,player,...(assist?{assist}:{})});
 test('historical winner correction replays scores and lineups; only selected rally loses attribution',()=>{
@@ -27,4 +27,20 @@ test('quick paired substitutions show return only, never liberos or exhausted st
  let d=base(),s=replayDetailed(d);const out='test-a-1',incoming='test-a-7';assert.deepEqual(legalSubstitutions(d,s,'ours',out).map(x=>x.id),['test-a-7','test-a-8']);
  d=detailEvent(d,{type:'sub',side:'ours',out,in:incoming});s=replayDetailed(d);assert.deepEqual(legalSubstitutions(d,s,'ours',incoming).map(x=>x.id),[out]);
  d=detailEvent(d,{type:'sub',side:'ours',out:incoming,in:out});assert.deepEqual(legalSubstitutions(d,replayDetailed(d),'ours',out),[]);
+});
+
+test('LIVE overview derives phase totals, recent form and leaders only from recorded rallies',()=>{
+ let d=makeRehearsal({short:false,id:'overview',now:new Date('2026-11-27T12:00:00Z')});
+ const initial=liveMatchOverview(replayDetailed(d));assert.equal(initial.rallies,0);assert.equal(initial.teams.ours.serve.percent,null);
+ d=detailEvent(d,rally('ours','kill','test-a-1','test-a-2'));
+ for(const side of ['ours','theirs','theirs','ours','ours'])d=detailEvent(d,rally(side));
+ const s=replayDetailed(d),o=liveMatchOverview(s);
+ assert.equal(o.rallies,6);assert.equal(o.detailed,1);assert.equal(o.teams.ours.points,4);assert.equal(o.teams.theirs.points,2);
+ assert.deepEqual(o.sequence,['ours','ours','theirs','theirs','ours','ours']);
+ assert.equal(o.teams.ours.recent.percent,67);assert.equal(o.teams.theirs.recent.percent,33);
+ assert.equal(o.teams.ours.serve.total+o.teams.ours.receive.total,6);
+ assert.deepEqual(o.teams.ours.leaders.map(x=>[x.id,x.points,x.assists]),[['test-a-1',1,0],['test-a-2',0,1]]);
+ const recent=liveMatchOverview(s,{window:3,min:3});assert.equal(recent.window,3);assert.deepEqual(recent.sequence,['theirs','ours','ours']);
+ assert.throws(()=>liveMatchOverview(s,{window:0}),/выборка/);
+ const undone=liveMatchOverview(replayDetailed(detailEvent(d,null)));assert.equal(undone.rallies,5);
 });
