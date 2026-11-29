@@ -293,7 +293,8 @@ try{
     const file=await E.prepareNativeEncryptionCopy({backupPassword});
     await E.activateNativeEncryption({passwords,backupPassword,file,confirmed:true});
    },{passwords,backupPassword});
-   await page.reload();await page.getByRole('heading',{name:'Защищённый TeachApp'}).waitFor({timeout:90000});
+   // v10 versionchange triggers the app's own reload; do not race it.
+   await page.getByRole('heading',{name:'Защищённый TeachApp'}).waitFor({timeout:90000});
    for(const [scope,password] of Object.entries(passwords))await page.locator('input[name='+scope+']').fill(password);
    await page.getByRole('button',{name:'Войти',exact:true}).click();await page.locator('.workspace-nav').waitFor({timeout:90000});
    await page.evaluate(async()=>{(await import('/js/screens/teachapp-id.js')).openTeachAppId();});
