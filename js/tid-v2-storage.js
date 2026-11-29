@@ -69,9 +69,9 @@ export async function cancelPreparedTidV2({runtime,access=db,confirmed=false,per
  check(confirmed===true,'Подтвердите отмену');
  const allowed=actorGuard(runtime,permitted),guard=protectedGuard(access,allowed);guard();
  const current=await access.dumpAll();eligible(current);
- const marker=meta(current,TID_V2_CHECKPOINT);check(marker?.phase==='prepared','Нет незавершённой подготовки');
+ const marker=meta(current,TID_V2_CHECKPOINT);check(['prepared','joining'].includes(marker?.phase),'Нет незавершённой подготовки');
  const status=await runtime.request('account-sync/v2/status');guard();
- check(status.mode==='v1'&&status.sourceBinding===marker.source.binding,'Облако уже переключено');
+ check(status.sourceBinding===marker.source.binding&&(marker.phase==='joining'||['v1','rolled-back'].includes(status.mode)),'Облако уже переключено');
  await access.syncTransaction(names,'readwrite',async stores=>{
   guard();check(sameAll(current,await load(stores)),'Локальные данные изменились');await stores.meta.delete(TID_V2_CHECKPOINT);guard();
  });

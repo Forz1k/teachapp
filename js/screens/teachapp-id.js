@@ -136,7 +136,7 @@ export function openTeachAppId(back=closeSheet){
       if(!await confirmDialog({title:'Отменить подготовку?',text:'Разрешено только до переключения облака.',ok:'Отменить'}))return;
       const cancelled=await withSyncSession(async()=>{await cancelPreparedTidV2({runtime,confirmed:true,permitted:allowed});return true;});if(!cancelled)throw Error('Закройте другие вкладки TeachApp');guard();await draw();
      })));
-    }else if(state.phase==='joining')box.append(p('Устройство подготовлено. Проверьте расхождения и подтвердите объединение.'),btn('Проверить объединение',run(reviewData),true));
+    }else if(state.phase==='joining')box.append(p('Устройство подготовлено. Проверьте расхождения и подтвердите объединение.'),btn('Проверить объединение',run(reviewData),true),btn('Отменить подключение',run(async()=>{if(!await confirmDialog({title:'Отменить подключение?',text:'Локальные записи сохранены, облачные данные не изменятся.',ok:'Отменить'}))return;const r=await withSyncSession(async()=>{await cancelPreparedTidV2({runtime,confirmed:true,permitted:allowed});return true;});if(!r)throw Error('Закройте другие вкладки TeachApp');guard();await draw();})));
     else if(cloud.mode==='rolled-back')box.append(p('Сервер вернулся на 8.1. Проверьте сверку перед завершением отката.'),btn('Проверить возврат',run(reviewData),true));
     else box.append(p('Устройство использует TID v2.'));
     content.append(box);

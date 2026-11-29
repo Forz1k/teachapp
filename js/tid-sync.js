@@ -125,7 +125,7 @@ export function createTidSyncEngine({access=db,now=()=>new Date().toISOString()}
   guard();
   const checkCurrent=data=>{
    guard();
-   check(!pendingMigration(data)&&data.coachLive.length===0&&same(checkpoint(data),cp)&&same(projectTidData(data),local),'Локальные данные изменились; повторите синхронизацию');
+   check(!data.meta.some(r=>r.id==='sync-checkpoint-tid-v2')&&!pendingMigration(data)&&data.coachLive.length===0&&same(checkpoint(data),cp)&&same(projectTidData(data),local),'Локальные данные изменились; повторите синхронизацию');
   };
   checkCurrent(await access.dumpAll());
   const nextCheckpoint={id:TID_CHECKPOINT,binding,revision,envelope,successfulAt:now()};

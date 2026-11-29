@@ -4,7 +4,7 @@ import {DatabaseSync} from 'node:sqlite';
 import {SCHEMA} from '../js/db.js';
 import {IDBFactory} from 'fake-indexeddb';
 import {prepareNativeEncryptionCopy,activateNativeEncryption,openEncryptedStorage,exportEncryptedRecoveryCopy} from '../js/encrypted-storage.js';
-import {prepareProtectedTidV2,migratePreparedTidV2,cancelPreparedTidV2,adoptProtectedTidV2,createProtectedTidV2Store,TID_V2_CHECKPOINT} from '../js/tid-v2-storage.js';
+import {prepareProtectedTidV2,migratePreparedTidV2,cancelPreparedTidV2,adoptProtectedTidV2,createProtectedTidV2Store,joinBlankProtectedTidV2,prepareJoinProtectedTidV2,finishJoinProtectedTidV2,finishProtectedTidV2Rollback,TID_V2_CHECKPOINT} from '../js/tid-v2-storage.js';
 import {runProtectedTidV2,tidV2RuntimeAllowed} from '../js/tid-v2-runtime.js';
 import {createTidSyncEngine,TID_CHECKPOINT} from '../js/tid-sync.js';
 import {splitDeviceSnapshot,validateDeviceCheckpoints} from '../js/device-checkpoint-migration.js';
@@ -109,4 +109,90 @@ test('Protected TID v2 source binding and deployment gate are fail closed',async
  const cfg={tidV2Lab:true,origin:'https://platform-ui.example.invalid',apiOrigin:'https://platform-api.example.invalid',firebase:{projectId:'teachapp-synthetic'}};
  assert.equal(tidV2RuntimeAllowed(cfg,{origin:cfg.origin}),true);assert.equal(tidV2RuntimeAllowed({...cfg,origin:'https://forz1k.github.io'},{origin:'https://forz1k.github.io'}),false);
  await assert.rejects(runProtectedTidV2({runtime:a.runtime,access:a.access}),/не активирован/);
+});
+
+async function migrateCloud(f,data=f.data,revision=1){
+ const request={path:'account-sync/v2/migrate',method:'POST',body:{...f.confirm,expectedRevision:revision,expectedDigest:await tidDataDigest(data)}};
+ assert.equal(f.run(request,await f.prepare(request)).status,201);
+}
+async function appendCloud(f,base,next,revision,requestId='a'.repeat(32)){
+ const delta=await buildTidDelta(base,next,{binding:f.keys.v2.binding,baseRevision:revision});
+ const packet=await sealTidLedgerPacket(delta,f.keys.v2.key,{binding:f.keys.v2.binding,requestId,kind:'delta',expectedRevision:revision});
+ assert.equal(f.run({path:'account-sync/v2/append',method:'PUT',body:packet,auth:phone}).status,201);
+}
+test('Protected TID v2 blank device joins existing account without codes or v1 checkpoint; source route and baseline protected',async t=>{
+ const f=await fixture(t);await migrateCloud(f);
+ const data=blank();data.meta[0].theme='dark';const access=await vault(t,data),runtime=runtimeFor(f);
+ assert.equal((await joinBlankProtectedTidV2({runtime,access})).revision,1);
+ const current=await access.dumpAll();assert.equal(current.classes[0].id,'one');assert.equal(current.meta.find(r=>r.id==='settings').theme,'dark');
+ assert.equal(cp(current),undefined);assert.equal(marker(current).source.kind,'new');
+ assert.equal((await runProtectedTidV2({runtime,access,enabled:true})).status,'synced');
+ await access.reopen();assert.equal(marker(await access.dumpAll()).phase,'active');
+ assert.equal(f.run({path:'account-sync/v2/source-key',auth:'f'.repeat(64)}).status,401);
+ assert.equal(f.run({path:'account-sync/v2/source-key'}).body.binding,f.keys.v1.tag);
+ const copy=f.run({path:'account-sync/v2/backups'}).body.copies[0];
+ assert.equal(f.run({path:'account-sync/v2/backup/prune',method:'POST',body:{id:copy.id,expectedNewest:copy.id,confirmed:true}}).body.error,'migration-backup-protected');
+});
+test('Protected TID v2 late offline v1 device uses its authenticated historical base and never publishes a stale review',async t=>{
+ const f=await fixture(t),data=structuredClone(f.data);
+ data.meta.push({id:TID_CHECKPOINT,binding:f.keys.v1.tag,revision:1,envelope:f.run().body.envelope,successfulAt:new Date(now).toISOString()});
+ data.classes[0].name='Offline edit';data.classes.push({id:'offline',name:'Offline class',gradeLevel:7});
+ const latest=structuredClone(f.data);latest.classes[0].name='Online edit';latest.classes.push({id:'online',name:'Online class',gradeLevel:7});
+ assert.equal(f.run({method:'PUT',body:{expectedRevision:1,envelope:await f.envelope(latest,2)}}).status,200);await migrateCloud(f,latest,2);
+ const access=await vault(t,data),runtime=runtimeFor(f),backupFile=await exportEncryptedRecoveryCopy({data:await access.dumpAll(),backupPassword});
+ assert.equal((await joinBlankProtectedTidV2({runtime,access})).reason,'v2-join-review');
+ await prepareJoinProtectedTidV2({runtime,access,backupFile,backupPassword,confirmed:true});assert.equal(marker(await access.dumpAll()).phase,'joining');
+ const review=await finishJoinProtectedTidV2({runtime,access,review:true});assert.equal(review.status,'conflict');assert.equal(review.details.length,1);
+ const choices={[review.details[0].key]:'local'};
+ await access.edit('classes',{id:'later',name:'Later edit',gradeLevel:7});
+ assert.equal((await finishJoinProtectedTidV2({runtime,access,resolution:{fingerprint:review.fingerprint,choices}})).reason,'changed');
+ const fresh=await finishJoinProtectedTidV2({runtime,access,review:true});assert.equal(fresh.status,'conflict');
+ assert.equal((await finishJoinProtectedTidV2({runtime,access,resolution:{fingerprint:fresh.fingerprint,choices}})).status,'synced');
+ assert.equal(f.run({path:'account-sync/v2/head'}).body.revision,1);
+ const local=await access.dumpAll();assert.equal(local.classes.find(r=>r.id==='one').name,'Offline edit');assert.deepEqual(local.classes.map(r=>r.id).sort(),['later','offline','one','online']);
+ assert.equal((await runProtectedTidV2({runtime,access,enabled:true})).revision,2);
+});
+test('Protected TID v2 nonempty new device requires verified copy and explicit review; wrong account cannot join',async t=>{
+ const f=await fixture(t);await migrateCloud(f);
+ const data=blank();data.classes.push({id:'local',name:'Existing class',gradeLevel:7});
+ const access=await vault(t,data),runtime=runtimeFor(f),backupFile=await exportEncryptedRecoveryCopy({data:await access.dumpAll(),backupPassword});
+ assert.equal((await joinBlankProtectedTidV2({runtime,access})).reason,'v2-join-review');
+ await assert.rejects(prepareJoinProtectedTidV2({runtime,access,backupFile,backupPassword:'wrong',confirmed:true}));
+ await prepareJoinProtectedTidV2({runtime,access,backupFile,backupPassword,confirmed:true});
+ assert.equal((await finishJoinProtectedTidV2({runtime,access,initialize:true})).reason,'v2-join-review');
+ const wrong={...runtime,request:async(path,...args)=>path==='account-sync/v2/key'?{binding:'f'.repeat(64),key:'e'.repeat(64),revision:1}:runtime.request(path,...args)};
+ await assert.rejects(finishJoinProtectedTidV2({runtime:wrong,access,review:true}),/Другая привязка/);
+ const review=await finishJoinProtectedTidV2({runtime,access,review:true});assert.equal(review.status,'review-ready');
+ assert.equal((await finishJoinProtectedTidV2({runtime,access,resolution:{fingerprint:review.fingerprint,choices:{}}})).status,'synced');
+ assert.deepEqual((await access.dumpAll()).classes.map(r=>r.id).sort(),['local','one']);
+ assert.equal(cp(await access.dumpAll()),undefined);
+});
+test('Protected TID v2 forward rollback retains server and local offline changes and restores v1 checkpoint atomically',async t=>{
+ const a=await setup(t);await a.prepare();await a.migrate();await a.sync();
+ const current=marker(await a.access.dumpAll()).checkpoint,remote=structuredClone(current.data);remote.classes.push({id:'server',name:'Server edit',gradeLevel:7});
+ await appendCloud(a.f,current.data,remote,current.revision);
+ await a.access.edit('classes',{id:'local',name:'Offline after migration',gradeLevel:7});
+ const req={path:'account-sync/v2/rollback',method:'POST',body:{...a.f.confirm,expectedRevision:current.revision+1,expectedDigest:await tidDataDigest(remote)}};
+ assert.equal(a.f.run(req,await a.f.prepare(req)).status,200);
+ assert.equal((await a.sync()).reason,'v2-rollback-review');
+ const review=await a.sync({review:true});assert.equal(review.status,'review-ready');
+ await a.access.edit('classes',{id:'later',name:'Later edit',gradeLevel:7});
+ assert.equal((await a.sync({resolution:{fingerprint:review.fingerprint,choices:{}}})).reason,'changed');
+ const fresh=await a.sync({review:true});
+ assert.equal((await a.sync({resolution:{fingerprint:fresh.fingerprint,choices:{}}})).status,'synced');
+ const final=await a.access.dumpAll();assert.equal(marker(final),undefined);assert.equal(cp(final).revision,2);
+ assert.deepEqual(final.classes.map(r=>r.id).sort(),['later','local','offline','one','server']);
+ const v1=createTidSyncEngine({access:a.access});assert.equal((await v1({runtime:a.runtime})).status,'synced');
+ assert.equal(a.f.run().body.revision,3);
+});
+test('Protected TID v2 forward rollback cannot discard a lost acknowledgement',async t=>{
+ const a=await setup(t);await a.prepare();await a.migrate();a.runtime.lose();await assert.rejects(a.sync(),/lost ACK/);
+ const before=await a.access.dumpAll(),pending=marker(before).pending;
+ const row=marker(before),next=row.pending.source;
+ // Remote committed operation is reconstructed by the server; the device's
+ // acknowledgement is still uncertain and must not be silently forgotten.
+ const req={path:'account-sync/v2/rollback',method:'POST',body:{...a.f.confirm,expectedRevision:2,expectedDigest:await tidDataDigest(next)}};
+ assert.equal(a.f.run(req,await a.f.prepare(req)).status,200);
+ await assert.rejects(finishProtectedTidV2Rollback({runtime:a.runtime,access:a.access,review:true}),/очередь/);
+ assert.deepEqual(marker(await a.access.dumpAll()).pending,pending);
 });
