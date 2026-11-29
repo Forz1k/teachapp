@@ -5,58 +5,14 @@
  */
 import {createHash} from 'node:crypto';
 import {deviceByHash} from './platform-devices.mjs';
-export const TID_LEDGER_LIMITS=Object.freeze({delta:1024*1024,anchor:8*1024*1024,total:16*1024*1024,entries:129,receipts:16384,compact:8*1024*1024});
-const CHUNK=256*1024, enc=new TextEncoder();
+import {TID_LEDGER_LIMITS,normalizeTidLedgerPacket as normalize} from './tid-ledger-wire-lab.mjs';
+export {TID_LEDGER_LIMITS,deriveTidLedgerKey,sealTidLedgerPacket,openTidLedgerPacket} from './tid-ledger-wire-lab.mjs';
+const CHUNK=256*1024;
 const hash=x=>typeof x==='string'&&/^[a-f0-9]{64}$/.test(x);
 const id=x=>typeof x==='string'&&/^[A-Za-z0-9_-]{1,64}$/.test(x);
-const rid=x=>typeof x==='string'&&/^[a-f0-9]{32}$/.test(x);
 const rev=x=>Number.isSafeInteger(x)&&x>=0;
-const exact=(v,keys)=>v&&typeof v==='object'&&!Array.isArray(v)&&Object.keys(v).length===keys.length&&keys.every(k=>Object.hasOwn(v,k));
 const bad=(status,error)=>({status,body:{error}});
 const ok=(status,body)=>({status,body});
-const hex=bytes=>Array.from(new Uint8Array(bytes),x=>x.toString(16).padStart(2,'0')).join('');
-const unhex=s=>Uint8Array.from(s.match(/../g),x=>parseInt(x,16));
-const base64=bytes=>{let s='';for(let i=0;i<bytes.length;i+=8192)s+=String.fromCharCode(...bytes.subarray(i,i+8192));return btoa(s);};
-const decode=s=>Uint8Array.from(atob(s),c=>c.charCodeAt(0));
-function b64(s,min,max){
- if(typeof s!=='string'||s.length<min||s.length>max||s.length%4||!/^[A-Za-z0-9+/]+={0,2}$/.test(s))return false;
- // Reject alternate encodings of the same ciphertext (nonzero padding bits).
- const a='ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789+/';
- return s.endsWith('==')?(a.indexOf(s.at(-3))&15)===0:s.endsWith('=')?(a.indexOf(s.at(-2))&3)===0:true;
-}
-const metadata=p=>JSON.stringify(['teachapp-tid-ledger-lab-v1',p.binding,p.requestId,p.kind,p.expectedRevision]);
-export async function deriveTidLedgerKey(secret,workspace,identity){
- if(!hash(secret)||!id(workspace)||!hash(identity))throw Error('invalid LAB key context');
- const h=await crypto.subtle.importKey('raw',unhex(secret),{name:'HMAC',hash:'SHA-256'},false,['sign']);
- const key=hex(await crypto.subtle.sign('HMAC',h,enc.encode(JSON.stringify(['teachapp-tid-ledger-lab-key-v1',workspace,identity]))));
- const binding=hex(await crypto.subtle.digest('SHA-256',unhex(key)));
- return {key,binding};
-}
-function normalize(p,binding){
- if(!exact(p,['binding','requestId','kind','expectedRevision','iv','data'])||!hash(binding)||p.binding!==binding||!rid(p.requestId)||!['anchor','delta','compact'].includes(p.kind)||!rev(p.expectedRevision)||!rev(p.expectedRevision+1)||!b64(p.iv,16,16)||!b64(p.data,24,TID_LEDGER_LIMITS[p.kind]))return null;
- const packet={binding:p.binding,requestId:p.requestId,kind:p.kind,expectedRevision:p.expectedRevision,iv:p.iv,data:p.data};
- const serialized=JSON.stringify(packet),bytes=enc.encode(serialized).length;
- return bytes<=TID_LEDGER_LIMITS[p.kind]?{packet,serialized,bytes}:null;
-}
-// Synthetic client helpers. Random nonce once per packet; retain exact packet
-// for ACK recovery, never re-encrypt a retry under its old request ID.
-export async function sealTidLedgerPacket(value,key,{binding,requestId,kind,expectedRevision}){
- if(!hash(key)||!hash(binding)||!rid(requestId)||!['anchor','delta','compact'].includes(kind)||!rev(expectedRevision)||!rev(expectedRevision+1))throw Error('invalid packet context');
- const p={binding,requestId,kind,expectedRevision},plain=enc.encode(JSON.stringify(value));
- if(plain.length>TID_LEDGER_LIMITS[kind]*0.75-512)throw Error('packet too large');
- const iv=crypto.getRandomValues(new Uint8Array(12)),k=await crypto.subtle.importKey('raw',unhex(key),'AES-GCM',false,['encrypt']);
- const data=new Uint8Array(await crypto.subtle.encrypt({name:'AES-GCM',iv,additionalData:enc.encode(metadata(p))},k,plain));
- const n=normalize({...p,iv:base64(iv),data:base64(data)},binding);
- if(!n)throw Error('invalid sealed packet');
- return n.packet;
-}
-export async function openTidLedgerPacket(packet,key,binding){
- const n=normalize(packet,binding);
- if(!n||!hash(key))throw Error('invalid packet');
- const k=await crypto.subtle.importKey('raw',unhex(key),'AES-GCM',false,['decrypt']);
- const raw=await crypto.subtle.decrypt({name:'AES-GCM',iv:decode(packet.iv),additionalData:enc.encode(metadata(packet))},k,decode(packet.data));
- return JSON.parse(new TextDecoder('utf-8',{fatal:true}).decode(raw));
-}
 const fingerprint=s=>createHash('sha256').update(s,'utf8').digest('hex');
 const empty=()=>({revision:0,anchorRevision:0,count:0,bytes:0});
 function validHead(h,binding){
