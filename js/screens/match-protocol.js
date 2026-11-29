@@ -193,7 +193,7 @@ export function openDetailedMatch(initial,back,refresh,rehearsal=null){
  const clockTicker=window.setInterval(tickClock,1000);
  const publish=(options={})=>{if(rehearsal)return false;try{return Portal.syncPortalMatch(d,options);}catch(e){toast('Публикация: '+e.message);return false;}};
  publish();const heartbeat=rehearsal?null:window.setInterval(()=>{void reconnect();},15000);
- const updateBroadcast=()=>{const n=body.querySelector('[data-live-network]');if(!n)return;const live=rehearsal?{state:'local',text:'Тестовый матч · без публикации'}:Portal.livePublicationStatus(Portal.portalInfo(d.teamId),d.id);const offline=navigator.onLine===false;const unconfirmed=offline&&live.state==='confirmed';n.textContent=(offline?'Нет сети · ':'')+(unconfirmed?'актуальность эфира не подтверждена':live.text);n.dataset.publicationState=unconfirmed?'pending':live.state;};
+ const updateBroadcast=()=>{const n=body.querySelector('[data-live-network]');if(!n)return;const live=rehearsal?{state:'local',text:'Тестовый матч · без публикации'}:Portal.livePublicationStatus(Portal.portalInfo(d.teamId),d.id);const offline=navigator.onLine===false;const unconfirmed=offline&&live.state==='confirmed';n.textContent=(offline?'Нет сети · ':'')+(unconfirmed?'актуальность эфира не подтверждена':live.text);n.dataset.publicationState=unconfirmed?'pending':live.state;const label=body.querySelector('.match-live-label');if(label&&clockState&&!clockState.finished&&!clockState.setEnded)label.textContent=rehearsal?'ТЕСТ · МАТЧ':!offline&&live.state==='confirmed'?'● LIVE':'МАТЧ';};
  const unwatch=rehearsal?()=>{}:Portal.watchPortal(d.teamId,()=>{updateBroadcast();for(const n of body.querySelectorAll('.vp-portal-live-status'))n.textContent=Portal.portalInfo(d.teamId).status;});
  let saving=false,saveFailure='',savedScreenFailure=false;
  const updateSaveStatus=()=>{
@@ -273,7 +273,7 @@ export function openDetailedMatch(initial,back,refresh,rehearsal=null){
      el('button',{type:'button',class:'vp-timeout-button',disabled:s.timeouts[side]>=V.matchLimits(d).timeouts||!!pointDraft||!!s.activeTimeout,onclick:()=>perform({type:'timeout',side},()=>{selected=null;timeoutAutoFailed=false;}),'aria-label':'Тайм-аут '+sideName(d,side)},[el('span',{text:'Тайм-аут'}),...Array.from({length:V.matchLimits(d).timeouts},(_,i)=>el('i',{class:i<s.timeouts[side]?'used':''}))]),
      el('small',{class:'vp-board-serving',text:serving?'● Подаёт '+(player?.number!=null?'№'+player.number:player?.name||'команда'):'Приём'})]):null]);
   }));
-  body.replaceChildren(el('div',{class:'vp-match-head'},[el('div',{class:'vp-match-title'},[el('span',{class:'match-live-label',text:(rehearsal?'ТЕСТ · ':'')+(s.finished?'ЗАВЕРШЁН':s.setEnded?'ПЕРЕРЫВ':'● LIVE')}),el('strong',{text:'Партия '+set})]),displayScore,el('div',{class:'match-sets'},s.sets.length?s.sets.map((x,i)=>el('span',{class:'match-set',text:(i+1)+' · '+score(x)})):[el('span',{text:'Первая партия'})])]),
+  body.replaceChildren(el('div',{class:'vp-match-head'},[el('div',{class:'vp-match-title'},[el('span',{class:'match-live-label',text:(rehearsal?'ТЕСТ · ':'')+(s.finished?'ЗАВЕРШЁН':s.setEnded?'ПЕРЕРЫВ':'МАТЧ')}),el('strong',{text:'Партия '+set})]),displayScore,el('div',{class:'match-sets'},s.sets.length?s.sets.map((x,i)=>el('span',{class:'match-set',text:(i+1)+' · '+score(x)})):[el('span',{text:'Первая партия'})])]),
    el('div',{class:'vp-tabs',role:'group','aria-label':'Раздел матча'},[['match','Матч'],['stats','Статистика'],['events','События'],['broadcast','Эфир']].map(([id,t])=>btn(t,()=>{if(busy||pointDraft)return;section=id;historyEdit=null;benchOpen=false;selected=null;draw();},section===id?'primary':''))));
   for(const [i,b] of [...body.querySelectorAll('.vp-tabs button')].entries())b.setAttribute('aria-pressed',String(['match','stats','events','broadcast'][i]===section));
   const liveStatus=el('div',{class:'vp-stack vp-live-status-strip','aria-label':'Состояние записи матча'},[
@@ -435,7 +435,7 @@ export function openDetailedMatch(initial,back,refresh,rehearsal=null){
   }
   if(pointDraft)return;
   const undo=btn('Отменить последнее событие',()=>{if(d.events.length)perform(null,()=>{selected=null;pointDraft=null;});},'wide');undo.disabled=!d.events.length;
-  if(!active){if(section==='match')body.querySelector('.vp-match-head').append(undo);else body.append(undo);}
+  if(!active){if(section==='match')body.querySelector('.vp-match-head').append(undo);else if(section!=='broadcast')body.append(undo);}
   const liveColors=colorFields(palette,d.boardLogos);
   const saveColors=btn('Сохранить оформление',async()=>{if(busy||blocked||stopped)return;busy=true;saveColors.disabled=true;try{d=await (rehearsal?rehearsal.colors(d.id,d.revision,liveColors.get(),liveColors.getLogos()):C.changeLiveColors(d.id,d.revision,liveColors.get(),liveColors.getLogos()));publish();draw();}catch(e){toast(e.message);}finally{busy=false;saveColors.disabled=false;}},'wide');
   const wakeBtn=btn(wake.enabled?'Экран: не выключать':'Экран: обычный режим',async()=>{if(busy)return;wakeBtn.disabled=true;const requested=!wake.enabled;const enabled=await wake.toggle();wakeBtn.textContent=enabled?'Экран: не выключать':'Экран: обычный режим';wakeBtn.setAttribute('aria-pressed',String(enabled));wakeBtn.disabled=false;if(requested&&!enabled)toast('Не удалось удерживать экран. Проверьте настройки браузера или энергосбережение.');},'wide');wakeBtn.setAttribute('aria-pressed',String(wake.enabled));
@@ -448,7 +448,7 @@ export function openDetailedMatch(initial,back,refresh,rehearsal=null){
     try{
      const revision=d.revision;
      const info=Portal.portalInfo(d.teamId);
-     if(info.data.activeId===d.id&&!info.data.publisherPaused)throw Error('Сначала приостановите отправку на этом устройстве');
+     if((info.data.activeId===d.id||info.data.activeId==='match_'+Date.parse(d.startedAt))&&!info.data.publisherPaused)throw Error('Сначала приостановите отправку на этом устройстве');
      if(!await ui.confirmDialog({title:'Передать защищённый черновик?',text:'Остановите запись матча на исходном устройстве. На новом устройстве должны совпадать команда и игроки. Передайте пароль отдельно от файла.',ok:'Продолжить'}))return;
      const password=await ui.promptDialog({title:'Пароль черновика',text:'Не менее 12 символов.',password:true,ok:'Далее'});if(password===null)return;
      const again=await ui.promptDialog({title:'Повторите пароль',password:true,ok:'Экспортировать'});if(again===null)return;if(password!==again||password.length<12)throw Error('Пароли не совпадают или слишком короткие');
