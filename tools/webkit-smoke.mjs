@@ -271,6 +271,68 @@ try{
   assert.deepEqual(disconnected,{connected:false,linked:true,restored:false});assert.equal(writes,1);assert.equal(revoked,true);
  }finally{await unified.close();}
  console.log('WEBKIT UNIFIED PWA PASS: actual main account UI, exact owner portal link, no initial writes, remembered restore, explicit publication, remote revocation UI and logout fence.');
+ // Native account sync: actual PWA, two independent browser stores and synthetic authenticated cloud.
+ const tidPC=await browser.newContext({viewport:{width:1280,height:800},locale:'ru-RU',serviceWorkers:'block'}),tidPhone=await browser.newContext({...devices['iPhone 13'],locale:'ru-RU',serviceWorkers:'block'});
+ try{
+  const uiOrigin='https://tid-app.example.invalid',apiOrigin='https://tid-api.example.invalid',cfg={origin:uiOrigin,apiOrigin,appPath:'/',workspace:'demo',tidSync:true,firebase:{projectId:'synthetic-project',apiKey:'synthetic_public_key'}};
+  const idToken='synthetic.header.signature',member={id:'owner',role:'owner'},binding='a'.repeat(64),key='b'.repeat(64);
+  let revision=0,envelope=null,writes=0,issued=0;
+  for(const [ctx,id,token] of [[tidPC,'pc','c'.repeat(64)],[tidPhone,'phone','d'.repeat(64)]]){
+   await ctx.route('**/*',async route=>{
+    const request=route.request(),u=new URL(request.url()),headers={'Access-Control-Allow-Origin':uiOrigin,'Access-Control-Allow-Methods':'GET, POST, PUT, OPTIONS','Access-Control-Allow-Headers':'Authorization, Content-Type','Content-Type':'application/json'};
+    const reply=(status,body)=>route.fulfill({status,headers,body:JSON.stringify(body)});
+    if(request.method()==='OPTIONS')return route.fulfill({status:204,headers});
+    if(u.origin===uiOrigin){
+     if(u.pathname==='/js/teachapp-id-config.js')return route.fulfill({status:200,contentType:'text/javascript',body:'export const teachappIdConfig = '+JSON.stringify(cfg)+';'});
+     const local=resolve(root,'.'+(u.pathname==='/'?'/index.html':u.pathname));assert.ok(local.startsWith(root+sep));try{return route.fulfill({status:200,contentType:mime[extname(local)]||'application/octet-stream',body:await readFile(local)});}catch{return route.fulfill({status:404,body:''});}
+    }
+    if(u.origin==='https://identitytoolkit.googleapis.com')return reply(200,{localId:'tid-owner',idToken,refreshToken:'tid-refresh-'+id,expiresIn:'3600'});
+    if(u.origin==='https://securetoken.googleapis.com')return reply(200,{user_id:'tid-owner',id_token:idToken,refresh_token:'tid-refresh-'+id,expires_in:'3600'});
+    if(u.origin===apiOrigin){
+     const path=u.pathname.split('/').slice(4).join('/');
+     if(path==='identity/device'){issued++;return reply(201,{workspaceId:'demo',token,device:{id}});}
+     if(request.headers().authorization!=='Bearer '+token)return reply(401,{error:'unauthorized'});
+     if(path==='me')return reply(200,{workspaceId:'demo',name:'TID sync',member,deviceId:id,deviceExpiresAt:Date.now()+600000});
+     if(path==='devices')return reply(200,{devices:[{id,name:id,current:true,expiresAt:Date.now()+600000}]});
+     if(path==='account-sync/key')return reply(200,{binding,key,revision});
+     if(path==='account-sync/snapshot'){
+      if(request.method()==='PUT'){const body=request.postDataJSON();if(body.expectedRevision!==revision)return reply(409,{error:'revision'});envelope=body.envelope;revision++;writes++;}
+      return reply(200,{revision,envelope});
+     }
+    }
+    throw Error('Unexpected TID sync request '+u.origin+u.pathname);
+   });
+  }
+  const pc=await tidPC.newPage(),phone=await tidPhone.newPage();
+  async function login(p,id){
+   await p.bringToFront();await p.goto(uiOrigin+'/index.html');await p.locator('.workspace-nav').waitFor();
+   await p.evaluate(async()=>{(await import('/js/screens/teachapp-id.js')).openTeachAppId();});
+   await p.getByLabel('Почта TeachApp ID').fill('tid@example.invalid');await p.getByLabel('Пароль TeachApp ID').fill('synthetic-password');await p.getByLabel('Название устройства').fill(id);
+   await p.getByLabel('Запомнить вход').check();await p.getByRole('button',{name:'Войти',exact:true}).click();
+   await p.getByRole('button',{name:'Начать / перенести данные',exact:true}).waitFor();
+   assert.equal(await p.getByRole('button',{name:'Запросить подключение к данным',exact:true}).count(),0);
+  }
+  async function waitForRecord(p,id){
+   let value;for(let i=0;i<100&&!value;i++){value=await p.evaluate(async id=>(await (await import('/js/db.js')).get('coachTeams',id))?.name,id);if(!value)await p.waitForTimeout(200);}
+   assert.ok(value,'TID record must arrive automatically: '+id);return value;
+  }
+  await login(pc,'PC');
+  await pc.evaluate(async()=>{await (await import('/js/coach.js')).saveTeam({id:'tid-team-pc',name:'TID PC'});});
+  await pc.getByRole('button',{name:'Начать / перенести данные',exact:true}).click();await pc.getByRole('button',{name:'Начать',exact:true}).click();
+  await pc.getByText(/Синхронизировано ·/).first().waitFor();assert.equal(revision,1);assert.equal(writes,1);
+  await pc.locator('.sheet.show').getByRole('button',{name:'Назад',exact:true}).click();
+  await login(phone,'iPhone');await phone.locator('.sheet.show').getByRole('button',{name:'Назад',exact:true}).click();
+  await phone.bringToFront();await phone.reload();await phone.locator('.workspace-nav').waitFor();
+  assert.equal(await waitForRecord(phone,'tid-team-pc'),'TID PC');assert.equal(revision,1);
+  await phone.evaluate(async()=>{await (await import('/js/coach.js')).saveTeam({id:'tid-team-phone',name:'TID phone'});});
+  await phone.locator('.personal-sync-action').click();
+  for(let i=0;i<100&&revision<2;i++)await phone.waitForTimeout(200);
+  assert.equal(revision,2,'manual header button must push immediately');
+  await pc.bringToFront();await pc.reload();await pc.locator('.workspace-nav').waitFor();
+  assert.equal(await waitForRecord(pc,'tid-team-phone'),'TID phone');assert.equal(writes,2);assert.equal(issued,2);
+  console.log('WEBKIT TID SYNC PASS: independent PC/iPhone stores, one login per device, no pairing codes, explicit first import, automatic reload pull and manual header push.');
+ }finally{await tidPC.close();await tidPhone.close();}
+
 
 
 
