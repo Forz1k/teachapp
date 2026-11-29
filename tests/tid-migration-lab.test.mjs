@@ -9,7 +9,7 @@ import {encryptBackup,decryptBackup} from '../js/privacy.js';
 import {tidSyncKey,tidSqlStorage} from '../server/tid-sync.mjs';
 import {tidLedgerSqlStorage,deriveTidLedgerKey,sealTidLedgerPacket} from '../server/tid-ledger-lab.mjs';
 import {tidBackupSqlStorage} from '../server/tid-backup-lab.mjs';
-import {tidMigrationSqlStorage,tidV2LabAllowed,prepareTidProtocolTransition,dispatchTidProtocol} from '../server/tid-migration-lab.mjs';
+import {tidMigrationSqlStorage,tidV2LabAllowed,tidV2PilotAllowed,tidV2PilotWorkspaceAllowed,TID82_PILOT,prepareTidProtocolTransition,dispatchTidProtocol} from '../server/tid-migration-lab.mjs';
 import {tidDataDigest,buildTidDelta} from '../tools/tid-delta-lab.mjs';
 const identity='a'.repeat(64),auth='b'.repeat(64),epoch='c'.repeat(64),phone='d'.repeat(64),secret='e'.repeat(64),now=1000;
 const blank=()=>projectTidData(Object.fromEntries(Object.keys(SCHEMA).map(n=>[n,n==='meta'?[defaultSettings()]:[]])));
@@ -66,4 +66,21 @@ test('TID migration LAB interrupted transaction rolls back anchor, backup and fe
  const latest=f.run().body;assert.equal(latest.revision,2);assert.equal(await tidDataDigest((await decryptBackup(latest.envelope,f.keys.v1.key)).data),rollback.body.expectedDigest);
  assert.equal(f.run({path:'account-sync/v2/head'}).status,409);
  assert.equal(f.run(f.request,p).status,409);
+});
+
+test('8.2 physical pilot pins both origins, Firebase project and single workspace independently of production',()=>{
+ const p=TID82_PILOT,env={TEACHAPP_PLATFORM_ORIGIN:p.origin,TEACHAPP_PLATFORM_API_ORIGIN:p.apiOrigin,TEACHAPP_TID_V2_PILOT_ENABLED:'true'};
+ const settings={candidate:true,origin:p.origin,apiOrigin:p.apiOrigin,identity:{provider:'firebase',projectId:p.projectId}};
+ assert.equal(tidV2PilotAllowed(env,settings,p.origin,p.workspace),true);
+ for(const bad of [{origin:'https://forz1k.github.io'},{apiOrigin:'https://teachapp-platform-https-candidate.forzik.workers.dev'},{previewOrigin:'https://teachapp-id-preview.pages.dev'},{identity:{provider:'firebase',projectId:'other-project'}}]){
+  assert.equal(tidV2PilotAllowed(env,{...settings,...bad},p.origin,p.workspace),false);
+  assert.equal(tidV2PilotWorkspaceAllowed(env,{...settings,...bad},p.workspace),false);
+ }
+ assert.equal(tidV2PilotAllowed(env,settings,p.origin,'teachapp'),false);
+ assert.equal(tidV2PilotWorkspaceAllowed(env,settings,'teachapp'),false);
+ assert.equal(tidV2PilotAllowed({...env,TEACHAPP_TID_V2_PILOT_ENABLED:'false'},settings,p.origin,p.workspace),false);
+ assert.equal(tidV2PilotWorkspaceAllowed({...env,TEACHAPP_TID_V2_PILOT_ENABLED:'false'},settings,'teachapp'),false);
+ assert.equal(tidV2PilotAllowed({TEACHAPP_TID_V2_PILOT_ENABLED:'true'},settings,p.origin,p.workspace),false);
+ assert.equal(tidV2PilotAllowed(env,settings,'https://forz1k.github.io',p.workspace),false);
+ assert.equal(tidV2PilotWorkspaceAllowed({TEACHAPP_PLATFORM_ORIGIN:'https://forz1k.github.io'},settings,'teachapp'),true);
 });
