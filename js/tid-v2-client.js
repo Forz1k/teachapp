@@ -7,7 +7,7 @@ import {projectTidData,mergeTidData} from './tid-sync.js';
 import {syncValuesEqual as same} from './sync.js';
 import {checkedTidProjection,tidDataDigest,buildTidDelta,applyTidDelta} from './tid-v2-delta.js';
 import {makeTidAnchor,recoverTidLedger} from './tid-v2-recovery.js';
-import {sealTidLedgerPacket,openTidLedgerPacket,normalizeTidLedgerPacket} from './tid-v2-wire.js';
+import {sealTidLedgerPacket,openTidLedgerPacket,normalizeTidLedgerPacket,TID_LEDGER_LIMITS,tidEpochBoundary} from './tid-v2-wire.js';
 const check=(ok,msg)=>{if(!ok)throw Error(msg);};
 const hash=x=>typeof x==='string'&&/^[a-f0-9]{64}$/.test(x);
 const rev=x=>Number.isSafeInteger(x)&&x>=0;
@@ -79,6 +79,13 @@ export function createTidClientLab({store,transport,binding,key,permitted=()=>tr
     // Exact request not committed (server checks receipts before CAS).
     return await save(row,{...row,pending:null})?result('retry',{reason:'remote-changed'}):stale();
    }
+   // Server checks exact receipts and CAS before its capacity fence. A known
+   // denial proves the packet did not commit and cannot commit after compact
+   // advances the head. Preserve local edits; ambiguous failures stay staged.
+   if(!receiptOnly&&ack?.status===507&&['ledger-full','epoch-rotation-required','receipt-limit'].includes(ack.body?.error)){
+    check(!p.acked,'acknowledged receipt missing');
+    return await save(row,{...row,pending:null})?result('capacity',{reason:ack.body.error}):stale();
+   }
    if(![200,201].includes(ack?.status))return result('retry',{reason:'outbox-pending',code:ack?.status??null});
    check(exact(ack.body,['revision','headRevision','replayed'])&&ack.body.revision===cp.revision&&rev(ack.body.headRevision)&&ack.body.headRevision>=cp.revision&&ack.body.replayed===(ack.status===200),'invalid acknowledgement');
    if(receiptOnly)check(ack.status===200&&ack.body.replayed===true,'invalid rollback receipt');
@@ -118,6 +125,8 @@ export function createTidClientLab({store,transport,binding,key,permitted=()=>tr
     if(same(row.local,next)&&same(row.checkpoint,cp))return result('synced',{revision:remote.revision,pushed:false});
     return await save(row,{...row,local:next,checkpoint:cp})?result('synced',{revision:remote.revision,pushed:false}):stale();
    }
+   if(remote.revision>=TID_LEDGER_LIMITS.receipts)return result('capacity',{reason:'receipt-limit'});
+   if(tidEpochBoundary(remote.revision))return result('capacity',{reason:'epoch-rotation-required'});
    const kind=remote.revision?'delta':'anchor',revision=remote.revision+1;
    const value=remote.revision?await buildTidDelta(cloud,next,{binding,baseRevision:remote.revision}):await makeTidAnchor(next,{binding,revision});
    const packet=await sealTidLedgerPacket(value,key,{binding,requestId:requestId(),kind,expectedRevision:remote.revision});
