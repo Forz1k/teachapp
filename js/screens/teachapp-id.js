@@ -148,7 +148,7 @@ export function openTeachAppId(back=closeSheet){
      function display(h){
       history=h;verified=null;records.replaceChildren();copies.replaceChildren(...h.copies.map(c=>el('option',{value:c.id,text:'Ревизия '+c.revision+' · '+new Date(c.createdAt).toLocaleString('ru-RU')+(c.revision===1?' · исходная':'')})));
       const mb=n=>(n/1048576).toFixed(1);
-      const c=h.capacity;message.textContent='Копии: '+c.copies+'/'+c.copyLimit+' · '+mb(c.backupBytes)+'/'+mb(c.backupLimit)+' МиБ. Журнал: '+c.entries+'/'+c.entryLimit+' · '+mb(c.ledgerBytes)+'/'+mb(c.ledgerLimit)+' МиБ.'+(c.compactRecommended?' Рекомендуется сокращение журнала.':'')+(c.backupNearLimit?' Мало места для копий.':'')+(c.receiptNearLimit?' Приближается предел квитанций; требуется обслуживание сервера.':'');
+      const c=h.capacity;message.textContent='Копии: '+c.copies+'/'+c.copyLimit+' · '+mb(c.backupBytes)+'/'+mb(c.backupLimit)+' МиБ. Журнал: '+c.entries+'/'+c.entryLimit+' · '+mb(c.ledgerBytes)+'/'+mb(c.ledgerLimit)+' МиБ.'+(c.compactRecommended?' Рекомендуется сокращение журнала.':'')+(c.backupNearLimit?' Мало места для копий.':'')+' Ключ журнала: '+c.epoch+'/'+c.epochLimit+' · '+c.epochUsed+'/'+c.epochSize+' квитанций.'+(c.receiptHardLimit?' Общий предел: нужен согласованный возврат на 8.1.':c.rotationRequired?' Требуется смена ключа: сократите журнал.':c.receiptNearLimit?' Приближается смена ключа.':'');
      }
      copies.addEventListener('change',()=>{verified=null;records.replaceChildren();});
      const file=el('input',{type:'file',accept:'.json,application/json','aria-label':'Независимая копия для сокращения или возврата'});
@@ -167,11 +167,11 @@ export function openTeachAppId(back=closeSheet){
       const copyId=copies.value,newest=history?.copies[0]?.id;if(!copyId||!newest||copyId===newest||history.copies.find(c=>c.id===copyId)?.revision===1)throw Error('Исходная и последняя копии защищены');
       if(!await confirmDialog({title:'Удалить облачную копию?',text:'Удаляется только выбранная старая копия, а не текущие данные. Последняя копия будет проверена перед удалением.',ok:'Удалить',danger:true}))return;
       display(await maintenance({action:'prune',copyId,confirm:newest,confirmed:true}));
-     })),field('Независимая копия для сокращения журнала',file),btn('Сократить журнал',run(async()=>{
+     })),field('Независимая копия для сокращения или возврата',file),btn('Сократить журнал',run(async()=>{
       if(!file.files?.[0]||file.files[0].size>90*1024*1024)throw Error('Выберите актуальную независимую копию');
       const password=await promptDialog({title:'Пароль независимой копии',password:true,ok:'Проверить'});if(!password)return;
       const backupFile=await file.files[0].text();guard();
-      if(!await confirmDialog({title:'Сократить журнал?',text:'Текущий снимок и квитанции сохранятся. Старые пакеты будут удалены после проверки независимой и облачной копий.',ok:'Сократить',danger:true}))return;
+      if(!await confirmDialog({title:'Сократить журнал?',text:'Текущий снимок, квитанции и несинхронизированные локальные правки сохранятся. На границе эпохи будет использован новый ключ журнала. Старые пакеты удаляются только после проверки независимой и облачной копий.',ok:'Сократить',danger:true}))return;
       const h=await maintenance({action:'compact',backupFile,backupPassword:password,confirmed:true});display(h);notice.textContent='Журнал сокращён · ревизия '+h.revision;
      })),btn('Вернуть облако на 8.1',run(async()=>{
       if(!file.files?.[0]||file.files[0].size>90*1024*1024)throw Error('Выберите актуальную независимую копию');
