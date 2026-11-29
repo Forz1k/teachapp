@@ -104,3 +104,18 @@ test('TID client LAB edit during ACK and offline startup preserve exact staged o
  assert.equal((await x()).revision,1);assert.deepEqual(f.pc.sent[0],f.pc.sent[1]);assert.deepEqual((await a.read()).local.classes.map(r=>r.id),['base','during-ack']);
  assert.equal((await x()).revision,2);assert.equal((await a.read()).pending,null);
 });
+
+test('TID client capacity denial clears only a provably rejected outbox, unknown denial retains exact ciphertext',async t=>{
+ const f=await setup(t),seed=blank();seed.classes.push(cls('base'));const a=await f.open('pc',seed);
+ await f.client(a,f.pc)({initialize:true});await a.edit(d=>d.classes.push(cls('local')));
+ const transport={...f.pc,append:async()=>({status:507,body:{error:'unknown'}})};
+ assert.equal((await f.client(a,transport)()).reason,'outbox-pending');
+ const staged=await a.read();assert.ok(staged.pending);
+ await a.edit(d=>d.classes.push(cls('later')));
+ const denied={...f.pc,append:async p=>{assert.deepEqual(p,staged.pending.packet);return {status:507,body:{error:'ledger-full'}};}};
+ assert.deepEqual(await f.client(a,denied)(),{status:'capacity',reason:'ledger-full'});
+ const local=await a.read();assert.equal(local.pending,null);assert.deepEqual(local.checkpoint,staged.checkpoint);
+ assert.deepEqual(local.local.classes.map(r=>r.id),['base','local','later']);
+ assert.equal((await f.client(a,f.pc)()).revision,2);
+ assert.equal((await a.read()).pending,null);
+});
