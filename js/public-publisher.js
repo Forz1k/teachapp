@@ -53,7 +53,7 @@ export function liveReadiness(info,server=null,online=true){
  if(!d.enabled)return result('disabled','Публичная трансляция выключена.');
  if(d.publisherPaused||info.conflict)return result('blocked','Публичная отправка остановлена или конфликтует.');
  if(!online)return result('offline','Нет сети. Зрители не получат счёт до восстановления связи.');
- if(!info.connected)return result('auth','Нет входа в аккаунт публикации. Зрители не получат счёт.');
+ if(info.accessDenied||!info.connected)return result('auth','Проверьте вход и права аккаунта публикации. Зрители не получат счёт.');
  if(d.activeId)return result('active','Уже есть активная трансляция. Продолжите текущий матч.');
  if(info.running||info.dirty||d.pendingWrite||d.pendingDelete)return result('pending','Есть неподтверждённая отправка. Сначала проверьте публикацию.');
  if(!server)return result('check','Требуется проверка серверной версии.');
