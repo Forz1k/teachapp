@@ -20,7 +20,7 @@ import {verifyTidBackup} from './tid-backup-client-lab.mjs';
 import {digestToken} from '../server/cloudflare-protocol.mjs';
 import {createPairingRequest,approvePairing,receivePairing} from '../js/account-pairing.js';
 import {FIREBASE_JWKS} from '../server/platform-firebase-identity.mjs';
-import {TID82_PILOT as pilot} from '../server/tid-migration-lab.mjs';
+import {TID82_PILOT as pilot,TID82_PRODUCTION as production} from '../server/tid-migration-lab.mjs';
 const [bundle]=process.argv.slice(2),entries=(await readdir(bundle)).filter(n=>/\.(m?js)$/.test(n));assert.equal(entries.length,1);
 const script=await readFile(resolve(bundle,entries[0]),'utf8'),dir=await mkdtemp(join(tmpdir(),'teachapp-platform-candidate-'));
 const apiOrigin='https://platform-api.example.invalid',origin='https://platform-ui.example.invalid',issuer='https://identity.example.invalid/',audience='teachapp-candidate',clientId='candidate-test';
@@ -388,6 +388,23 @@ try{
  assert.equal((await pilotRead('v2/status')).status,404);assert.equal((await pilotRead('snapshot')).status,409);
  assert.equal((await pilotCall('me',{workspace:'teachapp',secret:pilotDevice.token})).error,'pilot-workspace');
  console.log('TID 8.2 PILOT BOUNDARY PASS: exact isolated workspace, separate identity, old origin rejected, durable v1 fence after disabling pilot.');
+ // Production pins are rehearsed against local workerd only. Separate
+ // operator digest is required; the pilot flag cannot activate production.
+ await mf.dispose();Object.assign(bindings,{TEACHAPP_PLATFORM_ORIGIN:production.origin,TEACHAPP_PLATFORM_API_ORIGIN:production.apiOrigin,TEACHAPP_PLATFORM_PREVIEW_ORIGIN:'https://teachapp-id-preview.pages.dev',TEACHAPP_TID_V2_PILOT_ENABLED:'true',TEACHAPP_TID_V2_PRODUCTION_ENABLED:'true'});delete bindings.TEACHAPP_TID_V2_REVIEW_DIGEST;mf=createRuntime();
+ const prodCall=async(workspace=production.workspace,from=production.origin,path='account-sync/v2/status')=>{
+  const res=await mf.dispatchFetch(production.apiOrigin+'/v1/workspaces/'+workspace+'/'+path,{headers:{Origin:from,'CF-Connecting-IP':'192.0.2.42'}});
+  return {status:res.status,...await res.json()};
+ };
+ assert.equal((await prodCall()).error,'tid-v2-disabled');
+ assert.equal((await prodCall(production.workspace,production.origin,'account-sync/key')).error,'unauthorized');
+ bindings.TEACHAPP_TID_V2_REVIEW_DIGEST='f'.repeat(64);await mf.dispose();mf=createRuntime();
+ assert.equal((await prodCall()).status,401);
+ assert.equal((await prodCall('other-workspace')).error,'tid-v2-disabled');
+ assert.equal((await prodCall(production.workspace,'https://teachapp-id-preview.pages.dev')).error,'tid-sync-disabled');
+ bindings.TEACHAPP_TID_V2_PRODUCTION_ENABLED='false';await mf.dispose();mf=createRuntime();
+ assert.equal((await prodCall()).error,'tid-v2-disabled');
+ console.log('TID 8.2 PRODUCTION GATE PASS: explicit digest, exact workspace/origin, preview and default-disabled isolation; synthetic Worker only.');
+
 
 
 
