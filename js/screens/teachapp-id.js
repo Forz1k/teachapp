@@ -124,7 +124,7 @@ export function openTeachAppId(back=closeSheet){
       const password=await promptDialog({title:'Пароль независимой копии',password:true,ok:'Проверить'});if(!password)return;
       const data=await file.files[0].text();guard();
       if(!await confirmDialog({title:'Подготовить TID 8.2?',text:'Старый обмен на этом устройстве будет остановлен. Рабочие записи не изменятся.',ok:'Подготовить'}))return;
-      await withSyncSession(()=>prepareProtectedTidV2({runtime,backupFile:data,backupPassword:password,confirmed:true,permitted:allowed}));guard();await draw();
+      const prepared=await withSyncSession(()=>prepareProtectedTidV2({runtime,backupFile:data,backupPassword:password,confirmed:true,permitted:allowed}));if(!prepared)throw Error('Закройте другие вкладки TeachApp');guard();await draw();
      }),true));
     }else if(state.phase==='prepared'){
      box.append(btn('Переключить / завершить переход',run(async()=>{
@@ -132,7 +132,7 @@ export function openTeachAppId(back=closeSheet){
       const r=await withSyncSession(()=>migratePreparedTidV2({runtime,confirmed:true,permitted:allowed}));if(!r)throw Error('Закройте другие вкладки TeachApp');guard();await draw();
      }),true),btn('Отменить подготовку',run(async()=>{
       if(!await confirmDialog({title:'Отменить подготовку?',text:'Разрешено только до переключения облака.',ok:'Отменить'}))return;
-      await withSyncSession(async()=>{await cancelPreparedTidV2({runtime,confirmed:true,permitted:allowed});return true;});guard();await draw();
+      const cancelled=await withSyncSession(async()=>{await cancelPreparedTidV2({runtime,confirmed:true,permitted:allowed});return true;});if(!cancelled)throw Error('Закройте другие вкладки TeachApp');guard();await draw();
      })));
     }else box.append(p('Устройство использует TID v2.'));
     content.append(box);

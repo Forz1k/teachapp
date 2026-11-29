@@ -88,7 +88,7 @@ test('Protected TID v2 authenticates backup, stages exact v1 checkpoint, migrate
  assert.deepEqual(final.classes.map(r=>r.id).sort(),['during','offline','one']);
  const separated=splitDeviceSnapshot(final);assert.equal(separated.device.length,2);assert.ok(!separated.portable.meta.some(r=>r.id.startsWith('sync-checkpoint-')));
  const q=indexedDB.open('teachapp',11),db=await new Promise((res,rej)=>{q.onsuccess=()=>res(q.result);q.onerror=()=>rej(q.error);});
- try{assert.deepEqual([...db.objectStoreNames].sort(),['coach','school','workspace']);const rows=await new Promise((res,rej)=>{const r=db.transaction('workspace').objectStore('workspace').getAll();r.onsuccess=()=>res(r.result);r.onerror=()=>rej(r.error);});assert.doesNotMatch(JSON.stringify(rows),/Offline before migration|sync-checkpoint-tid-v2/);}finally{db.close();}
+ try{assert.deepEqual([...db.objectStoreNames].sort(),['coach','school','state','workspace']);for(const name of db.objectStoreNames){const rows=await new Promise((res,rej)=>{const r=db.transaction(name).objectStore(name).getAll();r.onsuccess=()=>res(r.result);r.onerror=()=>rej(r.error);});assert.doesNotMatch(JSON.stringify(rows),/Offline before migration|Edit during network outage|sync-checkpoint-tid-v2/);}}finally{db.close();}
 });
 test('Protected TID v2 rejects stale independent copy, permits cancel before migration only, and detects direct edits outside sync CAS',async t=>{
  const a=await setup(t);await a.access.edit('classes',{id:'one',name:'Edited after copy',gradeLevel:7});await assert.rejects(a.prepare(),/устарела/);
