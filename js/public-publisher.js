@@ -87,7 +87,7 @@ export async function recoverLivePublication(match,{permitted=()=>true,fetcher=g
  const id=match?.teamId;if(!id||!permitted())return {state:'interrupted'};
  let step=liveRecoveryPlan(portalInfo(id),match,online());
  if(step==='restore'){
-  if(!await restorePortal(id,fetcher))return {state:'auth'};
+  if(!await restorePortal(id,fetcher,{readOnlyAttach:true}))return {state:'auth'};
   if(!permitted())return {state:'interrupted'};
  }
  const current=await readCurrent();
@@ -95,7 +95,10 @@ export async function recoverLivePublication(match,{permitted=()=>true,fetcher=g
  step=liveRecoveryPlan(portalInfo(id),current,online());
  if(step!=='publish')return {state:step};
  const info=portalInfo(id);
- if(info.data.activeId===current.id&&livePublicationStatus(info,current.id).state==='confirmed'&&!info.data.pendingWrite)return {state:'confirmed'};
+ const candidate=projectMatch(current,{...info.data.settings,scheduledId:info.data.match.scheduledId});
+ const scheduled=matchingSchedule(info.data.schedule,current);if(scheduled?.logos)candidate.logos={ours:candidate.logos?.ours||scheduled.logos.ours,theirs:candidate.logos?.theirs||scheduled.logos.theirs};
+ const confirmed=livePublicationStatus(info,current.id).state==='confirmed';
+ if(confirmed&&samePortalContent(buildPortal(info.data.team,info.data.schedule,candidate,info.data.archive),buildPortal(info.data.team,info.data.schedule,info.data.match,info.data.archive)))return {state:'confirmed'};
  return {state:syncPortalMatch(current)?'queued':'blocked'};
 }
 export function watchPortal(id,fn){const e=entry(id);e.listeners.add(fn);return ()=>e.listeners.delete(fn);}
@@ -234,14 +237,14 @@ export function unlinkPortalAccount(id){
  e.data.accountLinked=false;if(!save(e))throw Error('Не удалось сохранить настройку');
  status(e,'Привязка TeachApp ID снята · обычное подключение сохранено');
 }
-export async function restorePortal(id,fetcher=globalThis.fetch){
+export async function restorePortal(id,fetcher=globalThis.fetch,{readOnlyAttach=false}={}){
  const e=entry(id),d=e.data;
  if(e.session?.accountLinked&&!e.session.isActive()){e.epoch++;e.session.close();e.session=null;e.publisher=null;if(e.timer)clearTimeout(e.timer);e.timer=null;}
  if(e.session)return true;
  if(d.accountLinked&&accountRuntime().configured){
   if(globalThis.navigator?.onLine===false||globalThis.document?.visibilityState==='hidden'||globalThis.document?.body?.classList.contains('privacy-covered'))return false;
   if(e.restoring)return e.restoring;
-  const attempt=attachAccountPortal(e,fetcher,false).then(()=>true).catch(()=>{status(e,'Войдите в TeachApp ID для сайта');return false;});
+  const attempt=attachAccountPortal(e,fetcher,readOnlyAttach).then(()=>true).catch(()=>{status(e,'Войдите в TeachApp ID для сайта');return false;});
   e.restoring=attempt;try{return await attempt;}finally{if(e.restoring===attempt)e.restoring=null;}
  }
  if(!d.rememberLogin||!canRememberPortalLogin()||!d.owner||!d.slug||!d.origin||!d.apiKey||globalThis.navigator?.onLine===false)return false;
@@ -271,7 +274,7 @@ export async function restorePortal(id,fetcher=globalThis.fetch){
     try{const ok=await storage.rotate(binding,credential.generation,token);if(!ok)await invalidate();return ok;}catch{await invalidate();return false;}
    });
    if(rotated===false||!current()){session.close();return false;}
-   await attachPortalSession(e,{origin:binding.origin,apiKey:binding.apiKey,slug:binding.slug,team:d.team},session,epoch,fetcher,true);
+   await attachPortalSession(e,{origin:binding.origin,apiKey:binding.apiKey,slug:binding.slug,team:d.team},session,epoch,fetcher,true,readOnlyAttach);
    leaseEpoch=e.epoch;return true;
   }catch{
    session?.close();
