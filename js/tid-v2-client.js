@@ -57,7 +57,7 @@ async function pendingTarget(p,key,binding){
  check(await tidDataDigest(data)===p.targetDigest,'outbox digest mismatch');
  return {source,data};
 }
-export function createTidClientLab({store,transport,binding,key,permitted=()=>true,online=()=>true,requestId=randomId}){
+export function createTidClientLab({store,transport,binding,key,permitted=()=>true,online=()=>true,requestId=randomId,receiptOnly=false}){
  check(hash(binding)&&hash(key),'invalid client context');
  let busy=false;
  const guard=()=>check(permitted()&&online(),'sync interrupted');
@@ -69,20 +69,25 @@ export function createTidClientLab({store,transport,binding,key,permitted=()=>tr
   const cp={binding,revision:p.packet.expectedRevision+1,digest:p.targetDigest,data};
   check(!row.checkpoint||cp.revision>row.checkpoint.revision,'outbox stale');
   if(row.checkpoint&&row.checkpoint.revision===p.packet.expectedRevision)check(await tidDataDigest(p.base)===row.checkpoint.digest,'outbox base mismatch');
-  if(!p.acked){
-   if(review)return result('review',{reason:'pending-ack'});
-   if(resolution)return result('review',{reason:'changed'});
-   guard();const ack=await transport.append(p.packet);guard();
+  if(!p.acked||receiptOnly){
+   if(!p.acked&&review)return result('review',{reason:'pending-ack'});
+   if(!p.acked&&resolution)return result('review',{reason:'changed'});
+   // In rollback mode this transport is a read-only receipt lookup, never PUT.
+   guard();const ack=await (receiptOnly?transport.receipt(p.packet):transport.append(p.packet));guard();
    if(ack?.status===409&&ack.body?.error==='revision'){
+    check(!p.acked,'acknowledged receipt missing');
     // Exact request not committed (server checks receipts before CAS).
     return await save(row,{...row,pending:null})?result('retry',{reason:'remote-changed'}):stale();
    }
    if(![200,201].includes(ack?.status))return result('retry',{reason:'outbox-pending',code:ack?.status??null});
    check(exact(ack.body,['revision','headRevision','replayed'])&&ack.body.revision===cp.revision&&rev(ack.body.headRevision)&&ack.body.headRevision>=cp.revision&&ack.body.replayed===(ack.status===200),'invalid acknowledgement');
-   if(!await save(row,{...row,pending:{...p,acked:true}}))return stale();
-   // Reload: an edit may have committed during acknowledgement.
-   row=await store.read();guard();
-   if(!row?.pending?.acked||!same(row.pending.packet,p.packet))return stale();
+   if(receiptOnly)check(ack.status===200&&ack.body.replayed===true,'invalid rollback receipt');
+   if(!p.acked){
+    if(!await save(row,{...row,pending:{...p,acked:true}}))return stale();
+    // Reload: an edit may have committed during acknowledgement.
+    row=await store.read();guard();
+    if(!row?.pending?.acked||!same(row.pending.packet,p.packet))return stale();
+   }
   }
   const fp=await fingerprint(row,cp,'ack');
   const merged=reviewTidV2Merge({base:source,local:checkedTidProjection(row.local),remote:data,resolution,review,fp,previousApproval:true,postAck:true});
@@ -100,6 +105,7 @@ export function createTidClientLab({store,transport,binding,key,permitted=()=>tr
    const local=checkedTidProjection(row.local);
    await validateCheckpoint(row.checkpoint,binding);
    if(row.pending)return await finishPending(row,{review,resolution});
+   if(receiptOnly)return stale(); // Never recover or create a packet after rollback.
    const remote=await recover(row.checkpoint);guard();
    const empty=blank(),cloud=remote.data??empty,base=row.checkpoint?.data??empty;
    if(!row.checkpoint&&!same(local,empty)&&!same(local,cloud)&&!initialize)return result('setup',{reason:'first-sync'});
