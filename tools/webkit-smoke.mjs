@@ -835,6 +835,11 @@ try{
   await rp.locator('.vp-board-points').waitFor();
   assert.match(await rp.locator('.match-live-label').textContent(),/ТЕСТ/);
   assert.equal(await rp.locator('.vp-mini-player').count(),12);
+  assert.equal(await rp.locator('.vp-live-studio .vp-tabs button').count(),4);
+  await rp.getByRole('button',{name:'Эфир',exact:true}).click();await rp.locator('.vp-broadcast-intro').waitFor();
+  assert.equal(await rp.locator('.vp-board-points').count(),0);assert.match(await rp.locator('.vp-broadcast-intro').textContent(),/Тестовый матч/);
+  await rp.getByRole('button',{name:'Матч',exact:true}).click();await rp.locator('.vp-board-points').waitFor();
+  assert.ok(await rp.evaluate(()=>document.documentElement.scrollWidth<=innerWidth+3));
   await rehearsalContext.setOffline(true);
   await rp.locator('.vp-points .vp-ours').click();await rp.locator('[data-reason="tip"]').click();await rp.locator('.vp-author-grid [data-player]').first().click();await rp.locator('[data-assist-player="test-a-2"]').click();
   await rp.waitForFunction(()=>document.querySelector('.vp-score-side.ours strong')?.textContent==='1');
@@ -843,6 +848,7 @@ try{
   await rp.getByRole('button',{name:'Статистика',exact:true}).click();
   await rp.getByRole('heading',{name:'Результативные связки (ассисты)',exact:true}).waitFor();
   assert.match(await rp.locator('.sheet.show').textContent(),/Отмеченные ассисты: 1 из 1/);
+  assert.match(await rp.locator('.vp-live-overview').textContent(),/Детализация 1\/1/);
   await rp.getByRole('heading',{name:/Фактический порядок P1–P6/}).waitFor();
   await rp.getByRole('heading',{name:'Серии набранных и потерянных очков',exact:true}).waitFor();
   await rp.getByRole('button',{name:'Матч',exact:true}).click();
