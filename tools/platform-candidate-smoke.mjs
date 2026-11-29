@@ -20,6 +20,7 @@ import {verifyTidBackup} from './tid-backup-client-lab.mjs';
 import {digestToken} from '../server/cloudflare-protocol.mjs';
 import {createPairingRequest,approvePairing,receivePairing} from '../js/account-pairing.js';
 import {FIREBASE_JWKS} from '../server/platform-firebase-identity.mjs';
+import {TID82_PILOT as pilot} from '../server/tid-migration-lab.mjs';
 const [bundle]=process.argv.slice(2),entries=(await readdir(bundle)).filter(n=>/\.(m?js)$/.test(n));assert.equal(entries.length,1);
 const script=await readFile(resolve(bundle,entries[0]),'utf8'),dir=await mkdtemp(join(tmpdir(),'teachapp-platform-candidate-'));
 const apiOrigin='https://platform-api.example.invalid',origin='https://platform-ui.example.invalid',issuer='https://identity.example.invalid/',audience='teachapp-candidate',clientId='candidate-test';
@@ -362,6 +363,32 @@ try{
  disabledUid='firebase-owner';assert.equal((await call('firebase-w','identity/device',await firebaseToken('firebase-owner'),'POST',{name:'Disabled'})).status,401);disabledUid=null;
  console.log('TEACHAPP ID ACCOUNT STATUS PASS: revoked authentication and disabled account rejected by Firebase lookup.');
  console.log('TEACHAPP ID DEVICES PASS: simultaneous PC and phone, same member, independent renewal/revocation, fenced LIVE handoff, restart.');
+ // Pilot exact-origin and single-workspace fence in the actual bundled Worker.
+ // Fresh secrets and a synthetic signed token; no deployed identity or data.
+ await mf.dispose();const pilotRoot=random(),pilotIssuer='https://securetoken.google.com/'+pilot.projectId;
+ Object.assign(bindings,{TEACHAPP_PLATFORM_ORIGIN:pilot.origin,TEACHAPP_PLATFORM_API_ORIGIN:pilot.apiOrigin,TEACHAPP_PLATFORM_ROOT_HASH:await digestToken(pilotRoot),TEACHAPP_PLATFORM_BACKUP_KEY:random(),TEACHAPP_TID_SYNC_KEY:random(),TEACHAPP_PLATFORM_IDENTITY:JSON.stringify({provider:'firebase',projectId:pilot.projectId,epoch:random(),apiKey:'synthetic_public_key'}),TEACHAPP_PLATFORM_OPERATOR_IDENTITY:await digestToken(JSON.stringify([pilotIssuer,'firebase-owner'])),TEACHAPP_TID_V2_LAB_ENABLED:'false',TEACHAPP_TID_V2_PILOT_ENABLED:'true'});
+ mf=createRuntime();
+ const pilotCall=async(path,{workspace=pilot.workspace,from=pilot.origin,secret,method='GET',body}={})=>{
+  const res=await mf.dispatchFetch(pilot.apiOrigin+'/v1/workspaces/'+workspace+'/'+path,{method,headers:{Origin:from,'CF-Connecting-IP':'192.0.2.41',...(secret?{Authorization:'Bearer '+secret}:{}),...(body===undefined?{}:{'Content-Type':'application/json'})},...(body===undefined?{}:{body:JSON.stringify(body)})});return {status:res.status,...await res.json()};
+ };
+ assert.equal((await pilotCall('account-sync/v2/status')).status,401);
+ assert.equal((await pilotCall('account-sync/v2/status',{workspace:'teachapp'})).error,'pilot-workspace');
+ assert.equal((await pilotCall('account-sync/v2/status',{from:'https://forz1k.github.io'})).status,403);
+ const pilotToken=()=>firebaseToken('firebase-owner',{iss:pilotIssuer,aud:pilot.projectId});
+ const pilotOwner=await pilotCall('identity/setup',{secret:await pilotToken(),method:'POST',body:{credential:pilotRoot,name:'Synthetic pilot',recoveryHash:await digestToken(random())}});assert.equal(pilotOwner.status,201);
+ const pilotDevice=await pilotCall('identity/device',{secret:await pilotToken(),method:'POST',body:{name:'Pilot PC'}});assert.equal(pilotDevice.status,201);
+ const pilotRead=(path,method='GET',body)=>pilotCall('account-sync/'+path,{secret:pilotDevice.token,method,body});
+ const pilotKey=await pilotRead('key');assert.equal(pilotKey.revision,0);
+ const pilotEnvelope=await encryptBackup({app:'teachapp-tid-sync',version:1,backupVersion:BACKUP_VERSION,binding:pilotKey.binding,revision:1,data},pilotKey.key);
+ assert.equal((await pilotRead('snapshot','PUT',{expectedRevision:0,envelope:pilotEnvelope})).status,200);
+ assert.equal((await pilotRead('v2/migrate','POST',confirm)).status,201);
+ assert.equal((await pilotRead('v2/status')).mode,'v2');
+ assert.equal((await pilotRead('snapshot')).status,409);
+ bindings.TEACHAPP_TID_V2_PILOT_ENABLED='false';await mf.dispose();mf=createRuntime();
+ assert.equal((await pilotRead('v2/status')).status,404);assert.equal((await pilotRead('snapshot')).status,409);
+ assert.equal((await pilotCall('me',{workspace:'teachapp',secret:pilotDevice.token})).error,'pilot-workspace');
+ console.log('TID 8.2 PILOT BOUNDARY PASS: exact isolated workspace, separate identity, old origin rejected, durable v1 fence after disabling pilot.');
+
 
 
 }finally{await mf.dispose();await rm(dir,{recursive:true,force:true});}
