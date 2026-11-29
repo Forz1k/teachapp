@@ -32,15 +32,16 @@ test('exact checkout prepares only reviewed Pages static assets and separate Wor
  const result=execFileSync(process.execPath,['tools/iphone-preview.mjs','--prepare',packet,output,sha],{encoding:'utf8'});
  assert.match(result,/IPHONE PREVIEW PREPARED/);assert.deepEqual(readdirSync(output).sort(),['pages','static-manifest.json','worker-config.json']);
  const pages=join(output,'pages'),manifest=JSON.parse(readFileSync(join(output,'static-manifest.json'),'utf8'));
- assert.equal(manifest.version,'8.1.0-rc.8');assert.equal(manifest.sha,sha);assert.ok(manifest.files.every(f=>!f.path.includes('worker-config')&&!f.path.includes('secret')));
+ assert.equal(manifest.version,'8.1.0-rc.9');assert.equal(manifest.sha,sha);assert.ok(manifest.files.every(f=>!f.path.includes('worker-config')&&!f.path.includes('secret')));
  const headers=readFileSync(join(pages,'_headers'),'utf8');assert.match(headers,/noindex/);assert.match(headers,/connect-src/);assert.ok(!headers.includes('firebaseio.com'));
  let calls=0;
  const fetcher=async(url,init)=>{
   calls++;assert.ok(['GET','OPTIONS'].includes(init.method||'GET'));assert.equal(init.body,undefined);
   if(url.endsWith('/healthz'))return new Response(JSON.stringify({status:'candidate-ready'}));
   if(init.method==='OPTIONS'){const allowed=[p.client.origin,teachappIdConfig.origin].includes(init.headers.Origin);return new Response(null,{status:allowed?204:403,headers:allowed?{'Access-Control-Allow-Origin':init.headers.Origin,'Access-Control-Allow-Headers':'Authorization, Content-Type'}:{}});}
-  return new Response(readFileSync(join(pages,new URL(url).pathname.slice(1))),{headers:{'X-Robots-Tag':'noindex','Content-Security-Policy':"connect-src 'self'"}});
+  const name=new URL(url).pathname.slice(1);
+  return new Response(readFileSync(join(pages,name===''?'index.html':name==='live/'?'live/index.html':name)),{headers:{'X-Robots-Tag':'noindex','Content-Security-Policy':"connect-src 'self'"}});
  };
- assert.equal(await probeIphonePreview({output,sha,fetcher}),true);assert.equal(calls,8);
+ assert.equal(await probeIphonePreview({output,sha,fetcher}),true);assert.equal(calls,10);
  await assert.rejects(probeIphonePreview({output,sha,fetcher:async(url,init)=>init.method==='OPTIONS'?new Response(null,{status:204,headers:{'Access-Control-Allow-Origin':init.headers.Origin,'Access-Control-Allow-Headers':'Authorization'}}):fetcher(url,init)}),/Foreign CORS/);
 });

@@ -44,7 +44,7 @@ export function previewWorkerPlan({root,template,originalWorker,review,secretRec
 }
 export async function probeIphonePreview({output,sha,fetcher=globalThis.fetch}){
  const manifest=JSON.parse(safeRead(join(output,'static-manifest.json')));
- check(manifest.sha===sha&&manifest.version==='8.1.0-rc.8','Wrong preview manifest.');
+ check(manifest.sha===sha&&manifest.version==='8.1.0-rc.9','Wrong preview manifest.');
  const base=apiOrigin+'/v1/workspaces/teachapp/me';
  async function request(url,opts={}){const r=await fetcher(url,{...opts,redirect:'error',cache:'no-store',signal:AbortSignal.timeout(15000)});check(!r.redirected&&(!r.url||r.url===url),'Unexpected redirect.');return r;}
  const health=await request(apiOrigin+'/healthz');check(health.status===200&&(await health.json()).status==='candidate-ready','Worker health failed.');
@@ -53,10 +53,12 @@ export async function probeIphonePreview({output,sha,fetcher=globalThis.fetch}){
   if([primaryOrigin,iphonePreviewOrigin].includes(origin))check(r.status===204&&r.headers.get('Access-Control-Allow-Origin')===origin&&/\bauthorization\b/i.test(r.headers.get('Access-Control-Allow-Headers')||''),'Approved CORS failed.');
   else check(r.status===403&&!r.headers.has('Access-Control-Allow-Origin'),'Foreign CORS not rejected.');
  }
- for(const path of ['js/teachapp-id-config.js','js/version.js','sw.js']){
+ // Canonical HTML URLs on Pages must return the exact packaged bytes
+ // without redirects; also verify all security headers on those documents.
+ for(const [path,file] of [['','index.html'],['live/','live/index.html'],['js/teachapp-id-config.js','js/teachapp-id-config.js'],['js/version.js','js/version.js'],['sw.js','sw.js']]){
   const r=await request(iphonePreviewOrigin+'/'+path);
   const bytes=Buffer.from(await r.arrayBuffer());
-  const expected=readFileSync(join(output,'pages',path));
+  const expected=readFileSync(join(output,'pages',file));
   check(r.status===200&&hash(bytes)===hash(expected)&&/noindex/i.test(r.headers.get('X-Robots-Tag')||'')&&(r.headers.get('Content-Security-Policy')||'').includes('connect-src'),'Pages bytes or safety headers mismatch: '+path);
  }
  return true;
@@ -75,7 +77,7 @@ if(process.argv[1]&&import.meta.url===pathToFileURL(process.argv[1]).href){
    const template=JSON.parse(safeRead(join(root,'wrangler.platform-candidate.jsonc')));
    const worker=previewWorkerPlan({root,template,originalWorker,review,secretRecord,rootCode});
    mkdirSync(output,{mode:0o700});const pages=join(output,'pages');buildStaticRelease(root,pages);
-   const manifest=packageManifest(pages,sha);check(manifest.version==='8.1.0-rc.8','Unexpected version.');verifyPackage(pages,sha,manifest);
+   const manifest=packageManifest(pages,sha);check(manifest.version==='8.1.0-rc.9','Unexpected version.');verifyPackage(pages,sha,manifest);
    writeFileSync(join(output,'static-manifest.json'),JSON.stringify(manifest,null,2)+'\n',{flag:'wx',mode:0o600});
    writeFileSync(join(output,'worker-config.json'),JSON.stringify(worker,null,2)+'\n',{flag:'wx',mode:0o600});
    writeFileSync(join(pages,'_headers'),headers,{flag:'wx'});

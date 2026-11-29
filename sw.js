@@ -1,4 +1,4 @@
-const VERSION = 'v8.1.0-rc.8';
+const VERSION = 'v8.1.0-rc.9';
 const PREFIX = `teachapp:${self.registration.scope}:`;
 const CACHE = PREFIX + VERSION;
 
@@ -127,7 +127,18 @@ self.addEventListener('fetch', event => {
     const publicPage=path===base+'live/'||path===base+'live/index.html'||path===base+'live';
     const key = request.mode === 'navigate' ? new URL(publicPage?'live/index.html':'index.html',self.registration.scope).href : request;
     const cached = await cache.match(key,{ignoreSearch:true});
-    if (cached) return cached;
+    if (cached) {
+      // Pages redirects index.html to its directory URL. Cache.addAll follows
+      // that redirect, but WebKit rejects a redirected Response supplied to a
+      // navigation with redirect mode manual. Only reconstruct same-scope
+      // canonical HTML; retain status, body and all headers (including CSP).
+      if (request.mode === 'navigate' && cached.redirected) {
+        const canonical = new URL(publicPage?'live/':'./',self.registration.scope).href;
+        if (cached.url!==canonical || !cached.ok || !/^text\/html(?:;|$)/i.test(cached.headers.get('Content-Type')||'')) return new Response('',{status:503});
+        return new Response(cached.body,{status:cached.status,statusText:cached.statusText,headers:cached.headers});
+      }
+      return cached;
+    }
     try { return await fetch(request); }
     catch { return new Response('',{status:503}); }
   })());
