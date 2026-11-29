@@ -1,5 +1,5 @@
-/* Account runtime for the approved main PWA. No account config is enabled in
- * public builds. Firebase token stays in the provider and opaque bearer stays
+/* Account runtime for the approved main PWA. Account configuration is bound to the reviewed HTTPS
+ * origin and application path. Firebase token stays in the provider and opaque bearer stays
  * in memory/explicit opt-in encrypted vault. Old sync credentials stay separate. */
 import {teachappIdConfig} from './teachapp-id-config.js';
 import {candidateFirebaseConfig,openFirebaseDevice,firebaseDeviceVault,renewFirebaseDeviceInMemory,exchangeFirebaseCandidate} from './account-login.js';
