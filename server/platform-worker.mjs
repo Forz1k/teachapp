@@ -1,7 +1,7 @@
 /* Separate Platform Worker: loopback LAB or explicitly configured HTTPS candidate. No personal sync binding or deployed route in repository. */
 import {DurableObject} from 'cloudflare:workers';
 import {TID_SYNC_LIMIT,tidSyncAllowed,tidSyncKey,tidSqlStorage} from './tid-sync.mjs';
-import {tidV2LabAllowed,tidV2PilotAllowed,tidV2PilotWorkspaceAllowed,tidV2PilotBoundary,TID82_PILOT,tidMigrationSqlStorage,prepareTidProtocolTransition,dispatchTidProtocol} from './tid-migration-lab.mjs';
+import {tidV2LabAllowed,tidV2PilotAllowed,tidV2PilotWorkspaceAllowed,tidV2PilotBoundary,TID82_PILOT,tidV2ProductionAllowed,tidV2ProductionConfigured,TID82_PRODUCTION,tidMigrationSqlStorage,prepareTidProtocolTransition,dispatchTidProtocol} from './tid-migration-lab.mjs';
 import {deriveTidLedgerKey,tidLedgerSqlStorage} from './tid-ledger-lab.mjs';
 import {tidBackupSqlStorage} from './tid-backup-lab.mjs';
 import {digestToken} from './cloudflare-protocol.mjs';
@@ -32,7 +32,7 @@ export default {async fetch(request,env){
  if(!['GET','POST','PUT'].includes(request.method))return json(405,{error:'method'},cors);
  const accountSync=r[2].startsWith('account-sync/');
  if(accountSync&&!tidSyncAllowed(env,settings,origin))return json(404,{error:'tid-sync-disabled'},cors);
- const tidV2Lab=accountSync&&(tidV2LabAllowed(env,settings,origin)||tidV2PilotAllowed(env,settings,origin,r[1]));
+ const tidV2Lab=accountSync&&(tidV2LabAllowed(env,settings,origin)||tidV2PilotAllowed(env,settings,origin,r[1])||tidV2ProductionAllowed(env,settings,origin,r[1]));
  if(r[2].startsWith('account-sync/v2/')&&!tidV2Lab)return json(404,{error:'tid-v2-disabled'},cors);
  // One bounded deployment-wide ingress bucket in the loopback rehearsal.
  // No caller header, token, workspace name or attacker-derived storage key.
@@ -81,7 +81,7 @@ export default {async fetch(request,env){
  }catch{return json(503,{error:'unavailable'},cors);}
 }};
 export class PlatformWorkspace extends DurableObject{
- constructor(ctx,env){super(ctx,env);this.storage=ctx.storage;this.sql=ctx.storage.sql;this.backupKey=env.TEACHAPP_PLATFORM_BACKUP_KEY;this.tidSecret=env.TEACHAPP_TID_SYNC_ENABLED==='true'?env.TEACHAPP_TID_SYNC_KEY:null;this.tidStore=tidSqlStorage(this.sql);this.tidV2Lab=env.TEACHAPP_TID_V2_LAB_ENABLED==='true'&&env.TEACHAPP_PLATFORM_ORIGIN==='https://platform-ui.example.invalid'&&env.TEACHAPP_PLATFORM_API_ORIGIN==='https://platform-api.example.invalid';this.tidV2Pilot=env.TEACHAPP_TID_V2_PILOT_ENABLED==='true'&&env.TEACHAPP_PLATFORM_ORIGIN===TID82_PILOT.origin&&env.TEACHAPP_PLATFORM_API_ORIGIN===TID82_PILOT.apiOrigin;this.pilotBoundary=tidV2PilotBoundary(env);const inTransaction=fn=>fn();this.tidAccess={v1:this.tidStore,ledger:tidLedgerSqlStorage(this.sql,inTransaction),backup:tidBackupSqlStorage(this.sql,inTransaction),migration:tidMigrationSqlStorage(this.sql)};this.candidate=env.TEACHAPP_PLATFORM_STAGE==='candidate';this.pushConfig=this.candidate?providerConfiguration(env):Promise.resolve(null);this.sql.exec('CREATE TABLE IF NOT EXISTS workspace_state (id INTEGER PRIMARY KEY CHECK(id=1), body TEXT NOT NULL)');this.sql.exec('CREATE TABLE IF NOT EXISTS rate_buckets (key TEXT PRIMARY KEY, start INTEGER NOT NULL, count INTEGER NOT NULL)');this.sql.exec('CREATE TABLE IF NOT EXISTS identity_exchanges (digest TEXT PRIMARY KEY, expires INTEGER NOT NULL)');this.sql.exec('CREATE INDEX IF NOT EXISTS identity_exchanges_expiry ON identity_exchanges(expires)');}
+ constructor(ctx,env){super(ctx,env);this.storage=ctx.storage;this.sql=ctx.storage.sql;this.backupKey=env.TEACHAPP_PLATFORM_BACKUP_KEY;this.tidSecret=env.TEACHAPP_TID_SYNC_ENABLED==='true'?env.TEACHAPP_TID_SYNC_KEY:null;this.tidStore=tidSqlStorage(this.sql);this.tidV2Lab=env.TEACHAPP_TID_V2_LAB_ENABLED==='true'&&env.TEACHAPP_PLATFORM_ORIGIN==='https://platform-ui.example.invalid'&&env.TEACHAPP_PLATFORM_API_ORIGIN==='https://platform-api.example.invalid';this.tidV2Pilot=env.TEACHAPP_TID_V2_PILOT_ENABLED==='true'&&env.TEACHAPP_PLATFORM_ORIGIN===TID82_PILOT.origin&&env.TEACHAPP_PLATFORM_API_ORIGIN===TID82_PILOT.apiOrigin;this.pilotBoundary=tidV2PilotBoundary(env);this.tidV2Production=tidV2ProductionConfigured(env);const inTransaction=fn=>fn();this.tidAccess={v1:this.tidStore,ledger:tidLedgerSqlStorage(this.sql,inTransaction),backup:tidBackupSqlStorage(this.sql,inTransaction),migration:tidMigrationSqlStorage(this.sql)};this.candidate=env.TEACHAPP_PLATFORM_STAGE==='candidate';this.pushConfig=this.candidate?providerConfiguration(env):Promise.resolve(null);this.sql.exec('CREATE TABLE IF NOT EXISTS workspace_state (id INTEGER PRIMARY KEY CHECK(id=1), body TEXT NOT NULL)');this.sql.exec('CREATE TABLE IF NOT EXISTS rate_buckets (key TEXT PRIMARY KEY, start INTEGER NOT NULL, count INTEGER NOT NULL)');this.sql.exec('CREATE TABLE IF NOT EXISTS identity_exchanges (digest TEXT PRIMARY KEY, expires INTEGER NOT NULL)');this.sql.exec('CREATE INDEX IF NOT EXISTS identity_exchanges_expiry ON identity_exchanges(expires)');}
  readState(){const row=this.sql.exec('SELECT body FROM workspace_state WHERE id=1').toArray()[0];return row?JSON.parse(row.body):null;}
  saveState(state){const body=JSON.stringify(state);if(new TextEncoder().encode(body).length>STATE_LIMIT)throw Error('workspace-limit');this.sql.exec('INSERT INTO workspace_state(id,body) VALUES(1,?) ON CONFLICT(id) DO UPDATE SET body=excluded.body',body);}
  async ensureAlarm(at){const prior=await this.storage.getAlarm();if(prior===null||prior>at)await this.storage.setAlarm(at);}
@@ -140,7 +140,7 @@ export class PlatformWorkspace extends DurableObject{
     try{recovery=await openWorkspaceBackup(input.body.packet,this.backupKey,input.body.sourceWorkspaceId);}catch{return json(400,{error:'backup-invalid'});}
    }
    const tidKey=input.accountSync&&this.tidSecret?await tidSyncKey(this.tidSecret,input.workspaceId,input.operatorIdentity):null;
-   input.tidV2Lab=input.tidV2Lab===true&&(this.tidV2Lab||this.tidV2Pilot&&input.workspaceId===TID82_PILOT.workspace);
+   input.tidV2Lab=input.tidV2Lab===true&&(this.tidV2Lab||this.tidV2Pilot&&input.workspaceId===TID82_PILOT.workspace||this.tidV2Production&&input.workspaceId===TID82_PRODUCTION.workspace);
    const tidKeys={v1:tidKey,v2:input.tidV2Lab&&tidKey?await deriveTidLedgerKey(this.tidSecret,input.workspaceId,input.operatorIdentity):null};
    const transition=await prepareTidProtocolTransition({input,keys:tidKeys,access:this.tidAccess,readState:()=>this.readState(),transaction:fn=>this.storage.transactionSync(fn),now:Date.now()});
    const out=this.storage.transactionSync(()=>{
