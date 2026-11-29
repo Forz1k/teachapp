@@ -587,3 +587,19 @@ button:focus-visible,a:focus-visible,summary:focus-visible,[tabindex]:focus-visi
 @media(min-width:760px){.vp-live-studio .vp-board-score .vp-score-side{grid-template-columns:minmax(0,1fr) minmax(0,1fr);grid-template-rows:auto auto auto;gap:8px;padding:14px}.vp-live-studio .vp-board-score .vp-score-side>span,.vp-live-studio .vp-board-score .vp-board-indicators{grid-column:1/-1}.vp-live-studio .vp-board-score .vp-score-side>.vp-score-number{grid-column:1;grid-row:2}.vp-live-studio .vp-board-score .vp-mini-court{grid-column:2;grid-row:2/span 2}.vp-live-studio .vp-board-score .vp-score-side>small{grid-column:1;display:block}.vp-live-studio .vp-board-score .vp-team-emblem{grid-column:1/-1}.vp-live-studio .vp-board-indicators{grid-template-columns:repeat(3,minmax(0,1fr))}.vp-live-studio .vp-board-controls{grid-template-columns:repeat(4,minmax(0,1fr))}.vp-live-studio .vp-overview-team{padding:14px}}
 @media(max-width:360px){.vp-live-studio .vp-match-head{padding:6px}.vp-live-studio .vp-score-side{padding-inline:4px}.vp-live-studio .vp-tabs .btn{font-size:11px}.vp-live-studio .vp-live-status-strip{grid-template-columns:1fr}}
 @media(orientation:landscape) and (max-height:500px){.vp-live-studio .vp-board-score .vp-score-side{min-height:0;grid-template-columns:1fr 1fr;grid-template-rows:auto 1fr auto}.vp-live-studio .vp-board-score .vp-score-side>.vp-score-number{font-size:56px}.vp-live-studio .vp-score-side>span{min-height:0}.vp-live-studio .vp-board-score .vp-mini-court{grid-row:2}.vp-live-studio .vp-board-score .vp-team-emblem{display:none}.vp-live-studio .vp-board-points .btn{min-height:48px}}
+
+/* Explicit desktop grid areas keep emblems and names from shifting the score. */
+.vp-live-studio .vp-pips,.vp-live-studio .vp-timeout-button{flex-wrap:wrap}
+.vp-live-studio .vp-timeout-button{min-height:44px}
+.vp-live-studio .vp-pips i,.vp-live-studio .vp-timeout-button i{flex-shrink:0}
+@media(min-width:760px),(orientation:landscape) and (max-height:500px){
+ .vp-live-studio .vp-board-score .vp-score-side{grid-template-areas:"team team" "score court" "sets court" "tools tools";grid-template-rows:auto auto auto auto}
+ .vp-live-studio .vp-board-score .vp-score-side:has(>.vp-team-emblem){grid-template-areas:"emblem team" "score court" "sets court" "tools tools"}
+ .vp-live-studio .vp-board-score .vp-score-side>span{grid-area:team;min-height:0}
+ .vp-live-studio .vp-board-score .vp-score-side>.vp-score-number{grid-area:score}
+ .vp-live-studio .vp-board-score .vp-score-side>small{grid-area:sets;display:block}
+ .vp-live-studio .vp-board-score .vp-mini-court{grid-area:court}
+ .vp-live-studio .vp-board-score .vp-board-indicators{grid-area:tools}
+ .vp-live-studio .vp-board-score .vp-team-emblem{grid-area:emblem;display:block}
+}
+.sheet.sheet-match:has(.vp-live-studio){max-width:1120px}
