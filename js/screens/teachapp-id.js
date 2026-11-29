@@ -13,6 +13,8 @@ import * as S from '../store.js';
 import * as D from '../db.js';
 import {prepareProtectedTidV2,migratePreparedTidV2,cancelPreparedTidV2,prepareJoinProtectedTidV2,TID_V2_CHECKPOINT} from '../tid-v2-storage.js';
 import {el,openSheet,closeSheet,toast,promptDialog,confirmDialog} from '../ui.js';
+import {protectedTidV2Maintenance} from '../tid-v2-runtime.js';
+import {openTrustedDevices} from './trusted-devices.js';
 import {runTidSync,reviewTidSync,tidSyncStatus,tidSyncLabel} from '../tid-sync.js';
 import {withSyncSession} from '../auto-sync.js';
 import {openSync} from './sync.js';
@@ -138,7 +140,44 @@ export function openTeachAppId(back=closeSheet){
      })));
     }else if(state.phase==='joining')box.append(p('Устройство подготовлено. Проверьте расхождения и подтвердите объединение.'),btn('Проверить объединение',run(reviewData),true),btn('Отменить подключение',run(async()=>{if(!await confirmDialog({title:'Отменить подключение?',text:'Локальные записи сохранены, облачные данные не изменятся.',ok:'Отменить'}))return;const r=await withSyncSession(async()=>{await cancelPreparedTidV2({runtime,confirmed:true,permitted:allowed});return true;});if(!r)throw Error('Закройте другие вкладки TeachApp');guard();await draw();})));
     else if(cloud.mode==='rolled-back')box.append(p('Сервер вернулся на 8.1. Проверьте сверку перед завершением отката.'),btn('Проверить возврат',run(reviewData),true));
-    else box.append(p('Устройство использует TID v2.'));
+    else {
+     box.append(p('Устройство использует TID v2.'));
+     const maintenance=async options=>{const value=await withSyncSession(()=>protectedTidV2Maintenance({runtime,permitted:allowed,enabled:true},options));guard();if(!value)throw Error('Закройте другие вкладки TeachApp');return value;};
+     const panel=el('div',{class:'coach-stack'}),message=p(''),copies=el('select',{'aria-label':'Облачная копия'}),records=el('select',{'aria-label':'Запись для восстановления'}),historyBox=el('details',{},[el('summary',{text:'Резервные копии и история'}),panel]);
+     let history=null,verified=null;
+     function display(h){
+      history=h;verified=null;records.replaceChildren();copies.replaceChildren(...h.copies.map(c=>el('option',{value:c.id,text:'Ревизия '+c.revision+' · '+new Date(c.createdAt).toLocaleString('ru-RU')+(c.revision===1?' · исходная':'')})));
+      const mb=n=>(n/1048576).toFixed(1);
+      const c=h.capacity;message.textContent='Копии: '+c.copies+'/'+c.copyLimit+' · '+mb(c.backupBytes)+'/'+mb(c.backupLimit)+' МиБ. Журнал: '+c.entries+'/'+c.entryLimit+' · '+mb(c.ledgerBytes)+'/'+mb(c.ledgerLimit)+' МиБ.'+(c.compactRecommended?' Рекомендуется сокращение журнала.':'')+(c.backupNearLimit?' Мало места для копий.':'')+(c.receiptNearLimit?' Приближается предел квитанций; требуется обслуживание сервера.':'');
+     }
+     copies.addEventListener('change',()=>{verified=null;records.replaceChildren();});
+     const file=el('input',{type:'file',accept:'.json,application/json','aria-label':'Независимая копия для сокращения журнала'});
+     panel.append(p('Копии создаются при открытом приложении, не чаще раза в сутки при изменениях. Независимые файлы остаются обязательными.'),message,btn('Обновить историю',run(async()=>display(await maintenance({action:'history'})))),btn('Создать / проверить копию',run(async()=>{const h=await maintenance({action:'backup'});display(h);if(h.status!=='verified')throw Error('Копия не подтверждена: '+(h.reason??h.status));notice.textContent='Проверена копия ревизии '+h.revision;})),field('Облачная копия',copies),btn('Проверить выбранную копию',run(async()=>{
+      if(!copies.value)throw Error('Выберите копию');const selected=copies.value,v=await maintenance({action:'verify',copyId:selected});if(copies.value!==selected)throw Error('Выбор изменился');verified=v;
+      const rows=Object.entries(v.data).filter(([n])=>!['meta','coachLive'].includes(n)).flatMap(([store,items])=>items.map(r=>el('option',{value:JSON.stringify({store,id:r.id}),text:store+' · '+(r.name??r.title??r.id)})));
+      records.replaceChildren(...rows);notice.textContent='Копия проверена · ревизия '+v.revision;
+     })),field('Запись для восстановления',records),btn('Восстановить отсутствующую запись',run(async()=>{
+      if(!verified||verified.id!==copies.value||!records.value)throw Error('Сначала проверьте копию и выберите запись');
+      const copyId=verified.id,selection=[JSON.parse(records.value)],r=await maintenance({action:'restore',copyId,selection});
+      if(r.status!=='review')throw Error('Запись конфликтует с существующими данными');
+      if(!await confirmDialog({title:'Восстановить запись?',text:'Добавляемых записей: '+r.added.length+'. Существующие записи не заменяются. Связанные записи должны присутствовать.',ok:'Восстановить'}))return;
+      const applied=await maintenance({action:'restore',copyId,selection,confirm:r.fingerprint});
+      if(applied.status!=='restored')throw Error('Данные изменились. Проверьте снова.');await S.load();guard();notice.textContent='Восстановлено: '+applied.added+'. Выполните синхронизацию.';
+     })),btn('Удалить старую копию',run(async()=>{
+      const copyId=copies.value,newest=history?.copies[0]?.id;if(!copyId||!newest||copyId===newest||history.copies.find(c=>c.id===copyId)?.revision===1)throw Error('Исходная и последняя копии защищены');
+      if(!await confirmDialog({title:'Удалить облачную копию?',text:'Удаляется только выбранная старая копия, а не текущие данные. Последняя копия будет проверена перед удалением.',ok:'Удалить',danger:true}))return;
+      display(await maintenance({action:'prune',copyId,confirm:newest,confirmed:true}));
+     })),field('Независимая копия для сокращения журнала',file),btn('Сократить журнал',run(async()=>{
+      if(!file.files?.[0]||file.files[0].size>90*1024*1024)throw Error('Выберите актуальную независимую копию');
+      const password=await promptDialog({title:'Пароль независимой копии',password:true,ok:'Проверить'});if(!password)return;
+      const backupFile=await file.files[0].text();guard();
+      if(!await confirmDialog({title:'Сократить журнал?',text:'Текущий снимок и квитанции сохранятся. Старые пакеты будут удалены после проверки независимой и облачной копий.',ok:'Сократить',danger:true}))return;
+      const h=await maintenance({action:'compact',backupFile,backupPassword:password,confirmed:true});display(h);notice.textContent='Журнал сокращён · ревизия '+h.revision;
+     })));
+     box.append(historyBox);
+    }
+    const legacy=el('details',{},[el('summary',{text:'Прежний сервер синхронизации'}),p('Отзыв устройства TID не отзывает старые ключи relay. Перед выпуском необходимо проверить оба контура. Общий TAP1 требуется отключить или заменить на самом сервере; удаление кода из браузера не отзывает доступ.'),btn('Управление ключами relay',()=>openTrustedDevices(()=>openTeachAppId(back)))]);
+    box.append(legacy);
     content.append(box);
    }
    content.append(el('h3',{text:'Синхронизация'}),p('Войдите в тот же TID на всех устройствах. Обмен автоматически каждые 60 секунд в открытом приложении, без кодов.'),syncNotice,btn('Синхронизировать сейчас',run(()=>syncNow(false)),true),btn('Начать / перенести данные',run(async()=>{if(!await confirmDialog({title:'Начать синхронизацию TID?',text:'Сохраните независимую резервную копию. Убедитесь, что на этом устройстве актуальные данные. Если в облаке уже есть записи, будут объединены только непересекающиеся данные, без удаления или замены конфликтующих записей. Старый сервер и его контрольные точки сохраняются.',ok:'Начать'}))return;guard();await syncNow(true);})),btn('Проверить расхождения и удаления',run(reviewData)),reviewBox,p('В закрытом приложении iPhone обмен не гарантируется. Активный матч остаётся локальным до завершения; зрительский LIVE работает отдельно.'));
