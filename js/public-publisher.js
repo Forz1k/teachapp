@@ -25,18 +25,19 @@ function entry(id){
  data.archive=data.archive.map(row=>({...row,id:row.id?.startsWith('result_')?row.id:'match_'+row.startedAt}));
  data.archivePending=(Array.isArray(data.archivePending)?data.archivePending:[]).flatMap(row=>{try{return [archiveProjection(row)];}catch{return [];}});
  try{if(localStorage.getItem(pauseKey(id))==='1')data.publisherPaused=true;}catch{}
- const e={id,data,fence:readFence(id),session:null,publisher:null,restoring:null,status:data.publisherPaused?'Отправка приостановлена на этом устройстве':data.accountLinked?'TeachApp ID · ожидает восстановления':data.rememberLogin?'Сохранённый вход · ожидает восстановления':data.enabled?'Войдите для синхронизации':'Не опубликовано',dirty:false,running:false,conflict:false,archiveSending:false,timer:null,epoch:0,listeners:new Set()};
+ const e={id,data,fence:readFence(id),session:null,publisher:null,restoring:null,status:data.publisherPaused?'Отправка приостановлена на этом устройстве':data.accountLinked?'TeachApp ID · ожидает восстановления':data.rememberLogin?'Сохранённый вход · ожидает восстановления':data.enabled?'Войдите для синхронизации':'Не опубликовано',dirty:false,running:false,conflict:false,accessDenied:false,archiveSending:false,timer:null,epoch:0,listeners:new Set()};
  states.set(id,e);return e;
 }
 function notify(e){for(const f of e.listeners){try{f();}catch{}}}
 function status(e,t){e.status=t;notify(e);}
-export function portalInfo(id){const e=entry(id);isPaused(e);return {data:clone(e.data),connected:!!e.session&&(!e.session.accountLinked||e.session.isActive()),status:e.status,dirty:e.dirty,running:e.running,conflict:e.conflict,archiveSending:e.archiveSending};}
+export function portalInfo(id){const e=entry(id);isPaused(e);return {data:clone(e.data),connected:!!e.session&&(!e.session.accountLinked||e.session.isActive()),status:e.status,dirty:e.dirty,running:e.running,conflict:e.conflict,accessDenied:e.accessDenied,archiveSending:e.archiveSending};}
 // A browser network flag is not a publication acknowledgement. Never label a
 // local/test/unassigned match live or treat an old acknowledgement as current.
 export function livePublicationStatus(info,matchId,now=Date.now()){
  const d=info.data;
  if(!d.enabled)return {state:'local',text:'Локальный матч · трансляция выключена'};
  if(d.publisherPaused||info.conflict)return {state:'blocked',text:'Не в эфире · отправка остановлена или конфликтует'};
+ if(info.accessDenied)return {state:'auth',text:'Не в эфире · проверьте права и вход'};
  if(!info.connected)return {state:'auth',text:'Не в эфире · войдите для публикации'};
  if(d.activeId!==matchId)return {state:'local',text:'Не в эфире · трансляция этого матча не запущена'};
  if(info.running||info.dirty||d.pendingWrite||d.pendingDelete)return {state:'pending',text:'Отправка счёта · подтверждение сервера ожидается'};
@@ -75,7 +76,7 @@ export async function checkLiveReadiness(id){
 export function liveRecoveryPlan(info,match,online=true){
  const d=info?.data;
  if(!match||match.mode!=='dual'||match.teamId==='test-rehearsal'||!d?.enabled)return 'local';
- if(d.publisherPaused||info.conflict)return 'blocked';
+ if(d.publisherPaused||info.conflict||info.accessDenied)return 'blocked';
  if(d.pendingDelete)return 'blocked';
  if(d.activeId!==match.id&&!(d.activeId==='match_'+Date.parse(match.startedAt)&&d.match?.id===d.activeId))return 'local';
  if(!d.match||!['live','break'].includes(d.match.status)||d.match.id!=='match_'+Date.parse(match.startedAt))return 'blocked';
@@ -117,13 +118,13 @@ function ensurePublishingAllowed(e){if(isPaused(e))throw Error('Отправка
 function enqueue(e){
  if(isPaused(e))return;
  e.dirty=true;if(!e.publisher||e.session?.accountLinked&&!e.session.isActive()){status(e,'Сохранено на устройстве · войдите для публикации');return;}
- if(e.conflict)return;
+ if(e.conflict||e.accessDenied)return;
  if(e.timer){clearTimeout(e.timer);e.timer=null;}
  void flush(e);
 }
 async function flush(e){
  if(globalThis.navigator?.onLine===false)return;
- if(e.running||!e.dirty||!e.publisher||e.session?.accountLinked&&!e.session.isActive()||e.conflict||isPaused(e))return;e.running=true;const epoch=e.epoch,client=e.publisher;
+ if(e.running||!e.dirty||!e.publisher||e.session?.accountLinked&&!e.session.isActive()||e.conflict||e.accessDenied||isPaused(e))return;e.running=true;const epoch=e.epoch,client=e.publisher;
  try{
   while(e.dirty&&e.publisher===client&&e.epoch===epoch&&!isPaused(e)){
    e.dirty=false;status(e,'Синхронизация…');
@@ -148,7 +149,7 @@ async function flush(e){
      if(save(e))status(e,desired===null?'Страница снята с публикации':'Опубликовано · '+new Date(e.data.confirmedAt??Date.now()).toLocaleTimeString('ru-RU'));else notify(e);
     }
     else status(e,'Не опубликовано');
-   }catch(error){if(e.epoch!==epoch)return;e.dirty=true;if(isPaused(e)){status(e,'Отправка остановлена на этом устройстве');break;}if(error.status===412){e.conflict=true;status(e,'Конфликт публикации · изменения на другом устройстве. Проверьте серверную версию.');break;}if([401,403].includes(error.status)){status(e,'Доступ к публикации отклонён · проверьте вход и права');break;}status(e,'Нет связи · изменения ожидают отправки');if(globalThis.navigator?.onLine!==false)e.timer=setTimeout(()=>{e.timer=null;void flush(e);},15000);break;}
+   }catch(error){if(e.epoch!==epoch)return;e.dirty=true;if(isPaused(e)){status(e,'Отправка остановлена на этом устройстве');break;}if(error.status===412){e.conflict=true;status(e,'Конфликт публикации · изменения на другом устройстве. Проверьте серверную версию.');break;}if([401,403].includes(error.status)){e.accessDenied=true;status(e,'Доступ к публикации отклонён · проверьте вход и права');break;}status(e,'Нет связи · изменения ожидают отправки');if(globalThis.navigator?.onLine!==false)e.timer=setTimeout(()=>{e.timer=null;void flush(e);},15000);break;}
   }
  }finally{e.running=false;notify(e);if(e.dirty&&e.publisher&&e.epoch!==epoch)void flush(e);}
 }
@@ -172,7 +173,7 @@ async function attachPortalSession(e,{origin,apiKey,slug='',team},session,epoch,
   }
   const expected=d.confirmedEtag;
   const safe=first||expected===version.etag||samePortalContent(version.data,d.pendingDelete||!d.enabled?null:snapshot(e))||!!d.pendingWrite&&samePortalContent(version.data,d.pendingWrite.data);
-  e.session?.close();e.epoch++;e.session=session;e.publisher=publisher;e.conflict=!safe;
+  e.session?.close();e.epoch++;e.session=session;e.publisher=publisher;e.conflict=!safe;e.accessDenied=false;
   Object.assign(d,{origin,apiKey,owner:session.uid,slug:chosen,team:d.team||String(team).trim()});
   if(safe){d.confirmedEtag=version.etag;d.confirmedAt=version.data?.updatedAt??null;d.pendingWrite=null;}
   save(e);status(e,d.publisherPaused?'Отправка приостановлена · продолжите из локального матча':e.conflict?'Конфликт публикации · проверьте серверную версию.':'Подключено · '+(d.enabled?'публикация включена':'публикация выключена'));
@@ -393,7 +394,7 @@ export async function inspectPortal(id,local=null){
  const remote=readPortal(version.data),m=remote?.match;let matches=null;if(local&&m&&['live','break'].includes(m.status)){try{checkHandoffMatch(local,m);matches=true;}catch{matches=false;}}
  return {exists:!!remote,updatedAt:remote?.updatedAt??null,match:m?{opponent:m.opponent,status:m.status,set:m.set,score:{...m.score},events:m.events.length,players:m.stats.length}:null,matches,contentEqual:samePortalContent(version.data,e.data.pendingDelete||!e.data.enabled?null:snapshot(e)),paused:isPaused(e),conflict:e.conflict,pending:e.running||e.dirty||!!e.data.pendingWrite};
 }
-export function retryPortal(id){const e=entry(id);ensurePublishingAllowed(e);if(e.conflict)throw Error('Сначала разрешите конфликт публикации');if(!e.publisher)throw Error('Сначала подключите Firebase');if(e.running)return false;if(!e.dirty&&!e.data.pendingWrite&&!e.data.pendingDelete)return false;enqueue(e);return true;}
+export function retryPortal(id){const e=entry(id);ensurePublishingAllowed(e);if(e.conflict)throw Error('Сначала разрешите конфликт публикации');if(!e.publisher)throw Error('Сначала подключите Firebase');if(e.running)return false;if(!e.dirty&&!e.data.pendingWrite&&!e.data.pendingDelete)return false;e.accessDenied=false;enqueue(e);return true;}
 export function heartbeatPortal(id,matchId){const e=entry(id);if(!isPaused(e)&&!e.conflict&&e.data.enabled&&e.data.activeId===matchId&&e.data.match&&['live','break'].includes(e.data.match.status)){enqueue(e);return true;}return false;}
 export function setPublicTeamName(id,team){const e=entry(id);ensurePublishingAllowed(e);const name=String(team).trim().slice(0,100);if(!name)throw Error('Укажите публичное название');e.data.team=name;save(e);if(e.data.enabled)enqueue(e);else notify(e);}
 export function stopPortalMatch(id){const e=entry(id);ensurePublishingAllowed(e);e.data.activeId=null;e.data.match=null;e.data.settings.auto=false;save(e);if(e.data.enabled)enqueue(e);else notify(e);}
