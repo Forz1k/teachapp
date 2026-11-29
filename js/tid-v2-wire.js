@@ -40,7 +40,7 @@ export async function tidPacketKey(key,binding,expectedRevision){
  return hex(await crypto.subtle.sign('HMAC',h,enc.encode(JSON.stringify(['teachapp-tid-ledger-packet-epoch-v1',binding,epoch]))));
 }
 export function normalizeTidLedgerPacket(p,binding){
- if(!exact(p,['binding','requestId','kind','expectedRevision','iv','data'])||!hash(binding)||p.binding!==binding||!rid(p.requestId)||!['anchor','delta','compact'].includes(p.kind)||!rev(p.expectedRevision)||!rev(p.expectedRevision+1)||p.expectedRevision>=TID_LEDGER_LIMITS.receipts||!b64(p.iv,16,16)||!b64(p.data,24,TID_LEDGER_LIMITS[p.kind]))return null;
+ if(!exact(p,['binding','requestId','kind','expectedRevision','iv','data'])||!hash(binding)||p.binding!==binding||!rid(p.requestId)||!['anchor','delta','compact'].includes(p.kind)||!rev(p.expectedRevision)||!rev(p.expectedRevision+1)||p.expectedRevision>TID_LEDGER_LIMITS.receipts||!b64(p.iv,16,16)||!b64(p.data,24,TID_LEDGER_LIMITS[p.kind]))return null;
  const packet={binding:p.binding,requestId:p.requestId,kind:p.kind,expectedRevision:p.expectedRevision,iv:p.iv,data:p.data};
  const serialized=JSON.stringify(packet),bytes=enc.encode(serialized).length;
  return bytes<=TID_LEDGER_LIMITS[p.kind]?{packet,serialized,bytes}:null;
