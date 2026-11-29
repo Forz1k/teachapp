@@ -62,7 +62,13 @@
 
 1. Сохраните проверенные независимые резервные копии школы и тренера, отдельно ключи и код восстановления. Проверьте чтение копий на отдельном профиле. Не меняйте действующий relay и Firebase rules.
 2. В Cloudflare Dashboard подтвердите свой workers.dev namespace, свободное имя выделенного Worker, правильный 32-символьный Cloudflare account ID и возможность настроить только новый сервис. В Firebase Console подтвердите существующий projectId, Web API Key, UID владельца, Email/Password provider и разрешённый домен PWA. Не публикуйте пароли или секреты.
-3. На доверенном компьютере с чистым git checkout точного проверенного SHA запустите:
+3. Перед созданием ключей можно выполнить независимую read-only проверку Cloudflare на доверенном ПК с локальным account-scoped токеном Workers Metadata Read-Only / Workers Scripts Read. Не вставляйте токен в командную строку, GitHub или чат; передайте его процессу через локальное защищённое окружение `CLOUDFLARE_API_TOKEN` и удалите из окружения после проверки:
+
+       node tools/prepare-account-activation.mjs --check-cloudflare CLOUDFLARE_ACCOUNT_ID https://teachapp-platform-https-candidate.YOUR_NAMESPACE.workers.dev
+
+   Инструмент отправляет только GET к официальному Cloudflare API: subdomain и scripts. При несовпадении namespace, ошибке доступа, неполном списке или уже существующем Worker не продолжайте создание. Отсутствие имени в списке с ограниченными правами не доказывает, что имя свободно: подтвердите это в полном Dashboard непосредственно перед созданием. Токен чтения не используется для деплоя. Не создавать новый пакет для уже действующего Worker. Документация: https://developers.cloudflare.com/api/resources/workers/subresources/subdomains/methods/get/ и https://developers.cloudflare.com/api/resources/workers/subresources/scripts/methods/list/ .
+
+   Затем на доверенном компьютере с чистым git checkout точного проверенного SHA запустите:
 
        node tools/prepare-account-activation.mjs --prepare-new-worker /private/path/teachapp-id https://teachapp-platform-https-candidate.YOUR_NAMESPACE.workers.dev YOUR_WORKSPACE REVIEWED_FULL_SHA CLOUDFLARE_ACCOUNT_ID
 

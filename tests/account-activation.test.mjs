@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import {accountActivationPlan,prepareAccountActivation,verifyAccountActivation,probeAccountActivation} from '../tools/prepare-account-activation.mjs';
+import {accountActivationPlan,prepareAccountActivation,verifyAccountActivation,probeAccountActivation,checkCloudflareAccount} from '../tools/prepare-account-activation.mjs';
 import {primaryPortal} from '../js/public-portal.js';
 import {candidatePlatformConfig} from '../server/platform-config.mjs';
 import {accountConfiguration} from '../js/account-runtime.js';
@@ -79,4 +79,35 @@ test('Explicit activation health probe checks only dedicated GET and allowed/den
  await assert.rejects(probeAccountActivation(review,{fetcher:async()=>new Response(JSON.stringify({status:'disabled'}),{status:503,headers:{'Content-Type':'application/json'}})}),/health check failed/);
  await assert.rejects(probeAccountActivation(review,{fetcher:async()=>new Response('x'.repeat(2049),{headers:{'Content-Type':'application/json'}})}),/Oversized/);
  await assert.rejects(probeAccountActivation(review,{fetcher:async(url,init)=>init.method==='GET'?fake(url,init):new Response(null,{status:204,headers:{'Access-Control-Allow-Origin':review.origin,'Access-Control-Allow-Methods':'GET','Access-Control-Allow-Headers':'Authorization, Content-Type'}})}),/Unapproved origin/);
+});
+
+test('Cloudflare preflight reads the exact account only, never creates or deploys a Worker',async()=>{
+ const token='synthetic-read-token-123456789',calls=[],namespace='example-synthetic';
+ const reply=(result,extra={})=>new Response(JSON.stringify({success:true,errors:[],result,...extra}),{headers:{'Content-Type':'application/json'}});
+ const fake=async(url,opts)=>{
+  calls.push(url);assert.equal(opts.method,'GET');assert.equal(opts.redirect,'error');assert.equal(opts.headers.Authorization,'Bearer '+token);assert.equal(opts.body,undefined);assert.ok(opts.signal);
+  return url.endsWith('/subdomain')?reply({subdomain:namespace}):reply([{id:'teachapp-sync-beta'}]);
+ };
+ const result=await checkCloudflareAccount({accountId,apiOrigin,token,fetcher:fake});
+ assert.equal(result.accountReadVerified,true);assert.equal(result.workerListed,false);assert.equal(result.dashboardConfirmationRequired,true);assert.equal(result.deploymentAuthorized,false);
+ assert.ok(!JSON.stringify(result).includes(token));
+ assert.deepEqual(calls,['https://api.cloudflare.com/client/v4/accounts/'+accountId+'/workers/subdomain','https://api.cloudflare.com/client/v4/accounts/'+accountId+'/workers/scripts']);
+ const existing=await checkCloudflareAccount({accountId,apiOrigin,token,fetcher:async url=>url.endsWith('/subdomain')?reply({subdomain:namespace}):reply([{id:'teachapp-platform-https-candidate'}])});
+ assert.equal(existing.workerListed,true);assert.equal(existing.deploymentAuthorized,false);
+});
+test('Cloudflare preflight fails closed for wrong account, namespace, permissions, redirect or incomplete inventory',async()=>{
+ const token='synthetic-read-token-123456789',namespace='example-synthetic';
+ const reply=(result,extra={})=>new Response(JSON.stringify({success:true,errors:[],result,...extra}),{headers:{'Content-Type':'application/json'}});
+ const args={accountId,apiOrigin,token};
+ const goodSub=(url,otherwise)=>url.endsWith('/subdomain')?reply({subdomain:namespace}):otherwise();
+ for(const bad of [
+  {accountId:'bad'},{apiOrigin:'https://teachapp-sync-beta.example-synthetic.workers.dev'},{token:'bad'},
+  {fetcher:async()=>reply({subdomain:'wrong'})},
+  {fetcher:async()=>new Response('{}',{status:403,headers:{'Content-Type':'application/json'}})},
+  {fetcher:async()=>{throw Error('provider returned '+token);}},
+  {fetcher:async()=>({status:200,redirected:true,url:'https://other.example.invalid',headers:new Headers({'Content-Type':'application/json'})})},
+  {fetcher:async url=>goodSub(url,()=>reply([{id:'same'},{id:'same'}]))},
+  {fetcher:async url=>goodSub(url,()=>reply([{id:'other'}],{result_info:{page:1,total_pages:2,total_count:2}}))},
+  {fetcher:async url=>goodSub(url,()=>reply([{id:'other'}],{success:false}))},
+ ])await assert.rejects(checkCloudflareAccount({...args,fetcher:async()=>{throw Error('unexpected network');},...bad}),error=>!error.message.includes(token));
 });

@@ -15,6 +15,8 @@ const dedicatedOrigin=x=>typeof x==='string'&&/^https:\/\/teachapp-platform-http
 const accountIdValid=x=>typeof x==='string'&&/^[a-f0-9]{32}$/.test(x);
 const exact=(a,b)=>JSON.stringify(a)===JSON.stringify(b);
 const expectedFiles=['client-config.js','worker-config.json','worker-secrets.json','operator-setup-code.txt','review.json'];
+const cloudflareApi='https://api.cloudflare.com/client/v4';
+const tokenOK=t=>typeof t==='string'&&/^[A-Za-z0-9_-]{20,512}$/.test(t);
 const outside=(root,p)=>{const rel=relative(root,p);return rel==='..'||rel.startsWith('..'+sep);};
 export function accountActivationPlan({apiOrigin,workspace,sourceSha,accountId,portal=primaryPortal,rootCode,backupKey,epoch}){
  check(dedicatedOrigin(apiOrigin),'Use the dedicated TeachApp ID Worker address, never the existing relay.');
@@ -87,6 +89,41 @@ export function verifyAccountActivation({root,output,apiOrigin,workspace,sourceS
  for(const name of expectedFiles)check(files[name]===expected[name],'Packet mismatch: '+name);
  return {...plan.review,packetVerified:true,remoteVerified:false};
 }
+// Explicit account-scoped read-only preflight before generating keys or deploying.
+// A restricted token may not list all scripts: a missing name is never a proof
+// of availability. The operator must confirm it in the full-account dashboard
+// immediately before creation. No remote response or token is logged.
+export async function checkCloudflareAccount({accountId,apiOrigin,token,fetcher=globalThis.fetch,timeoutMs=8000}){
+ check(accountIdValid(accountId)&&dedicatedOrigin(apiOrigin),'Exact reviewed Cloudflare account ID and dedicated Worker origin required.');
+ check(tokenOK(token)&&typeof fetcher==='function','Set a local account-scoped Workers read-only API token.');
+ check(Number.isInteger(timeoutMs)&&timeoutMs>0&&timeoutMs<=15000,'Invalid Cloudflare timeout.');
+ const prefix='/accounts/'+accountId+'/workers/';
+ async function read(path){
+  const url=cloudflareApi+prefix+path;
+  let res;
+  try{res=await fetcher(url,{method:'GET',headers:{Accept:'application/json',Authorization:'Bearer '+token},redirect:'error',cache:'no-store',signal:AbortSignal.timeout(timeoutMs)});}
+  catch{throw Error('Cloudflare read-only request failed: '+path);}
+  check(res.status===200&&!res.redirected&&(!res.url||res.url===url)&&/^application\/json(?:;|$)/i.test(res.headers.get('content-type')||''),'Cloudflare read-only response refused: '+path);
+  const reader=res.body?.getReader();check(reader,'Cloudflare response missing: '+path);
+  let n=0,chunks=[];
+  try{for(;;){const {done,value}=await reader.read();if(done)break;n+=value.length;if(n>2*1024*1024){await reader.cancel();throw Error('Cloudflare response too large.');}chunks.push(value);}}
+  catch{throw Error('Cloudflare response unreadable: '+path);}finally{reader.releaseLock();}
+  let body;
+  try{body=JSON.parse(Buffer.concat(chunks.map(x=>Buffer.from(x))).toString('utf8'));}catch{throw Error('Cloudflare response not JSON: '+path);}
+  check(body?.success===true&&Array.isArray(body.errors)&&body.errors.length===0,'Cloudflare did not confirm successful read: '+path);
+  return body;
+ }
+ const sub=await read('subdomain');
+ const namespace=sub.result?.subdomain;
+ check(typeof namespace==='string'&&/^[a-z0-9-]+$/.test(namespace)&&apiOrigin==='https://'+dedicatedWorker+'.'+namespace+'.workers.dev','Workers subdomain does not match the reviewed address.');
+ const scripts=await read('scripts'),rows=scripts.result;
+ check(Array.isArray(rows)&&rows.every(r=>typeof r?.id==='string'&&r.id.length>0)&&new Set(rows.map(r=>r.id)).size===rows.length,'Incomplete or ambiguous Worker list.');
+ const info=scripts.result_info;
+ if(info!==undefined){
+  check(info&&typeof info==='object'&&(!('page' in info)||info.page===1)&&(!('total_pages' in info)||info.total_pages===1)&&(!('count' in info)||info.count===rows.length)&&(!('total_count' in info)||info.total_count===rows.length),'Worker list is not complete.');
+ }
+ return {accountId,apiOrigin,namespace,accountReadVerified:true,workerListed:rows.some(r=>r.id===dedicatedWorker),dashboardConfirmationRequired:true,deploymentAuthorized:false};
+}
 // Optional, explicit read-only checks. No auth header, secrets, workspace
 // initialization or writes. OPTIONS is answered before workspace dispatch.
 export async function probeAccountActivation(review,{fetcher=globalThis.fetch,timeoutMs=8000}={}){
@@ -115,7 +152,16 @@ export async function probeAccountActivation(review,{fetcher=globalThis.fetch,ti
 }
 if(process.argv[1]&&import.meta.url===pathToFileURL(process.argv[1]).href){
  try{
-  const [mode,output,apiOrigin,workspace,sourceSha,accountId,...rest]=process.argv.slice(2);
+  const args=process.argv.slice(2);
+  if(args[0]==='--check-cloudflare'){
+   const [,accountId,apiOrigin,...extra]=args;
+   check(accountId&&apiOrigin&&!extra.length,'Usage: node tools/prepare-account-activation.mjs --check-cloudflare CLOUDFLARE_ACCOUNT_ID EXACT_DEDICATED_WORKER_ORIGIN');
+   const result=await checkCloudflareAccount({accountId,apiOrigin,token:process.env.CLOUDFLARE_API_TOKEN});
+   console.log(JSON.stringify(result,null,2));
+   if(result.workerListed){console.error('Existing Worker: preserve its state and secrets. Do not prepare a replacement.');process.exitCode=2;}
+   else console.log('Worker not listed by this token; confirm full-account dashboard immediately before creation. No deployment authorization.');
+  }else{
+  const [mode,output,apiOrigin,workspace,sourceSha,accountId,...rest]=args;
   check(['--prepare-new-worker','--verify-packet','--probe-health'].includes(mode)&&output&&apiOrigin&&workspace&&sourceSha&&accountId&&!rest.length,'Usage: node tools/prepare-account-activation.mjs --prepare-new-worker|--verify-packet|--probe-health PRIVATE_DIRECTORY EXACT_DEDICATED_WORKER_ORIGIN WORKSPACE REVIEWED_SHA CLOUDFLARE_ACCOUNT_ID');
   const options={root:process.cwd(),output,apiOrigin,workspace,sourceSha,accountId};
   const review=mode==='--prepare-new-worker'?prepareAccountActivation(options):verifyAccountActivation(options);
@@ -123,5 +169,6 @@ if(process.argv[1]&&import.meta.url===pathToFileURL(process.argv[1]).href){
    await probeAccountActivation(review);
    console.log('HEALTH AND CORS PASS. Authentication, physical acceptance and release remain unverified.');
   }else console.log((mode==='--prepare-new-worker'?'LOCAL ACTIVATION PACKET PREPARED: ':'LOCAL ACTIVATION PACKET VERIFIED: ')+review.projectId+'; '+review.apiOrigin+'. No deployment or release authorization. Keep the directory private.');
+  }
  }catch(error){console.error('Activation preparation refused: '+error.message);process.exitCode=1;}
 }
