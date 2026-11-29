@@ -153,6 +153,24 @@ export function dispatchTidProtocol({state,input,keys,access,prepared,now}){
   access.migration.rollback(scope,prepared.revision);
   return ok({mode:'rolled-back',revision:prepared.revision,retainedV2Revision:head.revision});
  }
+ // A rolled-back ledger is immutable. Owners may authenticate the exact
+ // pending ciphertext against its retained receipt, even after compaction.
+ // No append, nonce reservation or other ledger mutation is possible here.
+ if(['rollback-key','rollback-receipt'].includes(path)){
+  if(marker?.mode!=='rolled-back'||!head||head.binding!==keys.v2.binding)return bad(409,'tid-v2-inactive');
+  if(path==='rollback-key'&&input.method==='GET')return ok({...keys.v2,revision:head.revision});
+  if(path!=='rollback-receipt'||input.method!=='POST')return bad(405,'method');
+  const n=normalizeTidLedgerPacket(input.body,keys.v2.binding);
+  if(!n||!['anchor','delta'].includes(n.packet.kind))return bad(400,'packet');
+  const p=n.packet,prior=access.ledger.request(scope,p.requestId);
+  if(!prior){
+   if(access.ledger.hasIv(scope,p.iv))return bad(409,'nonce-reused');
+   return bad(409,'revision');
+  }
+  if(prior.digest!==createHash('sha256').update(n.serialized,'utf8').digest('hex'))return bad(409,'request-id-reused');
+  if(prior.revision!==p.expectedRevision+1||prior.revision>head.revision)throw Error('ledger receipt corrupted');
+  return ok({revision:prior.revision,headRevision:head.revision,replayed:true});
+ }
  if(marker?.mode!=='v2'||!head||head.binding!==keys.v2.binding)return bad(409,'tid-v2-inactive');
  if(path==='key'&&input.method==='GET')return ok({...keys.v2,revision:head.revision});
  if(path==='source-key'&&input.method==='GET'){
