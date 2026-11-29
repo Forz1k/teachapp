@@ -38,6 +38,17 @@ export function tidV2PilotWorkspaceAllowed(env,settings,workspace){
 export function tidV2PilotAllowed(env,settings,origin,workspace){
  return env.TEACHAPP_TID_V2_PILOT_ENABLED==='true'&&tidV2PilotBoundary(env)&&tidV2PilotWorkspaceAllowed(env,settings,workspace)&&origin===TID82_PILOT.origin;
 }
+// A separate operator-reviewed deployment path. A LAB/pilot flag, an
+// unreviewed configuration, the old preview and all other workspaces remain off.
+export const TID82_PRODUCTION=Object.freeze({origin:'https://forz1k.github.io',apiOrigin:'https://teachapp-platform-https-candidate.forzik.workers.dev',workspace:'teachapp',projectId:'teachapp-96626',appPath:'/teachapp/'});
+export function tidV2ProductionConfigured(env){
+ const p=TID82_PRODUCTION;
+ return env.TEACHAPP_TID_V2_PRODUCTION_ENABLED==='true'&&hash(env.TEACHAPP_TID_V2_REVIEW_DIGEST)&&env.TEACHAPP_PLATFORM_ORIGIN===p.origin&&env.TEACHAPP_PLATFORM_API_ORIGIN===p.apiOrigin;
+}
+export function tidV2ProductionAllowed(env,settings,origin,workspace){
+ const p=TID82_PRODUCTION;
+ return tidV2ProductionConfigured(env)&&settings?.candidate===true&&settings.origin===p.origin&&settings.apiOrigin===p.apiOrigin&&settings.identity?.provider==='firebase'&&settings.identity.projectId===p.projectId&&origin===p.origin&&workspace===p.workspace;
+}
 export function tidMigrationSqlStorage(sql){
  sql.exec('CREATE TABLE IF NOT EXISTS tid_migration_lab (scope TEXT PRIMARY KEY, mode TEXT NOT NULL, v1_tag TEXT NOT NULL, v2_binding TEXT NOT NULL, source_revision INTEGER NOT NULL, source_digest TEXT NOT NULL, anchor_digest TEXT NOT NULL, rollback_revision INTEGER)');
  return {
