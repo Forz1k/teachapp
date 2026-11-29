@@ -1,7 +1,7 @@
 /* app.js — точка входа: маршрутизация между табами, инициализация, service worker. */
 
 import * as store from './store.js';
-import {NATIVE_STORAGE_FENCED_EVENT,isEncryptedStorage,encryptedStorageAllowed} from './db.js';
+import {NATIVE_STORAGE_FENCED_EVENT,isEncryptedStorage,encryptedStorageAllowed,getAll} from './db.js';
 import {scrubPrivateDocument} from './vault-owner-lifecycle.js';
 import {displayClassName} from './model.js';
 import * as ui from './ui.js';
@@ -27,7 +27,21 @@ import {readSyncIdentity} from './device-trust.js';
 import {installPrivacyShield,screenLockEnabled} from './privacy-shield.js';
 import {openSyncSession,runPersonalSync,autoSyncStatus,syncRetryDelay} from './auto-sync.js';
 import {accountRuntime} from './account-runtime.js';
-const restoreRememberedAccount=()=>{const account=accountRuntime();if(account.configured&&account.remembered()&&navigator.onLine!==false&&document.visibilityState!=='hidden'&&!document.body.classList.contains('privacy-covered')&&encryptedStorageAllowed())void account.restore().catch(()=>{});};
+import {restoreLinkedPortals} from './public-publisher.js';
+let restoringAccount=null;
+const accountVisible=()=>navigator.onLine!==false&&document.visibilityState!=='hidden'&&!document.body.classList.contains('privacy-covered')&&encryptedStorageAllowed();
+const restoreRememberedAccount=()=>{
+ const account=accountRuntime();
+ if(!account.configured||!accountVisible()||(!account.status()&&!account.remembered()))return;
+ if(restoringAccount)return restoringAccount;
+ restoringAccount=(async()=>{
+  if(!account.status()||account.remembered())await account.restore();
+  if(!account.status()||!accountVisible())return;
+  const teams=await getAll('coachTeams');
+  if(account.status()&&accountVisible())await restoreLinkedPortals(teams.filter(t=>!t.archived).map(t=>t.id));
+ })().catch(()=>{}).finally(()=>{restoringAccount=null;});
+ return restoringAccount;
+};
 import {installReminders} from './reminder-controller.js';
 import {calendarReminderEntries} from './screens/work-calendar.js';
 const { el, icon } = ui;
@@ -339,6 +353,7 @@ async function boot() {
   document.addEventListener('visibilitychange',()=>{if(document.visibilityState==='visible'){restoreRememberedAccount();refreshPeriod();autoAttempt=0;void maybeAutoSync();}});
   window.addEventListener('focus',refreshPeriod);
   window.addEventListener('teachapp:privacy-visibility',restoreRememberedAccount);
+  window.addEventListener('teachapp:account-changed',()=>{if(accountRuntime().status())void restoreRememberedAccount();});
   setInterval(()=>{refreshPeriod();restoreRememberedAccount();void maybeAutoSync();},60000);
 
   // Следим за системной темой в режиме «как в системе»

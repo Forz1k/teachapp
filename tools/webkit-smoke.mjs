@@ -243,7 +243,10 @@ try{
   assert.equal(await unifiedPage.evaluate(async id=>(await import('/js/public-publisher.js')).portalInfo(id).connected,teamId),true);
   assert.equal(await unifiedPage.evaluate(async()=>JSON.stringify(await (await import('/js/db.js')).dumpAll())),before);
   await unifiedPage.reload();await unifiedPage.locator('.workspace-nav').waitFor();
-  await unifiedPage.evaluate(async id=>{const P=await import('/js/public-publisher.js');if(!await P.restorePortal(id))throw Error('Linked portal not restored');P.setPortalEnabled(id,true,'Unified team');},teamId);
+  // No manual portal restore: the startup TID session must reattach the page automatically.
+  await unifiedPage.waitForFunction(async id=>(await import('/js/public-publisher.js')).portalInfo(id).connected,teamId);
+  assert.equal(writes,0);assert.equal(passwords,1);assert.equal(issued,1);
+  await unifiedPage.evaluate(async id=>{const P=await import('/js/public-publisher.js');P.setPortalEnabled(id,true,'Unified team');},teamId);
   await unifiedPage.waitForFunction(id=>JSON.parse(localStorage.getItem('teachapp:public-portal:'+id)||'null')?.confirmedEtag==='write_1',teamId);
   assert.equal(passwords,1);assert.equal(issued,1);assert.equal(writes,1);assert.ok(refreshes>=1);
   await unifiedPage.evaluate(async()=>{(await import('/js/screens/account.js')).openAccount();});

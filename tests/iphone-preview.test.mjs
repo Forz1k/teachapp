@@ -32,7 +32,7 @@ test('exact checkout prepares only reviewed Pages static assets and separate Wor
  const archive=execFileSync('git',['archive','--format=tar','HEAD'],{cwd:root,maxBuffer:64*1024*1024});
  execFileSync('tar',['-xf','-','-C',fixture],{input:archive});
  writeFileSync(join(fixture,'js','teachapp-id-config.js'),'export const teachappIdConfig = Object.freeze('+JSON.stringify(teachappIdConfig)+');\n');
- for(const file of ['package.json','package-lock.json','sw.js','js/version.js']){const target=join(fixture,file);writeFileSync(target,readFileSync(target,'utf8').replaceAll('8.1.0-rc.11','8.1.0-rc.10'));}
+ for(const file of ['package.json','package-lock.json','sw.js','js/version.js']){const target=join(fixture,file);writeFileSync(target,readFileSync(target,'utf8').replaceAll('8.1.0-rc.12','8.1.0-rc.10'));}
  const git=a=>execFileSync('git',a,{cwd:fixture,encoding:'utf8'});git(['init','-q']);git(['add','.']);git(['-c','user.name=TeachApp test','-c','user.email=synthetic@example.invalid','-c','commit.gpgsign=false','commit','-qm','isolated preview fixture']);
  const fixtureWorker={...originalWorker,main:join(fixture,template.main)};
  const packet=join(dir,'packet'),output=join(dir,'output');mkdirSync(packet);
