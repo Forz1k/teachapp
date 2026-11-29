@@ -5,7 +5,7 @@ import {primaryPortal} from '../js/public-portal.js';
 import {candidatePlatformConfig} from '../server/platform-config.mjs';
 import {accountConfiguration} from '../js/account-runtime.js';
 import {createHash} from 'node:crypto';
-import {mkdtempSync,readFileSync,rmSync,statSync,writeFileSync,chmodSync,symlinkSync,unlinkSync} from 'node:fs';
+import {mkdtempSync,readFileSync,rmSync,statSync,writeFileSync,chmodSync,symlinkSync,unlinkSync,mkdirSync,realpathSync} from 'node:fs';
 import {tmpdir} from 'node:os';
 import {join} from 'node:path';
 import {execFileSync} from 'node:child_process';
@@ -31,8 +31,15 @@ test('Activation packet pins existing portal owner and project; dedicated Worker
  }
 });
 test('Activation writes only a new private directory outside source and never overwrites prior credentials',t=>{
- const root=process.cwd(),sha=execFileSync('git',['rev-parse','HEAD'],{encoding:'utf8'}).trim(),temp=mkdtempSync(join(tmpdir(),'teachapp-activation-'));
+ const temp=realpathSync(mkdtempSync(join(tmpdir(),'teachapp-activation-')));
  t.after(()=>rmSync(temp,{recursive:true,force:true}));
+ const root=join(temp,'source');mkdirSync(root);mkdirSync(join(root,'js'));
+ const cfg=readFileSync('wrangler.platform-candidate.jsonc','utf8');
+ writeFileSync(join(root,'wrangler.platform-candidate.jsonc'),cfg);
+ writeFileSync(join(root,'js','teachapp-id-config.js'),'export const teachappIdConfig=null;\n');
+ const git=args=>execFileSync('git',args,{cwd:root,encoding:'utf8',stdio:['ignore','pipe','pipe']}).trim();
+ git(['init']);git(['add','.']);git(['-c','user.name=TeachApp test','-c','user.email=synthetic@example.invalid','-c','commit.gpgsign=false','commit','-m','disabled activation fixture']);
+ const sha=git(['rev-parse','HEAD']);
  const output=join(temp,'packet'),options={root,output,apiOrigin,workspace,sourceSha:sha,accountId};
  assert.throws(()=>prepareAccountActivation({...options,sourceSha:'0'.repeat(40)}),/exact reviewed SHA/);
  const review=prepareAccountActivation(options);
@@ -60,6 +67,9 @@ test('Activation writes only a new private directory outside source and never ov
  unlinkSync(clientPath);writeFileSync(clientPath,original,{mode:0o600});
  writeFileSync(join(output,'extra.txt'),'unexpected');assert.throws(()=>verifyAccountActivation(options),/Unexpected packet files/);
  unlinkSync(join(output,'extra.txt'));assert.equal(verifyAccountActivation(options).packetVerified,true);
+ writeFileSync(join(root,'js','teachapp-id-config.js'),original);
+ git(['add','.']);git(['-c','user.name=TeachApp test','-c','user.email=synthetic@example.invalid','-c','commit.gpgsign=false','commit','-m','configured fixture']);
+ assert.throws(()=>prepareAccountActivation({...options,output:join(temp,'new-packet'),sourceSha:git(['rev-parse','HEAD'])}),/must remain disabled/);
 });
 
 test('Explicit activation health probe checks only dedicated GET and allowed/denied OPTIONS; no credentials or writes',async()=>{

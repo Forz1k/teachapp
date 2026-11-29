@@ -213,11 +213,21 @@ try{
   await unifiedPage.getByRole('button',{name:'Проверить готовность к LIVE',exact:true}).click();
   await unifiedPage.getByText('Связь со страницей проверена. Начало эфира подтверждается только после отправки счёта.',{exact:true}).waitFor();
   assert.equal(writes,1);
-  await unifiedPage.evaluate(async()=>{const A=await import('/js/account-runtime.js');await A.accountRuntime().logout();});
+  await unifiedPage.getByRole('button',{name:'Аккаунт и устройства',exact:true}).click();
+   await unifiedPage.getByText('TeachApp ID подключён',{exact:true}).waitFor();
+   await unifiedPage.getByText('iPhone · это устройство',{exact:true}).waitFor();
+   revoked=true;await unifiedPage.getByRole('button',{name:'Обновить устройства',exact:true}).click();
+   await unifiedPage.getByText('Сервер отклонил сессию. Устройство не подключено. Восстановите вход или отключите сохранённое устройство.',{exact:true}).waitFor();
+   assert.equal(await unifiedPage.getByText('TeachApp ID подключён',{exact:true}).count(),0);
+   await unifiedPage.getByRole('button',{name:'Восстановить вход',exact:true}).waitFor();
+   assert.equal(await unifiedPage.evaluate(async()=> (await import('/js/account-runtime.js')).accountRuntime().status()),null);
+   await unifiedPage.getByRole('button',{name:'Забыть / отключить сохранённое устройство',exact:true}).click();
+   await unifiedPage.getByRole('button',{name:'Войти',exact:true}).waitFor();
+   await unifiedPage.getByRole('button',{name:'Забыть / отключить сохранённое устройство',exact:true}).waitFor({state:'detached'});
   const disconnected=await unifiedPage.evaluate(async id=>{const P=await import('/js/public-publisher.js');return {connected:P.portalInfo(id).connected,linked:P.portalInfo(id).data.accountLinked,restored:await P.restorePortal(id)};},teamId);
   assert.deepEqual(disconnected,{connected:false,linked:true,restored:false});assert.equal(writes,1);assert.equal(revoked,true);
  }finally{await unified.close();}
- console.log('WEBKIT UNIFIED PWA PASS: actual main account UI, exact owner portal link, no initial writes, remembered restore, explicit publication and logout fence.');
+ console.log('WEBKIT UNIFIED PWA PASS: actual main account UI, exact owner portal link, no initial writes, remembered restore, explicit publication, remote revocation UI and logout fence.');
 
 
 
