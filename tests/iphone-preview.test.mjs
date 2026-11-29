@@ -32,7 +32,7 @@ test('exact checkout prepares only reviewed Pages static assets and separate Wor
  const archive=execFileSync('git',['archive','--format=tar','HEAD'],{cwd:root,maxBuffer:64*1024*1024});
  execFileSync('tar',['-xf','-','-C',fixture],{input:archive});
  writeFileSync(join(fixture,'js','teachapp-id-config.js'),'export const teachappIdConfig = Object.freeze('+JSON.stringify(teachappIdConfig)+');\n');
- for(const file of ['package.json','package-lock.json','sw.js','js/version.js']){const target=join(fixture,file);writeFileSync(target,readFileSync(target,'utf8').replaceAll('8.1.0-rc.12','8.1.0-rc.10'));}
+ for(const file of ['package.json','package-lock.json','sw.js','js/version.js']){const target=join(fixture,file);writeFileSync(target,readFileSync(target,'utf8').replaceAll('8.1.0-rc.13','8.1.0-rc.10'));}
  const git=a=>execFileSync('git',a,{cwd:fixture,encoding:'utf8'});git(['init','-q']);git(['add','.']);git(['-c','user.name=TeachApp test','-c','user.email=synthetic@example.invalid','-c','commit.gpgsign=false','commit','-qm','isolated preview fixture']);
  const fixtureWorker={...originalWorker,main:join(fixture,template.main)};
  const packet=join(dir,'packet'),output=join(dir,'output');mkdirSync(packet);
@@ -57,7 +57,7 @@ test('exact checkout prepares only reviewed Pages static assets and separate Wor
 });
 
 test('Production RC11 config is restricted to the reviewed main origin and path, not preview',()=>{
- assert.deepEqual(checkedInConfig,p.client);
+ const {tidSync,...publicConfig}=checkedInConfig;assert.equal(tidSync,true);assert.deepEqual(publicConfig,p.client);
  assert.equal(accountConfiguration(checkedInConfig,new URL('https://forz1k.github.io/teachapp/')),checkedInConfig);
  assert.equal(accountConfiguration(checkedInConfig,new URL('https://teachapp-id-preview.pages.dev/')),null);
  assert.equal(accountConfiguration(checkedInConfig,new URL('https://forz1k.github.io/other/')),null);

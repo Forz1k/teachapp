@@ -57,6 +57,7 @@ export function createAccountRuntime({config=teachappIdConfig,location=globalThi
  }
  return {
   configured:!!cfg,
+  nativeSyncEnabled:cfg?.tidSync===true,
   canRemember:()=>!!cfg&&!encrypted()&&!!locks?.request&&!!globalThis.indexedDB,
   status:visible,
   remembered,

@@ -24,6 +24,8 @@ import {openWorkCalendar} from './work-calendar.js';
 import {openSelectiveBackup} from './selective-backup.js';
 import {openSync,openKtpDiagnostics} from './sync.js';
 import {openAccount} from './account.js';
+import {accountRuntime} from '../account-runtime.js';
+import {openTeachAppId} from './teachapp-id.js';
 import {openInventory,openAchievements} from './resources.js';
 import {openDocuments} from './documents.js';
 import {openRubrics} from './school-tools.js';
@@ -301,7 +303,7 @@ export function renderSettings(root, ctx = {}) {
   };
   backupBlock.append(verifyInput,verifyButton,verifyStatus);
   backupBlock.append(el('button',{class:'btn wide',type:'button',text:'Выборочная копия / восстановление',onclick:openSelectiveBackup}));
-  backupBlock.append(el('button',{class:'btn wide',type:'button',text:'Синхронизация устройств · бета',onclick:openSync}));
+  backupBlock.append(el('button',{class:'btn wide',type:'button',text:accountRuntime().nativeSyncEnabled?'Синхронизация TID':'Синхронизация устройств · бета',onclick:()=>accountRuntime().nativeSyncEnabled?openTeachAppId():openSync()}));
   body.append(backupBlock);
   const diagnostics=el('p',{role:'status',text:'Проверка не меняет данные и ничего не отправляет.'});
   body.append(el('div',{class:'card-block'},[el('div',{class:'head',text:'Диагностика базы'}),diagnostics,el('button',{class:'btn wide',type:'button',text:'Проверить целостность и хранилище',onclick:async e=>{

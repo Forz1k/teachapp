@@ -27,6 +27,8 @@ import {readSyncIdentity} from './device-trust.js';
 import {installPrivacyShield,screenLockEnabled} from './privacy-shield.js';
 import {openSyncSession,runPersonalSync,autoSyncStatus,syncRetryDelay} from './auto-sync.js';
 import {accountRuntime} from './account-runtime.js';
+import {runTidSync,tidSyncStatus,tidSyncLabel,TID_INTERVAL} from './tid-sync.js';
+import {openTeachAppId} from './screens/teachapp-id.js';
 import {restoreLinkedPortals} from './public-publisher.js';
 let restoringAccount=null;
 const accountVisible=()=>navigator.onLine!==false&&document.visibilityState!=='hidden'&&!document.body.classList.contains('privacy-covered')&&encryptedStorageAllowed();
@@ -67,27 +69,31 @@ let syncHint='',autoRetryTimer=null,autoRetryCount=0;
 function clearAutoRetry(reset=false){if(autoRetryTimer!==null)clearTimeout(autoRetryTimer);autoRetryTimer=null;if(reset)autoRetryCount=0;}
 function updateSyncIndicator(){
  const node=appRoot.querySelector('.personal-sync-action');if(!node)return;
- const report=autoSyncStatus(),problem=report.phase==='interrupted'||report.areas.some(x=>!['synced','setup'].includes(x.status)),setup=report.areas.some(x=>x.status==='setup');
- const label=navigator.onLine===false?'Нет сети · данные сохранены локально':syncHint||(report.areas.some(x=>x.reason==='remote-unconfirmed')?'Обмен остановлен · сравните ревизии перед повторной записью':report.areas.some(x=>x.reason==='migration-binding')?'Незавершённый перенос · откройте настройки':report.areas.some(x=>x.reason==='packet-too-large')?'Пакет превышает лимит сервера · откройте настройки':report.areas.some(x=>x.reason==='newer-backup-format')?'Обновите TeachApp на всех устройствах · данные сохранены':problem?'Требуется проверка синхронизации':setup?'Нужно подтвердить первое подключение':report.at?'Последняя проверка: '+new Date(report.at).toLocaleTimeString('ru-RU',{hour:'2-digit',minute:'2-digit'}):'Синхронизировать сейчас');
+ const native=accountRuntime().nativeSyncEnabled,report=native?tidSyncStatus():autoSyncStatus(),problem=report.phase==='interrupted'||report.areas.some(x=>!['synced','setup'].includes(x.status)),setup=report.areas.some(x=>x.status==='setup');
+ const label=native?tidSyncLabel(report):navigator.onLine===false?'Нет сети · данные сохранены локально':syncHint||(report.areas.some(x=>x.reason==='remote-unconfirmed')?'Обмен остановлен · сравните ревизии перед повторной записью':report.areas.some(x=>x.reason==='migration-binding')?'Незавершённый перенос · откройте настройки':report.areas.some(x=>x.reason==='packet-too-large')?'Пакет превышает лимит сервера · откройте настройки':report.areas.some(x=>x.reason==='newer-backup-format')?'Обновите TeachApp на всех устройствах · данные сохранены':problem?'Требуется проверка синхронизации':setup?'Нужно подтвердить первое подключение':report.at?'Последняя проверка: '+new Date(report.at).toLocaleTimeString('ru-RU',{hour:'2-digit',minute:'2-digit'}):'Синхронизировать сейчас');
  node.title=label;node.setAttribute('aria-label','Синхронизировать сейчас. '+label);node.dataset.status=navigator.onLine===false?'offline':problem?'review':report.at&&!setup?'ok':'idle';
 }
 function safeAutoRoute(){
  return store.state.currentTab==='today'||store.state.currentTab==='coach'&&navigation.coach==='home';
 }
 async function maybeAutoSync(initial=false,manual=false,retry=false){
- if(storageRevoked||!encryptedStorageAllowed()||!readSyncIdentity()||autoBusy||document.body.classList.contains('privacy-covered'))return;
+ const account=accountRuntime(),native=account.nativeSyncEnabled;
+ if(storageRevoked||!encryptedStorageAllowed()||autoBusy||document.body.classList.contains('privacy-covered'))return;
+ if(native&&!account.status()){if(manual)openTeachAppId();return;}
+ if(!native&&!readSyncIdentity())return;
  if(!syncSession||navigator.onLine===false||document.visibilityState==='hidden'){
   if(manual)ui.toast(navigator.onLine===false?'Нет интернета. Изменения сохранены на устройстве.':'Откройте синхронизацию в настройках для ручного обмена.');return;
  }
- if(!initial&&(ui.isSheetOpen()||document.querySelector('.dialog-backdrop,.privacy-cover')||document.activeElement?.matches('input,textarea,select,[contenteditable=true]')||!manual&&(!safeAutoRoute()||!retry&&Date.now()-autoAttempt<55000)))return;
+ if(!initial&&(ui.isSheetOpen()||document.querySelector('.dialog-backdrop,.privacy-cover')||document.activeElement?.matches('input,textarea,select,[contenteditable=true]')||!manual&&(!native&&!safeAutoRoute()||!retry&&Date.now()-autoAttempt<TID_INTERVAL-5000)))return;
  clearAutoRetry(manual);autoBusy=true;autoAttempt=Date.now();syncHint='Синхронизация…';updateSyncIndicator();
  const oldTabbar=tabbarEl;
  ui.setUnderlyingInert(appRoot,true);ui.setUnderlyingInert(oldTabbar,true);
  try{
-  const result=await syncSession.exclusive(()=>runPersonalSync({permitted:()=>!storageRevoked&&encryptedStorageAllowed()&&document.visibilityState!=='hidden'&&!document.body.classList.contains('privacy-covered')}));
+  const permitted=()=>!storageRevoked&&encryptedStorageAllowed()&&document.visibilityState!=='hidden'&&!document.body.classList.contains('privacy-covered');
+  const result=await syncSession.exclusive(()=>native?runTidSync({runtime:account,permitted}):runPersonalSync({permitted}));
   if(result?.areas.some(x=>x.changed))await store.load();
   syncHint=result?'':'Другая вкладка открыта · обмен отложен';
-   const delay=syncRetryDelay(result,autoRetryCount),code=readSyncIdentity();
+   const delay=native?null:syncRetryDelay(result,autoRetryCount),code=native?null:readSyncIdentity();
    if(delay!==null&&code&&navigator.onLine!==false){
     autoRetryCount++;syncHint='Временная ошибка · повторная проверка через '+(delay/1000)+' с';
     autoRetryTimer=setTimeout(()=>{
@@ -95,7 +101,8 @@ async function maybeAutoSync(initial=false,manual=false,retry=false){
      if(readSyncIdentity()===code)void maybeAutoSync(false,false,true);
     },delay);
    }else if(result&&!result.areas.some(x=>x.retryable===true))autoRetryCount=0;
-  if(manual){const needsReview=result&&(result.phase!=='finished'||result.areas.some(x=>!['synced','setup'].includes(x.status))),hasSetup=result?.areas.some(x=>x.status==='setup');ui.toast(!result?'Закройте другие вкладки TeachApp.':needsReview?'Проверьте синхронизацию в настройках.':hasSetup?'Проверьте первичное подключение контуров в настройках.':'Синхронизация завершена.');}
+  if(manual&&native){ui.toast(result?tidSyncLabel(result):'Закройте другие вкладки TeachApp.');}
+  else if(manual){const needsReview=result&&(result.phase!=='finished'||result.areas.some(x=>!['synced','setup'].includes(x.status))),hasSetup=result?.areas.some(x=>x.status==='setup');ui.toast(!result?'Закройте другие вкладки TeachApp.':needsReview?'Проверьте синхронизацию в настройках.':hasSetup?'Проверьте первичное подключение контуров в настройках.':'Синхронизация завершена.');}
  }catch{syncHint='Обмен не завершён';if(manual)ui.toast(syncHint);}
  finally{ui.setUnderlyingInert(appRoot,false);ui.setUnderlyingInert(oldTabbar,false);ui.setUnderlyingInert(tabbarEl,false);autoBusy=false;updateSyncIndicator();}
 }
@@ -126,7 +133,7 @@ function render() {
   const switcher=el('div',{class:'workspace-switch',role:'group','aria-label':'Рабочее пространство'},[
     ...[['school','Учитель'],['coach','Тренер']].map(([id,label])=>el('button',{type:'button',class:'workspace-option'+(workspace===id?' selected':''),'aria-pressed':String(workspace===id),text:label,onclick:()=>switchWorkspace(id)}))
   ]);
-  appRoot.append(el('header',{class:'app-shell'},[el('div',{class:'app-brand'},[el('img',{class:'brand-mark',src:'./icons/brand.svg',alt:'',width:32,height:32}),el('span',{text:'TeachApp'})]),switcher,readSyncIdentity()?el('button',{class:'icon-btn plain personal-sync-action',type:'button','aria-label':'Синхронизировать сейчас',onclick:()=>void maybeAutoSync(false,true)},[icon('refresh')]):null,el('button',{class:'icon-btn plain search-action',type:'button','aria-label':'Поиск',title:'Поиск',onclick:()=>openSearch(workspace)},[icon('search')]),el('button',{class:'icon-btn plain privacy-action',type:'button','aria-label':isEncryptedStorage()?'Заблокировать защищённый сеанс':'Скрыть данные',title:isEncryptedStorage()?'Заблокировать защищённый сеанс':'Скрыть данные',onclick:()=>ui.coverPrivacy()},[icon('shield')])]),screen);
+  appRoot.append(el('header',{class:'app-shell'},[el('div',{class:'app-brand'},[el('img',{class:'brand-mark',src:'./icons/brand.svg',alt:'',width:32,height:32}),el('span',{text:'TeachApp'})]),switcher,(accountRuntime().nativeSyncEnabled||readSyncIdentity())?el('button',{class:'icon-btn plain personal-sync-action',type:'button','aria-label':'Синхронизировать сейчас',onclick:()=>void maybeAutoSync(false,true)},[icon('refresh')]):null,el('button',{class:'icon-btn plain search-action',type:'button','aria-label':'Поиск',title:'Поиск',onclick:()=>openSearch(workspace)},[icon('search')]),el('button',{class:'icon-btn plain privacy-action',type:'button','aria-label':isEncryptedStorage()?'Заблокировать защищённый сеанс':'Скрыть данные',title:isEncryptedStorage()?'Заблокировать защищённый сеанс':'Скрыть данные',onclick:()=>ui.coverPrivacy()},[icon('shield')])]),screen);
 
   updateSyncIndicator();
   const tab = store.state.currentTab;
@@ -322,8 +329,8 @@ async function boot() {
   const shortcut=location.hash.slice(1),hint=readLiveResume(),resume=['coach','journal','quick'].includes(shortcut)?null:hint;
   if(hint&&!resume)clearLiveResume(hint);
   // Never run startup sync before restoring an interrupted LIVE screen.
-  restoreRememberedAccount();
-  if(!resume)await maybeAutoSync(true);
+  const restoring=restoreRememberedAccount();
+  if(!resume&&!accountRuntime().nativeSyncEnabled)await maybeAutoSync(true);
   if(shortcut==='coach')navigation=saveNavigation({...navigation,workspace:'coach'});
   else if(shortcut==='journal'||shortcut==='quick')navigation=saveNavigation({...navigation,workspace:'school',school:shortcut==='journal'?'journal':'today'});
   if(['coach','journal','quick'].includes(shortcut))history.replaceState(null,'',location.pathname+location.search);
@@ -347,14 +354,16 @@ async function boot() {
   window.addEventListener('pageshow',e=>{if(e.persisted&&readLiveResume())location.reload();});
   installPrivacyShield({cover:()=>ui.coverPrivacy()});
   window.addEventListener('storage',e=>{if(e.key==='teachapp.screen-lock.v1'&&screenLockEnabled())ui.coverPrivacy();});
-  window.addEventListener('online',()=>{restoreRememberedAccount();clearAutoRetry(true);autoAttempt=0;syncHint='';updateSyncIndicator();void maybeAutoSync();});
+  window.addEventListener('online',()=>{const pending=restoreRememberedAccount();clearAutoRetry(true);autoAttempt=0;syncHint='';updateSyncIndicator();if(pending)void pending.then(()=>maybeAutoSync());else void maybeAutoSync();});
   window.addEventListener('offline',()=>{clearAutoRetry(true);syncHint='';updateSyncIndicator();});
   const refreshPeriod=()=>{if(store.refreshSchoolPeriod())store.notify();};
-  document.addEventListener('visibilitychange',()=>{if(document.visibilityState==='visible'){restoreRememberedAccount();refreshPeriod();autoAttempt=0;void maybeAutoSync();}});
+  document.addEventListener('visibilitychange',()=>{if(document.visibilityState==='visible'){const pending=restoreRememberedAccount();refreshPeriod();autoAttempt=0;if(pending)void pending.then(()=>maybeAutoSync());else void maybeAutoSync();}});
   window.addEventListener('focus',refreshPeriod);
   window.addEventListener('teachapp:privacy-visibility',restoreRememberedAccount);
-  window.addEventListener('teachapp:account-changed',()=>{if(accountRuntime().status())void restoreRememberedAccount();});
-  setInterval(()=>{refreshPeriod();restoreRememberedAccount();void maybeAutoSync();},60000);
+  window.addEventListener('teachapp:account-changed',()=>{if(accountRuntime().status()){void restoreRememberedAccount();if(accountRuntime().nativeSyncEnabled)void maybeAutoSync();}});
+  window.addEventListener('teachapp:tid-sync-status',updateSyncIndicator);
+  if(restoring&&!resume&&accountRuntime().nativeSyncEnabled)void restoring.then(()=>maybeAutoSync());
+  setInterval(()=>{refreshPeriod();const pending=restoreRememberedAccount();if(pending)void pending.then(()=>maybeAutoSync());else void maybeAutoSync();},TID_INTERVAL);
 
   // Следим за системной темой в режиме «как в системе»
   window.matchMedia('(prefers-color-scheme: dark)').addEventListener('change', () => {
