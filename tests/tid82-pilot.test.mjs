@@ -47,7 +47,7 @@ test('8.2 pilot rehearses full exact-source packet, independent keys and rejecti
  const output=join(dir,'packet'),options={root:realpathSync(process.cwd()),output,sha:args.sha,accountId:args.accountId,template};
  assert.throws(()=>prepareTid82PilotPacket(options),/Confirm BOTH/);
  const prepared=prepareTid82PilotPacket({...options,confirmed:true});
- assert.ok(prepared.files>100);assert.match(prepared.version,/^8\.2\.0-rc\.[1-9][0-9]*$/);
+ assert.ok(prepared.files>100);assert.equal(prepared.version,JSON.parse(readFileSync(new URL('../package.json',import.meta.url),'utf8')).version);
  assert.deepEqual(verifyTid82PilotPacket(options),prepared);
  assert.throws(()=>prepareTid82PilotPacket({...options,confirmed:true}),/never regenerate/);
  const secrets=JSON.parse(readFileSync(join(output,'worker-secrets.json'),'utf8'));
