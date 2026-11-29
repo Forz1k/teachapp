@@ -25,7 +25,7 @@ function entry(id){
  data.archive=data.archive.map(row=>({...row,id:row.id?.startsWith('result_')?row.id:'match_'+row.startedAt}));
  data.archivePending=(Array.isArray(data.archivePending)?data.archivePending:[]).flatMap(row=>{try{return [archiveProjection(row)];}catch{return [];}});
  try{if(localStorage.getItem(pauseKey(id))==='1')data.publisherPaused=true;}catch{}
- const e={id,data,fence:readFence(id),session:null,publisher:null,restoring:null,status:data.publisherPaused?'Отправка приостановлена на этом устройстве':data.rememberLogin?'Сохранённый вход · ожидает восстановления':data.enabled?'Войдите для синхронизации':'Не опубликовано',dirty:false,running:false,conflict:false,archiveSending:false,timer:null,epoch:0,listeners:new Set()};
+ const e={id,data,fence:readFence(id),session:null,publisher:null,restoring:null,status:data.publisherPaused?'Отправка приостановлена на этом устройстве':data.accountLinked?'TeachApp ID · ожидает восстановления':data.rememberLogin?'Сохранённый вход · ожидает восстановления':data.enabled?'Войдите для синхронизации':'Не опубликовано',dirty:false,running:false,conflict:false,archiveSending:false,timer:null,epoch:0,listeners:new Set()};
  states.set(id,e);return e;
 }
 function notify(e){for(const f of e.listeners){try{f();}catch{}}}
@@ -61,6 +61,7 @@ export function liveReadiness(info,server=null,online=true){
  return result('ready','Связь со страницей проверена. Начало эфира подтверждается только после отправки счёта.');
 }
 export async function checkLiveReadiness(id){
+ if(portalInfo(id).data.accountLinked&&!portalInfo(id).connected&&globalThis.navigator?.onLine!==false)await restorePortal(id);
  const before=liveReadiness(portalInfo(id),null,globalThis.navigator?.onLine!==false);
  if(before.state!=='check')return before;
  try{
@@ -208,6 +209,7 @@ export async function restorePortal(id,fetcher=globalThis.fetch){
  if(e.session?.accountLinked&&!e.session.isActive()){e.epoch++;e.session.close();e.session=null;e.publisher=null;if(e.timer)clearTimeout(e.timer);e.timer=null;}
  if(e.session)return true;
  if(d.accountLinked&&accountRuntime().configured){
+  if(globalThis.navigator?.onLine===false||globalThis.document?.visibilityState==='hidden'||globalThis.document?.body?.classList.contains('privacy-covered'))return false;
   if(e.restoring)return e.restoring;
   const attempt=attachAccountPortal(e,fetcher,false).then(()=>true).catch(()=>{status(e,'Войдите в TeachApp ID для сайта');return false;});
   e.restoring=attempt;try{return await attempt;}finally{if(e.restoring===attempt)e.restoring=null;}
@@ -249,6 +251,16 @@ export async function restorePortal(id,fetcher=globalThis.fetch){
  };
  const pending=attempt();e.restoring=pending;
  try{return await pending;}finally{if(e.restoring===pending)e.restoring=null;}
+}
+/** Restore only existing, explicitly linked active-team pages. No new site or account is created. */
+export async function restoreLinkedPortals(ids){
+ const account=accountRuntime();
+ if(!account.configured||!account.status()||globalThis.navigator?.onLine===false||globalThis.document?.visibilityState==='hidden'||globalThis.document?.body?.classList.contains('privacy-covered'))return;
+ for(const id of new Set(ids)){
+  if(!account.status()||globalThis.navigator?.onLine===false||globalThis.document?.visibilityState==='hidden'||globalThis.document?.body?.classList.contains('privacy-covered'))break;
+  const info=portalInfo(id);
+  if(info.data.accountLinked&&!info.connected)await restorePortal(id);
+ }
 }
 export async function disconnectPortal(id){
  const e=entry(id),d=e.data,remembered=d.rememberLogin===true;e.epoch++;e.session?.close();e.session=null;e.publisher=null;if(e.timer)clearTimeout(e.timer);e.timer=null;
