@@ -39,7 +39,7 @@ export function livePublicationStatus(info,matchId,now=Date.now()){
  if(d.publisherPaused||info.conflict)return {state:'blocked',text:'Не в эфире · отправка остановлена или конфликтует'};
  if(!info.connected)return {state:'auth',text:'Не в эфире · войдите для публикации'};
  if(d.activeId!==matchId)return {state:'local',text:'Не в эфире · трансляция этого матча не запущена'};
- if(info.running||info.dirty||d.pendingWrite)return {state:'pending',text:'Отправка счёта · подтверждение сервера ожидается'};
+ if(info.running||info.dirty||d.pendingWrite||d.pendingDelete)return {state:'pending',text:'Отправка счёта · подтверждение сервера ожидается'};
  const age=now-d.confirmedAt;
  if(!Number.isFinite(d.confirmedAt)||age<0||age>90000)return {state:'pending',text:'Нет свежего подтверждения сервера · проверьте связь'};
  return {state:'confirmed',text:'В эфире · счёт подтверждён сервером'};
@@ -69,6 +69,35 @@ export async function checkLiveReadiness(id){
   return liveReadiness(portalInfo(id),server,globalThis.navigator?.onLine!==false);
  }catch{return {state:'error',ready:false,text:'Не удалось проверить связь с сервером. Зрители могут не получить счёт.'};}
 }
+// A recovery attempt never authorizes a new match, clears a handoff pause,
+ // accepts a conflict or changes publication consent. Existing CAS still owns
+ // the final decision. Foreground caller supplies a fresh local draft.
+export function liveRecoveryPlan(info,match,online=true){
+ const d=info?.data;
+ if(!match||match.mode!=='dual'||match.teamId==='test-rehearsal'||!d?.enabled)return 'local';
+ if(d.publisherPaused||info.conflict)return 'blocked';
+ if(d.pendingDelete)return 'blocked';
+ if(d.activeId!==match.id&&!(d.activeId==='match_'+Date.parse(match.startedAt)&&d.match?.id===d.activeId))return 'local';
+ if(!d.match||!['live','break'].includes(d.match.status)||d.match.id!=='match_'+Date.parse(match.startedAt))return 'blocked';
+ if(!online)return 'offline';
+ if(info.running)return 'pending';
+ return info.connected?'publish':'restore';
+}
+export async function recoverLivePublication(match,{permitted=()=>true,fetcher=globalThis.fetch,online=()=>globalThis.navigator?.onLine!==false,readCurrent=async()=>match}={}){
+ const id=match?.teamId;if(!id||!permitted())return {state:'interrupted'};
+ let step=liveRecoveryPlan(portalInfo(id),match,online());
+ if(step==='restore'){
+  if(!await restorePortal(id,fetcher))return {state:'auth'};
+  if(!permitted())return {state:'interrupted'};
+ }
+ const current=await readCurrent();
+ if(!permitted()||!current||current.id!==match.id||current.teamId!==id||current.revision!==match.revision)return {state:'interrupted'};
+ step=liveRecoveryPlan(portalInfo(id),current,online());
+ if(step!=='publish')return {state:step};
+ const info=portalInfo(id);
+ if(info.data.activeId===current.id&&livePublicationStatus(info,current.id).state==='confirmed'&&!info.data.pendingWrite)return {state:'confirmed'};
+ return {state:syncPortalMatch(current)?'queued':'blocked'};
+}
 export function watchPortal(id,fn){const e=entry(id);e.listeners.add(fn);return ()=>e.listeners.delete(fn);}
 export function defaultPageCode(id){
  for(let i=0;i<localStorage.length;i++){
@@ -90,6 +119,7 @@ function enqueue(e){
  void flush(e);
 }
 async function flush(e){
+ if(globalThis.navigator?.onLine===false)return;
  if(e.running||!e.dirty||!e.publisher||e.session?.accountLinked&&!e.session.isActive()||e.conflict||isPaused(e))return;e.running=true;const epoch=e.epoch,client=e.publisher;
  try{
   while(e.dirty&&e.publisher===client&&e.epoch===epoch&&!isPaused(e)){
@@ -115,7 +145,7 @@ async function flush(e){
      if(save(e))status(e,desired===null?'Страница снята с публикации':'Опубликовано · '+new Date(e.data.confirmedAt??Date.now()).toLocaleTimeString('ru-RU'));else notify(e);
     }
     else status(e,'Не опубликовано');
-   }catch(error){if(e.epoch!==epoch)return;e.dirty=true;if(isPaused(e)){status(e,'Отправка остановлена на этом устройстве');break;}if(error.status===412){e.conflict=true;status(e,'Конфликт публикации · изменения на другом устройстве. Проверьте серверную версию.');break;}status(e,'Нет связи или доступа · изменения ожидают отправки');e.timer=setTimeout(()=>{e.timer=null;void flush(e);},15000);break;}
+   }catch(error){if(e.epoch!==epoch)return;e.dirty=true;if(isPaused(e)){status(e,'Отправка остановлена на этом устройстве');break;}if(error.status===412){e.conflict=true;status(e,'Конфликт публикации · изменения на другом устройстве. Проверьте серверную версию.');break;}if([401,403].includes(error.status)){status(e,'Доступ к публикации отклонён · проверьте вход и права');break;}status(e,'Нет связи · изменения ожидают отправки');if(globalThis.navigator?.onLine!==false)e.timer=setTimeout(()=>{e.timer=null;void flush(e);},15000);break;}
   }
  }finally{e.running=false;notify(e);if(e.dirty&&e.publisher&&e.epoch!==epoch)void flush(e);}
 }
