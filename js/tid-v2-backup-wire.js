@@ -1,9 +1,9 @@
 /* 8.2.5 isolated backup wire. A separate HMAC domain avoids sharing the
  * ledger's AES-GCM nonce space. No production route or client key persistence. */
-import {sealTidLedgerPacket,openTidLedgerPacket,normalizeTidLedgerPacket} from './tid-v2-wire.js';
+import {sealTidLedgerPacket,openTidLedgerPacket,normalizeTidLedgerPacket,TID_LEDGER_LIMITS} from './tid-v2-wire.js';
 const hash=x=>typeof x==='string'&&/^[a-f0-9]{64}$/.test(x);
 const hex=bytes=>Array.from(new Uint8Array(bytes),x=>x.toString(16).padStart(2,'0')).join('');
-export const TID_BACKUP_LIMITS=Object.freeze({copies:8,bytes:32*1024*1024,packet:8*1024*1024,receipts:16384,interval:86400000});
+export const TID_BACKUP_LIMITS=Object.freeze({copies:8,bytes:32*1024*1024,packet:8*1024*1024,receipts:TID_LEDGER_LIMITS.receipts,interval:86400000});
 export async function tidBackupKey(key,binding){
  if(!hash(key)||!hash(binding))throw Error('invalid backup key context');
  const raw=Uint8Array.from(key.match(/../g),s=>parseInt(s,16));
