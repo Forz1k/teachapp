@@ -268,6 +268,13 @@ test('Protected TID v2 foreground backup, capacity, restore, prune and verified 
  assert.equal(comp.status,'compacted');assert.equal(comp.revision,4);assert.equal(comp.capacity.entries,1);
  assert.equal((await a.sync({maintenance:false})).revision,4);
  assert.deepEqual((await a.access.dumpAll()).classes.map(r=>r.id).sort(),['later','offline','one']);
+ const rollbackFile=await exportEncryptedRecoveryCopy({data:await a.access.dumpAll(),backupPassword});
+ await assert.rejects(maintain({action:'rollback',backupFile:rollbackFile,backupPassword,confirmed:false}),/Подтвердите/);
+ const rolled=await maintain({action:'rollback',backupFile:rollbackFile,backupPassword,confirmed:true});
+ assert.equal(rolled.status,'rolled-back');
+ const back=await a.sync({review:true});assert.equal(back.status,'review-ready');
+ assert.equal((await a.sync({resolution:{fingerprint:back.fingerprint,choices:{}}})).status,'synced');
+ assert.equal(marker(await a.access.dumpAll()),undefined);
  a.runtime.setActive(false);await assert.rejects(maintain({action:'history'}),/владелец/);
 });
 test('TID v2 capacity warnings are bounded and reject malformed inventory',()=>{
