@@ -32,6 +32,43 @@ try{
  page.on('pageerror',error=>errors.push(error.message));
  await page.goto(origin+'/index.html');
  await page.locator('.workspace-nav').waitFor();
+ // Reproduce Cloudflare Pages HTML redirects using a real HTTP server and
+ // service worker (Playwright request routing cannot exercise SW fetch).
+ const pagesServer=createServer(async(req,res)=>{
+  try{
+   const u=new URL(req.url,'http://localhost');
+   if(u.pathname==='/index.html'||u.pathname==='/live/index.html'){
+    res.writeHead(308,{Location:u.pathname.replace(/index\.html$/,'')+u.search});res.end();return;
+   }
+   const name=u.pathname==='/'?'/index.html':u.pathname==='/live/'?'/live/index.html':u.pathname;
+   const path=resolve(root,'.'+decodeURIComponent(name));assert.ok(path.startsWith(root+sep));
+   const body=await readFile(path);
+   res.writeHead(200,{'Content-Type':mime[extname(path)]||'application/octet-stream','Cache-Control':'no-cache','Content-Security-Policy':"connect-src 'self'; frame-ancestors 'none'"});res.end(body);
+  }catch{res.writeHead(404);res.end();}
+ });
+ await new Promise((resolve,reject)=>{pagesServer.once('error',reject);pagesServer.listen(0,'127.0.0.1',resolve);});
+ const pagesOrigin='http://127.0.0.1:'+pagesServer.address().port,pagesContext=await browser.newContext({...devices['iPhone 13'],locale:'ru-RU',serviceWorkers:'allow'});
+ try{
+  const pp=await pagesContext.newPage();await pp.goto(pagesOrigin+'/');await pp.locator('.workspace-nav').waitFor();
+  await pp.waitForFunction(()=>!!navigator.serviceWorker.controller,{},{timeout:45000});
+  const cached=await pp.evaluate(async()=>{
+   const cache=await caches.open((await caches.keys()).find(k=>k.includes('teachapp:')));
+   const r=await cache.match(new URL('index.html',location.href).href);
+   return {redirected:r.redirected,url:r.url};
+  });
+  assert.deepEqual(cached,{redirected:true,url:pagesOrigin+'/'});
+  for(const path of ['/','/index.html#coach','/live/','/live/index.html','/']){
+   const response=await pp.goto(pagesOrigin+path);assert.equal(response.status(),200);
+   assert.equal(response.headers()['content-security-policy'],"connect-src 'self'; frame-ancestors 'none'");
+   if(!path.startsWith('/live/'))await pp.locator('.workspace-nav').waitFor();
+  }
+  await pagesContext.setOffline(true);
+  for(const path of ['/','/index.html#journal','/live/','/']){
+   const response=await pp.goto(pagesOrigin+path);assert.equal(response.status(),200);
+   if(!path.startsWith('/live/'))await pp.locator('.workspace-nav').waitFor();
+  }
+  console.log('WEBKIT PAGES REDIRECT PASS: actual redirected precache, canonical/alias navigation online and offline, CSP preserved.');
+ }finally{await pagesContext.close();await new Promise(resolve=>pagesServer.close(resolve));}
  // Real WebKit reload with synthetic REST responses, isolated from Firebase.
  const authContext=await browser.newContext({...devices['iPhone 13'],serviceWorkers:'block'});
  try{

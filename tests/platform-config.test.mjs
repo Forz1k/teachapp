@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import {syntheticPlatformConfig,candidatePlatformConfig,edgeAddress} from '../server/platform-config.mjs';
+import {syntheticPlatformConfig,candidatePlatformConfig,edgeAddress,platformOriginAllowed,iphonePreviewOrigin} from '../server/platform-config.mjs';
 const rootHash='a'.repeat(64);
 const fixture={TEACHAPP_PLATFORM_SYNTHETIC:'true',TEACHAPP_PLATFORM_ORIGIN:'http://127.0.0.1:8099',TEACHAPP_PLATFORM_ROOT_HASH:rootHash};
 test('Synthetic Platform accepts only canonical loopback config and loopback request URLs',()=>{
@@ -25,6 +25,18 @@ test('RC8 candidate refuses collapsed origins, reused secrets and missing durabl
  const url=env.TEACHAPP_PLATFORM_API_ORIGIN+'/healthz';assert.ok(candidatePlatformConfig(env,url));
  for(const change of [{TEACHAPP_PLATFORM_ORIGIN:env.TEACHAPP_PLATFORM_API_ORIGIN},{TEACHAPP_PLATFORM_BACKUP_KEY:env.TEACHAPP_PLATFORM_ROOT_HASH},{TEACHAPP_PLATFORM_BACKUP_KEY:env.TEACHAPP_PLATFORM_OPERATOR_IDENTITY},{INGRESS:null},{WORKSPACES:null},{EDGE_LIMIT:null},{TEACHAPP_PLATFORM_SYNTHETIC:'true'}])assert.equal(candidatePlatformConfig({...env,...change},url),null);
  assert.equal(candidatePlatformConfig(env,'https://other.example.invalid/healthz'),null);
+ const primary={...env,TEACHAPP_PLATFORM_ORIGIN:'https://forz1k.github.io'},normal=candidatePlatformConfig(primary,url);
+ assert.equal(platformOriginAllowed(normal,iphonePreviewOrigin),false);
+ const dual=candidatePlatformConfig({...primary,TEACHAPP_PLATFORM_PREVIEW_ORIGIN:iphonePreviewOrigin},url);
+ assert.equal(platformOriginAllowed(dual,primary.TEACHAPP_PLATFORM_ORIGIN),true);
+ assert.equal(platformOriginAllowed(dual,iphonePreviewOrigin),true);
+ for(const wrong of ['*','null','https://x.teachapp-id-preview.pages.dev',iphonePreviewOrigin+'/',iphonePreviewOrigin+'.evil.invalid','https://forz1k.github.io','http://teachapp-id-preview.pages.dev','']){
+  assert.equal(platformOriginAllowed(dual,wrong),wrong===primary.TEACHAPP_PLATFORM_ORIGIN);
+  assert.equal(candidatePlatformConfig({...primary,TEACHAPP_PLATFORM_PREVIEW_ORIGIN:wrong},url),null);
+ }
+ assert.equal(platformOriginAllowed(dual,null),false);
+ assert.equal(platformOriginAllowed({origin:'http://localhost:8099',previewOrigin:iphonePreviewOrigin},iphonePreviewOrigin),false);
+ assert.equal(candidatePlatformConfig({...env,TEACHAPP_PLATFORM_PREVIEW_ORIGIN:iphonePreviewOrigin},url),null);
  assert.equal(edgeAddress({headers:new Headers({'CF-Connecting-IP':'192.0.2.1'})}),null);
  assert.equal(edgeAddress({cf:{},headers:new Headers({'CF-Connecting-IP':'192.0.2.1','X-Forwarded-For':'203.0.113.1'})}),'192.0.2.1');
 });

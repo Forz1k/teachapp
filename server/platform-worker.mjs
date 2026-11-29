@@ -2,7 +2,7 @@
 import {DurableObject} from 'cloudflare:workers';
 import {digestToken} from './cloudflare-protocol.mjs';
 import {dispatchWorkspace,BODY_LIMIT,STATE_LIMIT,workspaceRatePolicy,consumeWorkspaceRate} from './platform-api.mjs';
-import {platformConfig,edgeAddress} from './platform-config.mjs';
+import {platformConfig,edgeAddress,platformOriginAllowed} from './platform-config.mjs';
 import {identityConfig,verifyIdentityAssertion,identityPlan,bindIdentityResult,candidateSessionAllowed,identitySessionEpoch} from './platform-identity.mjs';
 import {sealWorkspaceBackup,openWorkspaceBackup,restoreWorkspaceData,BACKUP_BODY_LIMIT} from './platform-backup.mjs';
 import {providerConfiguration,sealProviderSubscription,openProviderSubscription,providerStatus,changeProviderSubscription,providerDeliveryDue} from './platform-provider-state.mjs';
@@ -22,8 +22,8 @@ export default {async fetch(request,env){
  const settings=platformConfig(env,request.url),u=new URL(request.url);if(u.pathname==='/healthz'&&request.method==='GET')return json(settings?200:503,{status:settings?(settings.candidate?'candidate-ready':'synthetic-ready'):'disabled'});
  if(!settings)return json(503,{error:'disabled'});
  const r=/^\/v1\/workspaces\/([A-Za-z0-9_-]{1,64})\/([A-Za-z0-9_/-]{1,200})$/.exec(u.pathname);if(!r||u.search||u.hash)return json(404,{error:'route'});
- const origin=request.headers.get('Origin'),cors=origin===settings.origin?{'Access-Control-Allow-Origin':origin,'Vary':'Origin','Access-Control-Expose-Headers':'Retry-After'}:{};if(origin&&origin!==settings.origin)return json(403,{error:'origin'});
- if(request.method==='OPTIONS')return origin===settings.origin?new Response(null,{status:204,headers:{...cors,'Access-Control-Allow-Methods':'GET, POST, PUT, OPTIONS','Access-Control-Allow-Headers':'Authorization, Content-Type','Access-Control-Max-Age':'300'}}):json(403,{error:'origin'});
+ const origin=request.headers.get('Origin'),allowed=platformOriginAllowed(settings,origin),cors=allowed?{'Access-Control-Allow-Origin':origin,'Vary':'Origin','Access-Control-Expose-Headers':'Retry-After'}:{};if(origin&&!allowed)return json(403,{error:'origin'});
+ if(request.method==='OPTIONS')return allowed?new Response(null,{status:204,headers:{...cors,'Access-Control-Allow-Methods':'GET, POST, PUT, OPTIONS','Access-Control-Allow-Headers':'Authorization, Content-Type','Access-Control-Max-Age':'300'}}):json(403,{error:'origin'});
  if(!['GET','POST','PUT'].includes(request.method))return json(405,{error:'method'},cors);
  // One bounded deployment-wide ingress bucket in the loopback rehearsal.
  // No caller header, token, workspace name or attacker-derived storage key.
