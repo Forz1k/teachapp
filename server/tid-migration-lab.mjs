@@ -95,7 +95,7 @@ export async function prepareTidProtocolTransition({input,keys,access,readState,
   const value={app:'teachapp-tid-sync',version:1,backupVersion:BACKUP_VERSION,binding:keys.v1.tag,revision,data:cp.data};
   check(encryptedEnvelopeBytes(value)+100<=8*1024*1024,'rollback packet limit');
   const envelope=await encryptBackup(value,keys.v1.key);
-  return {kind:'rollback',scope:captured.scope,sourceRevision:captured.source.revision,sourceDigest:fingerprint(captured.source.envelope),head:h,envelope,revision};
+  return {kind:'rollback',scope:captured.scope,sourceRevision:captured.source.revision,sourceDigest:fingerprint(captured.source.envelope),head:h,digest:cp.digest,envelope,revision};
  }catch{return {error:bad(409,'transition-data-invalid-or-too-large')};}
 }
 // Must be invoked inside the same transaction as membership and rate checks.
@@ -131,7 +131,7 @@ export function dispatchTidProtocol({state,input,keys,access,prepared,now}){
    access.migration.activate(scope,{v1Tag:keys.v1.tag,v2Binding:keys.v2.binding,sourceRevision:source.revision,sourceDigest:prepared.sourceDigest,anchorDigest:prepared.anchorDigest});
    return ok({mode:'v2',sourceRevision:source.revision,revision:1,anchorDigest:prepared.anchorDigest},201);
   }
-  if(marker?.mode!=='v2'||!sameHead(head,prepared.head)||input.body.expectedRevision!==head.revision||source.revision!==marker.sourceRevision||fingerprint(source.envelope)!==marker.sourceDigest)return bad(409,'revision-or-fence');
+  if(marker?.mode!=='v2'||!sameHead(head,prepared.head)||input.body.expectedRevision!==head.revision||input.body.expectedDigest!==prepared.digest||source.revision!==marker.sourceRevision||fingerprint(source.envelope)!==marker.sourceDigest)return bad(409,'revision-or-fence');
   access.v1.write(actor.identityHash,keys.v1.tag,prepared.revision,prepared.envelope);
   access.migration.rollback(scope,prepared.revision);
   return ok({mode:'rolled-back',revision:prepared.revision,retainedV2Revision:head.revision});
