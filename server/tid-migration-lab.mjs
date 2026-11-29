@@ -5,8 +5,8 @@
 import {createHash} from 'node:crypto';
 import {deviceByHash} from './platform-devices.mjs';
 import {tidEnvelopeValid,dispatchTidSync} from './tid-sync.mjs';
-import {normalizeTidLedgerPacket,sealTidLedgerPacket} from './tid-ledger-wire-lab.mjs';
-import {normalizeTidBackup,sealTidBackup} from './tid-backup-wire-lab.mjs';
+import {normalizeTidLedgerPacket,sealTidLedgerPacket,TID_LEDGER_LIMITS} from './tid-ledger-wire-lab.mjs';
+import {normalizeTidBackup,sealTidBackup,openTidBackup} from './tid-backup-wire-lab.mjs';
 import {dispatchTidLedgerLab} from './tid-ledger-lab.mjs';
 import {dispatchTidBackupLab} from './tid-backup-lab.mjs';
 import {decryptBackup,encryptBackup,encryptedEnvelopeBytes} from '../js/privacy.js';
@@ -56,7 +56,7 @@ const sameHead=(a,b)=>a&&b&&['binding','revision','anchorRevision','count','byte
 // final synchronous transaction, so a concurrent old/new client cannot fork.
 export async function prepareTidProtocolTransition({input,keys,access,readState,transaction,now}){
  const path=input.path;
- if(!['account-sync/v2/migrate','account-sync/v2/rollback'].includes(path)||input.method!=='POST')return null;
+ if(!['account-sync/v2/migrate','account-sync/v2/rollback','account-sync/v2/compact'].includes(path)||input.method!=='POST')return null;
  if(!input.tidV2Lab||!keys.v1||!keys.v2)return {error:bad(404,'tid-v2-disabled')};
  if(!validConfirm(input.body))return {error:bad(400,'confirmation')};
  const captured=transaction(()=>{
@@ -72,9 +72,13 @@ export async function prepareTidProtocolTransition({input,keys,access,readState,
   }
   if(marker?.mode!=='v2'||marker.v1Tag!==keys.v1.tag||marker.v2Binding!==keys.v2.binding||source.revision!==marker.sourceRevision||fingerprint(source.envelope)!==marker.sourceDigest||!h||h.binding!==keys.v2.binding||h.revision!==input.body.expectedRevision)return {error:bad(409,'revision-or-fence')};
   if(!rev(h.anchorRevision)||h.anchorRevision<1||h.anchorRevision>h.revision||h.revision>16384||h.revision-h.anchorRevision+1>129||h.count!==h.revision-h.anchorRevision+1)return {error:bad(409,'invalid-ledger-head')};
+  if(path.endsWith('/compact')&&(h.count<2||h.revision>=TID_LEDGER_LIMITS.receipts))return {error:bad(409,'compaction-unavailable')};
+  const copy=path.endsWith('/compact')?access.backup.list(scope).find(r=>r.revision===h.revision):null;
+  if(path.endsWith('/compact')&&!copy)return {error:bad(409,'current-backup-required')};
+  const backup=copy?access.backup.read(scope,copy.id):null;
   const entries=[];
   for(let r=h.anchorRevision;r<=h.revision;r++){const row=access.ledger.entry(scope,r);if(!row)throw Error('missing ledger entry');entries.push(row);}
-  return {scope,source,marker,head:h,entries};
+  return {scope,source,marker,head:h,entries,backup};
  });
  if(captured.error)return captured;
  try{
@@ -90,6 +94,13 @@ export async function prepareTidProtocolTransition({input,keys,access,readState,
   const h=captured.head,rows=new Map(captured.entries.map(r=>[r.revision,r]));
   const cp=await recoverTidLedger({...keys.v2,getHead:async()=>h,getEntry:async r=>({status:200,body:rows.get(r)})});
   if(cp.digest!==input.body.expectedDigest)return {error:bad(409,'data-changed')};
+  if(path.endsWith('/compact')){
+   const row=captured.backup,value=await openTidBackup(row.packet,keys.v2.key,keys.v2.binding);
+   check(exact(value,['format','binding','revision','digest','data'])&&value.format===1&&value.binding===keys.v2.binding&&value.revision===h.revision&&value.digest===cp.digest&&await tidDataDigest(value.data)===cp.digest,'backup mismatch');
+   const anchor=normalizeTidLedgerPacket(await sealTidLedgerPacket(await makeTidAnchor(cp.data,{binding:keys.v2.binding,revision:h.revision+1}),keys.v2.key,{binding:keys.v2.binding,requestId:rid(),kind:'compact',expectedRevision:h.revision}),keys.v2.binding);
+   check(anchor,'compaction size');
+   return {kind:'compact',scope:captured.scope,sourceRevision:captured.source.revision,sourceDigest:fingerprint(captured.source.envelope),head:h,digest:cp.digest,backupId:row.id,backupFingerprint:fingerprint(row.packet),anchor};
+  }
   const revision=captured.source.revision+1;
   check(rev(revision),'revision limit');
   const value={app:'teachapp-tid-sync',version:1,backupVersion:BACKUP_VERSION,binding:keys.v1.tag,revision,data:cp.data};
@@ -118,7 +129,7 @@ export function dispatchTidProtocol({state,input,keys,access,prepared,now}){
   if(!marker&&head)return bad(409,'fence-inconsistent');
   return ok({mode:marker?.mode??'v1',sourceRevision:marker?.sourceRevision??access.v1.head(actor.identityHash)?.revision??0,anchorDigest:marker?.anchorDigest??null,revision:head?.revision??0,rollbackRevision:marker?.rollbackRevision??null});
  }
- if(['migrate','rollback'].includes(path)&&input.method==='POST'){
+ if(['migrate','rollback','compact'].includes(path)&&input.method==='POST'){
   if(prepared?.error)return prepared.error;
   if(!validConfirm(input.body)||prepared?.kind!==path||prepared.scope!==scope)return bad(409,'transition-not-prepared');
   const source=sourceRow(access.v1,actor,keys.v1);
@@ -132,6 +143,12 @@ export function dispatchTidProtocol({state,input,keys,access,prepared,now}){
    return ok({mode:'v2',sourceRevision:source.revision,revision:1,anchorDigest:prepared.anchorDigest},201);
   }
   if(marker?.mode!=='v2'||!sameHead(head,prepared.head)||input.body.expectedRevision!==head.revision||input.body.expectedDigest!==prepared.digest||source.revision!==marker.sourceRevision||fingerprint(source.envelope)!==marker.sourceDigest)return bad(409,'revision-or-fence');
+  if(path==='compact'){
+   const copy=access.backup.read(scope,prepared.backupId);
+   if(!copy||copy.revision!==head.revision||fingerprint(copy.packet)!==prepared.backupFingerprint||head.count<2||head.revision>=TID_LEDGER_LIMITS.receipts)return bad(409,'backup-or-head-changed');
+   access.ledger.append(scope,keys.v2.binding,head.revision+1,prepared.anchor,head);
+   return ok({revision:head.revision+1,anchorRevision:head.revision+1,digest:prepared.digest},201);
+  }
   access.v1.write(actor.identityHash,keys.v1.tag,prepared.revision,prepared.envelope);
   access.migration.rollback(scope,prepared.revision);
   return ok({mode:'rolled-back',revision:prepared.revision,retainedV2Revision:head.revision});
