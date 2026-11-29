@@ -142,6 +142,15 @@ try{
  // Separate owner devices retain one member and independent grants.
  const pc=await call('firebase-w','identity/device',await firebaseToken('firebase-owner'),'POST',{name:'PC'}),phone=await call('firebase-w','identity/device',await firebaseToken('firebase-owner'),'POST',{name:'iPhone'});
  assert.equal(pc.status,201,JSON.stringify({status:pc.status,error:pc.error}));assert.equal(phone.status,201);
+ assert.equal((await call('firebase-w','account-sync/key',pc.token)).status,404,'TID sync is opt-in');
+ bindings.TEACHAPP_TID_SYNC_ENABLED='true';bindings.TEACHAPP_TID_SYNC_KEY=random();await mf.dispose();mf=createRuntime();
+ const syncKey=await call('firebase-w','account-sync/key',pc.token),phoneKey=await call('firebase-w','account-sync/key',phone.token);assert.equal(syncKey.status,200);assert.equal(syncKey.key,phoneKey.key);assert.equal(syncKey.binding,phoneKey.binding);assert.equal(syncKey.revision,0);
+ assert.equal((await call('firebase-w','account-sync/key',renewed.token)).status,401);assert.equal((await call('firebase-other','account-sync/key',pc.token)).status,401);
+ const envelope={app:'teachapp-encrypted',version:1,kdf:'PBKDF2-SHA256',iterations:600000,cipher:'AES-256-GCM',salt:'A'.repeat(22)+'==',iv:'A'.repeat(16),data:'A'.repeat(4*100000)};
+ assert.equal((await call('firebase-w','account-sync/snapshot',pc.token,'PUT',{expectedRevision:0,envelope})).revision,1);
+ assert.equal((await call('firebase-w','account-sync/snapshot',phone.token,'PUT',{expectedRevision:0,envelope})).status,409);
+ await mf.dispose();mf=createRuntime();const synced=await call('firebase-w','account-sync/snapshot',phone.token);assert.equal(synced.status,200);assert.equal(synced.revision,1);assert.deepEqual(synced.envelope,envelope);
+ console.log('TID SYNC PASS: opt-in, independent devices, isolated workspace, CAS, chunked SQLite persistence after restart.');
  const pcMe=await call('firebase-w','me',pc.token),phoneMe=await call('firebase-w','me',phone.token);
  assert.equal(pcMe.member.id,phoneMe.member.id);assert.notEqual(pcMe.deviceId,phoneMe.deviceId);assert.equal((await call('firebase-w','members',phone.token)).members.length,1);
  assert.equal((await call('firebase-w','devices',pc.token)).devices.length,2);
@@ -167,6 +176,8 @@ try{
  const revokedPair=await createPairingRequest(target,'firebase-w',phone.device.id,pc.device.id);
  assert.equal((await call('firebase-w','devices/revoke',phone.token,'POST',{deviceId:pc.device.id})).status,200);
  assert.equal((await target.request('sync-pairing')).requests.length,0);
+ assert.equal((await call('firebase-w','account-sync/snapshot',renewedPC.token)).status,401);
+ assert.equal((await call('firebase-w','account-sync/snapshot',phone.token)).revision,1);
  await assert.rejects(receivePairing(target,'firebase-w',revokedPair),e=>e.status===404);
  console.log('TEACHAPP ID PAIRING PASS: selected device ECDH ciphertext, wrong recipient denied, single-use receive, revoked source invalidation.');
 

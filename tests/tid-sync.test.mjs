@@ -43,6 +43,9 @@ test('Account sync enrolls existing data once, then a blank second device pulls 
  assert.ok((await phone.dumpAll()).meta.some(r=>r.id===TID_CHECKPOINT));
  phone.edit(d=>{d.classes=d.classes.filter(c=>c.id!=='7B');});
  assert.equal((await b({runtime:i})).reason,'deletion');assert.equal(server.writes(),2);
+ const preview=await b({runtime:i,review:true});assert.equal(preview.status,'review-ready');assert.equal(preview.deletes,1);assert.equal(server.writes(),2);
+ assert.equal((await b({runtime:i,resolution:{fingerprint:preview.fingerprint,choices:{},allowDeletes:true}})).status,'synced');
+ assert.equal((await a({runtime:p})).status,'synced');assert.equal((await pc.dumpAll()).classes.length,1);assert.equal(server.writes(),3);
 });
 test('TID three-way merging preserves disjoint changes and stops same-record conflicts',()=>{
  const base=blank();base.classes.push(cls('7A'));
@@ -57,4 +60,14 @@ test('TID refuses account changes and experimental migration before any write',a
  pc.edit(x=>x.meta.push({id:'sync-checkpoint-migration-school'}));
  assert.equal((await run({runtime:server.runtime('pc'),initialize:true})).reason,'legacy-migration');
  assert.equal(server.writes(),0);
+});
+
+test('Conflict review is read-only, exact choices are applied and stale review cannot overwrite newer changes',async()=>{
+ const seed=blank();seed.classes.push(cls('7A'));const pc=device(seed),phone=device(blank()),server=cloud(),p=server.runtime('pc'),i=server.runtime('iphone'),a=createTidSyncEngine({access:pc}),b=createTidSyncEngine({access:phone});
+ await a({runtime:p,initialize:true});await b({runtime:i});pc.edit(d=>d.classes[0].name='PC');phone.edit(d=>d.classes[0].name='Phone');await a({runtime:p});
+ const preview=await b({runtime:i,review:true});assert.equal(preview.status,'conflict');assert.equal(preview.details.length,1);assert.equal(server.writes(),2);
+ const resolution={fingerprint:preview.fingerprint,choices:{[preview.details[0].key]:'local'},allowDeletes:true};
+ assert.equal((await b({runtime:i,review:true,resolution})).status,'review-ready');assert.equal(server.writes(),2);
+ phone.edit(d=>d.classes[0].name='New');assert.equal((await b({runtime:i,resolution})).reason,'changed');assert.equal(server.writes(),2);
+ const fresh=await b({runtime:i,review:true});assert.equal((await b({runtime:i,resolution:{...resolution,fingerprint:fresh.fingerprint}})).status,'synced');await a({runtime:p});assert.equal((await pc.dumpAll()).classes[0].name,'New');
 });

@@ -11,7 +11,7 @@ const rev=x=>Number.isSafeInteger(x)&&x>=0;
 const error=(status,error)=>({status,body:{error}});
 const ok=body=>({status:200,body});
 export function tidSyncAllowed(env,settings,origin){
- return settings?.candidate===true&&settings.identity?.provider==='firebase'&&env.TEACHAPP_TID_SYNC_ENABLED==='true'&&hash(env.TEACHAPP_TID_SYNC_KEY)&&origin===settings.origin;
+ return settings?.candidate===true&&settings.identity?.provider==='firebase'&&env.TEACHAPP_TID_SYNC_ENABLED==='true'&&hash(env.TEACHAPP_TID_SYNC_KEY)&&![env.TEACHAPP_PLATFORM_ROOT_HASH,env.TEACHAPP_PLATFORM_BACKUP_KEY,env.TEACHAPP_PLATFORM_OPERATOR_IDENTITY,env.TEACHAPP_PLATFORM_PUSH_STORAGE_KEY].includes(env.TEACHAPP_TID_SYNC_KEY)&&origin===settings.origin;
 }
 export async function tidSyncKey(secret,workspace,identity){
  if(!hash(secret)||!id(workspace)||!hash(identity))throw Error('tid key configuration');

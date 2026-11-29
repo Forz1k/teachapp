@@ -39,22 +39,22 @@ function shared(data,school,coach){
  const included=new Set([...school.workRecords,...coach.workRecords].map(x=>x.id));
  return data.workRecords.filter(x=>!included.has(x.id));
 }
-function mergeRows(b,l,r){
- const [base,local,remote]=[b,l,r].map(byId),rows=[];let conflicts=0;
+function mergeRows(b,l,r,choices){
+ const [base,local,remote]=[b,l,r].map(byId),rows=[],conflicts=[];
  for(const id of [...new Set([...base.keys(),...local.keys(),...remote.keys()])].sort()){
   const a=base.get(id)??null,x=local.get(id)??null,y=remote.get(id)??null;
-  let v;if(same(x,y))v=x;else if(same(x,a))v=y;else if(same(y,a))v=x;else{conflicts++;continue;}
+  let v;if(same(x,y))v=x;else if(same(x,a))v=y;else if(same(y,a))v=x;else{const key=JSON.stringify(['workRecords',id]),choice=Object.hasOwn(choices,key)?choices[key]:null;if(choice==='local')v=x;else if(choice==='remote')v=y;else{conflicts.push({key,store:'workRecords',id,base:a,local:x,remote:y});continue;}}
   if(v!==null)rows.push(structuredClone(v));
  }
  return {rows,conflicts};
 }
-export function mergeTidData(base,local,remote){
+export function mergeTidData(base,local,remote,choices={}){
  for(const d of [base,local,remote])validateTidData(d);
  const scopes=[base,local,remote].map(d=>[projectScope(d,'school'),projectScope(d,'coach')]);
- const school=mergeScopes(...scopes.map(s=>s[0]),'school'),coach=mergeScopes(...scopes.map(s=>s[1]),'coach');
- const common=mergeRows(...[base,local,remote].map((d,i)=>shared(d,...scopes[i])));
- const conflicts=school.conflicts.length+coach.conflicts.length+common.conflicts;
- if(conflicts)return {conflicts};
+ const school=mergeScopes(...scopes.map(s=>s[0]),'school',choices),coach=mergeScopes(...scopes.map(s=>s[1]),'coach',choices);
+ const common=mergeRows(...[base,local,remote].map((d,i)=>shared(d,...scopes[i])),choices);
+ const details=[...school.conflicts,...coach.conflicts,...common.conflicts];
+ if(details.length)return {conflicts:details.length,details};
  const data={...school.snapshot,...coach.snapshot,workRecords:sorted([...school.snapshot.workRecords,...coach.snapshot.workRecords,...common.rows])};
  return {conflicts:0,data:validateTidData(data)};
 }
@@ -69,7 +69,7 @@ function localResult(current,cloud,cp){
 }
 const result=(status,extra={})=>({area:'tid',status,...extra});
 export function createTidSyncEngine({access=db,now=()=>new Date().toISOString()}={}){
- return async function sync({runtime,initialize=false,permitted=()=>true}){
+ return async function sync({runtime,initialize=false,permitted=()=>true,review=false,resolution=null}){
   const actor=runtime.status();
   if(!runtime.nativeSyncEnabled||actor?.member?.role!=='owner')return result('setup',{reason:'sign-in'});
   const stillAllowed=()=>{const s=runtime.status();return permitted()&&s?.uid===actor.uid&&s?.workspace===actor.workspace&&s?.deviceId===actor.deviceId&&s?.member?.role==='owner';};
@@ -86,12 +86,17 @@ export function createTidSyncEngine({access=db,now=()=>new Date().toISOString()}
   check(rev(remote?.revision)&&remote.revision>=info.revision&&(remote.revision?isEncryptedBackup(remote.envelope):remote.envelope===null),'Облачная ревизия TID некорректна');
   let cloud=remote.revision?await openPacket(remote,key,binding):empty(),next,base=null;
   guard();
+  const fingerprint=review||resolution?Array.from(new Uint8Array(await crypto.subtle.digest('SHA-256',new TextEncoder().encode(JSON.stringify([binding,local,cp,remote])))),b=>b.toString(16).padStart(2,'0')).join(''):null;
+  if(resolution&&resolution.fingerprint!==fingerprint)return result('review',{reason:'changed'});
+  const choices=resolution?.choices??{};
+  check(choices&&typeof choices==='object'&&!Array.isArray(choices)&&Object.values(choices).every(x=>x==='local'||x==='remote'),'Некорректный выбор версий');
+  const conflict=merged=>result('conflict',{conflicts:merged.conflicts,...(review?{details:merged.details,fingerprint}:{})});
   if(cp){
    check(rev(cp.revision)&&cp.revision>0&&remote.revision>=cp.revision,'Облако вернуло устаревшую ревизию; данные сохранены');
    if(cp.revision===remote.revision)check(same(cp.envelope,remote.envelope),'Подмена ранее принятой ревизии TID');
    base=cp.revision===remote.revision?cloud:await openPacket(cp,key,binding);
    if(same(local,cloud))next=local;
-   else{const merged=mergeTidData(base,local,cloud);if(merged.conflicts)return result('conflict',{conflicts:merged.conflicts});next=merged.data;}
+   else{const merged=mergeTidData(base,local,cloud,choices);if(merged.conflicts)return conflict(merged);next=merged.data;}
   }else{
    const blank=empty(),localEmpty=same(local,blank),cloudEmpty=same(cloud,blank);
    if(same(local,cloud))next=local;
@@ -101,13 +106,16 @@ export function createTidSyncEngine({access=db,now=()=>new Date().toISOString()}
    else{
     // One explicitly authorized first union without a common ancestor.
     // No deletion or silent same-ID replacement is possible.
-    const merged=mergeTidData(blank,local,cloud);
-    if(merged.conflicts)return result('conflict',{conflicts:merged.conflicts});
+    const merged=mergeTidData(blank,local,cloud,choices);
+    if(merged.conflicts)return conflict(merged);
     next=merged.data;
    }
   }
   const deletes=Math.max(removed(local,next),removed(cloud,next),base?removed(base,next):0);
-  if(deletes)return result('review',{reason:'deletion',deletes});
+  if(review)return result('review-ready',{fingerprint,deletes,revision:remote.revision});
+  // A deletion already accepted in the authenticated cloud need not be confirmed again on every device.
+  const newDeletion=removed(cloud,next)>0||!cp&&removed(local,next)>0;
+  if(deletes&&newDeletion&&resolution?.allowDeletes!==true)return result('review',{reason:'deletion',deletes});
   const unchanged=remote.revision>0&&same(next,cloud);
   const revision=unchanged?remote.revision:remote.revision+1;
   const packet=payload(next,binding,revision);
@@ -146,13 +154,17 @@ let report={phase:'idle',areas:[],at:null};
 const engine=createTidSyncEngine();
 export const tidSyncStatus=()=>structuredClone(report);
 function update(value){report=value;globalThis.window?.dispatchEvent(new Event('teachapp:tid-sync-status'));return tidSyncStatus();}
-export async function runTidSync({runtime=accountRuntime(),initialize=false,permitted=()=>true}={}){
+export async function reviewTidSync({runtime=accountRuntime(),permitted=()=>true,resolution=null}={}){
+ if(report.phase==='running')throw Error('Дождитесь завершения синхронизации');
+ return engine({runtime,initialize:true,permitted,review:true,resolution});
+}
+export async function runTidSync({runtime=accountRuntime(),initialize=false,permitted=()=>true,resolution=null}={}){
  if(report.phase==='running')return tidSyncStatus();
  if(globalThis.navigator?.onLine===false)return update({phase:'offline',areas:[],at:null});
  if(!permitted())return update({phase:'interrupted',areas:[],at:null});
  update({phase:'running',areas:[],at:null});
  let row;
- try{row=await engine({runtime,initialize,permitted});}
+ try{row=await engine({runtime,initialize,permitted,resolution});}
  catch(error){
   const reason=error?.status===404?'disabled':error?.status===401?'sign-in':error?.status===413?'packet-too-large':error?.status===409?'revision':'check';
   row=result('error',{reason});
@@ -166,6 +178,6 @@ export function tidSyncLabel(status=tidSyncStatus()){
  if(!row)return 'Синхронизация через TID';
  if(row.status==='synced')return 'Синхронизировано · '+new Date(row.successfulAt).toLocaleTimeString('ru-RU',{hour:'2-digit',minute:'2-digit'});
  if(row.status==='conflict')return 'Данные на устройствах различаются · конфликтов: '+row.conflicts+'. Ничего не заменено.';
- const labels={'first-sync':'Подтвердите первое объединение данных.','sign-in':'Войдите в TID.','different-account':'Устройство связано с другим аккаунтом. Данные сохранены.','legacy-migration':'Сначала завершите прежний экспериментальный перенос.','active-match':'Обмен после завершения активного матча.','deletion':'Есть удаления, требующие отдельного согласования.','packet-too-large':'Данные превышают лимит сервера.','disabled':'Облачная синхронизация TID пока не активирована.','revision':'Другое устройство изменило данные. Повторим сверку.','check':'Не удалось завершить обмен. Данные сохранены.'};
+ const labels={'first-sync':'Подтвердите первое объединение данных.','sign-in':'Войдите в TID.','different-account':'Устройство связано с другим аккаунтом. Данные сохранены.','legacy-migration':'Сначала завершите прежний экспериментальный перенос.','active-match':'Обмен после завершения активного матча.','deletion':'Есть удаления, требующие отдельного согласования.','changed':'Данные изменились после проверки. Проверьте ещё раз.','packet-too-large':'Данные превышают лимит сервера.','disabled':'Облачная синхронизация TID пока не активирована.','revision':'Другое устройство изменило данные. Повторим сверку.','check':'Не удалось завершить обмен. Данные сохранены.'};
  return labels[row.reason]||'Требуется проверка синхронизации.';
 }
