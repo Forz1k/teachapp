@@ -9,9 +9,10 @@ import {TID_BACKUP_LIMITS as backupLimits} from './tid-v2-backup-wire.js';
 import {verifyCurrentEncryptedRecoveryCopy} from './encrypted-storage.js';
 import {projectTidData} from './tid-sync.js';
 import {tidDataDigest} from './tid-v2-delta.js';
+import {tidV2PilotClientAllowed} from './rollout-policy.js';
 const check=(ok,msg)=>{if(!ok)throw Error(msg);};
 const hash=x=>typeof x==='string'&&/^[a-f0-9]{64}$/.test(x);
-export function tidV2RuntimeAllowed(config,location=globalThis.location){return config?.tidV2Lab===true&&config.origin==='https://platform-ui.example.invalid'&&config.apiOrigin==='https://platform-api.example.invalid'&&config.firebase?.projectId==='teachapp-synthetic'&&location?.origin===config.origin;}
+export function tidV2RuntimeAllowed(config,location=globalThis.location){return config?.tidV2Lab===true&&config.origin==='https://platform-ui.example.invalid'&&config.apiOrigin==='https://platform-api.example.invalid'&&config.firebase?.projectId==='teachapp-synthetic'&&location?.origin===config.origin||tidV2PilotClientAllowed(config,location);}
 export async function runProtectedTidV2({runtime,access=db,permitted=()=>true,options={},enabled=false}){
  check(enabled===true&&access.isEncryptedStorage()&&access.encryptedStorageAllowed(),'TID v2 не активирован или хранилище закрыто');
  const actor=runtime.status();check(runtime.nativeSyncEnabled&&actor?.member?.role==='owner','Требуется владелец TID');
@@ -84,7 +85,7 @@ export async function protectedTidV2Maintenance(args,{action='history',copyId,se
   const backup=await createTidBackupLab({binding,key,transport,ledger,manual,now,permitted:allowed});
   return {...backup,...await history()};
  }
- check(typeof copyId==='string'&&/^[a-f0-9]{32}$/.test(copyId)||action==='compact','Некорректная резервная копия');
+ check(typeof copyId==='string'&&/^[a-f0-9]{32}$/.test(copyId)||['compact','rollback'].includes(action),'Некорректная резервная копия');
  if(action==='verify'){
   const r=await transport.copy(copyId);guard();check(r.status===200&&r.body.id===copyId,'Копия недоступна');
   const verified=await verifyTidBackup(r.body,{binding,key});guard();return verified;
@@ -99,14 +100,18 @@ export async function protectedTidV2Maintenance(args,{action='history',copyId,se
   const r=await request('backup/prune','POST',{id:copyId,expectedNewest:confirm,confirmed:true});
   check(r.status===200&&r.body.deleted===copyId,'Удаление не подтверждено');return history();
  }
- if(action==='compact'){
-  check(confirmed===true,'Подтвердите сокращение журнала');
+ if(['compact','rollback'].includes(action)){
+  check(confirmed===true,'Подтвердите изменение протокола или сокращение журнала');
   await verifyCurrentEncryptedRecoveryCopy({data:c.current,file:backupFile,backupPassword});guard();
   const remote=await recoverTidLedger({...ledger,binding,key});guard();
   check(c.marker.checkpoint.revision===remote.revision&&c.marker.checkpoint.digest===remote.digest&&await tidDataDigest(projectTidData(c.current))===remote.digest,'Сначала синхронизируйте все локальные изменения');
   const backup=await createTidBackupLab({binding,key,transport,ledger,manual:true,permitted:allowed});
   check(backup.status==='verified'&&backup.revision===remote.revision,'Нужна проверенная облачная копия текущей ревизии');guard();
-  const r=await request('compact','POST',{expectedRevision:remote.revision,expectedDigest:remote.digest,confirmed:true,backupVerified:true});
+  const r=await request(action,'POST',{expectedRevision:remote.revision,expectedDigest:remote.digest,confirmed:true,backupVerified:true});
+  if(action==='rollback'){
+   check(r.status===200&&r.body.mode==='rolled-back'&&r.body.retainedV2Revision===remote.revision,'Серверный возврат не подтверждён');
+   return {status:'rolled-back',revision:r.body.revision};
+  }
   check(r.status===200&&r.body.revision===remote.revision+1&&r.body.digest===remote.digest,'Сокращение не подтверждено');
   return {...await history(),status:'compacted',revision:r.body.revision};
  }
