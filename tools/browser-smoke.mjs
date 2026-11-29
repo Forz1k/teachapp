@@ -126,6 +126,18 @@ try{
  assert.ok(await evalJs('document.querySelector("[data-live-save-status]").textContent.includes("Сохранено")'));
  assert.equal(await evalJs('JSON.parse(localStorage.getItem("teachapp.live.rehearsal.v1")).events[0].assist'),'test-a-2');
  await capture('390-live-rehearsal');
+ assert.ok(await evalJs('document.querySelector(".vp-live-studio")&&document.querySelector(".vp-live-status-strip")&&document.querySelectorAll(".vp-tabs button").length===4'));
+ await clickText('.vp-tabs button','Эфир');await ready('.vp-broadcast-intro');
+ assert.equal(await evalJs('document.querySelectorAll(".vp-board-points").length'),0);
+ assert.match(await evalJs('document.querySelector(".vp-broadcast-intro").textContent'),/Тестовый матч/);
+ await capture('390-live-broadcast');
+ await clickText('.vp-tabs button','Матч');await ready('.vp-board-points');
+ for(const [w,h] of [[320,740],[844,390],[1280,900]]){
+  await viewport(w,h);await capture(w+'-live-studio');
+  assert.ok(await evalJs('(()=>{const p=document.querySelector(".vp-board-points"),r=p.getBoundingClientRect();return r.left>=-2&&r.right<=innerWidth+2&&p.querySelectorAll("button").length===3})()'));
+ }
+ await viewport(390,844);
+
  assert.ok(await evalJs('document.querySelector(".court-time-panel").textContent.includes("Пауза времени")'));
  await click('.vp-score-side.ours .vp-timeout-button');await ready('[data-timeout-remaining]');
  assert.ok(await evalJs('document.querySelector(".vp-points .vp-ours").disabled'));
@@ -174,6 +186,7 @@ try{
  assert.equal(await evalJs('Array.from(document.querySelectorAll(".vp-heat-cell")).some(n=>n.getAttribute("aria-label")==="Зона 4: 1")'),true);
  assert.ok(await evalJs('document.querySelector(".sheet.show")?.textContent.includes("Связка передачи и атаки")&&document.querySelector(".sheet.show")?.textContent.includes("До и после замен")&&document.querySelector(".sheet.show")?.textContent.includes("На приёме")'));
  assert.ok(await evalJs('document.querySelector(".sheet.show")?.textContent.includes("Результативные связки (ассисты)")&&document.querySelector(".sheet.show")?.textContent.includes("Фактический порядок P1–P6")&&document.querySelector(".sheet.show")?.textContent.includes("Серии набранных и потерянных очков")'));
+ await ready('.vp-live-overview');assert.ok(await evalJs('document.querySelector(".vp-live-overview").textContent.includes("Детализация 1/1")'));
  await capture('390-live-analytics');
  await clickText('.vp-tabs button','События');await clickText('.vp-history-row button','Уточнить');await ready('.vp-report-section');await clickText('.sheet button','Сохранить уточнение');await ready('.vp-history-row');
  await clickText('.vp-tabs button','Матч');await ready('.vp-undo');
