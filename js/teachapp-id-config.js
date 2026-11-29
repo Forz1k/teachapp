@@ -4,6 +4,7 @@ export const teachappIdConfig = Object.freeze({
   "apiOrigin": "https://teachapp-platform-https-candidate.forzik.workers.dev",
   "appPath": "/teachapp/",
   "workspace": "teachapp",
+  "tidSync": true,
   "firebase": {
     "projectId": "teachapp-96626",
     "apiKey": "AIzaSyCcATw9MlETq3SUM9idORH4Us4zMyqkyTs"

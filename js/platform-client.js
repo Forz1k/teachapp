@@ -23,12 +23,21 @@ function createClient(endpoint,workspace,secret,identity,{fetcher=globalThis.fet
   if(closed)throw Error('Сессия закрыта');
   if(!/^[A-Za-z0-9_-]+(?:\/[A-Za-z0-9_-]+)*$/.test(path)||!['GET','POST','PUT'].includes(method))throw Error('Некорректный запрос');
   if(identity&&(method!=='POST'||!(candidate?['identity/session','identity/redeem','identity/bootstrap','identity/setup','identity/recover','identity/restore','identity/device','identity/device-renew']:['identity/session','identity/bind','identity/redeem']).includes(path)))throw Error('Только обмен подписанного токена');
-  const controller=new AbortController(),timer=setTimeout(()=>controller.abort(),10000);
+  const isTid=path==='account-sync/snapshot';
+  const controller=new AbortController(),timer=setTimeout(()=>controller.abort(),isTid?45000:10000);
   pending.add(controller);
   const checkActive=()=>{if(closed)throw Error('Сессия закрыта');if(controller.signal.aborted)throw Error('Время ожидания запроса истекло');};
   try{const r=await fetcher(origin+'/v1/workspaces/'+workspace+'/'+path,{method,headers:{Authorization:'Bearer '+key,...(body!==undefined?{'Content-Type':'application/json'}:{})},...(body!==undefined?{body:JSON.stringify(body)}:{}),signal:controller.signal,redirect:'error',credentials:'omit',cache:'no-store',referrerPolicy:'no-referrer'});
    checkActive();
-   const value=await r.json();checkActive();if(!r.ok){const retry=Number(r.headers.get('Retry-After')||value?.retryAfter);if(r.status===429&&Number.isInteger(retry)&&retry>=1&&retry<=60)throw Object.assign(Error('Слишком много запросов. Повторите через '+retry+' с.'),{status:429,retryAfter:retry});throw Object.assign(Error('Сервер: '+(typeof value?.error==='string'?value.error:'ошибка')+' (HTTP '+r.status+')'),{status:r.status});}return value;
+   const value=isTid?await readTidResponse(r):await r.json();checkActive();if(!r.ok){const retry=Number(r.headers.get('Retry-After')||value?.retryAfter);if(r.status===429&&Number.isInteger(retry)&&retry>=1&&retry<=60)throw Object.assign(Error('Слишком много запросов. Повторите через '+retry+' с.'),{status:429,retryAfter:retry});throw Object.assign(Error('Сервер: '+(typeof value?.error==='string'?value.error:'ошибка')+' (HTTP '+r.status+')'),{status:r.status});}return value;
   }catch(err){checkActive();throw err;}finally{clearTimeout(timer);pending.delete(controller);}
  },close(){closed=true;key='';for(const controller of pending)controller.abort();pending.clear();}};
+}
+
+async function readTidResponse(res){
+ const limit=8*1024*1024+4096,len=res.headers.get('content-length');
+ if(len!==null&&(!/^\d+$/.test(len)||Number(len)>limit))throw Error('Слишком большой ответ TID');
+ const reader=res.body?.getReader();if(!reader)throw Error('Пустой ответ TID');
+ const decoder=new TextDecoder('utf-8',{fatal:true});let count=0,text='';
+ try{for(;;){const p=await reader.read();if(p.done)break;count+=p.value.byteLength;if(count>limit){await reader.cancel();throw Error('Слишком большой ответ TID');}text+=decoder.decode(p.value,{stream:true});}text+=decoder.decode();return JSON.parse(text);}finally{reader.releaseLock();}
 }

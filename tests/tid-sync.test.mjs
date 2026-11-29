@@ -1,0 +1,60 @@
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import {SCHEMA} from '../js/db.js';
+import {defaultSettings} from '../js/model.js';
+import {projectTidData,mergeTidData,createTidSyncEngine,TID_CHECKPOINT} from '../js/tid-sync.js';
+const names=Object.keys(SCHEMA);
+const blank=()=>Object.fromEntries(names.map(n=>[n,n==='meta'?[defaultSettings()]:[]]));
+const cls=id=>({id,name:id,gradeLevel:7});
+function device(seed){
+ let data=structuredClone(seed);
+ return {dumpAll:async()=>structuredClone(data),edit:fn=>fn(data),syncTransaction:async(_names,_mode,fn)=>{
+  const next=structuredClone(data),stores=Object.fromEntries(names.map(n=>[n,{getAll:async()=>structuredClone(next[n]),delete:async id=>{next[n]=next[n].filter(r=>r.id!==id);},put:async row=>{next[n]=next[n].filter(r=>r.id!==row.id).concat(structuredClone(row));}}]));
+  await fn(stores);data=next;
+ }};
+}
+function cloud(){
+ let revision=0,envelope=null,writes=0;const binding='a'.repeat(64),key='b'.repeat(64);
+ return {writes:()=>writes,runtime(id){
+  const actor={uid:'owner',workspace:'demo',deviceId:id,member:{role:'owner'}};
+  return {nativeSyncEnabled:true,status:()=>actor,request:async(path,method='GET',body)=>{
+   if(path==='account-sync/key')return {binding,key,revision};
+   if(method==='PUT'){assert.equal(body.expectedRevision,revision);revision++;writes++;envelope=structuredClone(body.envelope);}
+   return {revision,envelope:structuredClone(envelope)};
+  }};
+ }};
+}
+test('TID projection contains shared work records but never security settings, old checkpoints or active LIVE drafts',()=>{
+ const d=blank();d.meta.push({id:'sync-checkpoint-school',secret:'private'},{id:'local-auth',secret:'private'});
+ d.meta[0].theme='dark';d.workRecords.push({id:'exercise-1',kind:'exercise',name:'Test',category:'warmup',activityId:'other',minutes:5,description:'Test',equipment:'',level:'all'});
+ const p=projectTidData(d);assert.equal(p.workRecords.length,1);assert.equal(p.meta.length,1);assert.equal(p.meta[0].theme,undefined);assert.doesNotMatch(JSON.stringify(p),/private/);
+});
+test('Account sync enrolls existing data once, then a blank second device pulls automatically and sequential updates propagate',async()=>{
+ const source=blank();source.classes.push(cls('7A'));source.meta.push({id:'sync-checkpoint-school',endpoint:'old',revision:1});
+ const pc=device(source),phone=device(blank()),server=cloud(),p=server.runtime('pc'),i=server.runtime('iphone');
+ const a=createTidSyncEngine({access:pc}),b=createTidSyncEngine({access:phone});
+ assert.equal((await a({runtime:p})).status,'setup');assert.equal(server.writes(),0);
+ assert.equal((await a({runtime:p,initialize:true})).status,'synced');assert.equal(server.writes(),1);
+ assert.equal((await b({runtime:i})).status,'synced');assert.deepEqual((await phone.dumpAll()).classes,[cls('7A')]);
+ assert.equal(server.writes(),1);assert.ok((await pc.dumpAll()).meta.some(r=>r.id==='sync-checkpoint-school'));
+ phone.edit(d=>d.classes.push(cls('7B')));assert.equal((await b({runtime:i})).status,'synced');
+ assert.equal((await a({runtime:p})).status,'synced');assert.equal((await pc.dumpAll()).classes.length,2);
+ assert.equal(server.writes(),2);
+ assert.ok((await phone.dumpAll()).meta.some(r=>r.id===TID_CHECKPOINT));
+ phone.edit(d=>{d.classes=d.classes.filter(c=>c.id!=='7B');});
+ assert.equal((await b({runtime:i})).reason,'deletion');assert.equal(server.writes(),2);
+});
+test('TID three-way merging preserves disjoint changes and stops same-record conflicts',()=>{
+ const base=blank();base.classes.push(cls('7A'));
+ const l=structuredClone(base),r=structuredClone(base);l.classes.push(cls('7B'));r.classes.push(cls('7C'));
+ assert.equal(mergeTidData(projectTidData(base),projectTidData(l),projectTidData(r)).data.classes.length,3);
+ l.classes[0].name='Local';r.classes[0].name='Remote';assert.equal(mergeTidData(projectTidData(base),projectTidData(l),projectTidData(r)).conflicts,1);
+});
+test('TID refuses account changes and experimental migration before any write',async()=>{
+ const d=blank();d.meta.push({id:TID_CHECKPOINT,binding:'f'.repeat(64),revision:1,envelope:{}});
+ const pc=device(d),server=cloud(),run=createTidSyncEngine({access:pc});
+ assert.equal((await run({runtime:server.runtime('pc'),initialize:true})).reason,'different-account');
+ pc.edit(x=>x.meta.push({id:'sync-checkpoint-migration-school'}));
+ assert.equal((await run({runtime:server.runtime('pc'),initialize:true})).reason,'legacy-migration');
+ assert.equal(server.writes(),0);
+});
