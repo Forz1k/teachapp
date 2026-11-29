@@ -26,6 +26,18 @@ export function tidV2LabAllowed(env,settings,origin){
  // This exact synthetic-only fence cannot be enabled on forz1k.github.io by a flag.
  return env.TEACHAPP_TID_V2_LAB_ENABLED==='true'&&settings?.candidate===true&&settings.origin==='https://platform-ui.example.invalid'&&settings.apiOrigin==='https://platform-api.example.invalid'&&origin===settings.origin&&settings.identity?.provider==='firebase'&&settings.identity?.projectId==='teachapp-synthetic';
 }
+// Separate physical acceptance Worker. Neither production nor the former
+// iPhone preview can satisfy these pins, even if the flag is set by mistake.
+export const TID82_PILOT=Object.freeze({origin:'https://teachapp-tid82-preview.pages.dev',apiOrigin:'https://teachapp-platform-8-2-pilot.forzik.workers.dev',workspace:'teachapp-82-pilot',projectId:'teachapp-96626'});
+export function tidV2PilotBoundary(env){
+ return env.TEACHAPP_PLATFORM_ORIGIN===TID82_PILOT.origin||env.TEACHAPP_PLATFORM_API_ORIGIN===TID82_PILOT.apiOrigin;
+}
+export function tidV2PilotWorkspaceAllowed(env,settings,workspace){
+ return !tidV2PilotBoundary(env)||settings?.candidate===true&&settings.origin===TID82_PILOT.origin&&settings.apiOrigin===TID82_PILOT.apiOrigin&&!settings.previewOrigin&&settings.identity?.provider==='firebase'&&settings.identity.projectId===TID82_PILOT.projectId&&workspace===TID82_PILOT.workspace;
+}
+export function tidV2PilotAllowed(env,settings,origin,workspace){
+ return env.TEACHAPP_TID_V2_PILOT_ENABLED==='true'&&tidV2PilotBoundary(env)&&tidV2PilotWorkspaceAllowed(env,settings,workspace)&&origin===TID82_PILOT.origin;
+}
 export function tidMigrationSqlStorage(sql){
  sql.exec('CREATE TABLE IF NOT EXISTS tid_migration_lab (scope TEXT PRIMARY KEY, mode TEXT NOT NULL, v1_tag TEXT NOT NULL, v2_binding TEXT NOT NULL, source_revision INTEGER NOT NULL, source_digest TEXT NOT NULL, anchor_digest TEXT NOT NULL, rollback_revision INTEGER)');
  return {
