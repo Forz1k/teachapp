@@ -205,3 +205,22 @@ test('read-only inspection, pending retry and generation fence do not let an old
   const preview=await P.previewPortalHandoff(id,d);await P.continuePortalHandoff(id,d,preview.etag,{confirmed:true});assert.equal(P.portalInfo(id).data.publisherPaused,false);assert.notEqual(map.get('teachapp:portal-fence:'+id),'new-generation');
  }finally{P.disconnectPortal(id);}
 });
+
+test('LIVE 8.3 refreshes an expired token once with identical CAS and never retries a forbidden write',async()=>{
+ const attempts=[],doc={schema:1,team:'Команда',updatedAt:1};let current=null,forbidden=false;
+ const session={uid:'owner1',async getToken(force=false){return force?'fresh-token':'old-token';}};
+ const fetcher=async(url,opts={})=>{
+  if(opts.method==='PUT'){
+   attempts.push({url,headers:opts.headers,body:opts.body});
+   if(forbidden)return json(null,403);
+   if(url.includes('old-token'))return json(null,401);
+   current={...JSON.parse(opts.body),updatedAt:1};return json(current);
+  }
+  return new Response(JSON.stringify(current),{headers:{ETag:'revision1'}});
+ };
+ const pub=firebasePublisher(origin,'demo',session,fetcher);
+ await pub.write(doc,'old-revision');assert.equal(attempts.length,2);
+ assert.match(attempts[0].url,/old-token/);assert.match(attempts[1].url,/fresh-token/);
+ assert.deepEqual(attempts[0].headers,attempts[1].headers);assert.equal(attempts[0].body,attempts[1].body);
+ forbidden=true;await assert.rejects(pub.write(doc,'revision1'),e=>e.status===403);assert.equal(attempts.length,3);
+});
