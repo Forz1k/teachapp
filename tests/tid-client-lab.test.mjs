@@ -82,7 +82,7 @@ test('TID client LAB revoked session, wrong binding and local transaction CAS ne
  await assert.rejects(f.open('pc',blank(),'f'.repeat(64)),/different account/);
  await assert.rejects(openTidClientLabStore({indexedDB:f.indexedDB,name:'teachapp',seed,binding:f.k.binding}),/isolated/);
  const before=await a.read();await a.edit(d=>d.classes.push(cls('second')));assert.equal(await a.compareAndSwap(before.generation,before),false);
- let allowed=true;const x=f.client(a,{...f.pc,append:async p=>{const ack=await f.pc.append(p);allowed=false;return ack;}},{permitted:()=>allowed});
+ let allowed=true,revokeOnce=true;const x=f.client(a,{...f.pc,append:async p=>{const ack=await f.pc.append(p);if(revokeOnce){revokeOnce=false;allowed=false;}return ack;}},{permitted:()=>allowed});
  await assert.rejects(x({initialize:true}),/interrupted/);const row=await a.read();assert.ok(row.pending);assert.equal(row.pending.acked,false);
  assert.equal((await x()).status,'interrupted');allowed=true;assert.equal((await x()).revision,1);assert.equal((await a.read()).pending,null);
 });
@@ -93,4 +93,14 @@ test('TID client LAB scheduler startup, online, timer, manual and stop',async()=
  scheduler.start();await Promise.resolve();assert.equal(calls,1);await scheduler.syncNow();assert.equal(calls,2);
  events.dispatchEvent(new Event('online'));await Promise.resolve();assert.equal(calls,3);await tick();assert.equal(calls,4);
  scheduler.stop();events.dispatchEvent(new Event('online'));await scheduler.syncNow();assert.equal(calls,4);assert.equal(clears,1);
+});
+
+test('TID client LAB edit during ACK and offline startup preserve exact staged operation',async t=>{
+ const f=await setup(t),seed=blank();seed.classes.push(cls('base'));const a=await f.open('pc',seed);
+ let online=false,editOnce=true;
+ const x=f.client(a,{...f.pc,append:async p=>{const ack=await f.pc.append(p);if(editOnce){editOnce=false;await a.edit(d=>d.classes.push(cls('during-ack')));}return ack;}},{online:()=>online});
+ assert.equal((await x({initialize:true})).status,'offline');assert.equal(f.pc.sent.length,0);assert.equal((await a.read()).pending,null);
+ online=true;assert.equal((await x({initialize:true})).reason,'local-changed');assert.ok((await a.read()).pending);
+ assert.equal((await x()).revision,1);assert.deepEqual(f.pc.sent[0],f.pc.sent[1]);assert.deepEqual((await a.read()).local.classes.map(r=>r.id),['base','during-ack']);
+ assert.equal((await x()).revision,2);assert.equal((await a.read()).pending,null);
 });
