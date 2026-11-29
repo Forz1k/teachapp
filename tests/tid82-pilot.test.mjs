@@ -1,7 +1,9 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import {readFileSync} from 'node:fs';
-import {tid82PilotPlan} from '../tools/tid82-pilot.mjs';
+import {readFileSync,writeFileSync,mkdtempSync,rmSync,realpathSync} from 'node:fs';
+import {tmpdir} from 'node:os';
+import {join} from 'node:path';
+import {tid82PilotPlan,prepareTid82PilotPacket,verifyTid82PilotPacket,probeTid82Pilot} from '../tools/tid82-pilot.mjs';
 import {TID82_PILOT,tidV2PilotClientAllowed,migrationLabAllowed} from '../js/rollout-policy.js';
 import {tidV2RuntimeAllowed} from '../js/tid-v2-runtime.js';
 const template=JSON.parse(readFileSync(new URL('../wrangler.platform-candidate.jsonc',import.meta.url),'utf8'));
@@ -38,4 +40,48 @@ test('8.2 pilot client and native migration accept only exact separate reviewed 
  assert.equal(tidV2PilotClientAllowed(config,new URL('https://forz1k.github.io/teachapp/')),false);
  assert.equal(migrationLabAllowed(new URL('https://forz1k.github.io/teachapp/?secure-migration=1'),config),false);
  assert.equal(migrationLabAllowed(new URL('http://localhost:8099/?secure-migration=1'),config),true);
+});
+
+test('8.2 pilot rehearses full exact-source packet, independent keys and rejection of modified deployment files',async t=>{
+ const dir=realpathSync(mkdtempSync(join(tmpdir(),'tid82-packet-')));t.after(()=>rmSync(dir,{recursive:true,force:true}));
+ const output=join(dir,'packet'),options={root:realpathSync(process.cwd()),output,sha:args.sha,accountId:args.accountId,template};
+ assert.throws(()=>prepareTid82PilotPacket(options),/Confirm BOTH/);
+ const prepared=prepareTid82PilotPacket({...options,confirmed:true});
+ assert.ok(prepared.files>100);assert.match(prepared.version,/^8\.2\.0-rc\.[1-9][0-9]*$/);
+ assert.deepEqual(verifyTid82PilotPacket(options),prepared);
+ assert.throws(()=>prepareTid82PilotPacket({...options,confirmed:true}),/never regenerate/);
+ const secrets=JSON.parse(readFileSync(join(output,'worker-secrets.json'),'utf8'));
+ const config=readFileSync(join(output,'pages','js/teachapp-id-config.js'),'utf8');
+ assert.equal(Object.keys(secrets).length,3);
+ for(const key of Object.values(secrets))assert.ok(!config.includes(key));
+ const manifest=join(output,'static-manifest.json'),original=readFileSync(manifest,'utf8');
+ const changed=JSON.parse(original);changed.version='8.1.0';
+ writeFileSync(manifest,JSON.stringify(changed));
+ assert.throws(()=>verifyTid82PilotPacket(options),/version differs/);
+ writeFileSync(manifest,original);
+ const html=join(output,'pages','index.html'),body=readFileSync(html);
+ writeFileSync(html,Buffer.concat([body,Buffer.from('tampered')]));
+ assert.throws(()=>verifyTid82PilotPacket(options),/Pages bytes differ/);
+ writeFileSync(html,body);
+ const unexpected=join(output,'pages','worker-secrets.json');writeFileSync(unexpected,'{}');
+ assert.throws(()=>verifyTid82PilotPacket(options),/Missing or extra/);
+ rmSync(unexpected);assert.deepEqual(verifyTid82PilotPacket(options),prepared);
+ assert.throws(()=>tid82PilotPlan({...args,template:{...template,migrations:[]}}),/migration/);
+ const csp="connect-src 'self' "+TID82_PILOT.apiOrigin+" https://identitytoolkit.googleapis.com https://securetoken.googleapis.com; frame-ancestors 'none'";
+ const calls=[];let tamper=false;
+ const fake=async(url,init={})=>{
+  calls.push({url,method:init.method??'GET',headers:init.headers??{}});
+  const u=new URL(url),origin=init.headers?.Origin;
+  if(u.origin===TID82_PILOT.apiOrigin){
+   if(u.pathname==='/healthz')return Response.json({status:'candidate-ready',tidSync:'enabled'});
+   if(init.method==='OPTIONS')return new Response(null,{status:origin===TID82_PILOT.origin?204:403,headers:origin===TID82_PILOT.origin?{'Access-Control-Allow-Origin':origin}:{}});
+   if(u.pathname.includes('/teachapp/'))return Response.json({error:'pilot-workspace'},{status:404});
+   return Response.json({error:'unauthorized'},{status:401});
+  }
+  const file=u.pathname==='/'?'index.html':u.pathname.slice(1);
+  return new Response(tamper&&file==='sw.js'?'wrong':readFileSync(join(output,'pages',file)),{headers:{'X-Robots-Tag':'noindex, nofollow','Content-Security-Policy':csp}});
+ };
+ assert.equal(await probeTid82Pilot({output,fetcher:fake}),true);
+ assert.ok(calls.every(c=>['GET','OPTIONS'].includes(c.method)&&!c.headers.Authorization));
+ tamper=true;await assert.rejects(probeTid82Pilot({output,fetcher:fake}),/Pages bytes/);
 });
