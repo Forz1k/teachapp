@@ -2,6 +2,7 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import {SCHEMA} from '../js/db.js';
 import {defaultSettings} from '../js/model.js';
+import {projectTidData} from '../js/tid-sync.js';
 import {buildTidDelta,checkedTidProjection} from '../tools/tid-delta-lab.mjs';
 import {makeTidAnchor,recoverTidLedger,prepareTidCompaction} from '../tools/tid-ledger-recovery-lab.mjs';
 import {DatabaseSync} from 'node:sqlite';
@@ -88,7 +89,7 @@ test('TID ledger LAB bounded history, oversized payload and malformed fields fai
  assert.equal(append(a).body.replayed,true);
 });
 
-const blank=()=>checkedTidProjection(Object.fromEntries(Object.keys(SCHEMA).map(n=>[n,n==='meta'?[defaultSettings()]:[]])));
+const blank=()=>projectTidData(Object.fromEntries(Object.keys(SCHEMA).map(n=>[n,n==='meta'?[defaultSettings()]:[]])));
 const cls=id=>({id,name:id,gradeLevel:7});
 const access=(run,k,checkpoint=null)=>({binding:k.binding,key:k.key,checkpoint,getHead:async()=>run().body,getEntry:async revision=>run({path:'entry',revision})});
 async function seeded(t){
