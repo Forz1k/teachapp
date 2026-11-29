@@ -38,13 +38,22 @@ export function createAccountRuntime({config=teachappIdConfig,location=globalThi
   }else if(state){
    if(state.expiresAt>Date.now()+60000)return state;
    try{const opened=await renewFirebaseDeviceInMemory({config:cfg,workspace,session:state,location,fetcher,permitted:()=>e===epoch&&active()});return accept(opened,e);}
-   catch(error){if(error.status===401){clear();}throw error;}
+   catch(error){if(error.status===401&&e===epoch){clear();}throw error;}
   }
   if(!remembered())throw Error('Войдите в TeachApp ID');
-  const opened=await openFirebaseDevice({config:cfg,workspace,location,fetcher,restore:true,retainProvider:true,permitted:()=>e===epoch&&active()});
+  let opened;
+  try{opened=await openFirebaseDevice({config:cfg,workspace,location,fetcher,restore:true,retainProvider:true,permitted:()=>e===epoch&&active()});}
+  catch(error){if(error.status===401&&e===epoch&&state)clear();throw error;}
   if(!opened)throw Error('Запомненного входа нет');
   if(expected&&(opened.deviceId!==expected.deviceId||opened.provider.uid!==expected.uid||opened.generation!==expected.generation)){opened.provider.close();clear();throw Error('Аккаунт изменился. Войдите явно.');}
   return accept(opened,e);
+ }
+ // A rejected bearer must never leave a connected view or borrowed provider active.
+ // Keep encrypted record for explicit restore/forget; 401 alone cannot prove
+ // revocation rather than expiry. Never replay a write or issue a new device.
+ async function checkedRequest(s,e,path,method='GET',body){
+  try{const value=await s.api.request(path,method,body);guard(e);return value;}
+  catch(error){if(error.status===401&&e===epoch&&state===s)clear();throw error;}
  }
  return {
   configured:!!cfg,
@@ -63,15 +72,15 @@ export function createAccountRuntime({config=teachappIdConfig,location=globalThi
     if(result.member?.role!=='owner')throw Error('Владелец не подтверждён');return {configured:true};});
   },
   async restore(){const e=epoch;if(!cfg||!active()||!state&&!remembered())return null;return serial(async()=>{await ensure(e);return visible();});},
-  async request(path,method='GET',body){const e=epoch;return serial(async()=>{const s=await ensure(e),v=await s.api.request(path,method,body);guard(e);return v;});},
+  async request(path,method='GET',body){const e=epoch;return serial(async()=>{const s=await ensure(e);return checkedRequest(s,e,path,method,body);});},
   /** Non-owning view. Closing a public portal must not sign out TeachApp ID. */
   async borrowFirebase(apiKey,uid){
    const e=epoch;
    if(!cfg||cfg.firebase.apiKey!==apiKey||typeof uid!=='string'||!uid)throw Error('Этот сайт не связан с проектом TeachApp ID');
-   const original=await serial(async()=>{const s=await ensure(e);const me=await s.api.request('me');guard(e);if(me.deviceId!==s.deviceId||me.workspaceId!==workspace)throw Error('Сервер не подтвердил устройство');return s;});if(original.provider.uid!==uid)throw Error('Войдите в исходный аккаунт владельца страницы');
+   const original=await serial(async()=>{const s=await ensure(e);const me=await checkedRequest(s,e,'me');if(me.deviceId!==s.deviceId||me.workspaceId!==workspace)throw Error('Сервер не подтвердил устройство');return s;});if(original.provider.uid!==uid)throw Error('Войдите в исходный аккаунт владельца страницы');
    const device=original.deviceId;let closed=false;
    return {uid,accountLinked:true,isActive:()=>!closed&&e===epoch&&!!state&&state.deviceId===device&&state.provider.uid===uid,async getToken(){
-    if(closed)throw Error('Вход сайта закрыт');return serial(async()=>{const s=await ensure(e);if(closed||s.deviceId!==device||s.provider.uid!==uid)throw Error('Аккаунт изменился');const me=await s.api.request('me');guard(e);if(me.deviceId!==s.deviceId||me.workspaceId!==workspace)throw Error('Сервер не подтвердил устройство');const token=await s.provider.getToken();guard(e);if(closed)throw Error('Вход сайта закрыт');return token;});
+    if(closed)throw Error('Вход сайта закрыт');return serial(async()=>{const s=await ensure(e);if(closed||s.deviceId!==device||s.provider.uid!==uid)throw Error('Аккаунт изменился');const me=await checkedRequest(s,e,'me');if(me.deviceId!==s.deviceId||me.workspaceId!==workspace)throw Error('Сервер не подтвердил устройство');const token=await s.provider.getToken();guard(e);if(closed)throw Error('Вход сайта закрыт');return token;});
    },close(){closed=true;}};
   },
   async logout(){const e=epoch;return serial(async()=>{guard(e);let revoked=false,forgotten=false;const current=state;

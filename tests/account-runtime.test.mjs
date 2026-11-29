@@ -40,6 +40,8 @@ test('Approved PWA account restores encrypted device, shares only exact Firebase
  after.close();expired=true;await after.restore();assert.equal(renews,1);assert.equal(issues,1);assert.equal(after.status().deviceId,'pc');
  const link=await after.borrowFirebase(cfg.firebase.apiKey,'owner-uid');assert.equal(await link.getToken(),idToken);
  revoked=true;await assert.rejects(link.getToken(),e=>e.status===401);
+ assert.equal(after.status(),null);assert.equal(link.isActive(),false);assert.equal(after.remembered(),true);
+ await assert.rejects(after.restore(),e=>e.status===401);assert.equal(after.status(),null);assert.equal(issues,1);
  const result=await after.logout();assert.equal(result.revoked,false);assert.equal(result.forgotten,true);assert.equal(after.remembered(),false);
  assert.equal(await firebaseDeviceVault(cfg,'demo',{location}).load(),null);
 });
@@ -65,4 +67,24 @@ test('Non-remembered PWA device renews in memory without reissue or IndexedDB wr
  assert.equal(issues,1);assert.equal(renews,1);assert.equal(refreshes,1);assert.equal(mem.size,0);
  assert.equal(await firebaseDeviceVault(config,'memory',{location}).load(),null);
  assert.deepEqual(await runtime.logout(),{revoked:true,forgotten:true});assert.equal(runtime.status(),null);
+});
+
+test('Rejected API bearer clears connected state without replay or sign-in; 503 preserves state',async()=>{
+ const config={...cfg,workspace:'reject'},mem=new Map(),st={getItem:k=>mem.get(k)??null,setItem:(k,v)=>mem.set(k,v),removeItem:k=>mem.delete(k)};
+ let status=200,calls=0,issued=0,changes=0;
+ const fetcher=async(url,opts)=>{
+  if(url.startsWith('https://identitytoolkit.googleapis.com/'))return reply({localId:'owner-uid',idToken,refreshToken:'memory-refresh',expiresIn:'3600'});
+  const path=new URL(url).pathname.split('/').slice(4).join('/');
+  if(path==='identity/device'){issued++;return reply({workspaceId:'reject',token:token1,device:{id:'pc'}},201);}
+  if(path==='me')return reply({workspaceId:'reject',member,deviceId:'pc',deviceExpiresAt:Date.now()+600000});
+  if(path==='devices/revoke'){calls++;return reply({error:'unavailable'},status);}
+  throw Error(path);
+ };
+ const runtime=createAccountRuntime({config,location,storage:st,fetcher,permitted:()=>true,encrypted:()=>false,notify:()=>changes++});
+ await runtime.signIn({email:'synthetic@example.invalid',password:'synthetic-password',deviceName:'PC'});
+ status=503;await assert.rejects(runtime.request('devices/revoke','POST',{deviceId:'peer'}),e=>e.status===503);assert.equal(runtime.status().deviceId,'pc');
+ const link=await runtime.borrowFirebase(cfg.firebase.apiKey,'owner-uid');assert.equal(link.isActive(),true);
+ status=401;await assert.rejects(runtime.request('devices/revoke','POST',{deviceId:'peer'}),e=>e.status===401);
+ assert.equal(runtime.status(),null);assert.equal(link.isActive(),false);assert.equal(runtime.remembered(),false);assert.equal(issued,1);assert.equal(calls,2);assert.equal(changes,2);
+ await assert.rejects(runtime.request('devices'));assert.equal(calls,2);
 });
