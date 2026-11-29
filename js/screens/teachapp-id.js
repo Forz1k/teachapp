@@ -151,7 +151,7 @@ export function openTeachAppId(back=closeSheet){
       const c=h.capacity;message.textContent='Копии: '+c.copies+'/'+c.copyLimit+' · '+mb(c.backupBytes)+'/'+mb(c.backupLimit)+' МиБ. Журнал: '+c.entries+'/'+c.entryLimit+' · '+mb(c.ledgerBytes)+'/'+mb(c.ledgerLimit)+' МиБ.'+(c.compactRecommended?' Рекомендуется сокращение журнала.':'')+(c.backupNearLimit?' Мало места для копий.':'')+(c.receiptNearLimit?' Приближается предел квитанций; требуется обслуживание сервера.':'');
      }
      copies.addEventListener('change',()=>{verified=null;records.replaceChildren();});
-     const file=el('input',{type:'file',accept:'.json,application/json','aria-label':'Независимая копия для сокращения журнала'});
+     const file=el('input',{type:'file',accept:'.json,application/json','aria-label':'Независимая копия для сокращения или возврата'});
      panel.append(p('Копии создаются при открытом приложении, не чаще раза в сутки при изменениях. Независимые файлы остаются обязательными.'),message,btn('Обновить историю',run(async()=>display(await maintenance({action:'history'})))),btn('Создать / проверить копию',run(async()=>{const h=await maintenance({action:'backup'});display(h);if(h.status!=='verified')throw Error('Копия не подтверждена: '+(h.reason??h.status));notice.textContent='Проверена копия ревизии '+h.revision;})),field('Облачная копия',copies),btn('Проверить выбранную копию',run(async()=>{
       if(!copies.value)throw Error('Выберите копию');const selected=copies.value,v=await maintenance({action:'verify',copyId:selected});if(copies.value!==selected)throw Error('Выбор изменился');verified=v;
       const rows=Object.entries(v.data).filter(([n])=>!['meta','coachLive'].includes(n)).flatMap(([store,items])=>items.map(r=>el('option',{value:JSON.stringify({store,id:r.id}),text:store+' · '+(r.name??r.title??r.id)})));
@@ -173,6 +173,12 @@ export function openTeachAppId(back=closeSheet){
       const backupFile=await file.files[0].text();guard();
       if(!await confirmDialog({title:'Сократить журнал?',text:'Текущий снимок и квитанции сохранятся. Старые пакеты будут удалены после проверки независимой и облачной копий.',ok:'Сократить',danger:true}))return;
       const h=await maintenance({action:'compact',backupFile,backupPassword:password,confirmed:true});display(h);notice.textContent='Журнал сокращён · ревизия '+h.revision;
+     })),btn('Вернуть облако на 8.1',run(async()=>{
+      if(!file.files?.[0]||file.files[0].size>90*1024*1024)throw Error('Выберите актуальную независимую копию');
+      const password=await promptDialog({title:'Пароль независимой копии',password:true,ok:'Проверить'});if(!password)return;
+      const backupFile=await file.files[0].text();guard();
+      if(!await confirmDialog({title:'Вернуть облако на TID 8.1?',text:'Сохранится последний подтверждённый снимок. Все устройства должны согласовать локальные правки. Повторный переход на 8.2 в этом пространстве пока запрещён.',ok:'Вернуть',danger:true}))return;
+      const h=await maintenance({action:'rollback',backupFile,backupPassword:password,confirmed:true});if(h.status!=='rolled-back')throw Error('Возврат не подтверждён');guard();await draw();notice.textContent='Облако вернулось на 8.1. Выполните сверку на каждом устройстве.';
      })));
      box.append(historyBox);
     }
