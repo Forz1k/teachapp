@@ -79,7 +79,8 @@ export function liveRecoveryPlan(info,match,online=true){
  if(d.publisherPaused||info.conflict||info.accessDenied)return 'blocked';
  if(d.pendingDelete)return 'blocked';
  if(d.activeId!==match.id&&!(d.activeId==='match_'+Date.parse(match.startedAt)&&d.match?.id===d.activeId))return 'local';
- if(!d.match||!['live','break'].includes(d.match.status)||d.match.id!=='match_'+Date.parse(match.startedAt))return 'blocked';
+ if(!d.match||!['live','break','finished'].includes(d.match.status)||d.match.id!=='match_'+Date.parse(match.startedAt))return 'blocked';
+ if(d.match.status==='finished'&&!info.running&&!info.dirty&&!d.pendingWrite)return 'finished';
  if(!online)return 'offline';
  if(info.running)return 'pending';
  return info.connected?'publish':'restore';
@@ -294,6 +295,9 @@ export async function restoreLinkedPortals(ids){
   if(!account.status()||globalThis.navigator?.onLine===false||globalThis.document?.visibilityState==='hidden'||globalThis.document?.body?.classList.contains('privacy-covered'))break;
   const info=portalInfo(id);
   if(info.data.accountLinked&&!info.connected)await restorePortal(id);
+  // A finished or discarded match may already have closed its editor. Resume
+  // only an existing queued projection; never create a new broadcast here.
+  const current=portalInfo(id);if(current.data.accountLinked&&current.connected&&!current.conflict&&!current.accessDenied&&!current.data.publisherPaused&&!current.running&&(current.dirty||current.data.pendingWrite||current.data.pendingDelete))retryPortal(id);
  }
 }
 export async function disconnectPortal(id){
