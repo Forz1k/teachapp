@@ -2,6 +2,13 @@
 import * as db from './db.js';
 import {createProtectedTidV2Store,TID_V2_CHECKPOINT,finishProtectedTidV2Rollback} from './tid-v2-storage.js';
 import {createTidClientLab} from './tid-v2-client.js';
+import {createTidBackupLab,verifyTidBackup,restoreTidRecordsLab} from './tid-v2-backup.js';
+import {recoverTidLedger} from './tid-v2-recovery.js';
+import {TID_LEDGER_LIMITS as ledgerLimits} from './tid-v2-wire.js';
+import {TID_BACKUP_LIMITS as backupLimits} from './tid-v2-backup-wire.js';
+import {verifyCurrentEncryptedRecoveryCopy} from './encrypted-storage.js';
+import {projectTidData} from './tid-sync.js';
+import {tidDataDigest} from './tid-v2-delta.js';
 const check=(ok,msg)=>{if(!ok)throw Error(msg);};
 const hash=x=>typeof x==='string'&&/^[a-f0-9]{64}$/.test(x);
 export function tidV2RuntimeAllowed(config,location=globalThis.location){return config?.tidV2Lab===true&&config.origin==='https://platform-ui.example.invalid'&&config.apiOrigin==='https://platform-api.example.invalid'&&config.firebase?.projectId==='teachapp-synthetic'&&location?.origin===config.origin;}
@@ -29,5 +36,86 @@ export async function runProtectedTidV2({runtime,access=db,permitted=()=>true,op
  // Receipt resolution is not the rollback itself: require a new explicit
  // review against the current v1 snapshot after the pending packet is settled.
  if(rolledBack&&(result.status==='synced'||result.status==='retry'&&result.reason==='remote-changed'))return {status:'review',reason:'v2-rollback-review',changed:result.status==='synced'};
+ if(!rolledBack&&result.status==='synced'&&!options.review&&!options.resolution&&options.maintenance!==false){
+  // Backup failures never turn a confirmed sync into a failed sync. A bounded
+  // foreground throttle avoids fetching the archive index every minute.
+  try{const maintenance=await automaticMaintenance({runtime,access,permitted:allowed,enabled});if(maintenance)return {...result,maintenance};}
+  catch{return {...result,maintenance:{status:'retry'}};}
+ }
  return result;
+}
+
+const lastMaintenance=new WeakMap();
+const safeInt=(v,min,max)=>Number.isSafeInteger(v)&&v>=min&&v<=max;
+export function tidV2Capacity(head,copies){
+ check(safeInt(head?.revision,1,ledgerLimits.receipts)&&safeInt(head.count,1,ledgerLimits.entries)&&safeInt(head.bytes,1,ledgerLimits.total)&&Array.isArray(copies)&&copies.length<=backupLimits.copies,'Некорректные лимиты TID');
+ check(copies.every((c,i)=>typeof c.id==='string'&&/^[a-f0-9]{32}$/.test(c.id)&&safeInt(c.revision,1,head.revision)&&safeInt(c.bytes,1,backupLimits.packet)&&safeInt(c.createdAt,0,Number.MAX_SAFE_INTEGER)&&(!i||copies[i-1].revision>c.revision)),'Некорректная история TID');
+ const backupBytes=copies.reduce((n,c)=>n+c.bytes,0);
+ check(backupBytes<=backupLimits.bytes,'Некорректный объём копий');
+ return {entries:head.count,entryLimit:ledgerLimits.entries,ledgerBytes:head.bytes,ledgerLimit:ledgerLimits.total,receiptRevision:head.revision,receiptLimit:ledgerLimits.receipts,copies:copies.length,copyLimit:backupLimits.copies,backupBytes,backupLimit:backupLimits.bytes,compactRecommended:head.count>=Math.floor(ledgerLimits.entries*.75)||head.bytes>=Math.floor(ledgerLimits.total*.75),backupNearLimit:copies.length>=backupLimits.copies-1||backupBytes>=backupLimits.bytes-backupLimits.packet,receiptNearLimit:head.revision>=Math.floor(ledgerLimits.receipts*.9)};
+}
+async function maintenanceContext({runtime,access=db,permitted=()=>true,enabled=false}){
+ check(enabled===true&&access.isEncryptedStorage()&&access.encryptedStorageAllowed(),'Требуется открытое защищённое хранилище TID');
+ const actor=runtime.status();
+ check(runtime.nativeSyncEnabled&&actor?.member?.role==='owner','Требуется владелец TID');
+ const allowed=()=>{const a=runtime.status();return permitted()&&access.encryptedStorageAllowed()&&globalThis.navigator?.onLine!==false&&a?.uid===actor.uid&&a?.workspace===actor.workspace&&a?.deviceId===actor.deviceId&&a?.member?.role==='owner';};
+ const guard=()=>check(allowed(),'Операция TID прервана');
+ guard();const current=await access.dumpAll();guard();const marker=current.meta.find(r=>r.id===TID_V2_CHECKPOINT);
+ check(marker?.phase==='active'&&!marker.pending&&!current.coachLive.length,'Сначала завершите матч и обмен TID');
+ const status=await runtime.request('account-sync/v2/status');guard();
+ check(status.mode==='v2'&&status.sourceBinding===marker.source.binding,'Облако TID 8.2 не активно');
+ const info=await runtime.request('account-sync/v2/key');guard();
+ check(hash(info.key)&&info.binding===marker.binding&&safeInt(info.revision,marker.checkpoint.revision,ledgerLimits.receipts),'Некорректная привязка TID');
+ const {binding,key}=info;
+ const request=async(path,method='GET',body)=>{
+  guard();
+  try{const value=await runtime.request('account-sync/v2/'+path,method,body);guard();return {status:method==='PUT'?(value.replayed?200:201):200,body:value};}
+  catch(e){guard();if([409,410,507].includes(e.status))return {status:e.status,body:{error:e.code}};throw e;}
+ };
+ const transport={list:()=>request('backups'),copy:id=>request('backup/'+id),put:p=>request('backup','PUT',p)};
+ const ledger={getHead:async()=>{const r=await request('head');check(r.status===200,'Не удалось прочитать журнал');return r.body;},getEntry:r=>request('entry/'+r)};
+ return {binding,key,guard,allowed,current,marker,transport,ledger,request,store:createProtectedTidV2Store({access,binding,permitted:allowed})};
+}
+export async function protectedTidV2Maintenance(args,{action='history',copyId,selection,confirm,backupFile,backupPassword,confirmed=false,manual=true,now=Date.now()}={}){
+ const c=await maintenanceContext(args);const {binding,key,guard,allowed,transport,ledger,request,store}=c;
+ const history=async()=>{const head=await ledger.getHead(),r=await transport.list();guard();check(r.status===200&&r.body.binding===binding,'История недоступна');return {head,copies:r.body.copies,capacity:tidV2Capacity(head,r.body.copies)};};
+ if(action==='history')return history();
+ if(action==='backup'){
+  const backup=await createTidBackupLab({binding,key,transport,ledger,manual,now,permitted:allowed});
+  return {...backup,...await history()};
+ }
+ check(typeof copyId==='string'&&/^[a-f0-9]{32}$/.test(copyId)||action==='compact','Некорректная резервная копия');
+ if(action==='verify'){
+  const r=await transport.copy(copyId);guard();check(r.status===200&&r.body.id===copyId,'Копия недоступна');
+  const verified=await verifyTidBackup(r.body,{binding,key});guard();return verified;
+ }
+ if(action==='restore')return restoreTidRecordsLab({store,transport,binding,key,copyId,selection,confirm:confirm??null,permitted:allowed});
+ if(action==='prune'){
+  check(confirmed===true,'Подтвердите удаление копии');
+  const h=await history(),copy=h.copies.find(x=>x.id===copyId);
+  check(copy&&copy.revision!==1&&h.copies[0].id!==copyId&&confirm===h.copies[0].id,'История изменилась или копия защищена');
+  const newest=await transport.copy(confirm);guard();check(newest.status===200&&newest.body.id===confirm,'Последняя копия недоступна');
+  await verifyTidBackup(newest.body,{binding,key});guard();
+  const r=await request('backup/prune','POST',{id:copyId,expectedNewest:confirm,confirmed:true});
+  check(r.status===200&&r.body.deleted===copyId,'Удаление не подтверждено');return history();
+ }
+ if(action==='compact'){
+  check(confirmed===true,'Подтвердите сокращение журнала');
+  await verifyCurrentEncryptedRecoveryCopy({data:c.current,file:backupFile,backupPassword});guard();
+  const remote=await recoverTidLedger({...ledger,binding,key});guard();
+  check(c.marker.checkpoint.revision===remote.revision&&c.marker.checkpoint.digest===remote.digest&&await tidDataDigest(projectTidData(c.current))===remote.digest,'Сначала синхронизируйте все локальные изменения');
+  const backup=await createTidBackupLab({binding,key,transport,ledger,manual:true,permitted:allowed});
+  check(backup.status==='verified'&&backup.revision===remote.revision,'Нужна проверенная облачная копия текущей ревизии');guard();
+  const r=await request('compact','POST',{expectedRevision:remote.revision,expectedDigest:remote.digest,confirmed:true,backupVerified:true});
+  check(r.status===200&&r.body.revision===remote.revision+1&&r.body.digest===remote.digest,'Сокращение не подтверждено');
+  return {...await history(),status:'compacted',revision:r.body.revision};
+ }
+ throw Error('Неизвестная операция TID');
+}
+async function automaticMaintenance(args){
+ const now=Date.now(),actor=args.runtime.status(),id=JSON.stringify([actor.uid,actor.workspace,actor.deviceId]),prior=lastMaintenance.get(args.runtime);
+ if(prior?.id===id&&now>=prior.at&&now-prior.at<300000)return null;
+ lastMaintenance.set(args.runtime,{id,at:now});
+ const r=await protectedTidV2Maintenance(args,{action:'backup',manual:false,now});
+ return {status:r.status,reason:r.reason,capacity:r.capacity};
 }
