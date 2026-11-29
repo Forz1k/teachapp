@@ -242,9 +242,12 @@ try{
   await unifiedPage.getByRole('button',{name:'Отвязать TeachApp ID',exact:true}).waitFor();assert.equal(writes,0);
   assert.equal(await unifiedPage.evaluate(async id=>(await import('/js/public-publisher.js')).portalInfo(id).connected,teamId),true);
   assert.equal(await unifiedPage.evaluate(async()=>JSON.stringify(await (await import('/js/db.js')).dumpAll())),before);
-  await unifiedPage.reload();await unifiedPage.locator('.workspace-nav').waitFor();
-  // No manual portal restore: the startup TID session must reattach the page automatically.
-  await unifiedPage.waitForFunction(async id=>(await import('/js/public-publisher.js')).portalInfo(id).connected,teamId);
+  await unifiedPage.bringToFront();await unifiedPage.reload();await unifiedPage.locator('.workspace-nav').waitFor();
+  // Do not use an async predicate in waitForFunction: WebKit may observe the Promise rather than its resolved boolean.
+  // Poll read-only state, without invoking restorePortal; startup must reconnect by itself.
+  let autoConnected=false;
+  for(let i=0;i<100&&!autoConnected;i++){autoConnected=await unifiedPage.evaluate(async id=>(await import('/js/public-publisher.js')).portalInfo(id).connected,teamId);if(!autoConnected)await unifiedPage.waitForTimeout(200);}
+  assert.equal(autoConnected,true,'startup TID must reattach LIVE without manual login');
   assert.equal(writes,0);assert.equal(passwords,1);assert.equal(issued,1);
   await unifiedPage.evaluate(async id=>{const P=await import('/js/public-publisher.js');P.setPortalEnabled(id,true,'Unified team');},teamId);
   await unifiedPage.waitForFunction(id=>JSON.parse(localStorage.getItem('teachapp:public-portal:'+id)||'null')?.confirmedEtag==='write_1',teamId);
