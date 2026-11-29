@@ -75,6 +75,7 @@ export function createTidSyncEngine({access=db,now=()=>new Date().toISOString()}
   const stillAllowed=()=>{const s=runtime.status();return permitted()&&s?.uid===actor.uid&&s?.workspace===actor.workspace&&s?.deviceId===actor.deviceId&&s?.member?.role==='owner';};
   const guard=()=>check(stillAllowed(),'Синхронизация TID прервана');
   guard();const current=await access.dumpAll(),cp=checkpoint(current);
+  if(current.meta.some(r=>r.id==='sync-checkpoint-tid-v2'))return result('review',{reason:'v2-pending'});
   if(pendingMigration(current))return result('review',{reason:'legacy-migration'});
   if(current.coachLive.length)return result('review',{reason:'active-match'});
   const local=projectTidData(current);
@@ -178,6 +179,6 @@ export function tidSyncLabel(status=tidSyncStatus()){
  if(!row)return 'Синхронизация через TID';
  if(row.status==='synced')return 'Синхронизировано · '+new Date(row.successfulAt).toLocaleTimeString('ru-RU',{hour:'2-digit',minute:'2-digit'});
  if(row.status==='conflict')return 'Данные на устройствах различаются · конфликтов: '+row.conflicts+'. Ничего не заменено.';
- const labels={'first-sync':'Подтвердите первое объединение данных.','sign-in':'Войдите в TID.','different-account':'Устройство связано с другим аккаунтом. Данные сохранены.','legacy-migration':'Сначала завершите прежний экспериментальный перенос.','active-match':'Обмен после завершения активного матча.','deletion':'Есть удаления, требующие отдельного согласования.','changed':'Данные изменились после проверки. Проверьте ещё раз.','packet-too-large':'Данные превышают лимит сервера.','disabled':'Облачная синхронизация TID пока не активирована.','revision':'Другое устройство изменило данные. Повторим сверку.','check':'Не удалось завершить обмен. Данные сохранены.'};
+ const labels={'v2-pending':'Подготовлен переход на TID 8.2. Старый обмен остановлен.','first-sync':'Подтвердите первое объединение данных.','sign-in':'Войдите в TID.','different-account':'Устройство связано с другим аккаунтом. Данные сохранены.','legacy-migration':'Сначала завершите прежний экспериментальный перенос.','active-match':'Обмен после завершения активного матча.','deletion':'Есть удаления, требующие отдельного согласования.','changed':'Данные изменились после проверки. Проверьте ещё раз.','packet-too-large':'Данные превышают лимит сервера.','disabled':'Облачная синхронизация TID пока не активирована.','revision':'Другое устройство изменило данные. Повторим сверку.','check':'Не удалось завершить обмен. Данные сохранены.'};
  return labels[row.reason]||'Требуется проверка синхронизации.';
 }

@@ -1,5 +1,6 @@
 /* Read-only validation and separation of device-local sync state for the
  * explicit encrypted migration rehearsal. Not a sync client or portable backup. */
+import {normalizeTidLedgerPacket} from './tid-v2-wire.js';
 import {normalizeEndpoint,isSyncCheckpoint} from './sync.js';
 const areas=['school','coach'],check=(v,m)=>{if(!v)throw Error(m);};
 const exact=(v,keys)=>v&&typeof v==='object'&&!Array.isArray(v)&&Object.keys(v).length===keys.length&&keys.every(k=>Object.hasOwn(v,k));
@@ -11,11 +12,22 @@ function identity(row){
 function envelope(e){
  return exact(e,['app','version','kdf','iterations','cipher','salt','iv','data'])&&e.app==='teachapp-encrypted'&&e.version===1&&e.kdf==='PBKDF2-SHA256'&&e.iterations===600000&&e.cipher==='AES-256-GCM'&&b64(e.salt)&&e.salt.length===24&&e.salt.endsWith('==')&&b64(e.iv)&&e.iv.length===16&&!e.iv.includes('=')&&typeof e.data==='string'&&e.data.length>=24&&e.data.length<=Math.ceil((64*1024*1024+16)/3)*4&&b64(e.data);
 }
+const hash=x=>typeof x==='string'&&/^[a-f0-9]{64}$/.test(x),rev=x=>Number.isSafeInteger(x)&&x>=0;
+const projectionShape=x=>x&&typeof x==='object'&&!Array.isArray(x)&&Array.isArray(x.meta)&&x.meta.length===1&&x.meta[0]?.id==='settings'&&Array.isArray(x.coachLive)&&x.coachLive.length===0;
+function validTidV2(row){
+ if(!exact(row,['id','phase','binding','generation','source','checkpoint','pending'])||!rev(row.generation)||!exact(row.source,['binding','revision','digest'])||!hash(row.source.binding)||!rev(row.source.revision)||row.source.revision<1||!hash(row.source.digest))return false;
+ if(row.phase==='prepared')return row.binding===null&&row.checkpoint===null&&row.pending===null&&row.generation===0;
+ if(row.phase!=='active'||!hash(row.binding))return false;
+ const c=row.checkpoint,p=row.pending;
+ return exact(c,['binding','revision','data','digest'])&&c.binding===row.binding&&rev(c.revision)&&c.revision>=1&&hash(c.digest)&&projectionShape(c.data)&&(p===null||exact(p,['packet','source','base','targetDigest','acked'])&&!!normalizeTidLedgerPacket(p.packet,row.binding)&&p.packet.kind==='delta'&&p.packet.expectedRevision>=c.revision&&hash(p.targetDigest)&&typeof p.acked==='boolean'&&projectionShape(p.source)&&projectionShape(p.base));
+}
 export function validateDeviceCheckpoints(rows){
- check(Array.isArray(rows)&&rows.length<=6,'Неизвестные контрольные точки устройства');
+ check(Array.isArray(rows)&&rows.length<=8,'Неизвестные контрольные точки устройства');
  const byId=new Map();
  for(const row of rows){
   check(row&&typeof row.id==='string'&&!byId.has(row.id),'Повтор контрольной точки устройства');
+  if(row.id==='sync-checkpoint-tid-v1'){check(exact(row,['id','binding','revision','envelope','successfulAt'])&&hash(row.binding)&&rev(row.revision)&&row.revision>0&&envelope(row.envelope)&&typeof row.successfulAt==='string'&&Number.isFinite(Date.parse(row.successfulAt)),'Некорректная точка TID v1');byId.set(row.id,row);continue;}
+  if(row.id==='sync-checkpoint-tid-v2'){check(validTidV2(row),'Некорректная точка TID v2');byId.set(row.id,row);continue;}
   if(row.id.startsWith('sync-checkpoint-migration-')){
    const area=areas.find(a=>row.id==='sync-checkpoint-migration-'+a),https=x=>{try{const u=new URL(x);return u.protocol==='https:'&&u.origin===x&&!u.port&&!['localhost','127.0.0.1','[::1]'].includes(u.hostname);}catch{return false;}};
    check(area&&row.protocol==='delta-v3'&&exact(row,['id','protocol','sourceProtocolVersion','area','migrationId','sourceEndpoint','sourceWorkspaceId','sourceRevision','destinationEndpoint','destinationWorkspaceId','destinationRevision','digest'])&&row.area===area&&[1,2].includes(row.sourceProtocolVersion)&&uuid.test(row.migrationId)&&uuid.test(row.sourceWorkspaceId)&&row.migrationId!==row.sourceWorkspaceId&&row.destinationWorkspaceId===row.migrationId&&Number.isSafeInteger(row.sourceRevision)&&row.sourceRevision>0&&row.destinationRevision===1&&https(row.sourceEndpoint)&&https(row.destinationEndpoint)&&row.sourceEndpoint!==row.destinationEndpoint&&/^[a-f0-9]{64}$/.test(row.digest),'Незавершённый перенос Delta или повреждённая привязка');byId.set(row.id,row);continue;
@@ -34,6 +46,8 @@ export function validateDeviceCheckpoints(rows){
   const binding=byId.get('sync-checkpoint-migration-'+area);if(binding)check(cp?.protocol==='delta-v3'&&cp.endpoint===binding.destinationEndpoint&&cp.workspaceId===binding.destinationWorkspaceId&&cp.revision===1&&!status,'Неверная контрольная точка переноса v3');
   if(status)check(cp&&['endpoint','workspaceId','revision','protocol'].every(k=>cp[k]===status[k]),'Состояние синхронизации не совпадает с контрольной точкой');
  }
+ const v2=byId.get('sync-checkpoint-tid-v2'),v1=byId.get('sync-checkpoint-tid-v1');
+ if(v2)check(v1&&v1.binding===v2.source.binding&&v1.revision===v2.source.revision,'Не совпадает исходная точка TID');
  return structuredClone(rows);
 }
 export function splitDeviceSnapshot(data){

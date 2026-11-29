@@ -23,13 +23,13 @@ function createClient(endpoint,workspace,secret,identity,{fetcher=globalThis.fet
   if(closed)throw Error('Сессия закрыта');
   if(!/^[A-Za-z0-9_-]+(?:\/[A-Za-z0-9_-]+)*$/.test(path)||!['GET','POST','PUT'].includes(method))throw Error('Некорректный запрос');
   if(identity&&(method!=='POST'||!(candidate?['identity/session','identity/redeem','identity/bootstrap','identity/setup','identity/recover','identity/restore','identity/device','identity/device-renew']:['identity/session','identity/bind','identity/redeem']).includes(path)))throw Error('Только обмен подписанного токена');
-  const isTid=path==='account-sync/snapshot';
+  const isTid=path==='account-sync/snapshot'||path.startsWith('account-sync/v2/');
   const controller=new AbortController(),timer=setTimeout(()=>controller.abort(),isTid?45000:10000);
   pending.add(controller);
   const checkActive=()=>{if(closed)throw Error('Сессия закрыта');if(controller.signal.aborted)throw Error('Время ожидания запроса истекло');};
   try{const r=await fetcher(origin+'/v1/workspaces/'+workspace+'/'+path,{method,headers:{Authorization:'Bearer '+key,...(body!==undefined?{'Content-Type':'application/json'}:{})},...(body!==undefined?{body:JSON.stringify(body)}:{}),signal:controller.signal,redirect:'error',credentials:'omit',cache:'no-store',referrerPolicy:'no-referrer'});
    checkActive();
-   const value=isTid?await readTidResponse(r):await r.json();checkActive();if(!r.ok){const retry=Number(r.headers.get('Retry-After')||value?.retryAfter);if(r.status===429&&Number.isInteger(retry)&&retry>=1&&retry<=60)throw Object.assign(Error('Слишком много запросов. Повторите через '+retry+' с.'),{status:429,retryAfter:retry});throw Object.assign(Error('Сервер: '+(typeof value?.error==='string'?value.error:'ошибка')+' (HTTP '+r.status+')'),{status:r.status});}return value;
+   const value=isTid?await readTidResponse(r):await r.json();checkActive();if(!r.ok){const retry=Number(r.headers.get('Retry-After')||value?.retryAfter);if(r.status===429&&Number.isInteger(retry)&&retry>=1&&retry<=60)throw Object.assign(Error('Слишком много запросов. Повторите через '+retry+' с.'),{status:429,retryAfter:retry});throw Object.assign(Error('Сервер: '+(typeof value?.error==='string'?value.error:'ошибка')+' (HTTP '+r.status+')'),{status:r.status,code:typeof value?.error==='string'?value.error:undefined});}return value;
   }catch(err){checkActive();throw err;}finally{clearTimeout(timer);pending.delete(controller);}
  },close(){closed=true;key='';for(const controller of pending)controller.abort();pending.clear();}};
 }
