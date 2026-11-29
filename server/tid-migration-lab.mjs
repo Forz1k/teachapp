@@ -155,6 +155,11 @@ export function dispatchTidProtocol({state,input,keys,access,prepared,now}){
  }
  if(marker?.mode!=='v2'||!head||head.binding!==keys.v2.binding)return bad(409,'tid-v2-inactive');
  if(path==='key'&&input.method==='GET')return ok({...keys.v2,revision:head.revision});
+ if(path==='source-key'&&input.method==='GET'){
+  const source=sourceRow(access.v1,actor,keys.v1);
+  if(!source||source.revision!==marker.sourceRevision||fingerprint(source.envelope)!==marker.sourceDigest)return bad(409,'migration-source-changed');
+  return ok({binding:keys.v1.tag,key:keys.v1.key,revision:source.revision});
+ }
  // Trusted route mapping, never trust lab/compaction flags supplied by clients.
  const mapped={...input,lab:true,path};
  if(path==='head'||path==='append'||/^entry\/[1-9][0-9]{0,5}$/.test(path)){
@@ -164,7 +169,11 @@ export function dispatchTidProtocol({state,input,keys,access,prepared,now}){
  }
  if(path==='backups'&&input.method==='GET'||path==='backup'&&input.method==='PUT'||/^backup\/[a-f0-9]{32}$/.test(path)&&input.method==='GET'||path==='backup/prune'&&input.method==='POST'){
   if(path==='backups'){mapped.path='list';}
-  else if(path==='backup/prune'&&input.method==='POST'){mapped.path='copy';mapped.method='DELETE';}
+  else if(path==='backup/prune'&&input.method==='POST'){
+   // Keep the migration baseline available to prepared devices indefinitely.
+   if(access.backup.list(scope).some(r=>r.revision===1&&r.id===input.body?.id))return bad(409,'migration-backup-protected');
+   mapped.path='copy';mapped.method='DELETE';
+  }
   else {mapped.path='copy';if(path.startsWith('backup/'))mapped.id=path.slice(7);}
   return dispatchTidBackupLab({input:mapped,binding:keys.v2.binding,loadState:()=>state,ledger:access.ledger,storage:access.backup,now});
  }

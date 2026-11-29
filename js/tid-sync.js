@@ -157,6 +157,16 @@ async function configuredEngine(options){
  const {runtime}=options;
  if(runtime.tidV2LabEnabled===true){
   const marker=await db.get('meta','sync-checkpoint-tid-v2');
+  if(marker?.phase==='joining'){
+   const {finishJoinProtectedTidV2}=await import('./tid-v2-storage.js');
+   const r=await finishJoinProtectedTidV2({...options,runtime});return result(r.status,{...r,changed:r.status==='synced',successfulAt:r.status==='synced'?new Date().toISOString():undefined});
+  }
+  if(!marker&&db.isEncryptedStorage()&&db.encryptedStorageAllowed()&&runtime.status()?.member?.role==='owner'){
+   const state=await runtime.request('account-sync/v2/status');
+   if(state.mode==='v2'){
+    const {joinBlankProtectedTidV2}=await import('./tid-v2-storage.js');const r=await joinBlankProtectedTidV2({...options,runtime});return result(r.status,{...r,changed:r.status==='synced',successfulAt:r.status==='synced'?new Date().toISOString():undefined});
+   }
+  }
   if(marker?.phase==='active'){
    const {runProtectedTidV2}=await import('./tid-v2-runtime.js');
    const r=await runProtectedTidV2({runtime,permitted:options.permitted,enabled:true,options});
@@ -191,6 +201,6 @@ export function tidSyncLabel(status=tidSyncStatus()){
  if(!row)return 'Синхронизация через TID';
  if(row.status==='synced')return 'Синхронизировано · '+new Date(row.successfulAt).toLocaleTimeString('ru-RU',{hour:'2-digit',minute:'2-digit'});
  if(row.status==='conflict')return 'Данные на устройствах различаются · конфликтов: '+row.conflicts+'. Ничего не заменено.';
- const labels={'v2-pending':'Подготовлен переход на TID 8.2. Старый обмен остановлен.','first-sync':'Подтвердите первое объединение данных.','sign-in':'Войдите в TID.','different-account':'Устройство связано с другим аккаунтом. Данные сохранены.','legacy-migration':'Сначала завершите прежний экспериментальный перенос.','active-match':'Обмен после завершения активного матча.','deletion':'Есть удаления, требующие отдельного согласования.','changed':'Данные изменились после проверки. Проверьте ещё раз.','packet-too-large':'Данные превышают лимит сервера.','disabled':'Облачная синхронизация TID пока не активирована.','revision':'Другое устройство изменило данные. Повторим сверку.','check':'Не удалось завершить обмен. Данные сохранены.'};
+ const labels={'v2-join-review':'Подготовьте устройство и проверьте объединение данных TID 8.2.','v2-rollback-review':'Подтвердите сверку при возврате на 8.1.','v2-pending':'Подготовлен переход на TID 8.2. Старый обмен остановлен.','first-sync':'Подтвердите первое объединение данных.','sign-in':'Войдите в TID.','different-account':'Устройство связано с другим аккаунтом. Данные сохранены.','legacy-migration':'Сначала завершите прежний экспериментальный перенос.','active-match':'Обмен после завершения активного матча.','deletion':'Есть удаления, требующие отдельного согласования.','changed':'Данные изменились после проверки. Проверьте ещё раз.','packet-too-large':'Данные превышают лимит сервера.','disabled':'Облачная синхронизация TID пока не активирована.','revision':'Другое устройство изменило данные. Повторим сверку.','check':'Не удалось завершить обмен. Данные сохранены.'};
  return labels[row.reason]||'Требуется проверка синхронизации.';
 }

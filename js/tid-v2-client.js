@@ -19,7 +19,7 @@ const exact=(v,keys)=>v&&typeof v==='object'&&!Array.isArray(v)&&Object.keys(v).
 async function fingerprint(row,remote,phase){
  return Array.from(new Uint8Array(await crypto.subtle.digest('SHA-256',new TextEncoder().encode(JSON.stringify([phase,row.binding,row.generation,remote.revision,remote.digest,await tidDataDigest(row.local),row.pending?.packet.requestId??null])))),x=>x.toString(16).padStart(2,'0')).join('');
 }
-function reviewMerge({base,local,remote,resolution,review,fp,previousApproval=false,postAck=false}){
+export function reviewTidV2Merge({base,local,remote,resolution,review,fp,previousApproval=false,postAck=false}){
  if(resolution&&resolution.fingerprint!==fp)return {stop:result('review',{reason:'changed'})};
  const first=mergeTidData(base,local,remote);
  const choices=resolution?.choices??{};
@@ -85,7 +85,7 @@ export function createTidClientLab({store,transport,binding,key,permitted=()=>tr
    if(!row?.pending?.acked||!same(row.pending.packet,p.packet))return stale();
   }
   const fp=await fingerprint(row,cp,'ack');
-  const merged=reviewMerge({base:source,local:checkedTidProjection(row.local),remote:data,resolution,review,fp,previousApproval:true,postAck:true});
+  const merged=reviewTidV2Merge({base:source,local:checkedTidProjection(row.local),remote:data,resolution,review,fp,previousApproval:true,postAck:true});
   if(merged.stop)return merged.stop;
   return await save(row,{...row,local:merged.next,checkpoint:cp,pending:null})?result('synced',{revision:cp.revision,pushed:true}):stale();
  }
@@ -104,7 +104,7 @@ export function createTidClientLab({store,transport,binding,key,permitted=()=>tr
    const empty=blank(),cloud=remote.data??empty,base=row.checkpoint?.data??empty;
    if(!row.checkpoint&&!same(local,empty)&&!same(local,cloud)&&!initialize)return result('setup',{reason:'first-sync'});
    const fp=await fingerprint(row,remote,'merge');
-   const merged=reviewMerge({base,local,remote:cloud,resolution,review,fp,previousApproval:!!row.checkpoint});
+   const merged=reviewTidV2Merge({base,local,remote:cloud,resolution,review,fp,previousApproval:!!row.checkpoint});
    if(merged.stop)return merged.stop;
    const next=merged.next;
    if(same(next,cloud)){

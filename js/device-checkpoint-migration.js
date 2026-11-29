@@ -15,8 +15,9 @@ function envelope(e){
 const hash=x=>typeof x==='string'&&/^[a-f0-9]{64}$/.test(x),rev=x=>Number.isSafeInteger(x)&&x>=0;
 const projectionShape=x=>x&&typeof x==='object'&&!Array.isArray(x)&&Array.isArray(x.meta)&&x.meta.length===1&&x.meta[0]?.id==='settings'&&Array.isArray(x.coachLive)&&x.coachLive.length===0;
 function validTidV2(row){
- if(!exact(row,['id','phase','binding','generation','source','checkpoint','pending'])||!rev(row.generation)||!exact(row.source,['binding','revision','digest'])||!hash(row.source.binding)||!rev(row.source.revision)||row.source.revision<1||!hash(row.source.digest))return false;
- if(row.phase==='prepared')return row.binding===null&&row.checkpoint===null&&row.pending===null&&row.generation===0;
+ if(!exact(row,['id','phase','binding','generation','source','checkpoint','pending'])||!rev(row.generation)||!(exact(row.source,['binding','revision','digest'])||exact(row.source,['binding','revision','digest','kind'])&&row.source.kind==='new')||!hash(row.source.binding)||!rev(row.source.revision)||row.source.revision<1||!hash(row.source.digest))return false;
+ if(row.phase==='prepared')return row.source.kind!=='new'&&row.binding===null&&row.checkpoint===null&&row.pending===null&&row.generation===0;
+ if(row.phase==='joining')return hash(row.binding)&&row.checkpoint===null&&row.pending===null&&row.generation===0;
  if(row.phase!=='active'||!hash(row.binding))return false;
  const c=row.checkpoint,p=row.pending;
  return exact(c,['binding','revision','data','digest'])&&c.binding===row.binding&&rev(c.revision)&&c.revision>=1&&hash(c.digest)&&projectionShape(c.data)&&(p===null||exact(p,['packet','source','base','targetDigest','acked'])&&!!normalizeTidLedgerPacket(p.packet,row.binding)&&p.packet.kind==='delta'&&p.packet.expectedRevision>=c.revision&&hash(p.targetDigest)&&typeof p.acked==='boolean'&&projectionShape(p.source)&&projectionShape(p.base));
@@ -47,7 +48,7 @@ export function validateDeviceCheckpoints(rows){
   if(status)check(cp&&['endpoint','workspaceId','revision','protocol'].every(k=>cp[k]===status[k]),'Состояние синхронизации не совпадает с контрольной точкой');
  }
  const v2=byId.get('sync-checkpoint-tid-v2'),v1=byId.get('sync-checkpoint-tid-v1');
- if(v2)check(v1&&v1.binding===v2.source.binding&&v1.revision===v2.source.revision,'Не совпадает исходная точка TID');
+ if(v2)check(v2.source.kind==='new'?!v1:v1&&v1.binding===v2.source.binding&&v1.revision===v2.source.revision,'Не совпадает исходная точка TID');
  return structuredClone(rows);
 }
 export function splitDeviceSnapshot(data){

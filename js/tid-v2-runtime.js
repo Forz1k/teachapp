@@ -1,6 +1,6 @@
 /* Protected v2 adapter for the existing TID session. Not enabled by the production config. */
 import * as db from './db.js';
-import {createProtectedTidV2Store,TID_V2_CHECKPOINT} from './tid-v2-storage.js';
+import {createProtectedTidV2Store,TID_V2_CHECKPOINT,finishProtectedTidV2Rollback} from './tid-v2-storage.js';
 import {createTidClientLab} from './tid-v2-client.js';
 const check=(ok,msg)=>{if(!ok)throw Error(msg);};
 const hash=x=>typeof x==='string'&&/^[a-f0-9]{64}$/.test(x);
@@ -11,6 +11,8 @@ export async function runProtectedTidV2({runtime,access=db,permitted=()=>true,op
  const allowed=()=>{const a=runtime.status();return permitted()&&access.encryptedStorageAllowed()&&a?.uid===actor.uid&&a?.workspace===actor.workspace&&a?.deviceId===actor.deviceId&&a?.member?.role==='owner';};
  check(allowed(),'Сеанс закрыт');const data=await access.dumpAll();check(allowed(),'Сеанс закрыт');
  const marker=data.meta.find(r=>r.id===TID_V2_CHECKPOINT);check(marker?.phase==='active','Устройство не перенесено');
+ const state=await runtime.request('account-sync/v2/status');check(allowed(),'Сеанс закрыт');
+ if(state.mode==='rolled-back')return finishProtectedTidV2Rollback({runtime,access,permitted:allowed,review:options.review,resolution:options.resolution});
  const info=await runtime.request('account-sync/v2/key');check(allowed()&&hash(info.key)&&info.binding===marker.binding,'Другая привязка TID');
  async function request(path,method='GET',body){
   check(allowed(),'Сеанс закрыт');
