@@ -1,6 +1,9 @@
 /* Separate Platform Worker: loopback LAB or explicitly configured HTTPS candidate. No personal sync binding or deployed route in repository. */
 import {DurableObject} from 'cloudflare:workers';
-import {TID_SYNC_LIMIT,tidSyncAllowed,tidSyncKey,dispatchTidSync,tidSqlStorage} from './tid-sync.mjs';
+import {TID_SYNC_LIMIT,tidSyncAllowed,tidSyncKey,tidSqlStorage} from './tid-sync.mjs';
+import {tidV2LabAllowed,tidMigrationSqlStorage,prepareTidProtocolTransition,dispatchTidProtocol} from './tid-migration-lab.mjs';
+import {deriveTidLedgerKey,tidLedgerSqlStorage} from './tid-ledger-lab.mjs';
+import {tidBackupSqlStorage} from './tid-backup-lab.mjs';
 import {digestToken} from './cloudflare-protocol.mjs';
 import {dispatchWorkspace,BODY_LIMIT,STATE_LIMIT,workspaceRatePolicy,consumeWorkspaceRate} from './platform-api.mjs';
 import {platformConfig,edgeAddress,platformOriginAllowed} from './platform-config.mjs';
@@ -28,6 +31,8 @@ export default {async fetch(request,env){
  if(!['GET','POST','PUT'].includes(request.method))return json(405,{error:'method'},cors);
  const accountSync=r[2].startsWith('account-sync/');
  if(accountSync&&!tidSyncAllowed(env,settings,origin))return json(404,{error:'tid-sync-disabled'},cors);
+ const tidV2Lab=accountSync&&tidV2LabAllowed(env,settings,origin);
+ if(r[2].startsWith('account-sync/v2/')&&!tidV2Lab)return json(404,{error:'tid-v2-disabled'},cors);
  // One bounded deployment-wide ingress bucket in the loopback rehearsal.
  // No caller header, token, workspace name or attacker-derived storage key.
  try{
@@ -70,12 +75,12 @@ export default {async fetch(request,env){
   }
   const issuedSecret=secret(),issued={id:crypto.randomUUID(),hash:await digestToken(issuedSecret),secret:issuedSecret};
   const stub=env.WORKSPACES.get(env.WORKSPACES.idFromName(r[1]));
-  const response=await stub.fetch(new Request('https://internal/dispatch',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({workspaceId:r[1],path,method:request.method,auth,identityHash,identityExpiresAt,assertionHash,epoch,identityProvider:settings.identity?.provider??null,candidate:settings.candidate===true,accountSync,operatorIdentity:settings.operatorIdentity,rootHash:settings.rootHash,body:packet.body,issued})}));
+  const response=await stub.fetch(new Request('https://internal/dispatch',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({workspaceId:r[1],path,method:request.method,auth,identityHash,identityExpiresAt,assertionHash,epoch,identityProvider:settings.identity?.provider??null,candidate:settings.candidate===true,accountSync,tidV2Lab,operatorIdentity:settings.operatorIdentity,rootHash:settings.rootHash,body:packet.body,issued})}));
   const retry=response.headers.get('Retry-After');return new Response(response.body,{status:response.status,headers:{...H,...cors,...(retry?{'Retry-After':retry}:{})}});
  }catch{return json(503,{error:'unavailable'},cors);}
 }};
 export class PlatformWorkspace extends DurableObject{
- constructor(ctx,env){super(ctx,env);this.storage=ctx.storage;this.sql=ctx.storage.sql;this.backupKey=env.TEACHAPP_PLATFORM_BACKUP_KEY;this.tidSecret=env.TEACHAPP_TID_SYNC_ENABLED==='true'?env.TEACHAPP_TID_SYNC_KEY:null;this.tidStore=tidSqlStorage(this.sql);this.candidate=env.TEACHAPP_PLATFORM_STAGE==='candidate';this.pushConfig=this.candidate?providerConfiguration(env):Promise.resolve(null);this.sql.exec('CREATE TABLE IF NOT EXISTS workspace_state (id INTEGER PRIMARY KEY CHECK(id=1), body TEXT NOT NULL)');this.sql.exec('CREATE TABLE IF NOT EXISTS rate_buckets (key TEXT PRIMARY KEY, start INTEGER NOT NULL, count INTEGER NOT NULL)');this.sql.exec('CREATE TABLE IF NOT EXISTS identity_exchanges (digest TEXT PRIMARY KEY, expires INTEGER NOT NULL)');this.sql.exec('CREATE INDEX IF NOT EXISTS identity_exchanges_expiry ON identity_exchanges(expires)');}
+ constructor(ctx,env){super(ctx,env);this.storage=ctx.storage;this.sql=ctx.storage.sql;this.backupKey=env.TEACHAPP_PLATFORM_BACKUP_KEY;this.tidSecret=env.TEACHAPP_TID_SYNC_ENABLED==='true'?env.TEACHAPP_TID_SYNC_KEY:null;this.tidStore=tidSqlStorage(this.sql);this.tidV2Lab=env.TEACHAPP_TID_V2_LAB_ENABLED==='true'&&env.TEACHAPP_PLATFORM_ORIGIN==='https://platform-ui.example.invalid'&&env.TEACHAPP_PLATFORM_API_ORIGIN==='https://platform-api.example.invalid';const inTransaction=fn=>fn();this.tidAccess={v1:this.tidStore,ledger:tidLedgerSqlStorage(this.sql,inTransaction),backup:tidBackupSqlStorage(this.sql,inTransaction),migration:tidMigrationSqlStorage(this.sql)};this.candidate=env.TEACHAPP_PLATFORM_STAGE==='candidate';this.pushConfig=this.candidate?providerConfiguration(env):Promise.resolve(null);this.sql.exec('CREATE TABLE IF NOT EXISTS workspace_state (id INTEGER PRIMARY KEY CHECK(id=1), body TEXT NOT NULL)');this.sql.exec('CREATE TABLE IF NOT EXISTS rate_buckets (key TEXT PRIMARY KEY, start INTEGER NOT NULL, count INTEGER NOT NULL)');this.sql.exec('CREATE TABLE IF NOT EXISTS identity_exchanges (digest TEXT PRIMARY KEY, expires INTEGER NOT NULL)');this.sql.exec('CREATE INDEX IF NOT EXISTS identity_exchanges_expiry ON identity_exchanges(expires)');}
  readState(){const row=this.sql.exec('SELECT body FROM workspace_state WHERE id=1').toArray()[0];return row?JSON.parse(row.body):null;}
  saveState(state){const body=JSON.stringify(state);if(new TextEncoder().encode(body).length>STATE_LIMIT)throw Error('workspace-limit');this.sql.exec('INSERT INTO workspace_state(id,body) VALUES(1,?) ON CONFLICT(id) DO UPDATE SET body=excluded.body',body);}
  async ensureAlarm(at){const prior=await this.storage.getAlarm();if(prior===null||prior>at)await this.storage.setAlarm(at);}
@@ -133,6 +138,9 @@ export class PlatformWorkspace extends DurableObject{
     try{recovery=await openWorkspaceBackup(input.body.packet,this.backupKey,input.body.sourceWorkspaceId);}catch{return json(400,{error:'backup-invalid'});}
    }
    const tidKey=input.accountSync&&this.tidSecret?await tidSyncKey(this.tidSecret,input.workspaceId,input.operatorIdentity):null;
+   input.tidV2Lab=input.tidV2Lab===true&&this.tidV2Lab;
+   const tidKeys={v1:tidKey,v2:input.tidV2Lab&&tidKey?await deriveTidLedgerKey(this.tidSecret,input.workspaceId,input.operatorIdentity):null};
+   const transition=await prepareTidProtocolTransition({input,keys:tidKeys,access:this.tidAccess,readState:()=>this.readState(),transaction:fn=>this.storage.transactionSync(fn),now:Date.now()});
    const out=this.storage.transactionSync(()=>{
    const row=this.sql.exec('SELECT body FROM workspace_state WHERE id=1').toArray()[0],current=row?JSON.parse(row.body):null,now=Date.now();
    const identityRoute=input.path.startsWith('identity/');
@@ -156,7 +164,7 @@ export class PlatformWorkspace extends DurableObject{
     if(!rate.allowed)return {status:429,body:{error:'rate-limit',retryAfter:rate.retryAfter},retryAfter:rate.retryAfter};
     this.sql.exec('INSERT INTO rate_buckets(key,start,count) VALUES(?,?,?) ON CONFLICT(key) DO UPDATE SET start=excluded.start,count=excluded.count',policy.key,rate.start,rate.count);
    }
-   if(input.path.startsWith('account-sync/'))return dispatchTidSync(current,input,tidKey,this.tidStore,now);
+   if(input.path.startsWith('account-sync/'))return dispatchTidProtocol({state:current,input,keys:tidKeys,access:this.tidAccess,prepared:transition,now});
    if(input.path==='workspace/backup'&&input.method==='GET'){
     const gate=dispatchWorkspace(current,{...effective,path:'members'});
     return gate.status===200?{status:200,backupState:current}:gate;

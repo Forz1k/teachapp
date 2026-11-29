@@ -7,6 +7,14 @@ import {join,resolve} from 'node:path';
 import {tmpdir} from 'node:os';
 import {setTimeout as sleep} from 'node:timers/promises';
 import {DatabaseSync} from 'node:sqlite';
+import {encryptBackup,decryptBackup} from '../js/privacy.js';
+import {BACKUP_VERSION} from '../js/backup.js';
+import {SCHEMA} from '../js/db.js';
+import {defaultSettings} from '../js/model.js';
+import {projectTidData} from '../js/tid-sync.js';
+import {tidDataDigest,buildTidDelta} from './tid-delta-lab.mjs';
+import {sealTidLedgerPacket} from '../server/tid-ledger-wire-lab.mjs';
+import {verifyTidBackup} from './tid-backup-client-lab.mjs';
 import {digestToken} from '../server/cloudflare-protocol.mjs';
 import {createPairingRequest,approvePairing,receivePairing} from '../js/account-pairing.js';
 import {FIREBASE_JWKS} from '../server/platform-firebase-identity.mjs';
@@ -25,7 +33,7 @@ async function token(sub,extra={}){
 }
 const endpoint='https://fcm.googleapis.com/fcm/send/synthetic-candidate',sent=[];
 let firebaseKeyReads=0,revokedSince=0,disabledUid=null;
-const createRuntime=()=>new Miniflare(convertV4MiniflareOptions({name:'teachapp-platform-candidate',modules:true,script,compatibilityDate:'2026-11-01',bindings,durableObjects:{WORKSPACES:{className:'PlatformWorkspace',useSQLite:true},INGRESS:{className:'PlatformIngress',useSQLite:true}},ratelimits:{EDGE_LIMIT:{namespace_id:'80000601',simple:{limit:120,period:60}}},resourcePersistencePath:dir,enableDevRegistry:false,cf:{colo:'TST',country:'GB'},upstream:apiOrigin,verbose:false,outboundService:async req=>{
+const createRuntime=()=>new Miniflare(convertV4MiniflareOptions({name:'teachapp-platform-candidate',modules:true,script,compatibilityDate:'2026-11-01',compatibilityFlags:['nodejs_compat'],bindings,durableObjects:{WORKSPACES:{className:'PlatformWorkspace',useSQLite:true},INGRESS:{className:'PlatformIngress',useSQLite:true}},ratelimits:{EDGE_LIMIT:{namespace_id:'80000601',simple:{limit:120,period:60}}},resourcePersistencePath:dir,enableDevRegistry:false,cf:{colo:'TST',country:'GB'},upstream:apiOrigin,verbose:false,outboundService:async req=>{
   if(new URL(req.url).origin==='https://www.googleapis.com'&&decodeURIComponent(new URL(req.url).pathname)===new URL(FIREBASE_JWKS).pathname){assert.equal(req.method,'GET');assert.equal(req.headers.get('Authorization'),null);firebaseKeyReads++;return new Response(JSON.stringify({keys:[{kid:'firebase-test',kty:'RSA',alg:'RS256',use:'sig',e:pub.e,n:pub.n}]}),{headers:{'Cache-Control':'public, max-age=300','Content-Type':'application/json'}});}
   if(new URL(req.url).origin==='https://identitytoolkit.googleapis.com'&&new URL(req.url).pathname==='/v1/accounts:lookup'){
    assert.equal(req.method,'POST');assert.equal(new URL(req.url).searchParams.get('key'),'synthetic_public_key');const {idToken}=await req.json(),claims=JSON.parse(Buffer.from(idToken.split('.')[1],'base64url').toString('utf8'));return new Response(JSON.stringify({users:[{localId:claims.sub,validSince:String(revokedSince),disabled:claims.sub===disabledUid}]}),{headers:{'Content-Type':'application/json'}});
@@ -152,6 +160,48 @@ try{
  assert.equal((await call('firebase-w','account-sync/snapshot',phone.token,'PUT',{expectedRevision:0,envelope})).status,409);
  await mf.dispose();mf=createRuntime();const synced=await call('firebase-w','account-sync/snapshot',phone.token);assert.equal(synced.status,200);assert.equal(synced.revision,1);assert.deepEqual(synced.envelope,envelope);
  console.log('TID SYNC PASS: opt-in, independent devices, isolated workspace, CAS, chunked SQLite persistence after restart.');
+ // Separate synthetic workspace, actual Worker routes and durable protocol fence.
+ assert.equal((await call('firebase-w','account-sync/v2/status',pc.token)).status,404);
+ const migrationOwner=await call('tid-migrate','identity/setup',await firebaseToken('firebase-owner'),'POST',{credential:root,name:'Synthetic migration',recoveryHash:await digestToken(random())});assert.equal(migrationOwner.status,201);
+ const mpc=await call('tid-migrate','identity/device',await firebaseToken('firebase-owner'),'POST',{name:'Migration PC'}),mphone=await call('tid-migrate','identity/device',await firebaseToken('firebase-owner'),'POST',{name:'Migration phone'});
+ assert.equal(mpc.status,201);assert.equal(mphone.status,201);
+ const mcall=(path,method='GET',body,device=mpc.token)=>call('tid-migrate','account-sync/'+path,device,method,body);
+ const oldKey=await mcall('key'),data=projectTidData(Object.fromEntries(Object.keys(SCHEMA).map(n=>[n,n==='meta'?[defaultSettings()]:[]])));
+ data.classes.push({id:'one',name:'Synthetic class',gradeLevel:7});
+ const oldEnvelope=await encryptBackup({app:'teachapp-tid-sync',version:1,backupVersion:BACKUP_VERSION,binding:oldKey.binding,revision:1,data},oldKey.key);
+ assert.equal((await mcall('snapshot','PUT',{expectedRevision:0,envelope:oldEnvelope})).revision,1);
+ const originalDigest=await tidDataDigest(data),confirm={expectedRevision:1,expectedDigest:originalDigest,confirmed:true,backupVerified:true};
+ bindings.TEACHAPP_TID_V2_LAB_ENABLED='true';await mf.dispose();mf=createRuntime();
+ assert.equal((await mcall('v2/status')).mode,'v1');
+ assert.equal((await mcall('v2/migrate','POST',{...confirm,backupVerified:false})).status,400);
+ assert.equal((await mcall('v2/migrate','POST',{...confirm,expectedDigest:'f'.repeat(64)})).status,409);
+ assert.equal((await mcall('v2/migrate','POST',confirm,'f'.repeat(64))).status,401);
+ assert.equal((await mcall('v2/migrate','POST',confirm)).status,201);
+ assert.equal((await mcall('snapshot','PUT',{expectedRevision:1,envelope:oldEnvelope},mphone.token)).status,409);
+ assert.equal((await mcall('key')).status,409);
+ const v2=await mcall('v2/key');assert.equal(v2.status,200);assert.notEqual(v2.key,oldKey.key);
+ const backups=await mcall('v2/backups');assert.equal(backups.copies.length,1);
+ const backupRow=await mcall('v2/backup/'+backups.copies[0].id);delete backupRow.status;
+ assert.equal((await verifyTidBackup(backupRow,v2)).digest,originalDigest);
+ const next=structuredClone(data);next.classes.push({id:'two',name:'Synthetic newer class',gradeLevel:7});
+ const delta=await buildTidDelta(data,next,{binding:v2.binding,baseRevision:1});
+ const packet=await sealTidLedgerPacket(delta,v2.key,{binding:v2.binding,requestId:'a'.repeat(32),kind:'delta',expectedRevision:1});
+ assert.equal((await mcall('v2/append','PUT',packet,mphone.token)).status,201);
+ await mf.dispose();mf=createRuntime();
+ assert.equal((await mcall('v2/head')).revision,2);
+ assert.equal((await mcall('snapshot')).status,409);
+ const oldConfirm={...confirm,expectedRevision:1};assert.equal((await mcall('v2/rollback','POST',oldConfirm)).status,409);
+ bindings.TEACHAPP_TID_V2_LAB_ENABLED='false';await mf.dispose();mf=createRuntime();
+ assert.equal((await mcall('v2/head')).status,404);assert.equal((await mcall('snapshot')).status,409,'disabling flag must not reopen v1 writes');
+ bindings.TEACHAPP_TID_V2_LAB_ENABLED='true';await mf.dispose();mf=createRuntime();
+ assert.equal((await mcall('v2/rollback','POST',{...confirm,expectedRevision:2,expectedDigest:await tidDataDigest(next)})).status,200);
+ assert.equal((await mcall('v2/append','PUT',packet)).status,409);
+ assert.equal((await mcall('v2/status')).mode,'rolled-back');
+ const rolled=await mcall('snapshot');assert.equal(rolled.revision,2);
+ assert.equal(await tidDataDigest((await decryptBackup(rolled.envelope,oldKey.key)).data),await tidDataDigest(next));
+ assert.equal((await mcall('v2/migrate','POST',confirm)).status,409);
+ console.log('TID V2 MIGRATION LAB PASS: real bundled Worker, atomic fence, backup, delta, restart, disable fail-closed, forward rollback with latest data.');
+
  const pcMe=await call('firebase-w','me',pc.token),phoneMe=await call('firebase-w','me',phone.token);
  assert.equal(pcMe.member.id,phoneMe.member.id);assert.notEqual(pcMe.deviceId,phoneMe.deviceId);assert.equal((await call('firebase-w','members',phone.token)).members.length,1);
  assert.equal((await call('firebase-w','devices',pc.token)).devices.length,2);

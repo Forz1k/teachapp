@@ -71,6 +71,7 @@ export async function prepareTidProtocolTransition({input,keys,access,readState,
    return {scope,source};
   }
   if(marker?.mode!=='v2'||marker.v1Tag!==keys.v1.tag||marker.v2Binding!==keys.v2.binding||source.revision!==marker.sourceRevision||fingerprint(source.envelope)!==marker.sourceDigest||!h||h.binding!==keys.v2.binding||h.revision!==input.body.expectedRevision)return {error:bad(409,'revision-or-fence')};
+  if(!rev(h.anchorRevision)||h.anchorRevision<1||h.anchorRevision>h.revision||h.revision>16384||h.revision-h.anchorRevision+1>129||h.count!==h.revision-h.anchorRevision+1)return {error:bad(409,'invalid-ledger-head')};
   const entries=[];
   for(let r=h.anchorRevision;r<=h.revision;r++){const row=access.ledger.entry(scope,r);if(!row)throw Error('missing ledger entry');entries.push(row);}
   return {scope,source,marker,head:h,entries};
@@ -100,6 +101,7 @@ export async function prepareTidProtocolTransition({input,keys,access,readState,
 // Must be invoked inside the same transaction as membership and rate checks.
 // ledger and backup adapters here use the already-open outer transaction.
 export function dispatchTidProtocol({state,input,keys,access,prepared,now}){
+ if(!keys.v1)return bad(404,'tid-sync-disabled');
  const actor=actorOf(state,input,now);
  if(!actor)return bad(401,'unauthorized');
  const scope=scopeOf(state,actor),marker=access.migration.get(scope),v2=input.path.startsWith('account-sync/v2/');
@@ -143,7 +145,7 @@ export function dispatchTidProtocol({state,input,keys,access,prepared,now}){
   if(path.startsWith('entry/')){mapped.path='entry';mapped.revision=Number(path.slice(6));}
   return dispatchTidLedgerLab({input:mapped,binding:keys.v2.binding,loadState:()=>state,storage:access.ledger,now});
  }
- if(path==='backups'||path==='backup'||/^backup\/[a-f0-9]{32}$/.test(path)||path==='backup/prune'){
+ if(path==='backups'&&input.method==='GET'||path==='backup'&&input.method==='PUT'||/^backup\/[a-f0-9]{32}$/.test(path)&&input.method==='GET'||path==='backup/prune'&&input.method==='POST'){
   if(path==='backups'){mapped.path='list';}
   else if(path==='backup/prune'&&input.method==='POST'){mapped.path='copy';mapped.method='DELETE';}
   else {mapped.path='copy';if(path.startsWith('backup/'))mapped.id=path.slice(7);}
