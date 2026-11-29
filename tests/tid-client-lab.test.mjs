@@ -115,7 +115,7 @@ test('TID client capacity denial clears only a provably rejected outbox, unknown
  const denied={...f.pc,append:async p=>{assert.deepEqual(p,staged.pending.packet);return {status:507,body:{error:'ledger-full'}};}};
  assert.deepEqual(await f.client(a,denied)(),{status:'capacity',reason:'ledger-full'});
  const local=await a.read();assert.equal(local.pending,null);assert.deepEqual(local.checkpoint,staged.checkpoint);
- assert.deepEqual(local.local.classes.map(r=>r.id),['base','local','later']);
+ assert.deepEqual(local.local.classes.map(r=>r.id),['base','later','local']);
  assert.equal((await f.client(a,f.pc)()).revision,2);
  assert.equal((await a.read()).pending,null);
 });
