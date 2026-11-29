@@ -8,6 +8,7 @@ import {pathToFileURL} from 'node:url';
 import {accountActivationPlan} from './prepare-account-activation.mjs';
 import {buildStaticRelease,staticReleaseFiles} from './build-static-release.mjs';
 import {packageManifest} from './release-package-integrity.mjs';
+import {validateLabConfigs} from './lab-config-check.mjs';
 import {TID82_PILOT as pilot} from '../server/tid-migration-lab.mjs';
 import {TID82_PILOT as clientPilot} from '../js/rollout-policy.js';
 const check=(ok,msg)=>{if(!ok)throw Error(msg);},same=(a,b)=>JSON.stringify(a)===JSON.stringify(b);
@@ -21,6 +22,7 @@ export function tid82PilotPlan({root,template,sha,accountId,rootCode,backupKey,e
  check(same(pilot,clientPilot),'Client/server pilot pins differ');
  check([rootCode,backupKey,epoch,tidKey].every(hex)&&new Set([rootCode,backupKey,epoch,tidKey]).size===4,'Four independent 256-bit pilot values required');
  check(template?.name==='teachapp-platform-https-candidate'&&template.main==='server/platform-worker.mjs'&&template.workers_dev===false&&template.preview_urls===false&&!template.vars&&!template.env&&!template.routes&&!template.account_id&&template.observability?.enabled===false&&template.durable_objects?.bindings?.every(b=>!b.script_name),'Unexpected reviewed Worker template');
+ validateLabConfigs(path=>path==='wrangler.platform-candidate.jsonc'?JSON.stringify(template):readFileSync(join(root,path),'utf8'));
  const p=accountActivationPlan({apiOrigin:primaryApi,workspace:pilot.workspace,sourceSha:sha,accountId,rootCode,backupKey,epoch});
  check(p.client.firebase.projectId===pilot.projectId,'Approved Firebase project mismatch');
  const config={origin:pilot.origin,apiOrigin:pilot.apiOrigin,appPath:'/',workspace:pilot.workspace,tidSync:true,tidV2Pilot:true,firebase:p.client.firebase};
@@ -55,6 +57,8 @@ function verifyPages(root,output,sha,plan){
   const bytes=readFileSync(join(pages,row.path)),source=row.path==='js/teachapp-id-config.js'?Buffer.from(plan.client):row.path==='.nojekyll'?Buffer.alloc(0):readFileSync(join(root,row.path));
   check(bytes.equals(source)&&row.bytes===bytes.length&&row.sha256===hash(bytes),'Pages bytes differ: '+row.path);
  }
+ const version=/^export const APP_VERSION = '([0-9]+\.[0-9]+\.[0-9]+(?:-[a-z0-9.]+)?)';\s*$/.exec(readFileSync(join(pages,'js/version.js'),'utf8'))?.[1];
+ check(version&&manifest.version===version&&readFileSync(join(pages,'sw.js'),'utf8').split(/\r?\n/).includes("const VERSION = 'v"+version+"';"),'Pilot manifest version differs');
  check(readFileSync(join(pages,'_headers'),'utf8')===headers,'Pages CSP differs');
  return manifest;
 }
@@ -74,30 +78,42 @@ export async function probeTid82Pilot({output,fetcher=globalThis.fetch}){
  }
  return true;
 }
+// Public entrypoints used by local CLI and the exact-source CI rehearsal.
+// These functions perform filesystem work only; never deploy or contact cloud.
+const packetFiles=['worker-config.json','worker-secrets.json','operator-setup-code.txt','review.json','static-manifest.json','pages'];
+export function prepareTid82PilotPacket({root,output,sha,accountId,template,confirmed=false}){
+ root=realpathSync(root);output=packetPath(root,output);
+ check(confirmed===true,'Confirm BOTH new names absent in Cloudflare Dashboard (never replace an existing Worker or Pages project)');
+ check(!existsSync(output),'Use a new private directory; never regenerate credentials');
+ const plan=tid82PilotPlan({root,template,sha,accountId,rootCode:fresh(),backupKey:fresh(),epoch:fresh(),tidKey:fresh()});
+ mkdirSync(output,{mode:0o700});const pages=join(output,'pages');buildStaticRelease(root,pages);
+ writeFileSync(join(pages,'js/teachapp-id-config.js'),plan.client);
+ const manifest=packageManifest(pages,sha);save(join(output,'static-manifest.json'),json(manifest));save(join(pages,'_headers'),headers);
+ save(join(output,'worker-config.json'),json(plan.worker));save(join(output,'worker-secrets.json'),json(plan.secrets));save(join(output,'operator-setup-code.txt'),plan.rootCode+'\n');save(join(output,'review.json'),json(plan.review));
+ verifyPages(root,output,sha,plan);
+ return {review:plan.review,files:manifest.files.length,version:manifest.version};
+}
+export function verifyTid82PilotPacket({root,output,sha,accountId,template}){
+ root=realpathSync(root);output=packetPath(root,output);
+ const st=lstatSync(output);check(st.isDirectory()&&!st.isSymbolicLink()&&realpathSync(output)===output&&privateMode(st)&&same(readdirSync(output).sort(),[...packetFiles].sort()),'Unsafe or incomplete private packet');
+ const w=JSON.parse(readPrivate(join(output,'worker-config.json'))),secrets=JSON.parse(readPrivate(join(output,'worker-secrets.json'))),identity=JSON.parse(w.vars.TEACHAPP_PLATFORM_IDENTITY);
+ const plan=tid82PilotPlan({root,template,sha,accountId,rootCode:readPrivate(join(output,'operator-setup-code.txt')).trim(),backupKey:secrets.TEACHAPP_PLATFORM_BACKUP_KEY,epoch:identity.epoch,tidKey:secrets.TEACHAPP_TID_SYNC_KEY});
+ check(same(w,plan.worker)&&same(secrets,plan.secrets)&&same(JSON.parse(readPrivate(join(output,'review.json'))),plan.review),'Private pilot packet differs from reviewed configuration');
+ const manifest=verifyPages(root,output,sha,plan);
+ return {review:plan.review,files:manifest.files.length,version:manifest.version};
+}
 if(process.argv[1]&&import.meta.url===pathToFileURL(process.argv[1]).href){
  try{
   const [mode,path,sha,accountId,...extra]=process.argv.slice(2);
   check(['--prepare','--verify','--probe'].includes(mode)&&path&&/^[a-f0-9]{40}$/.test(sha||'')&&/^[a-f0-9]{32}$/.test(accountId||'')&&!extra.length,'Usage: node tools/tid82-pilot.mjs --prepare|--verify|--probe PRIVATE_DIRECTORY EXACT_SHA CLOUDFLARE_ACCOUNT_ID');
   const root=realpathSync(process.cwd()),git=args=>execFileSync('git',args,{cwd:root,encoding:'utf8',stdio:['ignore','pipe','pipe']}).trim();
   check(git(['rev-parse','HEAD'])===sha&&!git(['status','--porcelain','--untracked-files=no']),'Exact clean reviewed checkout required');
-  const output=packetPath(root,path),template=JSON.parse(readFileSync(join(root,'wrangler.platform-candidate.jsonc'),'utf8')),options={root,template,sha,accountId};
-  const files=['worker-config.json','worker-secrets.json','operator-setup-code.txt','review.json','static-manifest.json','pages'];
+  const output=packetPath(root,path),template=JSON.parse(readFileSync(join(root,'wrangler.platform-candidate.jsonc'),'utf8')),options={root,output,template,sha,accountId};
   if(mode==='--prepare'){
-   check(process.env.TEACHAPP_CONFIRM_NEW_TID82_PILOT==='yes','Confirm BOTH new names absent in Cloudflare Dashboard (never replace an existing Worker or Pages project)');
-   check(!existsSync(output),'Use a new private directory; never regenerate credentials');
-   const plan=tid82PilotPlan({...options,rootCode:fresh(),backupKey:fresh(),epoch:fresh(),tidKey:fresh()});
-   mkdirSync(output,{mode:0o700});const pages=join(output,'pages');buildStaticRelease(root,pages);
-   writeFileSync(join(pages,'js/teachapp-id-config.js'),plan.client);
-   const manifest=packageManifest(pages,sha);save(join(output,'static-manifest.json'),json(manifest));save(join(pages,'_headers'),headers);
-   save(join(output,'worker-config.json'),json(plan.worker));save(join(output,'worker-secrets.json'),json(plan.secrets));save(join(output,'operator-setup-code.txt'),plan.rootCode+'\n');save(join(output,'review.json'),json(plan.review));
-   verifyPages(root,output,sha,plan);
+   prepareTid82PilotPacket({...options,confirmed:process.env.TEACHAPP_CONFIRM_NEW_TID82_PILOT==='yes'});
    console.log('8.2 PILOT PREPARED: independent Worker, new keys and isolated Pages. No remote changes. Deploy only pages/ to Pages.');
   }else{
-   const st=lstatSync(output);check(st.isDirectory()&&!st.isSymbolicLink()&&realpathSync(output)===output&&privateMode(st)&&same(readdirSync(output).sort(),files.sort()),'Unsafe or incomplete private packet');
-   const w=JSON.parse(readPrivate(join(output,'worker-config.json'))),secrets=JSON.parse(readPrivate(join(output,'worker-secrets.json'))),identity=JSON.parse(w.vars.TEACHAPP_PLATFORM_IDENTITY);
-   const plan=tid82PilotPlan({...options,rootCode:readPrivate(join(output,'operator-setup-code.txt')).trim(),backupKey:secrets.TEACHAPP_PLATFORM_BACKUP_KEY,epoch:identity.epoch,tidKey:secrets.TEACHAPP_TID_SYNC_KEY});
-   check(same(w,plan.worker)&&same(secrets,plan.secrets)&&same(JSON.parse(readPrivate(join(output,'review.json'))),plan.review),'Private pilot packet differs from reviewed configuration');
-   verifyPages(root,output,sha,plan);
+   verifyTid82PilotPacket(options);
    if(mode==='--probe'){await probeTid82Pilot({output});console.log('8.2 PILOT PROBE PASS: health, CORS, anonymous denial, workspace isolation and Pages bytes. No writes.');}
    else console.log('8.2 PILOT PACKET VERIFIED: exact files and independent configuration. No deployment authorization.');
   }
