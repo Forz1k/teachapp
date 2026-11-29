@@ -19,9 +19,9 @@ const exact=(v,keys)=>v&&typeof v==='object'&&!Array.isArray(v)&&Object.keys(v).
 async function fingerprint(row,remote,phase){
  return Array.from(new Uint8Array(await crypto.subtle.digest('SHA-256',new TextEncoder().encode(JSON.stringify([phase,row.binding,row.generation,remote.revision,remote.digest,row.pending?.packet.requestId??null])))),x=>x.toString(16).padStart(2,'0')).join('');
 }
-function reviewMerge({base,local,remote,resolution,review,fp,previousApproval=false}){
- const first=mergeTidData(base,local,remote);
+function reviewMerge({base,local,remote,resolution,review,fp,previousApproval=false,postAck=false}){
  if(resolution&&resolution.fingerprint!==fp)return {stop:result('review',{reason:'changed'})};
+ const first=mergeTidData(base,local,remote);
  const choices=resolution?.choices??{};
  check(choices&&typeof choices==='object'&&!Array.isArray(choices)&&Object.values(choices).every(x=>x==='local'||x==='remote'),'invalid conflict choices');
  const keys=new Set(first.details?.map(x=>x.key)??[]);
@@ -32,7 +32,7 @@ function reviewMerge({base,local,remote,resolution,review,fp,previousApproval=fa
  // Accepted cloud deletions can follow the checkpoint. New deletions of
  // remote rows or a conflicting local row require explicit review.
  const deletes=Math.max(removed(remote,next),removed(local,next));
- const newDelete=removed(remote,next)>0||removed(local,next)>0&&(!previousApproval||first.conflicts>0);
+ const newDelete=(!postAck&&removed(remote,next)>0)||removed(local,next)>0&&(!previousApproval||first.conflicts>0);
  if(review)return {stop:result('review-ready',{fingerprint:fp,deletes})};
  if(newDelete&&resolution?.allowDeletes!==true)return {stop:result('review',{reason:'deletion',deletes})};
  return {next};
@@ -61,13 +61,14 @@ export function createTidClientLab({store,transport,binding,key,permitted=()=>tr
  check(hash(binding)&&hash(key),'invalid client context');
  let busy=false;
  const guard=()=>check(permitted()&&online(),'sync interrupted');
- const save=async(row,next)=>{guard();return store.compareAndSwap(row.generation,next);};
+ const save=async(row,next)=>{guard();return store.compareAndSwap(row.generation,next,()=>permitted()&&online());};
  const stale=()=>result('retry',{reason:'local-changed'});
  const recover=checkpoint=>recoverTidLedger({binding,key,checkpoint,incremental:true,getHead:async()=>{guard();const r=await transport.head();guard();check(r?.status===200,'head denied');return r.body;},getEntry:async r=>{guard();const x=await transport.entry(r);guard();return x;}});
  async function finishPending(row,{review,resolution}){
   const p=row.pending,{source,data}=await pendingTarget(p,key,binding);
   const cp={binding,revision:p.packet.expectedRevision+1,digest:p.targetDigest,data};
   check(!row.checkpoint||cp.revision>row.checkpoint.revision,'outbox stale');
+  if(row.checkpoint&&row.checkpoint.revision===p.packet.expectedRevision)check(await tidDataDigest(p.base)===row.checkpoint.digest,'outbox base mismatch');
   if(!p.acked){
    if(review)return result('review',{reason:'pending-ack'});
    if(resolution)return result('review',{reason:'changed'});
@@ -84,7 +85,7 @@ export function createTidClientLab({store,transport,binding,key,permitted=()=>tr
    if(!row?.pending?.acked||!same(row.pending.packet,p.packet))return stale();
   }
   const fp=await fingerprint(row,cp,'ack');
-  const merged=reviewMerge({base:source,local:checkedTidProjection(row.local),remote:data,resolution,review,fp,previousApproval:true});
+  const merged=reviewMerge({base:source,local:checkedTidProjection(row.local),remote:data,resolution,review,fp,previousApproval:true,postAck:true});
   if(merged.stop)return merged.stop;
   return await save(row,{...row,local:merged.next,checkpoint:cp,pending:null})?result('synced',{revision:cp.revision,pushed:true}):stale();
  }

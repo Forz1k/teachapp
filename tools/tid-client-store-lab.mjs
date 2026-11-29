@@ -27,7 +27,8 @@ export async function openTidClientLabStore({indexedDB,name,seed,binding}){
  });}catch(e){db.close();throw e;}
  return {
   read,close:()=>db.close(),
-  compareAndSwap(generation,next){return mutate(row=>{
+  compareAndSwap(generation,next,permitted=()=>true){return mutate(row=>{
+   check(permitted(),'LAB write interrupted');
    if(!row||row.generation!==generation)return {result:false};
    check(row.binding===binding&&next.binding===binding&&Number.isSafeInteger(generation+1),'invalid local state');
    return {result:true,write:{...structuredClone(next),generation:generation+1}};
