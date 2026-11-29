@@ -56,14 +56,15 @@ async function vault(t,data){
  return access;
 }
 function runtimeFor(f){
- let active=true,lost=false;const actor={uid:'synthetic-owner',workspace:'demo',deviceId:'pc',member:{role:'owner'}};
+ let active=true,lost=false,drop=false;const actor={uid:'synthetic-owner',workspace:'demo',deviceId:'pc',member:{role:'owner'}};
  const r={nativeSyncEnabled:true,status:()=>active?actor:null,request:async(path,method='GET',body)=>{
+  if(drop&&path==='account-sync/v2/append'){drop=false;throw Error('not sent');}
   const input={path,method,body};const prepared=method==='POST'?await f.prepare(input):null;
   const result=f.run(input,prepared);
   if(result.status>=400)throw Object.assign(Error(result.body.error),{status:result.status,code:result.body.error});
   if(lost&&path==='account-sync/v2/append'){lost=false;throw Error('lost ACK');}
   return result.body;
- },lose:()=>{lost=true;},setActive:v=>{active=v;}};
+ },lose:()=>{lost=true;},drop:()=>{drop=true;},setActive:v=>{active=v;}};
  return r;
 }
 const marker=d=>d.meta.find(r=>r.id===TID_V2_CHECKPOINT),cp=d=>d.meta.find(r=>r.id===TID_CHECKPOINT);
@@ -195,4 +196,45 @@ test('Protected TID v2 forward rollback cannot discard a lost acknowledgement',a
  assert.equal(a.f.run(req,await a.f.prepare(req)).status,200);
  await assert.rejects(finishProtectedTidV2Rollback({runtime:a.runtime,access:a.access,review:true}),/очередь/);
  assert.deepEqual(marker(await a.access.dumpAll()).pending,pending);
+});
+
+test('Protected TID v2 settles a committed lost ACK read-only after rollback and retains newer edits',async t=>{
+ const a=await setup(t);await a.prepare();await a.migrate();a.runtime.lose();await assert.rejects(a.sync(),/lost ACK/);
+ const pending=marker(await a.access.dumpAll()).pending;
+ const path='account-sync/v2/rollback-receipt',receipt={path,method:'POST',body:pending.packet};
+ assert.equal(a.f.run(receipt).body.error,'tid-v2-inactive');
+ const req={path:'account-sync/v2/rollback',method:'POST',body:{...a.f.confirm,expectedRevision:2,expectedDigest:pending.targetDigest}};
+ assert.equal(a.f.run(req,await a.f.prepare(req)).status,200);
+ const frozen=a.f.run({path:'account-sync/v2/status'}).body;
+ assert.equal(a.f.run({...receipt,auth:'f'.repeat(64)}).status,401);
+ assert.equal(a.f.run({...receipt,tidV2Lab:false}).status,404);
+ assert.equal(a.f.run({...receipt,method:'PUT'}).status,405);
+ assert.equal(a.f.run(receipt).body.revision,2);
+ assert.equal(a.f.run({...receipt,body:{...pending.packet,expectedRevision:3}}).body.error,'request-id-reused');
+ assert.equal(a.f.run({path:'account-sync/v2/append',method:'PUT',body:pending.packet}).body.error,'tid-v2-inactive');
+ await a.access.reopen();await a.access.edit('classes',{id:'after-ack',name:'Offline after ACK',gradeLevel:7});
+ assert.equal((await a.sync({review:true})).reason,'pending-ack');
+ assert.deepEqual(marker(await a.access.dumpAll()).pending,pending);
+ const settled=await a.sync();assert.equal(settled.reason,'v2-rollback-review');
+ const m=marker(await a.access.dumpAll());assert.equal(m.pending,null);assert.equal(m.checkpoint.revision,2);
+ const preview=await a.sync({review:true});assert.equal(preview.status,'review-ready');
+ assert.equal((await a.sync({resolution:{fingerprint:preview.fingerprint,choices:{}}})).status,'synced');
+ const local=await a.access.dumpAll();assert.equal(marker(local),undefined);assert.equal(cp(local).revision,2);
+ assert.deepEqual(local.classes.map(r=>r.id).sort(),['after-ack','offline','one']);
+ assert.deepEqual(a.f.run({path:'account-sync/v2/status'}).body,frozen);
+});
+test('Protected TID v2 proves never-committed packet absent after rollback without dropping local edits',async t=>{
+ const a=await setup(t);await a.prepare();await a.migrate();a.runtime.drop();await assert.rejects(a.sync(),/not sent/);
+ const pending=marker(await a.access.dumpAll()).pending;
+ const req={path:'account-sync/v2/rollback',method:'POST',body:{...a.f.confirm,expectedRevision:1,expectedDigest:a.f.confirm.expectedDigest}};
+ assert.equal(a.f.run(req,await a.f.prepare(req)).status,200);
+ assert.equal(a.f.run({path:'account-sync/v2/rollback-receipt',method:'POST',body:pending.packet}).body.error,'revision');
+ assert.equal((await a.sync()).reason,'v2-rollback-review');
+ const m=marker(await a.access.dumpAll());assert.equal(m.pending,null);assert.equal(m.checkpoint.revision,1);
+ const preview=await a.sync({review:true});assert.equal(preview.status,'review-ready');
+ assert.equal((await a.sync({resolution:{fingerprint:preview.fingerprint,choices:{}}})).status,'synced');
+ const local=await a.access.dumpAll();assert.equal(marker(local),undefined);assert.deepEqual(local.classes.map(r=>r.id).sort(),['offline','one']);
+ const v1=createTidSyncEngine({access:a.access});assert.equal((await v1({runtime:a.runtime})).status,'synced');
+ assert.equal(a.f.run().body.revision,3);
+ assert.equal(a.f.run({path:'account-sync/v2/status'}).body.revision,1);
 });
