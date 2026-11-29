@@ -31,11 +31,11 @@ const ledger=()=>({getHead:async()=>{const r=await transport.head();check(r.stat
 async function backup(manual=false){const r=await createTidBackupLab({...ctx,transport,ledger:ledger(),manual,permitted:allowed(epoch)});if(manual)report(r);await history();return r;}
 async function synced(r){report(r);await refresh();if(r.status==='synced')await backup();}
 async function action(fn){
- if(locked)return;setBusy(true);try{await fn();}catch(e){text('status','Операция не завершена. Проверьте состояние и повторите.');}finally{setBusy(false);}
+ if(locked)return;setBusy(true);try{await fn();}catch(e){console.warn('TID UI LAB operation failed',String(e?.message??'error').slice(0,200));text('status','Операция не завершена. Проверьте состояние и повторите.');}finally{setBusy(false);}
 }
 async function connect(){
  close();const e=epoch;transport=createTidHttpLab({workspace:q('workspace').value,credential:credential}); // credential captured before close
- const s=await transport.status();check(s.status===200,'status denied');
+ const s=await transport.status();check(s.status===200,'status denied '+s.status+' '+String(s.body?.error??''));
  if(s.body.mode!=='v2'){text('status','Протокол: '+s.body.mode);return;}
  await openV2(e);
 }

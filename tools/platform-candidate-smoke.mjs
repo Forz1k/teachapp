@@ -212,7 +212,7 @@ try{
  const executablePath=['google-chrome','google-chrome-stable','chromium','chromium-browser'].map(x=>spawnSync('which',[x],{encoding:'utf8'})).find(r=>r.status===0)?.stdout.trim();assert.ok(executablePath,'Chromium required');
  const browser=await chromium.launch({executablePath,args:['--no-sandbox']});
  try{
-  const errors=[];
+  const errors=[],trace=[];
   async function uiPage(name,secret,ip,viewport){
    const context=await browser.newContext({viewport});
    await context.route('**/*',async route=>{
@@ -221,19 +221,21 @@ try{
      const bytes=await readFile(resolve('.'+url.pathname));return route.fulfill({status:200,contentType:url.pathname.endsWith('.html')?'text/html; charset=utf-8':'text/javascript; charset=utf-8',body:bytes});
     }
     if(url.origin===apiOrigin&&url.pathname.startsWith('/v1/workspaces/tid-ui/account-sync/')){
-     const headers={...req.headers(),Origin:origin,'CF-Connecting-IP':ip};delete headers['content-length'];delete headers.host;
-     const res=await mf.dispatchFetch(req.url(),{method:req.method(),headers,...(req.postData()===null?{}:{body:req.postData()})});
+     const headers=new Headers(await req.allHeaders());headers.set('Origin',origin);headers.set('CF-Connecting-IP',ip);headers.delete('content-length');headers.delete('host');
+     const res=await mf.dispatchFetch(req.url(),{method:req.method(),headers:Object.fromEntries(headers.entries()),...(req.postData()===null?{}:{body:req.postData()})});
+     trace.push([req.method(),url.pathname,res.status]);
      return route.fulfill({status:res.status,headers:Object.fromEntries(res.headers.entries()),body:Buffer.from(await res.arrayBuffer())});
     }
     return route.abort();
    });
-   const page=await context.newPage();page.on('pageerror',e=>errors.push(e.message));
+   const page=await context.newPage();page.on('pageerror',e=>errors.push(e.message));page.on('console',m=>{if(m.type()==='warning'||m.type()==='error')trace.push([m.type(),m.text().slice(0,200)]);});page.on('requestfailed',r=>trace.push(['requestfailed',new URL(r.url()).pathname,r.failure()?.errorText]));
    await page.goto(origin+'/tools/tid-ui-lab.html');await page.locator('#device').fill(name);await page.locator('#credential').fill(secret);
    return {context,page};
   }
   const idle=page=>page.waitForFunction(()=>document.body.dataset.busy==='false');
   const click=async(page,id)=>{await idle(page);await page.locator('#'+id).click();await idle(page);};
-  const status=async(page,value)=>{await page.waitForFunction(v=>document.querySelector('#status').textContent.includes(v),value);await idle(page);};
+  const status=async(page,value)=>{try{await page.waitForFunction(v=>document.querySelector('#status').textContent.includes(v),value,{timeout:10000});await idle(page);}catch(e){throw Error('Expected '+value+'; actual '+await page.locator('#status').textContent()+'; browser '+JSON.stringify({errors,trace:trace.slice(-24)}));}};
+  const preflight=await call('tid-ui','account-sync/v2/status',uiPC.token);assert.equal(preflight.status,200,JSON.stringify({status:preflight.status,error:preflight.error}));assert.equal(preflight.mode,'v1');
   const a=await uiPage('pc',uiPC.token,'192.0.2.21',{width:1280,height:900}),b=await uiPage('phone',uiPhone.token,'192.0.2.22',{width:390,height:844});
   await click(a.page,'connect');await status(a.page,'Протокол: v1');await click(a.page,'migration-review');await status(a.page,'Проверен снимок 8.1');
   await a.page.locator('#backup-confirm').check();await click(a.page,'migrate');await a.page.locator('#records').getByText('Synthetic class · one').waitFor();await idle(a.page);
