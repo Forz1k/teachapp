@@ -4,7 +4,7 @@ import {createProtectedTidV2Store,TID_V2_CHECKPOINT,finishProtectedTidV2Rollback
 import {createTidClientLab} from './tid-v2-client.js';
 import {createTidBackupLab,verifyTidBackup,restoreTidRecordsLab} from './tid-v2-backup.js';
 import {recoverTidLedger} from './tid-v2-recovery.js';
-import {TID_LEDGER_LIMITS as ledgerLimits} from './tid-v2-wire.js';
+import {TID_LEDGER_LIMITS as ledgerLimits,TID_KEY_EPOCH_SIZE,TID_KEY_EPOCHS,tidEpochBoundary} from './tid-v2-wire.js';
 import {TID_BACKUP_LIMITS as backupLimits} from './tid-v2-backup-wire.js';
 import {verifyCurrentEncryptedRecoveryCopy} from './encrypted-storage.js';
 import {projectTidData} from './tid-sync.js';
@@ -29,7 +29,7 @@ export async function runProtectedTidV2({runtime,access=db,permitted=()=>true,op
  async function request(path,method='GET',body){
   check(allowed(),'Сеанс закрыт');
   try{const value=await runtime.request('account-sync/v2/'+path,method,body);check(allowed(),'Сеанс закрыт');return {status:path==='append'?(value.replayed?200:201):200,body:value};}
-  catch(e){check(allowed(),'Сеанс закрыт');if(e.status===409&&e.code==='revision')return {status:409,body:{error:'revision'}};if(e.status===410)return {status:410,body:{error:'compacted'}};throw e;}
+  catch(e){check(allowed(),'Сеанс закрыт');if(e.status===409&&e.code==='revision')return {status:409,body:{error:'revision'}};if(e.status===410)return {status:410,body:{error:'compacted'}};if(e.status===507&&['ledger-full','epoch-rotation-required','receipt-limit'].includes(e.code))return {status:507,body:{error:e.code}};throw e;}
  }
  const transport=rolledBack?{receipt:p=>request('rollback-receipt','POST',p)}:{head:()=>request('head'),entry:r=>request('entry/'+r),append:p=>request('append','PUT',p)};
  const run=createTidClientLab({store:createProtectedTidV2Store({access,binding:info.binding,permitted:allowed}),transport,binding:info.binding,key:info.key,permitted:allowed,online:()=>globalThis.navigator?.onLine!==false,receiptOnly:rolledBack});
@@ -51,9 +51,9 @@ const safeInt=(v,min,max)=>Number.isSafeInteger(v)&&v>=min&&v<=max;
 export function tidV2Capacity(head,copies){
  check(safeInt(head?.revision,1,ledgerLimits.receipts)&&safeInt(head.count,1,ledgerLimits.entries)&&safeInt(head.bytes,1,ledgerLimits.total)&&Array.isArray(copies)&&copies.length<=backupLimits.copies,'Некорректные лимиты TID');
  check(copies.every((c,i)=>typeof c.id==='string'&&/^[a-f0-9]{32}$/.test(c.id)&&safeInt(c.revision,1,head.revision)&&safeInt(c.bytes,1,backupLimits.packet)&&safeInt(c.createdAt,0,Number.MAX_SAFE_INTEGER)&&(!i||copies[i-1].revision>c.revision)),'Некорректная история TID');
- const backupBytes=copies.reduce((n,c)=>n+c.bytes,0);
+ const backupBytes=copies.reduce((n,c)=>n+c.bytes,0),epoch=Math.ceil(head.revision/TID_KEY_EPOCH_SIZE),epochUsed=head.revision-(epoch-1)*TID_KEY_EPOCH_SIZE,rotationRequired=tidEpochBoundary(head.revision),receiptHardLimit=head.revision>=ledgerLimits.receipts;
  check(backupBytes<=backupLimits.bytes,'Некорректный объём копий');
- return {entries:head.count,entryLimit:ledgerLimits.entries,ledgerBytes:head.bytes,ledgerLimit:ledgerLimits.total,receiptRevision:head.revision,receiptLimit:ledgerLimits.receipts,copies:copies.length,copyLimit:backupLimits.copies,backupBytes,backupLimit:backupLimits.bytes,compactRecommended:head.count>=Math.floor(ledgerLimits.entries*.75)||head.bytes>=Math.floor(ledgerLimits.total*.75),backupNearLimit:copies.length>=backupLimits.copies-1||backupBytes>=backupLimits.bytes-backupLimits.packet,receiptNearLimit:head.revision>=Math.floor(ledgerLimits.receipts*.9)};
+ return {entries:head.count,entryLimit:ledgerLimits.entries,ledgerBytes:head.bytes,ledgerLimit:ledgerLimits.total,receiptRevision:head.revision,receiptLimit:ledgerLimits.receipts,copies:copies.length,copyLimit:backupLimits.copies,backupBytes,backupLimit:backupLimits.bytes,compactRecommended:!receiptHardLimit&&(rotationRequired||head.count>=Math.floor(ledgerLimits.entries*.75)||head.bytes>=Math.floor(ledgerLimits.total*.75)),backupNearLimit:copies.length>=backupLimits.copies-1||backupBytes>=backupLimits.bytes-backupLimits.packet,epoch,epochLimit:TID_KEY_EPOCHS,epochUsed,epochSize:TID_KEY_EPOCH_SIZE,rotationRequired,receiptHardLimit,receiptNearLimit:epochUsed>=Math.floor(TID_KEY_EPOCH_SIZE*.9)};
 }
 async function maintenanceContext({runtime,access=db,permitted=()=>true,enabled=false}){
  check(enabled===true&&access.isEncryptedStorage()&&access.encryptedStorageAllowed(),'Требуется открытое защищённое хранилище TID');
@@ -103,8 +103,11 @@ export async function protectedTidV2Maintenance(args,{action='history',copyId,se
  if(['compact','rollback'].includes(action)){
   check(confirmed===true,'Подтвердите изменение протокола или сокращение журнала');
   await verifyCurrentEncryptedRecoveryCopy({data:c.current,file:backupFile,backupPassword});guard();
-  const remote=await recoverTidLedger({...ledger,binding,key});guard();
-  check(c.marker.checkpoint.revision===remote.revision&&c.marker.checkpoint.digest===remote.digest&&await tidDataDigest(projectTidData(c.current))===remote.digest,'Сначала синхронизируйте все локальные изменения');
+  const remote=await recoverTidLedger({...ledger,binding,key,checkpoint:c.marker.checkpoint,incremental:true});guard();
+  // Maintenance changes only the cloud representation. Unsent local edits
+  // are not pushed, overwritten or cleared; independent local copy covers them.
+  // A subsequent ordinary sync / explicit rollback review reconciles them.
+  if(action==='compact')check(remote.revision<ledgerLimits.receipts,'Достигнут общий предел журнала: нужен согласованный возврат на 8.1');
   const backup=await createTidBackupLab({binding,key,transport,ledger,manual:true,permitted:allowed});
   check(backup.status==='verified'&&backup.revision===remote.revision,'Нужна проверенная облачная копия текущей ревизии');guard();
   const r=await request(action,'POST',{expectedRevision:remote.revision,expectedDigest:remote.digest,confirmed:true,backupVerified:true});
