@@ -5,7 +5,7 @@
  */
 import {createHash} from 'node:crypto';
 import {deviceByHash} from './platform-devices.mjs';
-import {TID_LEDGER_LIMITS,normalizeTidLedgerPacket as normalize} from './tid-ledger-wire-lab.mjs';
+import {TID_LEDGER_LIMITS,tidEpochBoundary,normalizeTidLedgerPacket as normalize} from './tid-ledger-wire-lab.mjs';
 export {TID_LEDGER_LIMITS,deriveTidLedgerKey,sealTidLedgerPacket,openTidLedgerPacket} from './tid-ledger-wire-lab.mjs';
 const CHUNK=256*1024;
 const hash=x=>typeof x==='string'&&/^[a-f0-9]{64}$/.test(x);
@@ -48,8 +48,9 @@ export function dispatchTidLedgerLab({input,binding,loadState,storage,now}){
   if(storage.hasIv(scope,p.iv))return bad(409,'nonce-reused');
   if(p.expectedRevision!==h.revision)return bad(409,'revision');
   if((p.kind==='anchor')!==(h.revision===0))return bad(409,'anchor-required-or-exists');
-  if(p.kind==='compact'&&(input.allowCompaction!==true||h.count<2))return bad(409,'compaction-not-authorized-or-no-history');
+  if(p.kind==='compact'&&(input.allowCompaction!==true||h.count<2&&!tidEpochBoundary(h.revision)))return bad(409,'compaction-not-authorized-or-no-history');
   if(h.revision>=TID_LEDGER_LIMITS.receipts)return bad(507,'receipt-limit');
+  if(tidEpochBoundary(h.revision)&&p.kind!=='compact')return bad(507,'epoch-rotation-required');
   if(p.kind!=='compact'&&(h.count>=TID_LEDGER_LIMITS.entries||h.bytes+n.bytes>TID_LEDGER_LIMITS.total))return bad(507,'ledger-full');
   const revision=h.revision+1;
   storage.append(scope,binding,revision,n,h);
