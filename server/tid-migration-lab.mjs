@@ -5,7 +5,7 @@
 import {createHash} from 'node:crypto';
 import {deviceByHash} from './platform-devices.mjs';
 import {tidEnvelopeValid,dispatchTidSync} from './tid-sync.mjs';
-import {normalizeTidLedgerPacket,sealTidLedgerPacket,TID_LEDGER_LIMITS} from './tid-ledger-wire-lab.mjs';
+import {normalizeTidLedgerPacket,sealTidLedgerPacket,TID_LEDGER_LIMITS,tidEpochBoundary} from './tid-ledger-wire-lab.mjs';
 import {normalizeTidBackup,sealTidBackup,openTidBackup} from './tid-backup-wire-lab.mjs';
 import {dispatchTidLedgerLab} from './tid-ledger-lab.mjs';
 import {dispatchTidBackupLab} from './tid-backup-lab.mjs';
@@ -83,8 +83,8 @@ export async function prepareTidProtocolTransition({input,keys,access,readState,
    return {scope,source};
   }
   if(marker?.mode!=='v2'||marker.v1Tag!==keys.v1.tag||marker.v2Binding!==keys.v2.binding||source.revision!==marker.sourceRevision||fingerprint(source.envelope)!==marker.sourceDigest||!h||h.binding!==keys.v2.binding||h.revision!==input.body.expectedRevision)return {error:bad(409,'revision-or-fence')};
-  if(!rev(h.anchorRevision)||h.anchorRevision<1||h.anchorRevision>h.revision||h.revision>16384||h.revision-h.anchorRevision+1>129||h.count!==h.revision-h.anchorRevision+1)return {error:bad(409,'invalid-ledger-head')};
-  if(path.endsWith('/compact')&&(h.count<2||h.revision>=TID_LEDGER_LIMITS.receipts))return {error:bad(409,'compaction-unavailable')};
+  if(!rev(h.anchorRevision)||h.anchorRevision<1||h.anchorRevision>h.revision||h.revision>TID_LEDGER_LIMITS.receipts||h.revision-h.anchorRevision+1>TID_LEDGER_LIMITS.entries||h.count!==h.revision-h.anchorRevision+1)return {error:bad(409,'invalid-ledger-head')};
+  if(path.endsWith('/compact')&&(h.count<2&&!tidEpochBoundary(h.revision)||h.revision>=TID_LEDGER_LIMITS.receipts))return {error:bad(409,'compaction-unavailable')};
   const copy=path.endsWith('/compact')?access.backup.list(scope).find(r=>r.revision===h.revision):null;
   if(path.endsWith('/compact')&&!copy)return {error:bad(409,'current-backup-required')};
   const backup=copy?access.backup.read(scope,copy.id):null;
@@ -157,7 +157,7 @@ export function dispatchTidProtocol({state,input,keys,access,prepared,now}){
   if(marker?.mode!=='v2'||!sameHead(head,prepared.head)||input.body.expectedRevision!==head.revision||input.body.expectedDigest!==prepared.digest||source.revision!==marker.sourceRevision||fingerprint(source.envelope)!==marker.sourceDigest)return bad(409,'revision-or-fence');
   if(path==='compact'){
    const copy=access.backup.read(scope,prepared.backupId);
-   if(!copy||copy.revision!==head.revision||fingerprint(copy.packet)!==prepared.backupFingerprint||head.count<2||head.revision>=TID_LEDGER_LIMITS.receipts)return bad(409,'backup-or-head-changed');
+   if(!copy||copy.revision!==head.revision||fingerprint(copy.packet)!==prepared.backupFingerprint||head.count<2&&!tidEpochBoundary(head.revision)||head.revision>=TID_LEDGER_LIMITS.receipts)return bad(409,'backup-or-head-changed');
    access.ledger.append(scope,keys.v2.binding,head.revision+1,prepared.anchor,head);
    return ok({revision:head.revision+1,anchorRevision:head.revision+1,digest:prepared.digest},201);
   }
