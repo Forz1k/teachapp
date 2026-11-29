@@ -67,8 +67,11 @@ export function firebasePublisher(origin,slug,session,fetcher=globalThis.fetch){
  }
  async function send(method,body,expected){
   assert(typeof expected==='string'&&expected.length>0,'Сначала получите подтверждённую ревизию страницы');
-  const token=await session.getToken();
-  return request(fetcher,url+'?auth='+encodeURIComponent(token),{method,headers:{'Content-Type':'application/json','If-Match':expected},...(body?{body:JSON.stringify(body)}:{})});
+  const options={method,headers:{'Content-Type':'application/json','If-Match':expected},...(body?{body:JSON.stringify(body)}:{})};
+  const attempt=async(force)=>request(fetcher,url+'?auth='+encodeURIComponent(await session.getToken(force)),options);
+  // An expired token can recover once without changing the exact ETag or
+  // outgoing bytes. A forbidden write is never retried as an auth refresh.
+  try{return await attempt(false);}catch(error){if(error.status!==401)throw error;return attempt(true);}
  }
  async function conditional(method,data,expected){
   const body=data?{...data,updatedAt:{'.sv':'timestamp'}}:null;
