@@ -98,7 +98,7 @@ export async function recoverLivePublication(match,{permitted=()=>true,fetcher=g
  const info=portalInfo(id);
  const candidate=projectMatch(current,{...info.data.settings,scheduledId:info.data.match.scheduledId});
  const scheduled=matchingSchedule(info.data.schedule,current);if(scheduled?.logos)candidate.logos={ours:candidate.logos?.ours||scheduled.logos.ours,theirs:candidate.logos?.theirs||scheduled.logos.theirs};
- const confirmed=livePublicationStatus(info,current.id).state==='confirmed';
+ const confirmed=livePublicationStatus(info,current.id).state==='confirmed'&&Date.now()-info.data.confirmedAt<30000;
  if(confirmed&&samePortalContent(buildPortal(info.data.team,info.data.schedule,candidate,info.data.archive),buildPortal(info.data.team,info.data.schedule,info.data.match,info.data.archive)))return {state:'confirmed'};
  return {state:syncPortalMatch(current)?'queued':'blocked'};
 }
