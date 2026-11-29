@@ -19,7 +19,8 @@ const hash=x=>createHash('sha256').update(x).digest('hex');
 const originalSha='0a4abedbf053c1c7746c941d1a633079fef7a482';
 const apiOrigin='https://teachapp-platform-https-candidate.forzik.workers.dev';
 const primaryOrigin='https://forz1k.github.io';
-const headers='/*\n  X-Robots-Tag: noindex, nofollow\n  X-Content-Type-Options: nosniff\n  Content-Security-Policy: connect-src \'self\' '+apiOrigin+' https://identitytoolkit.googleapis.com https://securetoken.googleapis.com; frame-ancestors \'none\'; base-uri \'self\'\n';
+export const syncPreviewOrigin='https://teachapp-sync-id-preview.forzik.workers.dev';
+const headers='/*\n  X-Robots-Tag: noindex, nofollow\n  X-Content-Type-Options: nosniff\n  Content-Security-Policy: connect-src \'self\' '+apiOrigin+' '+syncPreviewOrigin+' https://identitytoolkit.googleapis.com https://securetoken.googleapis.com; frame-ancestors \'none\'; base-uri \'self\'\n';
 function safeRead(path){
  const st=lstatSync(path);check(st.isFile()&&!st.isSymbolicLink()&&st.size<131072&&realpathSync(path)===path,'Unsafe private input file.');
  return readFileSync(path,'utf8');
@@ -44,7 +45,7 @@ export function previewWorkerPlan({root,template,originalWorker,review,secretRec
 }
 export async function probeIphonePreview({output,sha,fetcher=globalThis.fetch}){
  const manifest=JSON.parse(safeRead(join(output,'static-manifest.json')));
- check(manifest.sha===sha&&manifest.version==='8.1.0-rc.9','Wrong preview manifest.');
+ check(manifest.sha===sha&&manifest.version==='8.1.0-rc.10','Wrong preview manifest.');
  const base=apiOrigin+'/v1/workspaces/teachapp/me';
  async function request(url,opts={}){const r=await fetcher(url,{...opts,redirect:'error',cache:'no-store',signal:AbortSignal.timeout(15000)});check(!r.redirected&&(!r.url||r.url===url),'Unexpected redirect.');return r;}
  const health=await request(apiOrigin+'/healthz');check(health.status===200&&(await health.json()).status==='candidate-ready','Worker health failed.');
@@ -59,7 +60,7 @@ export async function probeIphonePreview({output,sha,fetcher=globalThis.fetch}){
   const r=await request(iphonePreviewOrigin+'/'+path);
   const bytes=Buffer.from(await r.arrayBuffer());
   const expected=readFileSync(join(output,'pages',file));
-  check(r.status===200&&hash(bytes)===hash(expected)&&/noindex/i.test(r.headers.get('X-Robots-Tag')||'')&&(r.headers.get('Content-Security-Policy')||'').includes('connect-src'),'Pages bytes or safety headers mismatch: '+path);
+  check(r.status===200&&hash(bytes)===hash(expected)&&/noindex/i.test(r.headers.get('X-Robots-Tag')||'')&&(r.headers.get('Content-Security-Policy')||'').includes('connect-src')&&(r.headers.get('Content-Security-Policy')||'').includes(syncPreviewOrigin)&&!(r.headers.get('Content-Security-Policy')||'').includes('teachapp-sync-beta.forzik.workers.dev'),'Pages bytes or safety headers mismatch: '+path);
  }
  return true;
 }
@@ -77,7 +78,7 @@ if(process.argv[1]&&import.meta.url===pathToFileURL(process.argv[1]).href){
    const template=JSON.parse(safeRead(join(root,'wrangler.platform-candidate.jsonc')));
    const worker=previewWorkerPlan({root,template,originalWorker,review,secretRecord,rootCode});
    mkdirSync(output,{mode:0o700});const pages=join(output,'pages');buildStaticRelease(root,pages);
-   const manifest=packageManifest(pages,sha);check(manifest.version==='8.1.0-rc.9','Unexpected version.');verifyPackage(pages,sha,manifest);
+   const manifest=packageManifest(pages,sha);check(manifest.version==='8.1.0-rc.10','Unexpected version.');verifyPackage(pages,sha,manifest);
    writeFileSync(join(output,'static-manifest.json'),JSON.stringify(manifest,null,2)+'\n',{flag:'wx',mode:0o600});
    writeFileSync(join(output,'worker-config.json'),JSON.stringify(worker,null,2)+'\n',{flag:'wx',mode:0o600});
    writeFileSync(join(pages,'_headers'),headers,{flag:'wx'});
