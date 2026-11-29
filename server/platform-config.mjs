@@ -19,12 +19,16 @@ function httpsOrigin(raw){
 }
 // This candidate is disabled in the checked-in configuration. A dedicated
 // HTTPS origin, IdP and edge binding are mandatory; never fall back to LAB.
+export const iphonePreviewOrigin='https://teachapp-id-preview.pages.dev';
+export function platformOriginAllowed(settings,origin){return typeof origin==='string'&&(origin===settings.origin||settings.candidate===true&&origin===settings.previewOrigin);}
 export function candidatePlatformConfig(env,requestURL){
  try{
   if(env.TEACHAPP_PLATFORM_STAGE!=='candidate'||env.TEACHAPP_PLATFORM_SYNTHETIC==='true')return null;
   const origin=httpsOrigin(env.TEACHAPP_PLATFORM_ORIGIN),apiOrigin=httpsOrigin(env.TEACHAPP_PLATFORM_API_ORIGIN),url=new URL(requestURL),identity=identityConfig(env.TEACHAPP_PLATFORM_IDENTITY);
   if(!origin||!apiOrigin||origin===apiOrigin||url.origin!==apiOrigin||url.username||url.password||!identity||!hash(env.TEACHAPP_PLATFORM_ROOT_HASH)||!hash(env.TEACHAPP_PLATFORM_OPERATOR_IDENTITY)||!hash(env.TEACHAPP_PLATFORM_BACKUP_KEY)||new Set([env.TEACHAPP_PLATFORM_ROOT_HASH,env.TEACHAPP_PLATFORM_OPERATOR_IDENTITY,env.TEACHAPP_PLATFORM_BACKUP_KEY]).size!==3||typeof env.EDGE_LIMIT?.limit!=='function'||typeof env.INGRESS?.idFromName!=='function'||typeof env.WORKSPACES?.idFromName!=='function')return null;
-  return {origin,apiOrigin,rootHash:env.TEACHAPP_PLATFORM_ROOT_HASH,operatorIdentity:env.TEACHAPP_PLATFORM_OPERATOR_IDENTITY,identity,candidate:true};
+  const previewOrigin=env.TEACHAPP_PLATFORM_PREVIEW_ORIGIN;
+  if(previewOrigin!==undefined&&(previewOrigin!==iphonePreviewOrigin||origin!=='https://forz1k.github.io'||previewOrigin===apiOrigin))return null;
+  return {origin,apiOrigin,...(previewOrigin?{previewOrigin}:{}),rootHash:env.TEACHAPP_PLATFORM_ROOT_HASH,operatorIdentity:env.TEACHAPP_PLATFORM_OPERATOR_IDENTITY,identity,candidate:true};
  }catch{return null;}
 }
 export function platformConfig(env,requestURL){
