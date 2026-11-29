@@ -35,6 +35,8 @@ function projection(data){
  canonical(projected);
  return projected;
 }
+export async function tidDataDigest(data){return digest(projection(data));}
+export function checkedTidProjection(data){return projection(data);}
 const index=rows=>new Map(rows.map(r=>[r.id,r]));
 const opOrder=(a,b)=>order(a.store,b.store)||order(a.id,b.id);
 function revisions(baseRevision,targetRevision){
