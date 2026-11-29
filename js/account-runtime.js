@@ -58,6 +58,7 @@ export function createAccountRuntime({config=teachappIdConfig,location=globalThi
  return {
   configured:!!cfg,
   nativeSyncEnabled:cfg?.tidSync===true,
+  tidV2LabEnabled:cfg?.tidV2Lab===true&&cfg.origin==='https://platform-ui.example.invalid'&&cfg.apiOrigin==='https://platform-api.example.invalid'&&cfg.firebase?.projectId==='teachapp-synthetic'&&location?.origin===cfg.origin,
   canRemember:()=>!!cfg&&!encrypted()&&!!locks?.request&&!!globalThis.indexedDB,
   status:visible,
   remembered,

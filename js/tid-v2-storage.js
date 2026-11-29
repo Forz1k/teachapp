@@ -34,13 +34,13 @@ async function writeMarker(access,current,marker,guard){
   await stores.meta.put(marker);guard();
  });
 }
-export async function prepareProtectedTidV2({runtime,access=db,backupFile,backupPassword,confirmed=false,permitted=()=>true,verifyCopy=verifyCurrentEncryptedRecoveryCopy}){
+export async function prepareProtectedTidV2({runtime,access=db,backupFile,backupPassword,confirmed=false,permitted=()=>true}){
  check(confirmed===true,'Подтвердите подготовку перехода');
  const allowed=actorGuard(runtime,permitted),guard=protectedGuard(access,allowed);guard();
  const current=await access.dumpAll();guard();eligible(current);check(!meta(current,TID_V2_CHECKPOINT),'Переход уже подготовлен');
  const cp=meta(current,TID_CHECKPOINT);check(cp&&rev(cp.revision)&&cp.revision>0,'Сначала синхронизируйте 8.1');
- await verifyCopy({data:current,file:backupFile,backupPassword});guard();
- const status=await runtime.request('account-sync/v2/status');guard();check(status.mode==='v1'&&status.sourceRevision===cp.revision,'Сначала синхронизируйте 8.1 на всех устройствах');
+ await verifyCurrentEncryptedRecoveryCopy({data:current,file:backupFile,backupPassword});guard();
+ const status=await runtime.request('account-sync/v2/status');guard();check(status.mode==='v1'&&status.sourceBinding===cp.binding&&status.sourceRevision===cp.revision,'Сначала синхронизируйте 8.1 на всех устройствах');
  const key=await runtime.request('account-sync/key'),remote=await runtime.request('account-sync/snapshot');guard();
  check(hash(key.key)&&key.binding===cp.binding&&key.revision===cp.revision&&remote.revision===cp.revision&&same(remote.envelope,cp.envelope),'Контрольная точка 8.1 не совпадает с облаком');
  const payload=await decryptBackup(cp.envelope,key.key);guard();
@@ -50,11 +50,35 @@ export async function prepareProtectedTidV2({runtime,access=db,backupFile,backup
  await writeMarker(access,current,marker,guard);
  return {expectedRevision:cp.revision,expectedDigest:digest,confirmed:true,backupVerified:true};
 }
+export async function migratePreparedTidV2({runtime,access=db,confirmed=false,permitted=()=>true}){
+ check(confirmed===true,'Подтвердите переключение облака');
+ const allowed=actorGuard(runtime,permitted),guard=protectedGuard(access,allowed);guard();
+ const current=await access.dumpAll();eligible(current);
+ const marker=meta(current,TID_V2_CHECKPOINT);
+ check(marker?.phase==='prepared','Сначала подготовьте устройство');
+ const status=await runtime.request('account-sync/v2/status');guard();
+ check(status.sourceBinding===marker.source.binding&&status.sourceRevision===marker.source.revision,'Исходная привязка изменилась');
+ if(status.mode==='v1'){
+  await runtime.request('account-sync/v2/migrate','POST',{expectedRevision:marker.source.revision,expectedDigest:marker.source.digest,confirmed:true,backupVerified:true});guard();
+ }else check(status.mode==='v2','Переход уже завершён или отменён');
+ return adoptProtectedTidV2({runtime,access,permitted:allowed});
+}
+export async function cancelPreparedTidV2({runtime,access=db,confirmed=false,permitted=()=>true}){
+ check(confirmed===true,'Подтвердите отмену');
+ const allowed=actorGuard(runtime,permitted),guard=protectedGuard(access,allowed);guard();
+ const current=await access.dumpAll();eligible(current);
+ const marker=meta(current,TID_V2_CHECKPOINT);check(marker?.phase==='prepared','Нет незавершённой подготовки');
+ const status=await runtime.request('account-sync/v2/status');guard();
+ check(status.mode==='v1'&&status.sourceBinding===marker.source.binding,'Облако уже переключено');
+ await access.syncTransaction(names,'readwrite',async stores=>{
+  guard();check(sameAll(current,await load(stores)),'Локальные данные изменились');await stores.meta.delete(TID_V2_CHECKPOINT);guard();
+ });
+}
 export async function adoptProtectedTidV2({runtime,access=db,permitted=()=>true}){
  const allowed=actorGuard(runtime,permitted),guard=protectedGuard(access,allowed);guard();
  const current=await access.dumpAll();eligible(current);const marker=meta(current,TID_V2_CHECKPOINT),cp=meta(current,TID_CHECKPOINT);
  check(marker?.phase==='prepared'&&cp?.binding===marker.source.binding&&cp.revision===marker.source.revision,'Нет проверенной подготовки устройства');
- const status=await runtime.request('account-sync/v2/status');guard();check(status.mode==='v2'&&status.sourceRevision===marker.source.revision&&status.anchorDigest===marker.source.digest,'Снимок миграции не совпадает');
+ const status=await runtime.request('account-sync/v2/status');guard();check(status.mode==='v2'&&status.sourceBinding===marker.source.binding&&status.sourceRevision===marker.source.revision&&status.anchorDigest===marker.source.digest,'Снимок миграции не совпадает');
  const key=await runtime.request('account-sync/v2/key');guard();check(hash(key.binding)&&hash(key.key)&&key.revision>=1,'Некорректная привязка');
  const list=await runtime.request('account-sync/v2/backups');guard();check(list.binding===key.binding&&Array.isArray(list.copies),'История не подтверждена');
  const first=list.copies.find(c=>c.revision===1);check(first,'Исходная копия недоступна');

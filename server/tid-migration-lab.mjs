@@ -127,7 +127,7 @@ export function dispatchTidProtocol({state,input,keys,access,prepared,now}){
  const head=access.ledger.head(scope),path=input.path.slice('account-sync/v2/'.length);
  if(path==='status'&&input.method==='GET'){
   if(!marker&&head)return bad(409,'fence-inconsistent');
-  return ok({mode:marker?.mode??'v1',sourceRevision:marker?.sourceRevision??access.v1.head(actor.identityHash)?.revision??0,anchorDigest:marker?.anchorDigest??null,revision:head?.revision??0,rollbackRevision:marker?.rollbackRevision??null});
+  return ok({mode:marker?.mode??'v1',sourceBinding:marker?.v1Tag??keys.v1.tag,sourceRevision:marker?.sourceRevision??access.v1.head(actor.identityHash)?.revision??0,anchorDigest:marker?.anchorDigest??null,revision:head?.revision??0,rollbackRevision:marker?.rollbackRevision??null});
  }
  if(['migrate','rollback','compact'].includes(path)&&input.method==='POST'){
   if(prepared?.error)return prepared.error;

@@ -10,6 +10,8 @@ import {syncAreas,syncStatus,migrationBindingStatus} from '../sync.js';
 import {syncCredentialStorage} from '../sync-credential-storage.js';
 import {encryptedStorageAllowed} from '../db.js';
 import * as S from '../store.js';
+import * as D from '../db.js';
+import {prepareProtectedTidV2,migratePreparedTidV2,cancelPreparedTidV2,TID_V2_CHECKPOINT} from '../tid-v2-storage.js';
 import {el,openSheet,closeSheet,toast,promptDialog,confirmDialog} from '../ui.js';
 import {runTidSync,reviewTidSync,tidSyncStatus,tidSyncLabel} from '../tid-sync.js';
 import {withSyncSession} from '../auto-sync.js';
@@ -110,6 +112,30 @@ export function openTeachAppId(back=closeSheet){
      const checked=await withSyncSession(()=>reviewTidSync({runtime,permitted:allowed,resolution}));guard();if(checked?.status!=='review-ready')throw Error('Данные изменились или выбор не согласован. Проверьте заново.');
      if(!await confirmDialog({title:'Применить сверенные данные?',text:'Сохраните независимую резервную копию. Удаляемых записей (максимум на одной стороне): '+checked.deletes+'. Выбранные версии будут сохранены в TID.',ok:'Применить',danger:checked.deletes>0}))return;
      guard();await syncNow(true,resolution);reviewBox.replaceChildren();}),true));
+   }
+   if(runtime.tidV2LabEnabled===true){
+    const state=await D.get('meta',TID_V2_CHECKPOINT);guard();
+    const box=el('div',{class:'coach-stack'},[el('h3',{text:'TID Sync Pro · тестовый переход'}),p('Только синтетический аккаунт. Требуется защищённое хранилище и независимая копия.')]);
+    if(!D.isEncryptedStorage())box.append(p('Откройте защищённое хранилище v11.'));
+    else if(!state){
+     const file=el('input',{type:'file',accept:'.json,application/json','aria-label':'Независимая копия устройства'});
+     box.append(file,btn('Подготовить переход',run(async()=>{
+      if(!file.files?.[0]||file.files[0].size>90*1024*1024)throw Error('Выберите актуальную независимую копию');
+      const password=await promptDialog({title:'Пароль независимой копии',password:true,ok:'Проверить'});if(!password)return;
+      const data=await file.files[0].text();guard();
+      if(!await confirmDialog({title:'Подготовить TID 8.2?',text:'Старый обмен на этом устройстве будет остановлен. Рабочие записи не изменятся.',ok:'Подготовить'}))return;
+      await withSyncSession(()=>prepareProtectedTidV2({runtime,backupFile:data,backupPassword:password,confirmed:true,permitted:allowed}));guard();await draw();
+     }),true));
+    }else if(state.phase==='prepared'){
+     box.append(btn('Переключить / завершить переход',run(async()=>{
+      if(!await confirmDialog({title:'Переключить облако на 8.2?',text:'Все старые устройства перестанут записывать данные в TID 8.1. Подготовьте каждое устройство до перехода.',ok:'Переключить',danger:true}))return;
+      const r=await withSyncSession(()=>migratePreparedTidV2({runtime,confirmed:true,permitted:allowed}));if(!r)throw Error('Закройте другие вкладки TeachApp');guard();await draw();
+     }),true),btn('Отменить подготовку',run(async()=>{
+      if(!await confirmDialog({title:'Отменить подготовку?',text:'Разрешено только до переключения облака.',ok:'Отменить'}))return;
+      await withSyncSession(async()=>{await cancelPreparedTidV2({runtime,confirmed:true,permitted:allowed});return true;});guard();await draw();
+     })));
+    }else box.append(p('Устройство использует TID v2.'));
+    content.append(box);
    }
    content.append(el('h3',{text:'Синхронизация'}),p('Войдите в тот же TID на всех устройствах. Обмен автоматически каждые 60 секунд в открытом приложении, без кодов.'),syncNotice,btn('Синхронизировать сейчас',run(()=>syncNow(false)),true),btn('Начать / перенести данные',run(async()=>{if(!await confirmDialog({title:'Начать синхронизацию TID?',text:'Сохраните независимую резервную копию. Убедитесь, что на этом устройстве актуальные данные. Если в облаке уже есть записи, будут объединены только непересекающиеся данные, без удаления или замены конфликтующих записей. Старый сервер и его контрольные точки сохраняются.',ok:'Начать'}))return;guard();await syncNow(true);})),btn('Проверить расхождения и удаления',run(reviewData)),reviewBox,p('В закрытом приложении iPhone обмен не гарантируется. Активный матч остаётся локальным до завершения; зрительский LIVE работает отдельно.'));
   }else if(state.member.role==='owner'){content.append(el('h3',{text:'Синхронизация через аккаунт'}),p('На новом устройстве запросите подключение. На устройстве с данными сравните код проверки и подтвердите запрос. Ключи передаются зашифрованными.'),btn('Обновить запросы',run(refreshRequests)),pair,requests);await refreshRequests();}

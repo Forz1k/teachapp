@@ -153,11 +153,23 @@ export function createTidSyncEngine({access=db,now=()=>new Date().toISOString()}
 }
 let report={phase:'idle',areas:[],at:null};
 const engine=createTidSyncEngine();
+async function configuredEngine(options){
+ const {runtime}=options;
+ if(runtime.tidV2LabEnabled===true){
+  const marker=await db.get('meta','sync-checkpoint-tid-v2');
+  if(marker?.phase==='active'){
+   const {runProtectedTidV2}=await import('./tid-v2-runtime.js');
+   const r=await runProtectedTidV2({runtime,permitted:options.permitted,enabled:true,options});
+   return result(r.status,{...r,changed:r.status==='synced',successfulAt:r.status==='synced'?new Date().toISOString():undefined});
+  }
+ }
+ return engine(options);
+}
 export const tidSyncStatus=()=>structuredClone(report);
 function update(value){report=value;globalThis.window?.dispatchEvent(new Event('teachapp:tid-sync-status'));return tidSyncStatus();}
 export async function reviewTidSync({runtime=accountRuntime(),permitted=()=>true,resolution=null}={}){
  if(report.phase==='running')throw Error('Дождитесь завершения синхронизации');
- return engine({runtime,initialize:true,permitted,review:true,resolution});
+ return configuredEngine({runtime,initialize:true,permitted,review:true,resolution});
 }
 export async function runTidSync({runtime=accountRuntime(),initialize=false,permitted=()=>true,resolution=null}={}){
  if(report.phase==='running')return tidSyncStatus();
@@ -165,7 +177,7 @@ export async function runTidSync({runtime=accountRuntime(),initialize=false,perm
  if(!permitted())return update({phase:'interrupted',areas:[],at:null});
  update({phase:'running',areas:[],at:null});
  let row;
- try{row=await engine({runtime,initialize,permitted,resolution});}
+ try{row=await configuredEngine({runtime,initialize,permitted,resolution});}
  catch(error){
   const reason=error?.status===404?'disabled':error?.status===401?'sign-in':error?.status===413?'packet-too-large':error?.status===409?'revision':'check';
   row=result('error',{reason});
