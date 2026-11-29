@@ -350,6 +350,20 @@ export function rallySummary(timeline,set=0){
  return result;
 }
 
+/** Live dashboard: all percentages have an explicit recorded denominator.
+ * The coach can see the latest sequence, not a prediction of the next rally. */
+export function liveMatchOverview(state,{window=10,min=5}={}){
+ fail(Number.isSafeInteger(window)&&window>=1&&window<=30&&Number.isSafeInteger(min)&&min>=1&&min<=window,'Некорректная выборка LIVE');
+ const set=state.setEnded?state.sets.length:state.sets.length+1;
+ const rows=state.timeline.filter(e=>e.type==='rally'&&e.set===set),recent=rows.slice(-window),totals=rallySummary(rows,set),momentum=setMomentum(rows,set);
+ const rate=(won,n)=>({won,total:n,percent:n>=min?Math.round(100*won/n):null});
+ const teams=Object.fromEntries(sides.map(side=>{
+  const r=totals[side],known=r.points-r.unknown;
+  const leaders=Object.entries(r.stats).map(([id,x])=>({id,points:x.points||0,assists:x.assists||0,errors:x.errors||0})).filter(x=>x.points||x.assists).sort((a,b)=>b.points-a.points||b.assists-a.assists||a.id.localeCompare(b.id)).slice(0,3);
+  return [side,{points:r.points,known,serve:rate(r.onServe,r.serve),receive:rate(r.receiveWon,r.receive),recent:rate(recent.filter(e=>e.side===side).length,recent.length),leaders,maxRun:momentum.maxRun[side],maxLead:momentum.maxLead[side]}];
+ }));
+ return {set,rallies:rows.length,detailed:teams.ours.known+teams.theirs.known,window:recent.length,sequence:recent.map(e=>e.side),runSide:momentum.runSide,run:momentum.run,ties:momentum.ties,leadChanges:momentum.changes,teams};
+}
 /** Observed terminal concessions only. Zones are independent of attributed defenders.
  * No inferred target attempts; a zero count is not proof of strong reception/defense. */
 export const scoutTypes={all:'Все завершения',serve:'Подачи и приём',attack:'Атаки без скидок',tip:'Скидки',defense:'Защита без уточнения'};
