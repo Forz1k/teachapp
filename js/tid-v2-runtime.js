@@ -7,10 +7,10 @@ import {recoverTidLedger} from './tid-v2-recovery.js';
 import {TID_LEDGER_LIMITS as ledgerLimits,TID_KEY_EPOCH_SIZE,TID_KEY_EPOCHS,tidEpochBoundary} from './tid-v2-wire.js';
 import {TID_BACKUP_LIMITS as backupLimits} from './tid-v2-backup-wire.js';
 import {verifyCurrentEncryptedRecoveryCopy} from './encrypted-storage.js';
-import {tidV2PilotClientAllowed} from './rollout-policy.js';
+import {tidV2PilotClientAllowed,tidV2ProductionClientAllowed} from './rollout-policy.js';
 const check=(ok,msg)=>{if(!ok)throw Error(msg);};
 const hash=x=>typeof x==='string'&&/^[a-f0-9]{64}$/.test(x);
-export function tidV2RuntimeAllowed(config,location=globalThis.location){return config?.tidV2Lab===true&&config.origin==='https://platform-ui.example.invalid'&&config.apiOrigin==='https://platform-api.example.invalid'&&config.firebase?.projectId==='teachapp-synthetic'&&location?.origin===config.origin||tidV2PilotClientAllowed(config,location);}
+export function tidV2RuntimeAllowed(config,location=globalThis.location){return config?.tidV2Lab===true&&config.origin==='https://platform-ui.example.invalid'&&config.apiOrigin==='https://platform-api.example.invalid'&&config.firebase?.projectId==='teachapp-synthetic'&&location?.origin===config.origin||tidV2PilotClientAllowed(config,location)||tidV2ProductionClientAllowed(config,location);}
 export async function runProtectedTidV2({runtime,access=db,permitted=()=>true,options={},enabled=false}){
  check(enabled===true&&access.isEncryptedStorage()&&access.encryptedStorageAllowed(),'TID v2 не активирован или хранилище закрыто');
  const actor=runtime.status();check(runtime.nativeSyncEnabled&&actor?.member?.role==='owner','Требуется владелец TID');
