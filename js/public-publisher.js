@@ -7,7 +7,7 @@ import {portalSessionStorage} from './portal-session-storage.js';
 import {isEncryptedStorage} from './db.js';
 import {accountRuntime} from './account-runtime.js';
 const PREFIX='teachapp:public-portal:',states=new Map();
-const initial=()=>({origin:'',apiKey:'',owner:'',slug:'',team:'',schedule:[],archive:[],match:null,activeId:null,enabled:false,rememberLogin:false,accountLinked:false,publisherPaused:false,pendingDelete:false,confirmedEtag:null,confirmedAt:null,pendingWrite:null,archivePending:[],settings:{events:true,numbers:false,stats:true,auto:true,permanent:false}});
+const initial=()=>({origin:'',apiKey:'',owner:'',slug:'',team:'',schedule:[],archive:[],match:null,activeId:null,enabled:false,rememberLogin:false,accountLinked:false,publisherPaused:false,pendingDelete:false,queued:false,confirmedEtag:null,confirmedAt:null,pendingWrite:null,archivePending:[],settings:{events:true,numbers:false,stats:true,auto:true,permanent:false}});
 const clone=x=>structuredClone(x);
 const key=id=>PREFIX+id,pauseKey=id=>'teachapp:portal-paused:'+id,fenceKey=id=>'teachapp:portal-fence:'+id;
 const readFence=id=>{try{return localStorage.getItem(fenceKey(id))||'';}catch{return null;}};
@@ -25,7 +25,7 @@ function entry(id){
  data.archive=data.archive.map(row=>({...row,id:row.id?.startsWith('result_')?row.id:'match_'+row.startedAt}));
  data.archivePending=(Array.isArray(data.archivePending)?data.archivePending:[]).flatMap(row=>{try{return [archiveProjection(row)];}catch{return [];}});
  try{if(localStorage.getItem(pauseKey(id))==='1')data.publisherPaused=true;}catch{}
- const e={id,data,fence:readFence(id),session:null,publisher:null,restoring:null,status:data.publisherPaused?'Отправка приостановлена на этом устройстве':data.accountLinked?'TeachApp ID · ожидает восстановления':data.rememberLogin?'Сохранённый вход · ожидает восстановления':data.enabled?'Войдите для синхронизации':'Не опубликовано',dirty:false,running:false,conflict:false,accessDenied:false,archiveSending:false,timer:null,epoch:0,listeners:new Set()};
+ const e={id,data,fence:readFence(id),session:null,publisher:null,restoring:null,status:data.publisherPaused?'Отправка приостановлена на этом устройстве':data.accountLinked?'TeachApp ID · ожидает восстановления':data.rememberLogin?'Сохранённый вход · ожидает восстановления':data.enabled?'Войдите для синхронизации':'Не опубликовано',dirty:data.queued===true||!!data.pendingWrite||data.pendingDelete===true,running:false,conflict:false,accessDenied:false,archiveSending:false,timer:null,epoch:0,listeners:new Set()};
  states.set(id,e);return e;
 }
 function notify(e){for(const f of e.listeners){try{f();}catch{}}}
@@ -118,7 +118,7 @@ function snapshot(e){const d=e.data;return buildPortal(d.team,d.schedule,d.match
 function ensurePublishingAllowed(e){if(isPaused(e))throw Error('Отправка с этого устройства приостановлена. Сначала явно продолжите управление или примите завершённую серверную версию.');}
 function enqueue(e){
  if(isPaused(e))return;
- e.dirty=true;if(!e.publisher||e.session?.accountLinked&&!e.session.isActive()){status(e,'Сохранено на устройстве · войдите для публикации');return;}
+ e.dirty=true;e.data.queued=true;if(!save(e)){notify(e);return;}if(!e.publisher||e.session?.accountLinked&&!e.session.isActive()){status(e,'Сохранено на устройстве · войдите для публикации');return;}
  if(e.conflict||e.accessDenied)return;
  if(e.timer){clearTimeout(e.timer);e.timer=null;}
  void flush(e);
@@ -147,9 +147,10 @@ async function flush(e){
      const result=desired===null?await client.remove(e.data.confirmedEtag):await client.write(desired,e.data.confirmedEtag);
      if(e.epoch!==epoch)return;isPaused(e);e.data.confirmedEtag=result.etag;e.data.confirmedAt=result.data?.updatedAt??null;e.data.pendingWrite=null;
      if(desired===null)e.data.pendingDelete=false;
-     if(save(e))status(e,desired===null?'Страница снята с публикации':'Опубликовано · '+new Date(e.data.confirmedAt??Date.now()).toLocaleTimeString('ru-RU'));else notify(e);
+     e.data.queued=e.dirty;
+     if(save(e))status(e,desired===null?'Страница снята с публикации':'Опубликовано · '+new Date(e.data.confirmedAt??Date.now()).toLocaleTimeString('ru-RU'));else{e.dirty=true;e.data.queued=true;notify(e);break;}
     }
-    else status(e,'Не опубликовано');
+    else{e.data.queued=false;save(e);status(e,'Не опубликовано');}
    }catch(error){if(e.epoch!==epoch)return;e.dirty=true;if(isPaused(e)){status(e,'Отправка остановлена на этом устройстве');break;}if(error.status===412){e.conflict=true;status(e,'Конфликт публикации · изменения на другом устройстве. Проверьте серверную версию.');break;}if([401,403].includes(error.status)){e.accessDenied=true;status(e,'Доступ к публикации отклонён · проверьте вход и права');break;}status(e,'Нет связи · изменения ожидают отправки');if(globalThis.navigator?.onLine!==false)e.timer=setTimeout(()=>{e.timer=null;void flush(e);},15000);break;}
   }
  }finally{e.running=false;notify(e);if(e.dirty&&e.publisher&&e.epoch!==epoch)void flush(e);}
@@ -176,7 +177,7 @@ async function attachPortalSession(e,{origin,apiKey,slug='',team},session,epoch,
   const safe=first||expected===version.etag||samePortalContent(version.data,d.pendingDelete||!d.enabled?null:snapshot(e))||!!d.pendingWrite&&samePortalContent(version.data,d.pendingWrite.data);
   e.session?.close();e.epoch++;e.session=session;e.publisher=publisher;e.conflict=!safe;e.accessDenied=false;
   Object.assign(d,{origin,apiKey,owner:session.uid,slug:chosen,team:d.team||String(team).trim()});
-  if(safe){d.confirmedEtag=version.etag;d.confirmedAt=version.data?.updatedAt??null;d.pendingWrite=null;}
+  if(safe){d.confirmedEtag=version.etag;d.confirmedAt=version.data?.updatedAt??null;d.pendingWrite=null;if(!isPaused(e)){e.dirty=!!(d.pendingDelete||d.enabled)&&!samePortalContent(version.data,d.pendingDelete?null:snapshot(e));d.queued=e.dirty;}}
   save(e);status(e,d.publisherPaused?'Отправка приостановлена · продолжите из локального матча':e.conflict?'Конфликт публикации · проверьте серверную версию.':'Подключено · '+(d.enabled?'публикация включена':'публикация выключена'));
   if(!readOnlyAttach&&!d.publisherPaused&&(d.pendingDelete||d.enabled)&&(!restored||!safe||e.dirty||d.pendingDelete||!samePortalContent(version.data,snapshot(e))))enqueue(e);
   return portalInfo(e.id);
@@ -300,6 +301,26 @@ export async function restoreLinkedPortals(ids){
   const current=portalInfo(id);if(current.data.accountLinked&&current.connected&&!current.conflict&&!current.accessDenied&&!current.data.publisherPaused&&!current.running&&(current.dirty||current.data.pendingWrite||current.data.pendingDelete))retryPortal(id);
  }
 }
+// Restore only an already queued projection after leaving the match screen.
+ // A previous explicit account link/remembered login is required to open a new
+ // session. No new page or match is created and pause/conflict is preserved.
+export async function recoverQueuedPortals(ids,{permitted=()=>true,fetcher=globalThis.fetch}={}){
+ const allowed=()=>permitted()&&globalThis.navigator?.onLine!==false&&globalThis.document?.visibilityState!=='hidden'&&!globalThis.document?.body?.classList.contains('privacy-covered');
+ const results=[];
+ for(const id of new Set(ids)){
+  if(!allowed())break;
+  const info=portalInfo(id);
+  if(info.conflict||info.accessDenied||info.data.publisherPaused||info.running||!info.dirty&&!info.data.queued&&!info.data.pendingWrite&&!info.data.pendingDelete)continue;
+  if(!info.connected&&!(info.data.accountLinked||info.data.rememberLogin))continue;
+  if(!info.connected&&!await restorePortal(id,fetcher,{readOnlyAttach:true}))continue;
+  if(!allowed())break;
+  const fresh=portalInfo(id);
+  if(fresh.connected&&!fresh.running&&!fresh.conflict&&!fresh.accessDenied&&!fresh.data.publisherPaused&&(fresh.dirty||fresh.data.pendingWrite||fresh.data.pendingDelete)){
+   if(retryPortal(id))results.push(id);
+  }
+ }
+ return results;
+}
 export async function disconnectPortal(id){
  const e=entry(id),d=e.data,remembered=d.rememberLogin===true;e.epoch++;e.session?.close();e.session=null;e.publisher=null;if(e.timer)clearTimeout(e.timer);e.timer=null;
  d.rememberLogin=false;d.accountLinked=false;const saved=save(e);status(e,'Отключено · публичная страница сохраняет последний результат');
@@ -315,7 +336,7 @@ export async function acceptRemotePortal(id){
  const remote=readPortal(version.data),d=e.data;
  if(e.timer)clearTimeout(e.timer);e.timer=null;
  if(e.archiveSending)throw Error('Завершите отправку архива');
- Object.assign(d,{archivePending:[],confirmedEtag:version.etag,confirmedAt:version.data?.updatedAt??null,pendingWrite:null,enabled:!!remote,pendingDelete:false,schedule:remote?.schedule||[],archive:remote?.archive||[],match:remote?.match||null,activeId:remote?.match&&['live','break'].includes(remote.match.status)?remote.match.id:null,publisherPaused:!!remote?.match&&['live','break'].includes(remote.match.status)});
+ Object.assign(d,{archivePending:[],confirmedEtag:version.etag,confirmedAt:version.data?.updatedAt??null,pendingWrite:null,queued:false,enabled:!!remote,pendingDelete:false,schedule:remote?.schedule||[],archive:remote?.archive||[],match:remote?.match||null,activeId:remote?.match&&['live','break'].includes(remote.match.status)?remote.match.id:null,publisherPaused:!!remote?.match&&['live','break'].includes(remote.match.status)});
  if(remote)d.team=remote.team;
  d.settings.auto=false;e.conflict=false;e.dirty=false;if(!save(e))throw Error('Не удалось сохранить серверную версию');persistPause(e,d.publisherPaused);
  status(e,d.publisherPaused?'Принята серверная версия · отправка счёта приостановлена':'Принята серверная версия · автоматический запуск выключен');return portalInfo(id);
@@ -347,7 +368,7 @@ export async function continuePortalHandoff(id,local,expected,{confirmed=false}=
  const version=await client.readVersion();if(e.publisher!==client||e.epoch!==epoch||e.running||version.etag!==expected)throw Error('Опубликованная версия изменилась. Повторите предпросмотр.');
  const remote=readPortal(version.data);checkHandoffMatch(local,remote?.match);
  const before=clone(d),numbered=remote.match.events.some(x=>x.number!=null)||remote.match.stats.length>0;
- Object.assign(d,{team:remote.team,schedule:remote.schedule,archive:remote.archive,match:remote.match,activeId:local.id,enabled:true,pendingDelete:false,pendingWrite:null,confirmedEtag:version.etag,confirmedAt:version.data?.updatedAt??null,publisherPaused:false});
+ Object.assign(d,{team:remote.team,schedule:remote.schedule,archive:remote.archive,match:remote.match,activeId:local.id,enabled:true,pendingDelete:false,pendingWrite:null,queued:false,confirmedEtag:version.etag,confirmedAt:version.data?.updatedAt??null,publisherPaused:false});
  // Never broaden public data permissions on takeover. Explicit opt-in can be
  // restored in settings; no newly disclosed numbers or statistics on resume.
  d.settings={...d.settings,auto:false,events:d.settings.events&&remote.match.events.length>0,numbers:d.settings.numbers&&numbered,stats:d.settings.stats&&d.settings.numbers&&numbered&&remote.match.stats.length>0};
