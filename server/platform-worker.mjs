@@ -20,7 +20,7 @@ async function bodyOf(request,limit=BODY_LIMIT){
  try{const raw=new Uint8Array(count);let offset=0;for(const c of chunks){raw.set(c,offset);offset+=c.byteLength;}return {body:JSON.parse(new TextDecoder('utf-8',{fatal:true}).decode(raw))};}catch{return {error:400};}
 }
 export default {async fetch(request,env){
- const settings=platformConfig(env,request.url),u=new URL(request.url);if(u.pathname==='/healthz'&&request.method==='GET')return json(settings?200:503,{status:settings?(settings.candidate?'candidate-ready':'synthetic-ready'):'disabled'});
+ const settings=platformConfig(env,request.url),u=new URL(request.url);if(u.pathname==='/healthz'&&request.method==='GET')return json(settings?200:503,{status:settings?(settings.candidate?'candidate-ready':'synthetic-ready'):'disabled',tidSync:tidSyncAllowed(env,settings,settings?.origin)?'enabled':'disabled'});
  if(!settings)return json(503,{error:'disabled'});
  const r=/^\/v1\/workspaces\/([A-Za-z0-9_-]{1,64})\/([A-Za-z0-9_/-]{1,200})$/.exec(u.pathname);if(!r||u.search||u.hash)return json(404,{error:'route'});
  const origin=request.headers.get('Origin'),allowed=platformOriginAllowed(settings,origin),cors=allowed?{'Access-Control-Allow-Origin':origin,'Vary':'Origin','Access-Control-Expose-Headers':'Retry-After'}:{};if(origin&&!allowed)return json(403,{error:'origin'});

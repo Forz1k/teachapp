@@ -40,7 +40,7 @@ async function call(w,path,secret,method='GET',body){
  return {status:res.status,...await res.json()};
 }
 try{
- const health=await mf.dispatchFetch(apiOrigin+'/healthz');assert.equal(health.status,200);assert.equal((await health.json()).status,'candidate-ready');
+ const health=await mf.dispatchFetch(apiOrigin+'/healthz');assert.equal(health.status,200);assert.deepEqual(await health.json(),{status:'candidate-ready',tidSync:'disabled'});
  assert.equal((await call('w','bootstrap',root,'POST',{name:'Blocked raw bootstrap'})).status,401);
  const ownerJwt=await token('owner'),athleteJwt=await token('athlete',{role:'owner'}),stranger=await token('stranger');
  assert.equal((await call('w','identity/bootstrap',stranger,'POST',{credential:root,name:'Blocked'})).status,401);
@@ -144,6 +144,7 @@ try{
  assert.equal(pc.status,201,JSON.stringify({status:pc.status,error:pc.error}));assert.equal(phone.status,201);
  assert.equal((await call('firebase-w','account-sync/key',pc.token)).status,404,'TID sync is opt-in');
  bindings.TEACHAPP_TID_SYNC_ENABLED='true';bindings.TEACHAPP_TID_SYNC_KEY=random();await mf.dispose();mf=createRuntime();
+ assert.deepEqual(await (await mf.dispatchFetch(apiOrigin+'/healthz')).json(),{status:'candidate-ready',tidSync:'enabled'});
  const syncKey=await call('firebase-w','account-sync/key',pc.token),phoneKey=await call('firebase-w','account-sync/key',phone.token);assert.equal(syncKey.status,200);assert.equal(syncKey.key,phoneKey.key);assert.equal(syncKey.binding,phoneKey.binding);assert.equal(syncKey.revision,0);
  assert.equal((await call('firebase-w','account-sync/key',renewed.token)).status,401);assert.equal((await call('firebase-other','account-sync/key',pc.token)).status,401);
  const envelope={app:'teachapp-encrypted',version:1,kdf:'PBKDF2-SHA256',iterations:600000,cipher:'AES-256-GCM',salt:'A'.repeat(22)+'==',iv:'A'.repeat(16),data:'A'.repeat(4*100000)};
