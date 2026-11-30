@@ -41,7 +41,7 @@ test('RC6 encrypted workspace backup excludes credentials, identities, pending i
 test('encrypted recovery preserves recorded attendance and legacy unmarked sessions', async () => {
  const {state}=fixture();
  const item={id:'session',date:'2026-11-30',time:'16:00',title:'Practice'};
- state.athletes.push({id:'p',teamId:'t',goals:[],assignments:[],schedule:[item,{...item,id:'s2',attendance:'absent'}],revision:1,responses:[]});
+ state.athletes.push({id:'p',teamId:'t',goals:[],assignments:[],schedule:[item,{...item,id:'s2',attendance:'present',matchStats:{points:4,assists:12}}],revision:1,responses:[]});
  const packet=await sealWorkspaceBackup(state,key,now);
  const data=await openWorkspaceBackup(packet,key,'source');
  assert.deepEqual(data.athletes[0].schedule,state.athletes[0].schedule);

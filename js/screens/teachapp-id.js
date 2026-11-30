@@ -112,6 +112,12 @@ export function openTeachAppId(back=closeSheet){
     const responses=new Map(profile.responses.map(reply=>[reply.assignmentId,reply.response]));
     const replyLabels={seen:'Прочитано',ready:'Готово к проверке',question:'Есть вопрос'};
     const sections=[el('h3',{text:'Мой кабинет'}),p('Посещено: '+attendance.filter(item=>item.attendance==='present').length+' из '+attendance.length+' отмеченных занятий'),el('h4',{text:'Расписание'})];
+    const recorded=schedule.filter(item=>item.matchStats);
+    if(recorded.length){
+     const points=recorded.reduce((sum,item)=>sum+item.matchStats.points,0);
+     const assists=recorded.reduce((sum,item)=>sum+item.matchStats.assists,0);
+     sections.push(p('Матчей со статистикой: '+recorded.length+' · Очки: '+points+' · Ассисты: '+assists));
+    }
     for(const item of schedule)sections.push(p([item.date,item.time,item.title,item.attendance==='present'?'Присутствие':item.attendance==='absent'?'Пропуск':''].filter(Boolean).join(' · ')));
     if(!schedule.length)sections.push(p('Занятий пока нет'));
     sections.push(el('h4',{text:'Цели'}),...goals.map(goal=>p(goal.name+' · до '+goal.to)));
@@ -126,7 +132,11 @@ export function openTeachAppId(back=closeSheet){
       })));
      }
     }
-    panel.replaceChildren(...sections,btn('Обновить кабинет',run(refreshProfile)));
+    const inbox=btn('Проверить уведомления',run(async()=>{
+     const result=await request('notification/provider/inbox');
+     guard();notice.textContent=result.pending?'В личном кабинете есть обновления.':'Новых уведомлений нет.';
+    }));
+    panel.replaceChildren(...sections,btn('Обновить кабинет',run(refreshProfile)),inbox);
    }
    content.prepend(panel);
    await refreshProfile();

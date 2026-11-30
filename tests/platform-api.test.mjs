@@ -218,7 +218,7 @@ test('attendance for a full schedule is revision-bound and visible only to the a
   return call('w','POST','redeem',invite).body.token;
  };
  const alice=tokenFor('alice'),bob=tokenFor('bob'),path='teams/t/athletes/alice';
- const schedule=Array.from({length:32},(_,i)=>({id:'s'+i,title:'Practice',date:'2026-11-30',time:'16:00',attendance:i%2?'present':'absent'}));
+ const schedule=Array.from({length:32},(_,i)=>({id:'s'+i,title:'Practice',date:'2026-11-30',time:'16:00',attendance:i%2?'present':'absent',matchStats:{points:i,assists:32-i}}));
  const packet={expectedRevision:0,assignments:[],goals:[],schedule};
  assert.equal(call('w','PUT',path,owner,packet).status,200);
  assert.deepEqual(call('w','GET',path,alice).body.record.schedule,schedule);

@@ -145,13 +145,22 @@ function coachProfile(){
  revision=res.revision;goals.value=json(res.record.goals);assignments.value=json(res.record.assignments);schedule.value=json(res.record.schedule);const marks=res.record.schedule.map(item=>{
   const choice=select('Посещаемость '+item.title,[['','Без отметки'],['present','Присутствие'],['absent','Пропуск']]);
   choice.value=item.attendance||'';
-  choice.onchange=()=>{try{
+  const points=input('Очки · '+item.title,item.matchStats?.points??'','number');
+  const assists=input('Ассисты · '+item.title,item.matchStats?.assists??'','number');
+  for(const control of [points,assists]){control.min='0';control.max='999';}
+  const edit=()=>{try{
    const rows=JSON.parse(schedule.value),session=rows.find(row=>row.id===item.id);
    if(!session)throw Error('Занятие отсутствует в расписании');
    if(choice.value)session.attendance=choice.value;else delete session.attendance;
+   if(points.value===''&&assists.value==='')delete session.matchStats;
+   else{
+    if(!points.checkValidity()||!assists.checkValidity())throw Error('Проверьте очки и ассисты');
+    session.matchStats={points:Number(points.value),assists:Number(assists.value)};
+   }
    schedule.value=json(rows);
   }catch(error){status(error.message,true);}};
-  return field(item.date+' · '+item.title,choice);
+  choice.onchange=points.onchange=assists.onchange=edit;
+  return box(item.date+' · '+item.title,field('Посещаемость',choice),field('Очки',points),field('Ассисты',assists));
  });
  data.replaceChildren(p('Ревизия '+revision),...marks,...res.responses.map(r=>p(r.assignmentId+' · '+r.response)));};
  return box('Профиль спортсменки',p('Только синтетические цели, задания и расписание. Загрузите текущую ревизию перед изменением.'),e('div','',{class:'fields'},[field('Команда',team),field('ID спортсменки',ath),button('Получить профиль',()=>run(load)),field('Цели (JSON)',goals),field('Задания (JSON)',assignments),field('Расписание (JSON; отметка attendance: present или absent)',schedule),button('Сохранить профиль',()=>run(async()=>{if(revision===null||path!==getPath())throw Error('Сначала получите профиль');const body={expectedRevision:revision,goals:JSON.parse(goals.value),assignments:JSON.parse(assignments.value),schedule:JSON.parse(schedule.value)};await api.request(path,'PUT',body);await load();}),true),data]));
@@ -163,7 +172,7 @@ async function athlete(section){
  const present = marked.filter(item => item.attendance === 'present').length;
  const completed = res.record.assignments.filter(item => item.status === 'done').length;
  const labels={seen:'Ознакомилась',ready:'Готово к проверке',question:'Нужен вопрос тренеру'},status={active:'В работе',done:'Выполнено',paused:'Пауза',open:'Открыто',review:'На проверке'};
- section.replaceChildren(e('h2','Мой кабинет'),button('Обновить',()=>run(()=>athlete(section))),e('h3','Личная статистика'),p('Выполнено заданий: '+completed+' из '+res.record.assignments.length),p(marked.length?'Посещено занятий: '+present+' из '+marked.length+' отмеченных':'Посещаемость ещё не отмечена'),e('h3','Расписание'),...res.record.schedule.map(s=>p([s.date,s.time,s.title,attendance[s.attendance]].filter(Boolean).join(' · '))),...(!res.record.schedule.length?[p('Нет занятий')]:[]),e('h3','Цели'),...res.record.goals.map(g=>e('div','',{class:'entry'},[e('strong',g.name),p(status[g.status]+' · до '+g.to)])),...(!res.record.goals.length?[p('Нет целей')]:[]),e('h3','Задания'),...res.record.assignments.map(a=>{const reply=res.responses.find(r=>r.assignmentId===a.id);return e('div','',{class:'entry'},[e('strong',a.name),p(status[a.status]+' · до '+a.due),reply?p('Мой ответ: '+labels[reply.response]):null,a.status==='open'?row(...Object.entries(labels).map(([response,label])=>button(label,()=>run(async()=>{await api.request(path+'/respond','POST',{assignmentId:a.id,response,expectedRevision:res.revision});await athlete(section);})))):null]);}),...(!res.record.assignments.length?[p('Нет заданий')]:[]));
+ section.replaceChildren(e('h2','Мой кабинет'),button('Обновить',()=>run(()=>athlete(section))),e('h3','Личная статистика'),...res.record.schedule.filter(item=>item.matchStats).map(item=>p(item.title+' · Очки: '+item.matchStats.points+' · Ассисты: '+item.matchStats.assists)),p('Выполнено заданий: '+completed+' из '+res.record.assignments.length),p(marked.length?'Посещено занятий: '+present+' из '+marked.length+' отмеченных':'Посещаемость ещё не отмечена'),e('h3','Расписание'),...res.record.schedule.map(s=>p([s.date,s.time,s.title,attendance[s.attendance]].filter(Boolean).join(' · '))),...(!res.record.schedule.length?[p('Нет занятий')]:[]),e('h3','Цели'),...res.record.goals.map(g=>e('div','',{class:'entry'},[e('strong',g.name),p(status[g.status]+' · до '+g.to)])),...(!res.record.goals.length?[p('Нет целей')]:[]),e('h3','Задания'),...res.record.assignments.map(a=>{const reply=res.responses.find(r=>r.assignmentId===a.id);return e('div','',{class:'entry'},[e('strong',a.name),p(status[a.status]+' · до '+a.due),reply?p('Мой ответ: '+labels[reply.response]):null,a.status==='open'?row(...Object.entries(labels).map(([response,label])=>button(label,()=>run(async()=>{await api.request(path+'/respond','POST',{assignmentId:a.id,response,expectedRevision:res.revision});await athlete(section);})))):null]);}),...(!res.record.assignments.length?[p('Нет заданий')]:[]));
 }
 function newMatch(){
  const id=input('ID нового матча'),team=input('Команда нового матча',member.teamId||''),opponent=input('Соперник'),best=select('Формат матча',[[3,'До 2 побед'],[5,'До 3 побед']]),target=select('Очков в партии',[[25,'25'],[21,'21'],[15,'15']]),decider=select('Решающая партия',[[15,'15'],[21,'21'],[25,'25']]);
