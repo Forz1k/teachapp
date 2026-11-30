@@ -262,3 +262,80 @@ export function opponentComparison(matches,{from='',to='',min=30}={}){
  }
  return [...groups.values()].map(r=>({...finish(r),eligible:r.rallies>=min,serveEligible:r.serve>=min,receiveEligible:r.receive>=min})).sort((a,b)=>b.matches-a.matches||a.name.localeCompare(b.name,'ru'));
 }
+
+
+/** Scouting evidence: terminal placement counts and complete PRO directional
+ * attempts are separate populations. A destination is not a player's position.
+ * No opponent player identity is joined across matches. */
+export function tacticalIntelligence(timelines,{side='theirs',set=0,min=5,kind='serve'}={}){
+ if(!['ours','theirs'].includes(side)||!['serve','attack'].includes(kind)||!Number.isSafeInteger(set)||set<0||!Number.isSafeInteger(min)||min<5||min>100)throw Error('Проверьте параметры разведки');
+ const source=side==='theirs'?'ours':'theirs';
+ const zones=Array.from({length:6},(_,i)=>({zone:i+1,attempts:0,points:0,errors:0,continued:0,resultUnknown:0,terminal:0,matches:0}));
+ let rallies=0,complete=0,conflicting=0,unknown=0,attempts=0,terminal=0,terminalUnknown=0;
+ for(const timeline of timelines){
+  const seen=new Set();
+  for(const e of timeline){
+   if(e.type!=='rally'||set&&e.set!==set)continue;
+   rallies++;
+   const terminalKind=kind==='serve'?['ace','receiveError']:['kill','tip','defenseError'];
+   if(e.side===source&&terminalKind.includes(e.kind)){
+    terminal++;if(Number.isInteger(e.placement)&&e.placement>=1&&e.placement<=6)zones[e.placement-1].terminal++;else terminalUnknown++;
+   }
+   if(!e.captureComplete)continue;
+   if(captureIssue(e)){conflicting++;continue;}
+   complete++;
+   for(const t of e.touches||[]){
+    if(t.side!==source||t.action!==kind)continue;
+    // A service/attack error may have no destination; never guess one.
+    attempts++;
+    if(!Number.isInteger(t.zone)||t.zone<1||t.zone>6){unknown++;continue;}
+    const z=zones[t.zone-1];z.attempts++;seen.add(z.zone);
+    if(t.result==='point')z.points++;else if(t.result==='error')z.errors++;else if(t.result==='continue')z.continued++;else z.resultUnknown++;
+   }
+  }
+  for(const z of seen)zones[z-1].matches++;
+ }
+ const rows=zones.map(z=>({...z,rate:z.attempts>=min&&z.resultUnknown===0?100*(z.points-z.errors)/z.attempts:null}));
+ const eligible=rows.filter(z=>z.rate!==null).sort((a,b)=>b.rate-a.rate||a.zone-b.zone);
+ const best=eligible[0],worst=eligible.at(-1),suggestions=[];
+ if(best&&worst&&eligible.length>=2&&best.rate>0&&best.rate-worst.rate>=20){
+  const top=eligible.filter(z=>z.rate===best.rate);
+  suggestions.push({type:'comparison',zones:top.map(z=>z.zone),gap:best.rate-worst.rate,text:'Проверить направления '+top.map(z=>'P'+z.zone).join(', ')+' в следующей серии. Наблюдаемая разница эффективности не доказывает слабость соперника.'});
+ }
+ const max=Math.max(0,...rows.map(z=>z.terminal));
+ if(max>=3)suggestions.push({type:'observed',zones:rows.filter(z=>z.terminal===max).map(z=>z.zone),text:'Повторяющиеся результативные завершения: проверьте видео и соберите полные попытки, прежде чем менять тактику.'});
+ return {side,kind,min,rallies,complete,conflicting,attempts,unknown,terminal,terminalUnknown,rows,suggestions};
+}
+
+
+/** Compare opponent phases and cycles relative to the starting lineup, not
+ * player identity or court zone. Each rally belongs to exactly one phase. */
+export function opponentPhaseIntelligence(timelines,{side='theirs',set=0,min=10}={}){
+ if(!['ours','theirs'].includes(side)||!Number.isSafeInteger(set)||set<0||!Number.isSafeInteger(min)||min<5||min>100)throw Error('Проверьте параметры разведки');
+ const phases=['serve','receive'],make=()=>({won:0,total:0}),totals=Object.fromEntries(phases.map(p=>[p,make()]));
+ const cycles=Array.from({length:6},(_,i)=>({position:i+1,...Object.fromEntries(phases.map(p=>[p,make()]))}));
+ const reasonsCount={};let rallies=0,unknown=0,recordedMatches=0;
+ for(const timeline of timelines){
+  let seen=false;
+  for(const e of timeline){
+   if(e.type!=='rally'||set&&e.set!==set)continue;
+   seen=true;rallies++;const phase=e.before.serve===side?'serve':'receive',won=Number(e.side===side);
+   totals[phase].total++;totals[phase].won+=won;
+   const c=cycles[e.rotation?.[side]];if(c){c[phase].total++;c[phase].won+=won;}
+   if(!won){if(e.kind==='point')unknown++;else if(isError(e.kind)&&e.actor===side)reasonsCount[e.kind]=(reasonsCount[e.kind]||0)+1;}
+  }
+  if(seen)recordedMatches++;
+ }
+ const metric=x=>({...x,rate:x.total>=min?100*x.won/x.total:null});
+ const rows=cycles.map(c=>({position:c.position,...Object.fromEntries(phases.map(p=>[p,metric(c[p])]))}));
+ const phaseTotals=Object.fromEntries(phases.map(p=>[p,metric(totals[p])]));
+ const suggestions=[];
+ for(const phase of phases){
+  const eligible=rows.filter(r=>r[phase].rate!==null).sort((a,b)=>a[phase].rate-b[phase].rate||a.position-b.position);
+  if(eligible.length<2)continue;
+  const low=eligible[0][phase].rate,high=eligible.at(-1)[phase].rate;
+  if(high-low>=20)suggestions.push({phase,positions:eligible.filter(r=>r[phase].rate===low).map(r=>r.position),gap:high-low,low,high});
+ }
+ const errors=Object.entries(reasonsCount).map(([kind,count])=>({kind,label:reasons[kind],count})).sort((a,b)=>b.count-a.count||a.kind.localeCompare(b.kind));
+ return {side,min,rallies,recordedMatches,unknown,totals:phaseTotals,rows,errors,suggestions};
+}
