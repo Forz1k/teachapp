@@ -350,3 +350,18 @@ td:nth-child(2) { font-weight: 750; }
   .cover-copy h1 { line-height: 1.05; letter-spacing: -.045em; }
   .cover-kicker { max-width: 100%; }
 }
+
+/* 9.2 — compact fan controls, no new top-level navigation. */
+.fan-choice-row,.fan-filter-row { display:flex; flex-wrap:wrap; gap:.55rem; }
+.fan-choice-row button[aria-pressed="true"],.fan-stat-sort+button[aria-pressed="true"] { background:var(--accent-bg); color:var(--accent); border-color:var(--accent); }
+.fan-filter-row select { flex:1 1 11rem; min-width:0; }
+.tournament-public-table { min-width: 29rem; }
+.tournament-public-table td:nth-child(2) { white-space: normal; overflow-wrap:anywhere; text-align:left; }
+.tournament-public-table th:nth-child(2) { text-align:left; }
+.tournament-public-table .own-team, .tournament-public-game.own-team { background:var(--accent-bg); }
+.tournament-public-game.own-team { padding-inline:.65rem; border-radius:.5rem; }
+.tournament-game-line { display:flex; justify-content:space-between; gap:.75rem; align-items:baseline; }
+.tournament-game-line strong:first-child { min-width:0; overflow-wrap:anywhere; }
+.tournament-score { flex:none; font-size:1.35rem; font-variant-numeric:tabular-nums; }
+.tournament-group { display:grid; gap:.45rem; min-width:0; }
+.media-list { min-width:0; }

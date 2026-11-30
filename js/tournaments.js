@@ -163,3 +163,20 @@ export function drawTournamentNames(names,random=()=>crypto.getRandomValues(new 
 }
 /** Only equal start times can be checked, because fixture duration is not stored. */
 export function tournamentScheduleConflicts(t){const rows=gamesOf(t).filter(g=>!g.bye&&g.date&&g.time),result=[];const normalize=s=>String(s||'').trim().replace(/\s+/g,' ').toLocaleLowerCase('ru');for(let i=0;i<rows.length;i++)for(let j=i+1;j<rows.length;j++){const a=rows[i],b=rows[j];if(a.date!==b.date||a.time!==b.time)continue;const reasons=[];if(normalize(a.venue)&&normalize(a.venue)===normalize(b.venue))reasons.push('Площадка');if(normalize(a.referee)&&normalize(a.referee)===normalize(b.referee))reasons.push('Судья');if([a.a,a.b].filter(Boolean).some(x=>[b.a,b.b].includes(x)))reasons.push('Команда');if(reasons.length)result.push({a:a.id,b:b.id,date:a.date,time:a.time,reasons});}return result;}
+
+/** A format preset, not a league or an assertion of official tie-break rules. */
+export const schoolVolleyballPreset=Object.freeze({format:'volleyball',bestOf:5,target:25,decider:15});
+export function editTournamentNames(t,{name,names}){
+ require(Array.isArray(names)&&names.length===t.teams.length,'Состав нельзя изменять после создания; можно переименовать участников');
+ const next=structuredClone(t);next.name=String(name??'').trim();next.teams=next.teams.map((team,i)=>({...team,name:String(names[i]??'').trim()}));next.revision++;return validateTournament(next);
+}
+export async function saveTournamentNames(id,revision,input){return db.transaction(['workRecords'],'readwrite',async s=>{const t=await s.workRecords.get(id);require(t?.kind==='tournament'&&t.revision===revision,'Турнир изменился. Откройте его заново');const next=editTournamentNames(t,input);await s.workRecords.put(next);return next;});}
+const sameName=(a,b)=>String(a??'').trim().replace(/\s+/gu,' ').toLocaleLowerCase('ru')===String(b??'').trim().replace(/\s+/gu,' ').toLocaleLowerCase('ru');
+/** Explicit import of a saved completed match; no guessed aliases, side or score. */
+export function tournamentResultFromMatch(t,g,match,teamName){
+ require(t.format==='volleyball'&&g.ready&&!g.bye&&match&&Array.isArray(match.sets),'Нет совместимого завершённого матча');
+ const a=t.teams.find(x=>x.id===g.a)?.name,b=t.teams.find(x=>x.id===g.b)?.name;
+ const ownA=sameName(a,teamName)&&sameName(b,match.opponent),ownB=sameName(b,teamName)&&sameName(a,match.opponent);
+ require(ownA!==ownB&&(!g.date||g.date===match.date),'Команды или дата не совпадают');
+ return resultOf(t,g,{sets:match.sets.map(s=>ownA?{a:s.ours,b:s.theirs}:{a:s.theirs,b:s.ours})});
+}

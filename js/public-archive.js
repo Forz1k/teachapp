@@ -48,11 +48,12 @@ function foldCalendarLine(line){
  for(const ch of line){const n=encoder.encode(ch).length;if(bytes+n>75){result+='\r\n ';bytes=1;}result+=ch;bytes+=n;}
  return result;
 }
-export function fixtureCalendar(team,fixture){
+export function fixtureCalendar(team,fixture,{reminderMinutes=null}={}){
+ if(reminderMinutes!==null&&(!Number.isInteger(reminderMinutes)||reminderMinutes<1||reminderMinutes>1440))throw Error('Некорректное напоминание');
  if(!fixture||typeof fixture.id!=='string'||!id.test(fixture.id)||!Number.isSafeInteger(fixture.startAt)||fixture.startAt<0||fixture.startAt>253402300799999)throw Error('Некорректная встреча');
  const safe=v=>String(v??'').replace(/\\/g,'\\\\').replace(/\r\n|\r|\n/g,'\\n').replace(/,/g,'\\,').replace(/;/g,'\\;');
  const dt=v=>new Date(v).toISOString().replace(/[-:]|\.\d{3}/g,'');
- return ['BEGIN:VCALENDAR','VERSION:2.0','PRODID:-//TeachApp//Schedule//RU','BEGIN:VEVENT','UID:'+fixture.id+'@teachapp','DTSTAMP:'+dt(Date.now()),'DTSTART:'+dt(fixture.startAt),'SUMMARY:'+safe(team+' — '+fixture.opponent),'END:VEVENT','END:VCALENDAR',''].map(foldCalendarLine).join('\r\n');
+ return ['BEGIN:VCALENDAR','VERSION:2.0','PRODID:-//TeachApp//Schedule//RU','BEGIN:VEVENT','UID:'+fixture.id+'@teachapp','DTSTAMP:'+dt(Date.now()),'DTSTART:'+dt(fixture.startAt),'SUMMARY:'+safe(team+' — '+fixture.opponent),...(reminderMinutes===null?[]:['BEGIN:VALARM','TRIGGER:-PT'+reminderMinutes+'M','ACTION:DISPLAY','DESCRIPTION:Волейбольный матч','END:VALARM']),'END:VEVENT','END:VCALENDAR',''].map(foldCalendarLine).join('\r\n');
 }
 
 /** School/sport season is September through August, using UTC for stable grouping. */
