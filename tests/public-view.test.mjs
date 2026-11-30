@@ -82,3 +82,43 @@ test('Viewer flags conflicting loaded archive IDs instead of selecting a date si
   await new Promise(r=>setImmediate(r));assert.match(document.body.textContent,/противоречивые записи/);assert.equal(document.querySelectorAll('.result-card').length,0);
  }finally{globalThis.fetch=originalFetch;w.dispatchEvent(new w.Event('pagehide'));w.close();}
 });
+
+test('Fan form opens public results and the rally reader keeps the selected point across live updates',async()=>{
+ const dom=new JSDOM('<header id="connection"></header><nav id="portal-nav"></nav><main id="portal"></main>',{url:'https://example.com/live/?db=https%3A%2F%2Fdemo.firebaseio.com&owner=owner&team=slug'});
+ const w=dom.window;
+ Object.assign(globalThis,{document:w.document,window:w,location:w.location});
+ let push;
+ globalThis.EventSource=class{
+  addEventListener(type,receive){if(type==='put')push=data=>receive({type,data:JSON.stringify({path:'/',data})});}
+  close(){}
+ };
+ const result=(i)=>({id:'old'+i,opponent:'Гости '+i,startedAt:Date.now()-i*86400000,setsWon:{ours:2,theirs:1},sets:[]});
+ const point=(score,side)=>({set:1,score,side,actor:side,kind:'point'});
+ const events=[point('1:0','ours'),point('1:1','theirs'),point('2:1','ours')];
+ const match={id:'live1',opponent:'Лицей',startedAt:Date.now(),status:'live',set:1,score:{ours:2,theirs:1},setsWon:{ours:0,theirs:0},serve:'ours',events,sets:[]};
+ const snapshot={schema:1,team:'Гимназия',updatedAt:Date.now(),match,schedule:[],archive:[6,2,5,3,1,4].map(result)};
+ const slider=()=>document.querySelector('.rally-slider'),shown=()=>document.querySelector('.rally-score').textContent;
+ try{
+  await import('../js/public-view.js?fan-rally-test');
+  push(snapshot);
+  const form=[...document.querySelectorAll('.form-match')].map(link=>new URL(link.href));
+  assert.deepEqual(form.map(u=>u.searchParams.get('match')),['old1','old2','old3','old4','old5']);
+  assert.ok(form.every(u=>u.searchParams.get('team')==='slug'));
+  assert.equal(shown(),'2:1');
+  slider().focus();slider().value='1';slider().dispatchEvent(new w.Event('input'));
+  assert.equal(shown(),'1:1');
+  assert.match(slider().getAttribute('aria-valuetext'),/Лицей/);
+  const next={...match,events:[...events,point('2:2','theirs')],score:{ours:2,theirs:2}};
+  push({...snapshot,match:next});
+  assert.equal(shown(),'1:1');
+  assert.equal(document.activeElement,slider());
+  document.querySelector('.rally-latest').click();assert.equal(shown(),'2:2');
+  assert.ok(document.querySelector('.rally-latest').hidden);
+  slider().value='0';slider().dispatchEvent(new w.Event('input'));
+  push({...snapshot,match:{...next,events:next.events.slice(1)}});
+  assert.equal(shown(),'2:2','a point removed from the published window returns to the latest');
+  push({...snapshot,match:{...next,events:[]},archive:[]});
+  assert.equal(slider(),null);assert.equal(document.querySelector('.form-list'),null);
+  push(null);assert.equal(document.querySelector('.team-score'),null);
+ }finally{w.dispatchEvent(new w.Event('pagehide'));w.close();}
+});

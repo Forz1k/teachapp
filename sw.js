@@ -98,6 +98,7 @@ const PRECACHE = [
   './js/screens/settings.js',
   './vendor/xlsx.full.min.js',
   './icons/brand.svg',
+  './icons/fan-court.png',
   './icons/apple-touch-icon.png',
   './icons/icon-192.png',
   './icons/icon-512.png',
