@@ -1,5 +1,6 @@
 import {replayDetailed,scoutSummary,reasons,isError} from './match-protocol.js';
 import {captureIssue} from './match-capture.js';
+import {captureIssue} from './match-capture.js';
 const pct=(won,n)=>n?100*won/n:null;
 const blank=()=>({rallies:0,won:0,lost:0,serve:0,serveWon:0,receive:0,receiveWon:0});
 const record=(r,e)=>{r.rallies++;r.won+=Number(e.side==='ours');r.lost+=Number(e.side==='theirs');const k=e.before.serve==='ours'?'serve':'receive';r[k]++;r[k+'Won']+=Number(e.side==='ours');};
@@ -261,4 +262,48 @@ export function opponentComparison(matches,{from='',to='',min=30}={}){
   if(m.detail?.mode==='dual'){r.detailed++;for(const e of replayDetailed(m.detail).timeline)if(e.type==='rally')record(r,e);}
  }
  return [...groups.values()].map(r=>({...finish(r),eligible:r.rallies>=min,serveEligible:r.serve>=min,receiveEligible:r.receive>=min})).sort((a,b)=>b.matches-a.matches||a.name.localeCompare(b.name,'ru'));
+}
+
+
+/** Scouting evidence: terminal placement counts and complete PRO directional
+ * attempts are separate populations. A destination is not a player's position.
+ * No opponent player identity is joined across matches. */
+export function tacticalIntelligence(timelines,{side='theirs',set=0,min=5,kind='serve'}={}){
+ if(!['ours','theirs'].includes(side)||!['serve','attack'].includes(kind)||!Number.isSafeInteger(set)||set<0||!Number.isSafeInteger(min)||min<5||min>100)throw Error('Проверьте параметры разведки');
+ const source=side==='theirs'?'ours':'theirs';
+ const zones=Array.from({length:6},(_,i)=>({zone:i+1,attempts:0,points:0,errors:0,continued:0,terminal:0,matches:0}));
+ let rallies=0,complete=0,conflicting=0,unknown=0,attempts=0,terminal=0,terminalUnknown=0;
+ for(const timeline of timelines){
+  const seen=new Set();
+  for(const e of timeline){
+   if(e.type!=='rally'||set&&e.set!==set)continue;
+   rallies++;
+   const terminalKind=kind==='serve'?['ace','receiveError']:['kill','tip','defenseError'];
+   if(e.side===source&&terminalKind.includes(e.kind)){
+    terminal++;if(Number.isInteger(e.placement)&&e.placement>=1&&e.placement<=6)zones[e.placement-1].terminal++;else terminalUnknown++;
+   }
+   if(!e.captureComplete)continue;
+   if(captureIssue(e)){conflicting++;continue;}
+   complete++;
+   for(const t of e.touches||[]){
+    if(t.side!==source||t.action!==kind)continue;
+    // A service/attack error may have no destination; never guess one.
+    attempts++;
+    if(!Number.isInteger(t.zone)||t.zone<1||t.zone>6){unknown++;continue;}
+    const z=zones[t.zone-1];z.attempts++;seen.add(z.zone);
+    if(t.result==='point')z.points++;else if(t.result==='error')z.errors++;else z.continued++;
+   }
+  }
+  for(const z of seen)zones[z-1].matches++;
+ }
+ const rows=zones.map(z=>({...z,rate:z.attempts>=min?100*(z.points-z.errors)/z.attempts:null}));
+ const eligible=rows.filter(z=>z.rate!==null).sort((a,b)=>b.rate-a.rate||a.zone-b.zone);
+ const best=eligible[0],worst=eligible.at(-1),suggestions=[];
+ if(best&&worst&&eligible.length>=2&&best.rate>0&&best.rate-worst.rate>=20){
+  const top=eligible.filter(z=>z.rate===best.rate);
+  suggestions.push({type:'comparison',zones:top.map(z=>z.zone),gap:best.rate-worst.rate,text:'Проверить направления '+top.map(z=>'P'+z.zone).join(', ')+' в следующей серии. Наблюдаемая разница эффективности не доказывает слабость соперника.'});
+ }
+ const max=Math.max(0,...rows.map(z=>z.terminal));
+ if(max>=3)suggestions.push({type:'observed',zones:rows.filter(z=>z.terminal===max).map(z=>z.zone),text:'Повторяющиеся результативные завершения: проверьте видео и соберите полные попытки, прежде чем менять тактику.'});
+ return {side,kind,min,rallies,complete,conflicting,attempts,unknown,terminal,terminalUnknown,rows,suggestions};
 }
