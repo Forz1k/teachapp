@@ -139,7 +139,24 @@ export async function joinBlankProtectedTidV2({runtime,access=db,permitted=()=>t
  await replaceProtected(access,current,remote.data,guard,{marker});
  return {status:'synced',revision:remote.revision,changed:true};
 }
-// A nonempty or formerly v1 device must first prove an independent copy.
+// Previously synced device whose entire shared projection already matches the
+// authenticated cloud can adopt v2 without a manual backup/import: only its
+// device checkpoint changes. Any actual local data change uses reviewed join.
+export async function joinMatchingProtectedTidV2({runtime,access=db,permitted=()=>true}){
+ const allowed=actorGuard(runtime,permitted),guard=protectedGuard(access,allowed);guard();
+ const current=await access.dumpAll();guard();eligible(current);
+ const cp=meta(current,TID_CHECKPOINT),stop={status:'setup',reason:'v2-join-review'};
+ if(!cp||meta(current,TID_V2_CHECKPOINT))return stop;
+ const {status,key}=await context(runtime,guard);
+ if(cp.binding!==status.sourceBinding)return {status:'review',reason:'different-account'};
+ const base=await oldBase(runtime,cp,status,guard),remote=await recover(runtime,key,guard);guard();
+ const local=projectTidData(current);
+ if(!same(local,base)||!same(local,remote.data))return stop;
+ const marker={id:TID_V2_CHECKPOINT,phase:'active',binding:key.binding,generation:1,source:{binding:cp.binding,revision:cp.revision,digest:await tidDataDigest(base)},checkpoint:remote,pending:null};
+ await writeMarker(access,current,marker,guard);
+ return {status:'synced',revision:remote.revision,changed:false};
+}
+// A nonempty device requiring actual data changes must prove an independent copy.
 // No remote write during staging; the common ancestor is the authenticated
 // historical local v1 checkpoint, not the migration's later anchor.
 export async function prepareJoinProtectedTidV2({runtime,access=db,backupFile,backupPassword,confirmed=false,permitted=()=>true}){
