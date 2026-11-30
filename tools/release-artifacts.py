@@ -205,7 +205,7 @@ def verify_archives(review, sha, paths, expected_pr=116):
     manifest = strict_json(manifest_files["teachapp-static-manifest.json"])
     require(exact(manifest, ("format", "sha", "version", "files")) and manifest["format"] == 1 and
             manifest["sha"] == package_sha and isinstance(manifest["version"], str) and
-            re.fullmatch(r"(?:8\.0\.(?:0(?:-rc\.[1-9][0-9]*)?|1)|8\.1\.0(?:-rc\.[1-9][0-9]*)?|8\.2\.0-rc\.[1-9][0-9]*|8\.3\.0-rc\.[1-9][0-9]*|9\.0\.(?:0(?:-rc\.[1-9][0-9]*)?|1)|9\.1\.0(?:-rc\.[1-9][0-9]*)?)", manifest["version"]) and
+            re.fullmatch(r"(?:8\.0\.(?:0(?:-rc\.[1-9][0-9]*)?|1)|8\.1\.0(?:-rc\.[1-9][0-9]*)?|8\.2\.0-rc\.[1-9][0-9]*|8\.3\.0-rc\.[1-9][0-9]*|9\.0\.(?:0(?:-rc\.[1-9][0-9]*)?|1)|9\.1\.0(?:-rc\.[1-9][0-9]*)?|9\.2\.0)", manifest["version"]) and
             type(manifest["files"]) is list and 0 < len(manifest["files"]) <= 1000,
             "Manifest SHA or format mismatch")
     package = inspect_zip(raw["teachapp-static-review"], total_limit=MAX_STATIC,
