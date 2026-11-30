@@ -41,7 +41,7 @@ export async function openSchoolPeriodCenter(initialPeriod=S.currentTrimester()?
    const show=r=>filter.value==='all'||filter.value==='data'&&['empty','noLessons'].includes(r.status)||['review','ready'].includes(filter.value)&&r.status===filter.value||filter.value==='norm'&&(r.stats.normPending+r.stats.normReview+r.stats.normUnavailable)>0||Object.hasOwn(r.stats,filter.value)&&r.stats[filter.value]>0;
    const visible=overview.rows.filter(show);
    const labels=Object.entries(periodIssueLabels);
-   const matrix=[['Класс','Статус','Учеников',...labels.map(([,v])=>v)],...overview.rows.map(r=>[r.name,closureStatuses[r.status],r.pupils,...labels.map(([k])=>r.stats[k])])];
+   const matrixFor=rows=>[['Класс','Статус','Учеников',...labels.map(([,v])=>v)],...rows.map(r=>[r.name,closureStatuses[r.status],r.pupils,...labels.map(([k])=>r.stats[k])])];
    view.replaceChildren(card('Сводка по всем классам',p(M.fmtFull(t.from)+' — '+M.fmtFull(t.to)),p(overview.ended?'Период завершён по календарю.':overview.started?'Период продолжается. Отсутствие итогов и текущих оценок пока не считается ошибкой.':'Период ещё не начался.'),
     p('Классов: '+overview.rows.length+' · требуют проверки: '+overview.needsReview+' · без замечаний: '+overview.ready+' · без данных: '+overview.withoutData),
     ...labels.map(([k,label])=>p(label+': '+overview.total[k])),
@@ -51,7 +51,8 @@ export async function openSchoolPeriodCenter(initialPeriod=S.currentTrimester()?
      ...labels.filter(([k])=>r.stats[k]>0).map(([k,label])=>p(label+': '+r.stats[k])),
      btn('Проверить класс '+r.name,()=>openPeriodReview(r.classId,t.id,back),'primary')])),
     !visible.length?p('Нет классов по выбранному фильтру.'):null,
-    btn('Предпросмотр сводки всех классов',()=>openDocumentPreview(report('Сводка закрытия периода · '+periodName(t),matrix,['Сводка не утверждает отметки и не является официальным табелем. Сведения по всем классам, независимо от фильтра.']),back)));
+    ...(filter.value!=='all'&&visible.length?[btn('Отчёт по выбранным классам',()=>openDocumentPreview(report('Закрытие периода · '+periodName(t),matrixFor(visible),['Отбор: '+filter.selectedOptions[0].textContent]),back))]:[]),
+    btn('Предпросмотр сводки всех классов',()=>openDocumentPreview(report('Сводка закрытия периода · '+periodName(t),matrixFor(overview.rows),['Сводка не утверждает отметки и не является официальным табелем. Сведения по всем классам, независимо от фильтра.']),back)));
   }catch(e){view.replaceChildren(p(e.message));}}
   period.onchange=filter.onchange=draw;draw();
   openSheet(el('div',{class:'coach-form'},[el('h2',{text:'Закрытие периода · все классы'}),p('Контроль полноты без автоматического выставления оценок и медицинского допуска.'),field('Учебный период',period),field('Показать классы',filter),view,btn('Закрыть',closeSheet)]),{fullHeight:true});
