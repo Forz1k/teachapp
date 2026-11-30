@@ -42,7 +42,7 @@ function statTable(rows,side,team,matchId=''){const a=publicStatRows(rows,side,s
   const button=el('button','archive-link',player.number);
   button.type='button';
   button.setAttribute('aria-label','Статистика игрока №'+player.number+' · '+team);
-  button.onclick=()=>{playerSelections.set(matchId+':'+side,player.number);showPlayer(player);for(const n of table.querySelectorAll('button'))n.setAttribute('aria-pressed',String(n===button));};
+  button.onclick=()=>{playerSelections.set(matchId+':'+side,player.number);if(playerSelections.size>20)playerSelections.delete(playerSelections.keys().next().value);showPlayer(player);for(const n of table.querySelectorAll('button'))n.setAttribute('aria-pressed',String(n===button));};
    button.setAttribute('aria-pressed',String(playerSelections.get(matchId+':'+side)===player.number));
   return el('td','',null,button);
  }
@@ -168,7 +168,7 @@ function matchHero(state,latest,fresh,pinned){
    const clock=el('div','clock',null,...countdown(state.remaining).map((n,i)=>el('div','',null,el('strong','',String(n).padStart(2,'0')),el('span','',labels[i]))));
    board.append(el('div','countdown-row',null,el('span','board-caption','До начала'),clock));
   }
-  actions.append(calendarButton(next),shareFixture(next),fixtureDownload(next));
+  actions.append(calendarButton(next),shareFixture(next));if(!waiting)actions.append(fixtureDownload(next));
  }else{
   const game=latest?{...latest,status:'finished'}:match;
   const done=game.status==='finished',live=game.status==='live';
