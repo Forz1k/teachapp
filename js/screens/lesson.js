@@ -222,6 +222,13 @@ export function openLessonPlanner(classId) {
           const fresh=M.missingLessonEntries(dates,store.lessonsOfClass(classId));
           if (!fresh.length) { ui.toast('Все эти уроки уже есть'); return; }
 
+          // Check the complete plan before creating any lessons.
+          const invalid=fresh.find(row=>!M.validLessonSlot(row.slot)||!M.validLessonTime(row.time));
+          if(invalid){
+            ui.toast('Проверьте расписание: '+M.fmtFull(invalid.date)+' · урок №'+(invalid.slot??'—')+' · '+(invalid.time||'без времени'));
+            return;
+          }
+
           // Темы: берём только те, что относятся к КТП этого класса,
           // и продолжаем нумерацию с того места, где остановились.
           const existingLessons = store.lessonsOfClass(classId);

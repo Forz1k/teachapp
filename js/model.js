@@ -604,11 +604,31 @@ export function planLessonDates({classId,from,to,rules,overrides,holidays,days})
 }
 
 
+// Schedule imports accept time ranges, whereas a lesson stores its start time.
+// Preserve malformed values for validation instead of silently dropping them.
+function scheduledLessonStart(time){
+ if(time==null||time==='')return '';
+ const normalized=normalizeTime(time);
+ const range=normalized.match(/^(\d{2}:\d{2})-(\d{2}:\d{2})$/);
+ if(range){
+  const start=parseTime(range[1]),end=parseTime(range[2]);
+  return start!==null&&end!==null&&end>start?range[1]:time;
+ }
+ return normalized||time;
+}
+function scheduledLessonSlot(slot){
+ if(typeof slot==='string'&&/^\d+$/.test(slot.trim())){
+  const number=Number(slot);
+  if(validLessonSlot(number))return number;
+ }
+ return slot;
+}
+
 // New planner works with slots; legacy date planner remains API-compatible.
 export function planLessonEntries(args){
  return planLessonDates(args).flatMap(date=>{
   const rows=scheduleForDate(args.rules,args.overrides,date).filter(r=>r.classId===args.classId);
-  return rows.length?rows.map(r=>({date,slot:r.slot,time:r.time||'',id:r.id,classId:r.classId})):[{date,slot:null,time:'',classId:args.classId,id:'manual-'+date}];
+  return rows.length?rows.map(r=>({date,slot:scheduledLessonSlot(r.slot),time:scheduledLessonStart(r.time),id:r.id,classId:r.classId})):[{date,slot:null,time:'',classId:args.classId,id:'manual-'+date}];
  });
 }
 export function missingLessonEntries(entries,lessons){
