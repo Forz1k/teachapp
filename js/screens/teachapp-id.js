@@ -27,7 +27,7 @@ async function recipientReady(){
  }
 }
 export function openTeachAppId(back=closeSheet){
- const runtime=accountRuntime(),root=el('div',{class:'coach-stack'}),content=el('div',{class:'coach-stack'}),notice=el('p',{role:'status'});let closed=false,busy=false,local=null,received=null;
+ const runtime=accountRuntime(),root=el('div',{class:'coach-stack'}),content=el('div',{class:'coach-stack'}),notice=el('p',{role:'status'});let closed=false,busy=false,local=null,received=null,autoSync=null,statusListener=null,autoTimer=null;
  const allowed=()=>!closed&&root.isConnected&&document.visibilityState!=='hidden'&&!document.body.classList.contains('privacy-covered')&&encryptedStorageAllowed();
  const guard=()=>{if(!allowed())throw Error('Операция прервана');};
  async function report(error,hadSession){
@@ -41,7 +41,7 @@ export function openTeachAppId(back=closeSheet){
  const run=fn=>async()=>{if(busy||!allowed())return;busy=true;notice.textContent='';const hadSession=!!runtime.status();try{await fn();}catch(e){try{await report(e,hadSession||!!content.querySelector('[data-account-connected]'));}catch(error){if(allowed())notice.textContent=error.message;}}finally{busy=false;}};
  const request=(path,method='GET',body)=>runtime.request(path,method,body);
  async function draw(){
-  guard();const state=runtime.status();content.replaceChildren();
+  guard();autoSync=null;statusListener=null;const state=runtime.status();content.replaceChildren();
   if(!runtime.configured){content.append(p('Единый вход ещё не настроен для этого адреса. Старые подключения продолжают работать.'));return;}
   if(!state){
    const email=el('input',{type:'email',autocomplete:'username','aria-label':'Почта TeachApp ID'}),password=el('input',{type:'password',autocomplete:'current-password','aria-label':'Пароль TeachApp ID'}),name=el('input',{value:'Моё устройство',maxlength:60,'aria-label':'Название устройства'}),remember=el('input',{type:'checkbox','aria-label':'Запомнить вход',checked:true});
@@ -60,7 +60,7 @@ export function openTeachAppId(back=closeSheet){
     const secret=password.value,credential=recoveryCode.value.trim();password.value=rootCode.value=recoveryCode.value='';guard();
     await runtime.provision({email:email.value.trim(),password:secret,credential,mode:'identity/recover'});guard();setup.open=false;notice.textContent='Доступ восстановлен. Войдите обычным способом.';
    })));
-   content.append(...[runtime.remembered()?p('Сохранённый вход не подтверждён. Восстановите его или отключите это устройство.'):p('Войдите один раз на личном устройстве. Существующие записи и ключи остаются на месте.'),field('Почта',email),field('Пароль',password),field('Устройство',name),runtime.canRemember()?field('Запомнить вход (только на личном устройстве)',remember):p('В этом режиме вход хранится только до закрытия защищённого сеанса.'),btn('Войти',run(async()=>{const secret=password.value;password.value='';await runtime.signIn({email:email.value.trim(),password:secret,deviceName:name.value.trim(),rememberLogin:remember.checked&&runtime.canRemember()});guard();await draw();}),true),runtime.remembered()?btn('Восстановить вход',run(async()=>{await runtime.restore();guard();await draw();})):null,runtime.remembered()?btn('Забыть / отключить сохранённое устройство',run(async()=>{const result=await runtime.logout();notice.textContent=result.revoked&&result.forgotten?'Устройство отключено':'Вход закрыт. Серверный отзыв или удаление сохранённого входа не подтверждены.';await draw();})):null,!runtime.remembered()?setup:null].filter(Boolean));return;
+   content.append(...[runtime.remembered()?p('Сохранённый вход не подтверждён. Восстановите его или отключите это устройство.'):p(runtime.nativeSyncEnabled?'Войдите в свой аккаунт — данные этого устройства автоматически синхронизируются с ним. Конфликтующие записи не заменяются без проверки.':'Войдите один раз на личном устройстве. Существующие записи и ключи остаются на месте.'),field('Почта',email),field('Пароль',password),field('Устройство',name),runtime.canRemember()?field('Запомнить вход (только на личном устройстве)',remember):p('В этом режиме вход хранится только до закрытия защищённого сеанса.'),btn('Войти',run(async()=>{const secret=password.value;password.value='';await runtime.signIn({email:email.value.trim(),password:secret,deviceName:name.value.trim(),rememberLogin:remember.checked&&runtime.canRemember()});guard();await draw();}),true),runtime.remembered()?btn('Восстановить вход',run(async()=>{await runtime.restore();guard();await draw();})):null,runtime.remembered()?btn('Забыть / отключить сохранённое устройство',run(async()=>{const result=await runtime.logout();notice.textContent=result.revoked&&result.forgotten?'Устройство отключено':'Вход закрыт. Серверный отзыв или удаление сохранённого входа не подтверждены.';await draw();})):null,!runtime.remembered()?setup:null].filter(Boolean));return;
   }
   let peers=[];const devices=el('div',{class:'coach-stack'}),requests=el('div',{class:'coach-stack'}),pair=el('div',{class:'coach-stack'});
   async function refreshDevices(){
@@ -100,10 +100,40 @@ export function openTeachAppId(back=closeSheet){
     received=null;S.notify();notice.textContent='Подключение сохранено. Нажмите «Открыть синхронизацию» и подтвердите первую сверку.';await refreshRequests();
    }),true):null,mine?btn('Отменить мой запрос',run(async()=>{await request('sync-pairing/cancel','POST',{id:mine.id});local=null;received=null;await refreshRequests();})):!hasConnection&&peers.length?btn('Запросить подключение к данным',run(async()=>{await recipientReady();guard();if(!source.value)throw Error('Выберите доверенное устройство с данными');local=await createPairingRequest(runtime,state.workspace,state.deviceId,source.value);guard();await refreshRequests();}),true):null].filter(Boolean));
   }
-  content.append(el('strong',{text:'TeachApp ID подключён','data-account-connected':'true'}),p(state.remembered?'Вход запомнен на этом устройстве':'Вход до завершения сеанса'),btn('Выйти',run(async()=>{const result=await runtime.logout();local=null;received=null;notice.textContent=result.revoked&&result.forgotten?'Устройство отключено':'Вход закрыт. Проверьте серверный отзыв и сохранённый вход.';await draw();})),el('h3',{text:'Устройства'}),btn('Обновить устройства',run(async()=>{await refreshDevices();if(state.member.role==='owner'&&!runtime.nativeSyncEnabled)await refreshRequests();})),devices);
-  await refreshDevices();
+  const logout=btn('Выйти',run(async()=>{const result=await runtime.logout();local=null;received=null;notice.textContent=result.revoked&&result.forgotten?'Устройство отключено':'Вход закрыт. Проверьте серверный отзыв и сохранённый вход.';await draw();}));
+  const refreshButton=btn('Обновить устройства',run(async()=>{await refreshDevices();if(state.member.role==='owner'&&!runtime.nativeSyncEnabled)await refreshRequests();}));
+  content.append(el('strong',{text:'TeachApp ID подключён','data-account-connected':'true'}));
+  if(!runtime.nativeSyncEnabled||state.member.role!=='owner'){
+   content.append(p(state.remembered?'Вход запомнен на этом устройстве':'Вход до завершения сеанса'),logout,el('h3',{text:'Устройства'}),refreshButton,devices);await refreshDevices();
+  }
   if(state.member.role==='owner'&&runtime.nativeSyncEnabled){
-   const syncNotice=p(tidSyncLabel()),reviewBox=el('div',{class:'coach-stack'}),syncNow=async (initialize,resolution=null)=>{const report=await withSyncSession(()=>runTidSync({runtime,initialize,permitted:allowed,resolution}));if(!report)throw Error('Закройте другие вкладки TeachApp');if(report.areas.some(x=>x.changed))await S.load();guard();syncNotice.textContent=tidSyncLabel(report);};
+   const syncNotice=el('p',{class:'tid-sync-state',role:'status','data-tid-sync-status':'',text:'Подключение…'}),reviewBox=el('div',{class:'coach-stack'}),action=btn('Проверить изменения',run(reviewData),true);
+   const advanced=el('details',{class:'card-block','data-tid-advanced':''},[el('summary',{text:'Дополнительные настройки'}),el('details',{class:'card-block'},[el('summary',{text:'Устройства'}),refreshButton,devices])]);
+   const refreshStatus=()=>{
+    if(!allowed()||!syncNotice.isConnected)return;
+    const report=tidSyncStatus(),row=report.areas[0],reason=row?.reason;
+    syncNotice.textContent=runtime.status()?tidSyncLabel(report):'Вход завершён';
+    syncNotice.dataset.state=report.phase==='running'?'running':report.phase==='offline'?'offline':row?.status==='synced'?'synced':row?.status==='conflict'||row?.status==='review'||row?.status==='error'?'review':'idle';
+    const reviewNeeded=row?.status==='conflict'||['deletion','v2-rollback-review','changed'].includes(reason);
+    const setupNeeded=['v2-join-review','v2-pending','protected-storage','ledger-full','epoch-rotation-required','receipt-limit','legacy-migration'].includes(reason);
+    action.hidden=!(reviewNeeded||setupNeeded);
+    action.textContent=reviewNeeded?'Проверить изменения':'Завершить настройку';
+    action.onclick=reviewNeeded?run(reviewData):()=>{advanced.open=true;advanced.scrollIntoView({block:'nearest'});};
+   };
+   const syncNow=async (initialize=true,resolution=null)=>{
+    const report=await withSyncSession(()=>runTidSync({runtime,initialize,permitted:allowed,resolution}));
+    if(!report){syncNotice.textContent='Другая вкладка открыта · обмен отложен';return;}
+    if(report.areas.some(x=>x.changed))await S.load();guard();refreshStatus();
+   };
+   content.append(el('section',{class:'tid-account-card card-block coach-stack'},[el('h3',{text:'Синхронизация аккаунта'}),syncNotice,p('Школа и тренер синхронизируются автоматически. На другом устройстве войдите в тот же аккаунт.'),action,reviewBox]),advanced,logout);
+   action.hidden=true;statusListener=refreshStatus;
+   const syncIfIdle=run(async()=>{if(reviewBox.childElementCount||advanced.open)return;await syncNow();});
+   autoSync=syncIfIdle;
+   // Opening the account or completing login is enough; no second button.
+   await syncNow();
+   if(!allowed())return;
+   refreshStatus();
+   advanced.addEventListener('toggle',()=>{if(advanced.open&&!devices.childElementCount)void refreshDevices().catch(()=>{});});
    async function reviewData(){
     reviewBox.replaceChildren();const preview=await withSyncSession(()=>reviewTidSync({runtime,permitted:allowed}));guard();if(!preview)throw Error('Закройте другие вкладки TeachApp');
     if(!['conflict','review-ready'].includes(preview.status)){reviewBox.append(p(tidSyncLabel({phase:'finished',areas:[preview]})));return;}
@@ -118,8 +148,8 @@ export function openTeachAppId(back=closeSheet){
    if(runtime.tidV2LabEnabled===true){
     const state=await D.get('meta',TID_V2_CHECKPOINT);guard();
     const cloud=await request('account-sync/v2/status');guard();
-    const box=el('div',{class:'coach-stack'},[el('h3',{text:'TID Sync Pro · тестовый переход'}),p('Только синтетический аккаунт. Требуется защищённое хранилище и независимая копия.')]);
-    if(!D.isEncryptedStorage())box.append(p('Откройте защищённое хранилище v11.'));
+    const box=el('div',{class:'coach-stack'},[el('h3',{text:'Обновление и обслуживание облака'}),p('Разовая подготовка и восстановление. Обычная синхронизация выполняется автоматически.')]);
+    if(!D.isEncryptedStorage())box.append(p('Для нового формата облака требуется защищённое локальное хранилище.'),btn('Настроить защиту устройства',()=>{const u=new URL(location.href);u.searchParams.set('secure-migration','1');location.assign(u.href);}));
     else if(!state){
      const file=el('input',{type:'file',accept:'.json,application/json','aria-label':'Независимая копия устройства'});
      box.append(file,btn(cloud.mode==='v2'?'Подключить существующие данные':'Подготовить переход',run(async()=>{
@@ -184,11 +214,14 @@ export function openTeachAppId(back=closeSheet){
     }
     const legacy=el('details',{},[el('summary',{text:'Прежний сервер синхронизации'}),p('Отзыв устройства TID не отзывает старые ключи relay. Перед выпуском необходимо проверить оба контура. Общий TAP1 требуется отключить или заменить на самом сервере; удаление кода из браузера не отзывает доступ.'),btn('Управление ключами relay',()=>openTrustedDevices(()=>openTeachAppId(back)))]);
     box.append(legacy);
-    content.append(box);
+    advanced.append(box);
    }
-   content.append(el('h3',{text:'Синхронизация'}),p('Войдите в тот же TID на всех устройствах. Обмен автоматически каждые 60 секунд в открытом приложении, без кодов.'),syncNotice,btn('Синхронизировать сейчас',run(()=>syncNow(false)),true),btn('Начать / перенести данные',run(async()=>{if(!await confirmDialog({title:'Начать синхронизацию TID?',text:'Сохраните независимую резервную копию. Убедитесь, что на этом устройстве актуальные данные. Если в облаке уже есть записи, будут объединены только непересекающиеся данные, без удаления или замены конфликтующих записей. Старый сервер и его контрольные точки сохраняются.',ok:'Начать'}))return;guard();await syncNow(true);})),btn('Проверить расхождения и удаления',run(reviewData)),reviewBox,p('В закрытом приложении iPhone обмен не гарантируется. Активный матч остаётся локальным до завершения; зрительский LIVE работает отдельно.'));
+   advanced.append(p('В закрытом приложении iPhone обмен не гарантируется. Активный матч синхронизируется после завершения.'),btn('Проверить синхронизацию',run(()=>syncNow())),btn('Проверить расхождения и удаления',run(reviewData)));
   }else if(state.member.role==='owner'){content.append(el('h3',{text:'Синхронизация через аккаунт'}),p('На новом устройстве запросите подключение. На устройстве с данными сравните код проверки и подтвердите запрос. Ключи передаются зашифрованными.'),btn('Обновить запросы',run(refreshRequests)),pair,requests);await refreshRequests();}
  }
- root.append(el('h2',{text:'TeachApp ID'}),notice,content,btn('Назад',back));openSheet(root,{fullHeight:true,onClose:()=>{closed=true;local=null;received=null;}});
+ root.append(el('h2',{text:'TeachApp ID'}),notice,content,btn('Назад',back));
+ const refresh=()=>statusListener?.(),kick=()=>{if(allowed()&&runtime.status()&&!busy)void autoSync?.();};
+ openSheet(root,{fullHeight:true,onClose:()=>{closed=true;local=null;received=null;clearInterval(autoTimer);window.removeEventListener('teachapp:tid-sync-status',refresh);window.removeEventListener('online',kick);document.removeEventListener('visibilitychange',kick);}});
+ window.addEventListener('teachapp:tid-sync-status',refresh);window.addEventListener('online',kick);document.addEventListener('visibilitychange',kick);autoTimer=setInterval(kick,60000);
  void (async()=>{try{if(runtime.remembered())await runtime.restore();}catch(e){await report(e,false);}if(allowed())try{await draw();}catch(e){await report(e,true);}})();
 }
