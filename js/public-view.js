@@ -10,19 +10,19 @@ const p=(t,c='muted')=>el('p',c,t),card=(...children)=>el('section','card',null,
 const format=(t,options)=>new Intl.DateTimeFormat('ru-RU',options).format(t);
 const date=t=>format(t,{dateStyle:'long',timeStyle:'short'})+' · местное время';
 const head=(title,detail='')=>el('div','section-head',null,el('h2','',title),detail?el('small','',detail):null);
-let data=null,connected=false,awaitingSnapshot=true,received=false,problem='',lastMode='',lastStale=false,tab='overview',lastMatchId=null,lastPaintedMatch=null,lastPaintedTab=null;
+let data=null,connected=false,awaitingSnapshot=true,received=false,problem='',invalidLink=false,lastMode='',lastStale=false,tab='overview',lastMatchId=null,lastPaintedMatch=null,lastPaintedTab=null;
 let resultFilter='all',resultQuery='',resultLimit=40,primaryPage=false,lastStreakKey='',archiveRowsExtra=[],archiveCursor=null,archiveLoaded=false,archiveBusy=false,archiveMessage='',archiveAddress='',archiveRoute=null,directResult=null,directBusy=false,seasonFilter='all',archiveEpoch=0,archiveScope='all',archivePageEpoch=0,directError='',opponentFilter='';
 let mediaAddress='',media=null,mediaBusy=false,mediaError='',mediaEpoch=0,reconnectViewer=null;
 const statSort={ours:'points',theirs:'points'};
 const tabs=[['news','Новости'],['overview','Главная'],['schedule','Расписание'],['results','Результаты']];
-function renderNav(){if(!nav)return;nav.hidden=!data;if(!data)return;if(!nav.childElementCount){for(const [key,label] of tabs){const b=el('button','',label);b.type='button';b.dataset.tab=key;b.onclick=()=>{tab=key;draw();if(['news','tournament'].includes(key))void loadMedia();};nav.append(b);}}for(const b of nav.children)b.setAttribute('aria-pressed',String(b.dataset.tab===tab));}
+function renderNav(){if(!nav)return;nav.hidden=!data;if(!data)return;if(!nav.childElementCount){for(const [key,label] of tabs){const b=el('button','',label);b.type='button';b.dataset.tab=key;b.setAttribute('aria-controls','portal');b.onclick=()=>{tab=key;draw();if(['news','tournament'].includes(key))void loadMedia();};nav.append(b);}}for(const b of nav.children){const active=b.dataset.tab===tab;b.setAttribute('aria-pressed',String(active));if(active)b.setAttribute('aria-current','page');else b.removeAttribute('aria-current');}}
 function scoreNode(match,side){const n=el('strong','team-score',match.status==='finished'?match.setsWon[side]:match.score[side]);n.dataset.scoreSide=side;return n;}
 function teams(team,opponent,match,logos=match?.logos){
  function item(name,side){
   const initials=name.split(/\s+/u).filter(Boolean).slice(0,2).map(word=>Array.from(word)[0]).join('').toLocaleUpperCase('ru');
   const icon=el('div','team-icon',initials);
   icon.setAttribute('aria-hidden','true');
-  if(logos?.[side]){const image=el('img');image.src=logos[side];image.alt='';image.width=64;image.height=64;icon.replaceChildren(image);}
+  if(logos?.[side]){const image=el('img');image.alt='';image.width=64;image.height=64;image.onerror=()=>{if(image.parentNode===icon)icon.textContent=initials;};icon.replaceChildren(image);image.src=logos[side];}
   const serving=match?.status==='live'&&match.serve===side;
   const label=el('div','team-label',null,el('span','team-name',name),match?.status==='live'?p(serving?'Подача':'Приём','serve-mark'+(serving?' active':'')):null);
   const n=el('div','team '+side,null,icon,label,match?scoreNode(match,side):null);
@@ -257,9 +257,13 @@ function draw(){
   const focus=document.activeElement?.classList.contains('archive-search'),selection=focus?[document.activeElement.selectionStart,document.activeElement.selectionEnd]:null;
   const rallyFocused=document.activeElement?.matches('.rally-slider,.rally-latest');
   const boardFocused=document.activeElement?.matches('.scoreboard-toggle');
+   const focusedSelect=root.contains(document.activeElement)&&document.activeElement?.matches('select')?document.activeElement.getAttribute('aria-label'):null;
   const stamps=[p('Последнее обновление: '+format(data.updatedAt,{dateStyle:'short',timeStyle:'medium'}),'portal-updated')];
   if(f.live)stamps.push(p(ageText(f),'portal-age'));
-  root.replaceChildren(...parts,el('div','publication-time',null,...stamps));
+  // Every tab has one accessible page heading, including direct archive routes.
+   if(!parts.some(part=>part.matches('h1')||part.querySelector('h1')))parts.unshift(el('h1','visually-hidden',tabs.find(([key])=>key===tab)?.[1]||'Матч-центр'));
+   root.replaceChildren(...parts,el('div','publication-time',null,...stamps));
+   if(focusedSelect)[...root.querySelectorAll('select')].find(n=>n.getAttribute('aria-label')===focusedSelect)?.focus({preventScroll:true});
   if(!root.querySelector('.hero'))setScoreboard(false);
   if(rallyFocused)root.querySelector('.rally-slider')?.focus({preventScroll:true});
   if(boardFocused)root.querySelector('.scoreboard-toggle')?.focus({preventScroll:true});
@@ -270,10 +274,20 @@ function draw(){
   }
  };
  updateBrand();
- connection.textContent=f.transport?(stale?'Счёт не обновляется':'На связи'):received?'Нет актуальной связи':'Подключение…';connection.dataset.state=fresh?'online':'offline';renderNav();
+ const connectionLabel=invalidLink?'Неверная ссылка':f.transport?(stale?'Счёт не обновляется':'На связи'):problem||received?'Нет актуальной связи':'Подключение…';
+  if(connection.textContent!==connectionLabel)connection.textContent=connectionLabel;
+  connection.dataset.state=fresh?'online':'offline';renderNav();
+  // Announce changed published scores only, never on a heartbeat or stale data.
+  const announcer=document.getElementById('score-announcement');if(announcer){
+   const m=state.match,score=m?.status==='finished'?m.setsWon:m?.score;
+   const label=fresh&&tab==='overview'&&score?(m.status==='finished'?'Итог по партиям':(m.status==='break'?'Перерыв, партия ':'Партия ')+m.set)+': '+teamName()+' '+score.ours+', '+m.opponent+' '+score.theirs:'';
+   if(announcer.textContent!==label)announcer.textContent=label;
+  }
  if(!data){
   rallyChoice=null;setScoreboard(false);
-  const shell=el('section','card hero',null,matchCover(received?'Страница пока не опубликована':'Матч-центр',problem||(received?'Тренер пока не опубликовал страницу команды.':'Подключаемся к трансляции…')));
+  const unpublished=received&&f.transport;
+   const title=invalidLink?'Неверная ссылка':problem?'Страница недоступна':unpublished?'Страница пока не опубликована':'Матч-центр';
+   const shell=el('section','card hero',null,matchCover(title,problem||(unpublished?'Тренер пока не опубликовал страницу команды.':'Подключаемся к трансляции…')));
   if(reconnectViewer&&(problem||received))shell.append(el('div','board-actions',null,reconnectButton()));
   root.replaceChildren(shell);return;
  }
@@ -302,7 +316,7 @@ function draw(){
  if(!tabChanged&&m&&m.status!=='finished'){for(const [side,kind] of Object.entries(changes)){const n=root.querySelector('[data-score-side="'+side+'"]');if(n){animateOnce(n,kind,{duration:320});if(kind==='score'){animateOnce(n.parentElement,'pulse',{duration:250});animateOnce(root.querySelector('.event'),'slide',{duration:220});}}}}
 }
 let shareLink=location.href;
-const brand=document.querySelector('.brand');if(brand)brand.href=shareLink;
+const brand=document.querySelector('.brand');
 function updateBrand(){
  const name=teamName();
  for(const id of ['brand-team','footer-team']){const n=document.getElementById(id);if(n&&n.textContent!==name)n.textContent=name;}
@@ -317,11 +331,11 @@ function viewerMotion(value){const v=normalizeMotion(value);document.documentEle
 try{viewerMotion(window.localStorage.getItem('teachapp:viewer-motion'));}catch{viewerMotion('full');}
 if(motionControl)motionControl.onclick=()=>{const modes=['full','subtle','off'];viewerMotion(modes[(modes.indexOf(document.documentElement.dataset.motion)+1)%3]);};
 const theme=document.getElementById('theme');
-function setTheme(value){document.documentElement.dataset.theme=value;if(theme){theme.setAttribute('aria-label',value==='light'?'Включить тёмную тему':'Включить светлую тему');}try{window.localStorage.setItem('teachapp:viewer-theme',value);}catch{}}
+function setTheme(value){document.documentElement.dataset.theme=value;const label=value==='light'?'Включить тёмную тему':'Включить светлую тему';if(theme){theme.setAttribute('aria-label',label);theme.title=label;}const color=document.querySelector('meta[name="theme-color"]');if(color)color.content=value==='light'?'#f5f2ef':'#171517';try{window.localStorage.setItem('teachapp:viewer-theme',value);}catch{}}
 try{setTheme(window.localStorage.getItem('teachapp:viewer-theme')==='light'?'light':'dark');}catch{setTheme('dark');}
 if(theme)theme.onclick=()=>setTheme(document.documentElement.dataset.theme==='light'?'dark':'light');
 const share=document.getElementById('share');
-if(share)share.onclick=async()=>{try{if(window.navigator.share){await window.navigator.share({title:teamName()+' — матчи и результаты',url:shareLink});return;}await window.navigator.clipboard.writeText(shareLink);share.dataset.copied='true';share.setAttribute('aria-label','Ссылка скопирована');setTimeout(()=>{delete share.dataset.copied;share.setAttribute('aria-label','Поделиться ссылкой');},1500);}catch(e){if(e.name==='AbortError')return;let input=document.querySelector('.share-fallback');if(!input){input=el('input','share-fallback');input.readOnly=true;input.setAttribute('aria-label','Ссылка для копирования');root.before(input);}input.value=shareLink;input.focus();input.select();}};
+if(share)share.onclick=async()=>{if(invalidLink)return;try{if(window.navigator.share){await window.navigator.share({title:teamName()+' — матчи и результаты',url:shareLink});return;}await window.navigator.clipboard.writeText(shareLink);share.dataset.copied='true';share.setAttribute('aria-label','Ссылка скопирована');setTimeout(()=>{delete share.dataset.copied;share.setAttribute('aria-label','Поделиться ссылкой');},1500);}catch(e){if(e.name==='AbortError')return;let input=document.querySelector('.share-fallback');if(!input){input=el('input','share-fallback');input.readOnly=true;input.setAttribute('aria-label','Ссылка для копирования');root.before(input);}input.value=shareLink;input.focus();input.select();}};
 try{
  const target=viewerTarget(location.href);primaryPage=target.primary;shareLink=target.share;if(brand)brand.href=viewerPageLink(shareLink);updateBrand();
  if(shareLink!==location.href){try{window.history.replaceState(window.history.state,'',shareLink);}catch{}}
@@ -366,4 +380,4 @@ try{
  const visible=()=>{if(!document.hidden){if(!connected||awaitingSnapshot)startStream();else draw();}};document.addEventListener('visibilitychange',visible);
  window.addEventListener('pagehide',()=>{closed=true;clearRetry();stream?.close();clearInterval(clock);window.removeEventListener('offline',offline);window.removeEventListener('online',startStream);document.removeEventListener('visibilitychange',visible);},{once:true});window.addEventListener('pageshow',e=>{if(e.persisted)location.reload();});
  const clock=setInterval(()=>{if(!data)return;const state=selectedState(data),f=viewerFreshness(data,{connected,awaitingSnapshot}),stale=f.stale;if(state.mode!==lastMode||stale!==lastStale){draw();return;}const age=root.querySelector('.portal-age');if(age)age.textContent=ageText(f);if(state.mode==='upcoming'&&tab==='overview')root.querySelectorAll('.clock strong').forEach((n,i)=>{const value=String(countdown(state.remaining)[i]).padStart(2,'0');if(n.textContent===value)return;n.textContent=value;if(i<3&&!document.hidden)animateOnce(n,'score',{duration:200});});},1000);
-}catch{received=true;problem='Откройте постоянную ссылку, которую отправил тренер.';draw();}
+}catch{received=true;invalidLink=!archiveAddress;problem=invalidLink?'Откройте постоянную ссылку, которую отправил тренер.':'Не удалось подключиться. Проверьте интернет или обновите страницу.';if(invalidLink&&share)share.disabled=true;draw();}

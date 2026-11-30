@@ -4,7 +4,7 @@
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
   <meta name="referrer" content="no-referrer">
-  <meta name="theme-color" content="#191619">
+  <meta name="theme-color" content="#171517">
   <meta name="robots" content="noindex,nofollow">
   <meta name="description" content="Волейбол Гимназии №26. Прямой счёт, расписание встреч и результаты по партиям.">
   <title>Гимназия №26 — волейбольный матч-центр</title>
@@ -31,7 +31,7 @@
     </a>
     <nav id="portal-nav" class="portal-nav" aria-label="Разделы портала" hidden></nav>
     <div class="top-actions">
-      <span id="connection" role="status">Подключение…</span>
+      <span id="connection" role="status" aria-atomic="true">Подключение…</span>
       <button id="share" class="icon-button" type="button" aria-label="Поделиться ссылкой" title="Поделиться ссылкой">
         <svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="18" cy="5" r="3"/><circle cx="6" cy="12" r="3"/><circle cx="18" cy="19" r="3"/><path d="m8.7 10.5 6.6-4M8.7 13.5l6.6 4"/></svg>
       </button>
@@ -41,6 +41,7 @@
       </button>
     </div>
   </header>
+  <p id="score-announcement" class="visually-hidden" role="status" aria-atomic="true"></p>
   <main id="portal" tabindex="-1">
     <section class="card hero">
       <div class="match-cover"><div class="cover-copy">

@@ -27,7 +27,8 @@ test('Approved public patch versions are supported while unrelated versions rema
  assert.throws(()=>validatePublicManifest({...manifest,version:'8.1.0-rc.10'},sha),/identity/);
  assert.equal(validatePublicManifest({...manifest,version:'9.0.0'},sha).length,manifest.files.length-1);
  assert.equal(validatePublicManifest({...manifest,version:'9.0.1'},sha).length,manifest.files.length-1);
- for(const version of ['8.0.2','8.0.1-rc.1','9.0.0-rc.1','9.0.2','9.0.1-rc.1','9.0.10'])assert.throws(()=>validatePublicManifest({...manifest,version},sha),/identity/);
+ assert.equal(validatePublicManifest({...manifest,version:'9.1.0'},sha).length,manifest.files.length-1);
+ for(const version of ['8.0.2','8.0.1-rc.1','9.0.0-rc.1','9.0.2','9.0.1-rc.1','9.0.10','9.1.0-rc.1','9.1.1','9.2.0'])assert.throws(()=>validatePublicManifest({...manifest,version},sha),/identity/);
 });
 
 test('9.0.1 full public package requires matching version, worker and every file digest',async()=>{
@@ -37,4 +38,13 @@ test('9.0.1 full public package requires matching version, worker and every file
  assert.deepEqual(await verifyPublishedPackage(m,sha,{fetcher:serve}),{sha,version:v,files:9,origin:'https://forz1k.github.io/teachapp/',releaseAuthorized:false});
  await assert.rejects(verifyPublishedPackage(m,sha,{fetcher:async url=>new URL(url).pathname.endsWith('/sw.js')?new Response(data['sw.js']):serve(url)}),/mismatch/);
  await assert.rejects(verifyPublishedPackage(m,sha,{fetcher:async url=>new URL(url).pathname.endsWith('/js/app.js')?new Response('old'):serve(url)}),/mismatch/);
+});
+
+test('9.1.0 exact public package verifies, refuses stale assets and RC version',async()=>{
+ const v='9.1.0',files={...data,'js/version.js':data['js/version.js'].replace(version,v),'sw.js':data['sw.js'].replace(version,v)};
+ const m={format:1,sha,version:v,files:Object.entries(files).map(([path,value])=>({path,bytes:Buffer.byteLength(value),sha256:createHash('sha256').update(value).digest('hex')}))};
+ const serve=async url=>new Response(files[new URL(url).pathname.slice('/teachapp/'.length)]);
+ assert.equal((await verifyPublishedPackage(m,sha,{fetcher:serve})).version,v);
+ await assert.rejects(verifyPublishedPackage(m,sha,{fetcher:async url=>new URL(url).pathname.endsWith('/live/index.html')?new Response('old'):serve(url)}),/mismatch/);
+ assert.throws(()=>validatePublicManifest({...m,version:'9.1.0-rc.1'},sha),/identity/);
 });
