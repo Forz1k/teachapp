@@ -161,7 +161,7 @@ async function configuredEngine(options){
   guard();let marker=await db.get('meta','sync-checkpoint-tid-v2');guard();
   const active=async(changed=false)=>{
    const {runProtectedTidV2}=await import('./tid-v2-runtime.js');
-   try{const r=await runProtectedTidV2({runtime,permitted:allowed,enabled:true,options});return result(r.status,{...r,changed:changed||r.changed===true,successfulAt:r.status==='synced'?new Date().toISOString():undefined});}
+   try{const r=await runProtectedTidV2({runtime,permitted:allowed,enabled:true,options});return result(r.status,{...r,changed:changed||(r.changed??(r.status==='synced')),successfulAt:r.status==='synced'?new Date().toISOString():undefined});}
    catch(error){if(!changed)throw error;return result('retry',{reason:'check',changed:true});}
   };
   if(marker?.phase==='joining'){
