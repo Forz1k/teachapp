@@ -2,9 +2,10 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import {analyzeMatch,analyzePublicResult,aiAnswer,aiReportText,playerAnswer} from '../js/teach-ai.js';
 import {detailEvent,replayDetailed} from '../js/match-protocol.js';
+import {defaultRegulation} from '../js/match-rules.js';
 import {parseVolleyRows,buildVolleyImport} from '../js/volleypoint-import.js';
 const people=Array.from({length:7},(_,i)=>({id:'a'+i,name:'Synthetic '+i,number:i}));
-const base={mode:'dual',teamName:'Наши',opponent:'Гости',competition:'',venue:'',startedAt:'2026-01-01T12:00:00Z',ourPlayers:people,awayPlayers:[],roster:people.map(p=>p.id),lineup:people.slice(0,6).map(p=>p.id),awayLineup:[],libero:null,scheme:'5-1',bestOf:1,target:15,decider:15,firstServe:'ours',events:[]};
+const base={mode:'dual',teamName:'Наши',opponent:'Гости',competition:'',venue:'',startedAt:'2026-01-01T12:00:00Z',ourPlayers:people,awayPlayers:[],roster:people.map(p=>p.id),lineup:people.slice(0,6).map(p=>p.id),awayLineup:[],libero:null,scheme:'5-1',bestOf:1,target:15,decider:15,regulation:{...defaultRegulation},firstServe:'ours',events:[]};
 function live(){
  let d=base;const add=(side,kind='point',player=null)=>{d=detailEvent(d,{type:'rally',side,kind,player});};
  for(let i=0;i<5;i++){add('theirs','attackError','a0');add('ours','kill','a1');}
