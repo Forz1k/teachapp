@@ -171,7 +171,7 @@ export async function prepareJoinProtectedTidV2({runtime,access=db,backupFile,ba
  const marker={id:TID_V2_CHECKPOINT,phase:'joining',binding:key.binding,generation:0,source,checkpoint:null,pending:null};
  await writeMarker(access,current,marker,guard);return {status:'review',reason:'v2-join-review'};
 }
-export async function finishJoinProtectedTidV2({runtime,access=db,permitted=()=>true,review=false,resolution=null,initialize=false}){
+export async function finishJoinProtectedTidV2({runtime,access=db,permitted=()=>true,review=false,resolution=null,initialize=false,autoSafe=false}){
  const allowed=actorGuard(runtime,permitted),guard=protectedGuard(access,allowed);guard();
  const current=await access.dumpAll();eligible(current);
  const marker=meta(current,TID_V2_CHECKPOINT),cp=meta(current,TID_CHECKPOINT);check(marker?.phase==='joining','Подключение не подготовлено');
@@ -184,8 +184,9 @@ export async function finishJoinProtectedTidV2({runtime,access=db,permitted=()=>
  const fp=await joinFingerprint(current,remote,marker.source,'join');
  const merged=reviewTidV2Merge({base,local,remote:remote.data,resolution,review,fp});
  if(merged.stop)return merged.stop;
- // Require the review fingerprint even if there are no conflicts.
- if(!resolution)return {status:'review',reason:'v2-join-review'};
+ // The verified independent copy and explicit staging already authorize a
+ // non-destructive merge. Unresolved conflicts/deletions returned above.
+ if(!resolution&&!autoSafe)return {status:'review',reason:'v2-join-review'};
  const next={...marker,phase:'active',generation:1,checkpoint:remote};
  await replaceProtected(access,current,merged.next,guard,{marker:next});
  return {status:'synced',revision:remote.revision,changed:true};
