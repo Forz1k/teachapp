@@ -101,6 +101,36 @@ export function openTeachAppId(back=closeSheet){
    }),true):null,mine?btn('Отменить мой запрос',run(async()=>{await request('sync-pairing/cancel','POST',{id:mine.id});local=null;received=null;await refreshRequests();})):!hasConnection&&peers.length?btn('Запросить подключение к данным',run(async()=>{await recipientReady();guard();if(!source.value)throw Error('Выберите доверенное устройство с данными');local=await createPairingRequest(runtime,state.workspace,state.deviceId,source.value);guard();await refreshRequests();}),true):null].filter(Boolean));
   }
   content.append(el('strong',{text:'TeachApp ID подключён','data-account-connected':'true'}),p(state.remembered?'Вход запомнен на этом устройстве':'Вход до завершения сеанса'),btn('Выйти',run(async()=>{const result=await runtime.logout();local=null;received=null;notice.textContent=result.revoked&&result.forgotten?'Устройство отключено':'Вход закрыт. Проверьте серверный отзыв и сохранённый вход.';await draw();})),el('h3',{text:'Устройства'}),btn('Обновить устройства',run(async()=>{await refreshDevices();if(state.member.role==='owner'&&!runtime.nativeSyncEnabled)await refreshRequests();})),devices);
+  if(state.member.role==='athlete'){
+   const panel=el('section',{class:'coach-stack','aria-label':'Личный кабинет спортсмена'});
+   const profilePath='teams/'+encodeURIComponent(state.member.teamId)+'/athletes/'+encodeURIComponent(state.member.athleteId);
+   async function refreshProfile(){
+    const profile=await request(profilePath);
+    guard();
+    const {schedule,assignments,goals}=profile.record;
+    const attendance=schedule.filter(item=>item.attendance==='present'||item.attendance==='absent');
+    const responses=new Map(profile.responses.map(reply=>[reply.assignmentId,reply.response]));
+    const replyLabels={seen:'Прочитано',ready:'Готово к проверке',question:'Есть вопрос'};
+    const sections=[el('h3',{text:'Мой кабинет'}),p('Посещено: '+attendance.filter(item=>item.attendance==='present').length+' из '+attendance.length+' отмеченных занятий'),el('h4',{text:'Расписание'})];
+    for(const item of schedule)sections.push(p([item.date,item.time,item.title,item.attendance==='present'?'Присутствие':item.attendance==='absent'?'Пропуск':''].filter(Boolean).join(' · ')));
+    if(!schedule.length)sections.push(p('Занятий пока нет'));
+    sections.push(el('h4',{text:'Цели'}),...goals.map(goal=>p(goal.name+' · до '+goal.to)));
+    sections.push(el('h4',{text:'Задания'}),p('Выполнено: '+assignments.filter(item=>item.status==='done').length+' из '+assignments.length));
+    for(const item of assignments){
+     sections.push(el('strong',{text:item.name}),p('До '+item.due));
+     if(responses.has(item.id))sections.push(p(replyLabels[responses.get(item.id)]));
+     if(item.status==='open')for(const [response,label] of Object.entries(replyLabels)){
+      sections.push(btn(label,run(async()=>{
+       await request(profilePath+'/respond','POST',{assignmentId:item.id,response,expectedRevision:profile.revision});
+       guard();await refreshProfile();
+      })));
+     }
+    }
+    panel.replaceChildren(...sections,btn('Обновить кабинет',run(refreshProfile)));
+   }
+   content.prepend(panel);
+   await refreshProfile();
+  }
   await refreshDevices();
   if(state.member.role==='owner'&&runtime.nativeSyncEnabled){
    const syncNotice=p(tidSyncLabel()),reviewBox=el('div',{class:'coach-stack'}),syncNow=async (initialize,resolution=null)=>{const report=await withSyncSession(()=>runTidSync({runtime,initialize,permitted:allowed,resolution}));if(!report)throw Error('Закройте другие вкладки TeachApp');if(report.areas.some(x=>x.changed))await S.load();guard();syncNotice.textContent=tidSyncLabel(report);};

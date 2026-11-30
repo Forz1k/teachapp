@@ -138,7 +138,22 @@ function rosterCard(){
 function coachProfile(){
  const team=input('Команда профиля',member.teamId||''),ath=input('Спортсменка профиля'),data=e('div'),goals=area('Цели JSON','[]'),assignments=area('Задания JSON','[]'),schedule=area('Расписание JSON','[]');let revision=null,path='';
  const getPath=()=> 'teams/'+team.value.trim()+'/athletes/'+ath.value.trim();
- const load=async()=>{path=getPath();const res=await api.request(path);revision=res.revision;goals.value=json(res.record.goals);assignments.value=json(res.record.assignments);schedule.value=json(res.record.schedule);data.replaceChildren(p('Ревизия '+revision),...res.responses.map(r=>p(r.assignmentId+' · '+r.response)));};
+ const load=async()=>{path=getPath();revision=null;
+ const requestedPath=path,epoch=serial;
+ const res=await api.request(requestedPath);
+ if(epoch!==serial||requestedPath!==getPath()||!data.isConnected)return;
+ revision=res.revision;goals.value=json(res.record.goals);assignments.value=json(res.record.assignments);schedule.value=json(res.record.schedule);const marks=res.record.schedule.map(item=>{
+  const choice=select('Посещаемость '+item.title,[['','Без отметки'],['present','Присутствие'],['absent','Пропуск']]);
+  choice.value=item.attendance||'';
+  choice.onchange=()=>{try{
+   const rows=JSON.parse(schedule.value),session=rows.find(row=>row.id===item.id);
+   if(!session)throw Error('Занятие отсутствует в расписании');
+   if(choice.value)session.attendance=choice.value;else delete session.attendance;
+   schedule.value=json(rows);
+  }catch(error){status(error.message,true);}};
+  return field(item.date+' · '+item.title,choice);
+ });
+ data.replaceChildren(p('Ревизия '+revision),...marks,...res.responses.map(r=>p(r.assignmentId+' · '+r.response)));};
  return box('Профиль спортсменки',p('Только синтетические цели, задания и расписание. Загрузите текущую ревизию перед изменением.'),e('div','',{class:'fields'},[field('Команда',team),field('ID спортсменки',ath),button('Получить профиль',()=>run(load)),field('Цели (JSON)',goals),field('Задания (JSON)',assignments),field('Расписание (JSON; отметка attendance: present или absent)',schedule),button('Сохранить профиль',()=>run(async()=>{if(revision===null||path!==getPath())throw Error('Сначала получите профиль');const body={expectedRevision:revision,goals:JSON.parse(goals.value),assignments:JSON.parse(assignments.value),schedule:JSON.parse(schedule.value)};await api.request(path,'PUT',body);await load();}),true),data]));
 }
 async function athlete(section){
