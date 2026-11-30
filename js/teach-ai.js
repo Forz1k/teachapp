@@ -93,7 +93,7 @@ export function analyzeMatch(match,{set=0,min=10,publicOnly=false}={}){
   capture=Object.fromEntries(['attackEfficiency','serveEfficiency','positiveReceive','perfectReceive','defenseConversion'].map(k=>[k,{...c[k],eligible:c[k].total>=min&&c[k].value!==null}]));
   if(c.complete!==total)limitations.push('Полностью записанных непротиворечивых розыгрышей PRO: '+c.complete+'/'+total+'. Эффективность элементов считается только на них.');
   subs=substitutionWindows(n.timeline,{set,window:5}).filter(r=>r.side==='ours').map(r=>({...r,delta:r.delta===null?null:Math.round(r.delta*10)/10}));
-  const parts=chosen.map(s=>{const seq=[{ours:0,theirs:0},...events.filter(e=>e.set===s.set).map(e=>({ours:e.ours,theirs:e.theirs}))];return scoreMomentum(seq,s.set===match.detail.bestOf?match.detail.decider:match.detail.target);});
+  const parts=chosen.map(s=>{const seq=[{ours:0,theirs:0},...events.filter(e=>e.set===s.set).map(e=>({ours:e.ours,theirs:e.theirs}))];return scoreMomentum(seq,match.detail.bestOf>1&&s.set===match.detail.bestOf?match.detail.decider:match.detail.target);});
   close=parts.reduce((a,r)=>({won:a.won+r.closeWon,total:a.total+r.closeTotal}),{won:0,total:0});
   if(close.total>=min&&close.won/close.total<.4){add(weaknesses,'Близкие концовки','Выиграно '+close.won+'/'+close.total+' розыгрышей при разнице до 2 очков в последних пяти очках до цели.');recommendations.push({kind:'close',title:'Концовки',action:'Игровые отрезки с равного счёта в концовке; фиксировать исходы.',evidence:close.won+'/'+close.total+' выигранных близких розыгрышей'});}
  }else if(events){limitations.push('VolleyPoint содержит последовательность счёта, но не полный контекст подачи, замен и всех касаний. Эти показатели не восстанавливаются по догадке.');}
