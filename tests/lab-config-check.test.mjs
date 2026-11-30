@@ -5,7 +5,7 @@ import {validateLabConfigs} from '../tools/lab-config-check.mjs';
 const actual=path=>readFileSync(new URL('../'+path,import.meta.url),'utf8');
 const changed=(file,fn)=>path=>{const raw=actual(path);if(path!==file)return raw;const v=JSON.parse(raw);fn(v);return JSON.stringify(v);};
 test('Checked-in LAB configs have independent names, local bindings and no public routes',()=>{
- assert.equal(validateLabConfigs(actual).length,6);
+ assert.equal(validateLabConfigs(actual).length,7);
 });
 test('LAB config check refuses routes, preview, env, credentials and cross-worker binding even if disabled elsewhere',()=>{
  for(const fn of [c=>c.routes=[],c=>c.workers_dev=true,c=>c.preview_urls=true,c=>c.env={production:{}},c=>c.vars={SECRET:'synthetic'},c=>c.name='teachapp-sync-beta',c=>c.durable_objects.bindings[0].script_name='teachapp-sync-beta',c=>c.durable_objects.bindings[0].class_name='SyncSnapshot',c=>c.observability.enabled=true]){
@@ -23,4 +23,8 @@ test('HTTPS Platform candidate config remains route-free and forbids external bi
 test('Only exact nodejs_compat allowed on Platform LAB; no additional flags or other worker changes',()=>{
  for(const file of ['wrangler.platform-dev.jsonc','wrangler.platform-candidate.jsonc'])for(const fn of [c=>delete c.compatibility_flags,c=>c.compatibility_flags=[],c=>c.compatibility_flags=['nodejs_compat','unsafe_module'],c=>c.compatibility_flags=['nodejs_compat_v2'],c=>c.compatibility_flags='nodejs_compat'])assert.throws(()=>validateLabConfigs(changed(file,fn)),/compatibility|unexpected configuration/);
  assert.throws(()=>validateLabConfigs(changed('wrangler.delta-dev.jsonc',c=>c.compatibility_flags=['nodejs_compat'])),/wrangler.delta-dev/);
+});
+
+test('TeachAI model candidate is isolated and off by default',()=>{
+ for(const fn of [c=>c.routes=[],c=>c.workers_dev=true,c=>c.preview_urls=true,c=>c.vars.TEACH_AI_MODE='candidate',c=>c.vars.TEACH_AI_TOKEN_HASH='x',c=>c.ai.binding='PRODUCTION',c=>c.ratelimits[0].simple.limit=10000,c=>c.observability.enabled=true])assert.throws(()=>validateLabConfigs(changed('wrangler.teach-ai-candidate.jsonc',fn)),/wrangler.teach-ai-candidate/);
 });
