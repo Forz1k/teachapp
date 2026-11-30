@@ -74,6 +74,8 @@ test('Conflict review is read-only, exact choices are applied and stale review c
 
 test('First-sync review routes only the first-enrollment guard and does not write until confirmed',async()=>{
  const source=blank(),other=blank();source.classes.push(cls('7A'));other.classes.push(cls('7B'));
+ // Both devices use the same non-default school calendar. No actual rollover occurred.
+ source.meta[0].year.to=other.meta[0].year.to='2027-06-30';
  const pc=device(source),phone=device(other),server=cloud(),p=server.runtime('pc'),i=server.runtime('phone');
  const a=createTidSyncEngine({access:pc}),b=createTidSyncEngine({access:phone});
  await a({runtime:p,initialize:true});
@@ -92,4 +94,41 @@ test('First-sync review routes only the first-enrollment guard and does not writ
  assert.equal((await b({runtime:i})).status,'synced');
  assert.equal((await a({runtime:p})).status,'synced');
  assert.deepEqual((await pc.dumpAll()).classes.map(x=>x.id).sort(),['7A','7B']);
+});
+
+test('First union with distinct calendars requests explicit settings choice and preserves both devices’ records',async()=>{
+ const source=blank(),other=blank();
+ source.classes.push(cls('7A'),{...cls('shared'),name:'Cloud'});
+ other.classes.push(cls('7B'),{...cls('shared'),name:'PC'});
+ source.meta[0].year.to='2027-06-30';
+ const phone=device(source),pc=device(other),server=cloud(),i=server.runtime('phone'),p=server.runtime('pc');
+ const a=createTidSyncEngine({access:phone}),b=createTidSyncEngine({access:pc});
+ await a({runtime:i,initialize:true});
+ const preview=await b({runtime:p,initialize:true,review:true});
+ assert.equal(preview.status,'conflict');assert.equal(preview.details.length,2);
+ const settings=preview.details.find(row=>row.store==='meta');
+ const shared=preview.details.find(row=>row.store==='classes');
+ assert.equal(settings.id,'settings');assert.equal(settings.base,null);
+ assert.equal(settings.remote.year.to,'2027-06-30');assert.equal(settings.local.year.to,'2027-05-31');
+ assert.equal(server.writes(),1);
+ assert.equal((await b({runtime:p,initialize:true})).status,'conflict');
+ assert.equal(server.writes(),1);
+ const incomplete={fingerprint:preview.fingerprint,choices:{[settings.key]:'remote'},allowDeletes:false};
+ assert.equal((await b({runtime:p,initialize:true,review:true,resolution:incomplete})).status,'conflict');
+ const resolution={...incomplete,choices:{...incomplete.choices,[shared.key]:'local'}};
+ const ready=await b({runtime:p,initialize:true,review:true,resolution});
+ assert.equal(ready.status,'review-ready');assert.equal(ready.deletes,0);assert.equal(server.writes(),1);
+ assert.equal((await b({runtime:p,initialize:true,resolution})).status,'synced');
+ assert.equal(server.writes(),2);
+ assert.equal((await a({runtime:i})).status,'synced');
+ for(const d of [await pc.dumpAll(),await phone.dumpAll()]){
+  assert.deepEqual(d.classes.map(x=>x.id).sort(),['7A','7B','shared']);
+  assert.equal(d.classes.find(x=>x.id==='shared').name,'PC');
+  assert.equal(d.meta.find(x=>x.id==='settings').year.to,'2027-06-30');
+ }
+});
+test('Actual concurrent calendar change and school edits after enrollment still block unsafe merge',()=>{
+ const base=blank(),left=blank(),right=blank();
+ left.meta[0].year.to='2027-06-30';right.classes.push(cls('7A'));
+ assert.throws(()=>mergeTidData(projectTidData(base),projectTidData(left),projectTidData(right)),/Учебный год изменён/);
 });
