@@ -55,6 +55,7 @@ function schedulePanel(){
 }
 function glyph(kind){const svg=document.createElementNS('http://www.w3.org/2000/svg','svg');svg.setAttribute('viewBox','0 0 24 24');svg.setAttribute('aria-hidden','true');svg.setAttribute('class','fan-glyph '+kind);const path=document.createElementNS(svg.namespaceURI,'path');path.setAttribute('d',kind==='trophy'?'M7 3h10v5c0 4-2 6-5 6s-5-2-5-6V3ZM7 5H3v2c0 3 2 5 5 5m9-7h4v2c0 3-2 5-5 5M12 14v5m-5 2h10':'M12 2c2 5 6 6 6 11a6 6 0 0 1-12 0c0-3 2-5 3-7 0 3 1 4 2 4 2-3 1-5 1-8Z');svg.append(path);return svg;}
 function teamName(){return primaryPage?'Гимназия №26':data?.team||'Команда';}
+function updateIdentity(){const name=teamName();for(const id of ['brand-team','footer-team']){const n=document.getElementById(id);if(n)n.textContent=name;}document.title=name+' — волейбольная команда';if(brand)brand.setAttribute('aria-label',name+' — волейбольная команда, главная');}
 function matchLink(x){const a=el('a','result-link',teamName()+' — '+x.opponent);a.href=resultLink(shareLink,x);return a;}
 function shareButton(url,title,label){
  const b=el('button','archive-link',label);b.type='button';b.onclick=async()=>{try{if(window.navigator.share){await window.navigator.share({title,url});return;}await window.navigator.clipboard.writeText(url);b.textContent='Ссылка скопирована';}catch(e){if(e.name==='AbortError')return;let input=b.nextElementSibling;if(!input?.classList.contains('share-fallback')){input=el('input','share-fallback');input.readOnly=true;input.setAttribute('aria-label','Ссылка матча');b.after(input);}input.value=url;input.focus();input.select();}};return b;
@@ -269,7 +270,7 @@ function draw(){
    enterGroup(root.children);
   }
  };
- const name=teamName();for(const id of ['brand-team','footer-team']){const n=document.getElementById(id);if(n)n.textContent=name;}document.title=name+' — волейбольный матч-центр | TeachApp';if(brand)brand.setAttribute('aria-label','TeachApp — '+name);
+ updateIdentity();
  connection.textContent=f.transport?(stale?'Счёт не обновляется':'На связи'):received?'Нет актуальной связи':'Подключение…';connection.dataset.state=fresh?'online':'offline';renderNav();
  if(!data){
   rallyChoice=null;setScoreboard(false);
@@ -314,7 +315,7 @@ if(theme)theme.onclick=()=>setTheme(document.documentElement.dataset.theme==='li
 const share=document.getElementById('share');
 if(share)share.onclick=async()=>{try{if(window.navigator.share){await window.navigator.share({title:teamName()+' — матчи и результаты',url:shareLink});return;}await window.navigator.clipboard.writeText(shareLink);share.dataset.copied='true';share.setAttribute('aria-label','Ссылка скопирована');setTimeout(()=>{delete share.dataset.copied;share.setAttribute('aria-label','Поделиться ссылкой');},1500);}catch(e){if(e.name==='AbortError')return;let input=document.querySelector('.share-fallback');if(!input){input=el('input','share-fallback');input.readOnly=true;input.setAttribute('aria-label','Ссылка для копирования');root.before(input);}input.value=shareLink;input.focus();input.select();}};
 try{
- const target=viewerTarget(location.href);primaryPage=target.primary;shareLink=target.share;if(brand)brand.href=viewerPageLink(shareLink);for(const id of ['brand-team','footer-team']){const n=document.getElementById(id);if(n)n.textContent=teamName();}
+ const target=viewerTarget(location.href);primaryPage=target.primary;shareLink=target.share;if(brand)brand.href=viewerPageLink(shareLink);updateIdentity();
  if(shareLink!==location.href){try{window.history.replaceState(window.history.state,'',shareLink);}catch{}}
  archiveAddress=target.address;mediaAddress=mediaTarget(target.address);
  let stream=null,current=null,generation=0,closed=false,retryTimer=null;
