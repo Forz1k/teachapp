@@ -160,7 +160,7 @@ export async function configuredTidEngine(options,{access=db,legacy=engine}={}){
   const marker=await access.get('meta','sync-checkpoint-tid-v2');
   if(marker?.phase==='joining'){
    const {finishJoinProtectedTidV2}=await import('./tid-v2-storage.js');
-   const r=await finishJoinProtectedTidV2({...options,runtime,access});return result(r.status,{...r,changed:r.status==='synced',successfulAt:r.status==='synced'?new Date().toISOString():undefined});
+   const r=await finishJoinProtectedTidV2({...options,runtime,access,autoSafe:options.initialize===true&&!options.review&&!options.resolution});return result(r.status,{...r,changed:r.status==='synced',successfulAt:r.status==='synced'?new Date().toISOString():undefined});
   }
   if(!marker||marker.phase==='prepared'){
    const state=await runtime.request('account-sync/v2/status');
