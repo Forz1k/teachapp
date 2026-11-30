@@ -2,7 +2,7 @@
  * inside one workspace transaction. No access to the personal relay or Firebase. */
 import {dispatchAccountPairing} from './platform-pairing.mjs';
 import {OWNER_MEMBERSHIP_UNTIL,deviceByHash,issueDevice,listDevices,revokeDevice,renewDevice,releaseDeviceLeases} from './platform-devices.mjs';
-import {authorizeWorkspace,assistantProjection,athleteProjection} from './workspace-policy.mjs';
+import {authorizeWorkspace,assistantProjection,athleteProjection,validAthleteSessionFields} from './workspace-policy.mjs';
 import {notificationLabState,changeNotificationLab,queueAthleteNoticeLab,notificationInboxLab,acknowledgeNoticeLab,claimNoticeDeliveryLab,finishNoticeDeliveryLab,noticeDeliveryCurrentLab} from './platform-notification-lab.mjs';
 export const BODY_LIMIT=64*1024, STATE_LIMIT=512*1024;
 const DAY=86400000,LEASE_MS=45000,INVITE_MS=600000;
@@ -29,7 +29,7 @@ function validateRoster(body){require(exact(body,['id','name','players'])&&id(bo
 function validateAthlete(body){require(exact(body,['expectedRevision','goals','assignments','schedule'])&&int(body.expectedRevision)&&['goals','assignments','schedule'].every(k=>Array.isArray(body[k])&&body[k].length<=32&&uniq(body[k].map(x=>x?.id))),400,'athlete');
  require(body.goals.every(g=>exact(g,['id','name','status','to'])&&id(g.id)&&str(g.name,160)&&['active','done','paused'].includes(g.status)&&date(g.to)),400,'goals');
  require(body.assignments.every(g=>exact(g,['id','name','due','status'])&&id(g.id)&&str(g.name,160)&&date(g.due)&&['open','done','review'].includes(g.status)),400,'assignments');
- require(body.schedule.every(g=>exact(g,['id','date','time','title'])&&id(g.id)&&date(g.date)&&time(g.time)&&str(g.title,160)),400,'schedule');}
+ require(body.schedule.every(g=>validAthleteSessionFields(g)&&id(g.id)&&date(g.date)&&time(g.time)&&str(g.title,160)),400,'schedule');}
 function inviteScope(s,b){require(exact(b,['role','teamId','athleteId','matchId'])&&['coach','assistant','athlete'].includes(b.role)&&id(b.teamId),400,'role');const team=exists(s.teams,b.teamId);require(team,404,'team');
  if(b.role==='athlete'){require(b.matchId===null&&id(b.athleteId)&&team.players.some(p=>p.id===b.athleteId),400,'athlete');return {role:'athlete',teamId:team.id,athleteId:b.athleteId,teamIds:[],matchIds:[]};}
  require(b.athleteId===null,400,'scope');

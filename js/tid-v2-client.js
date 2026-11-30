@@ -1,0 +1,147 @@
+/* 8.2.4 LAB client. Transport and isolated durable store injected.
+ * No production API or DB, no background guarantee, no account key persisted.
+ */
+import {SCHEMA} from './db.js';
+import {defaultSettings} from './model.js';
+import {projectTidData,mergeTidData} from './tid-sync.js';
+import {syncValuesEqual as same} from './sync.js';
+import {checkedTidProjection,tidDataDigest,buildTidDelta,applyTidDelta} from './tid-v2-delta.js';
+import {makeTidAnchor,recoverTidLedger} from './tid-v2-recovery.js';
+import {sealTidLedgerPacket,openTidLedgerPacket,normalizeTidLedgerPacket,TID_LEDGER_LIMITS,tidEpochBoundary} from './tid-v2-wire.js';
+const check=(ok,msg)=>{if(!ok)throw Error(msg);};
+const hash=x=>typeof x==='string'&&/^[a-f0-9]{64}$/.test(x);
+const rev=x=>Number.isSafeInteger(x)&&x>=0;
+const blank=()=>projectTidData(Object.fromEntries(Object.keys(SCHEMA).map(n=>[n,n==='meta'?[defaultSettings()]:[]])));
+const randomId=()=>Array.from(crypto.getRandomValues(new Uint8Array(16)),x=>x.toString(16).padStart(2,'0')).join('');
+const result=(status,extra={})=>({status,...extra});
+const removed=(before,after)=>Object.keys(before).filter(n=>n!=='meta').reduce((count,n)=>{const ids=new Set(after[n].map(r=>r.id));return count+before[n].filter(r=>!ids.has(r.id)).length;},0);
+const exact=(v,keys)=>v&&typeof v==='object'&&!Array.isArray(v)&&Object.keys(v).length===keys.length&&keys.every(k=>Object.hasOwn(v,k));
+async function fingerprint(row,remote,phase){
+ return Array.from(new Uint8Array(await crypto.subtle.digest('SHA-256',new TextEncoder().encode(JSON.stringify([phase,row.binding,row.generation,remote.revision,remote.digest,await tidDataDigest(row.local),row.pending?.packet.requestId??null])))),x=>x.toString(16).padStart(2,'0')).join('');
+}
+export function reviewTidV2Merge({base,local,remote,resolution,review,fp,previousApproval=false,postAck=false}){
+ if(resolution&&resolution.fingerprint!==fp)return {stop:result('review',{reason:'changed'})};
+ const first=mergeTidData(base,local,remote);
+ const choices=resolution?.choices??{};
+ check(choices&&typeof choices==='object'&&!Array.isArray(choices)&&Object.values(choices).every(x=>x==='local'||x==='remote'),'invalid conflict choices');
+ const keys=new Set(first.details?.map(x=>x.key)??[]);
+ check(Object.keys(choices).every(k=>keys.has(k)),'unknown conflict choice');
+ const merged=first.conflicts?mergeTidData(base,local,remote,choices):first;
+ if(merged.conflicts)return {stop:result('conflict',{conflicts:merged.conflicts,...(review?{details:merged.details,fingerprint:fp}:{})})};
+ const next=checkedTidProjection(merged.data);
+ // Accepted cloud deletions can follow the checkpoint. New deletions of
+ // remote rows or a conflicting local row require explicit review.
+ const deletes=Math.max(removed(remote,next),removed(local,next));
+ const newDelete=(!postAck&&removed(remote,next)>0)||removed(local,next)>0&&(!previousApproval||first.conflicts>0);
+ if(review)return {stop:result('review-ready',{fingerprint:fp,deletes})};
+ if(newDelete&&resolution?.allowDeletes!==true)return {stop:result('review',{reason:'deletion',deletes})};
+ return {next};
+}
+async function validateCheckpoint(cp,binding){
+ if(cp===null)return;
+ check(exact(cp,['binding','revision','data','digest'])&&cp.binding===binding&&rev(cp.revision)&&cp.revision>0&&hash(cp.digest)&&await tidDataDigest(cp.data)===cp.digest,'invalid checkpoint');
+}
+async function pendingTarget(p,key,binding){
+ check(exact(p,['packet','source','base','targetDigest','acked'])&&normalizeTidLedgerPacket(p.packet,binding)&&['anchor','delta'].includes(p.packet.kind)&&hash(p.targetDigest)&&typeof p.acked==='boolean','invalid outbox');
+ const source=checkedTidProjection(p.source),base=checkedTidProjection(p.base),packet=p.packet;
+ const value=await openTidLedgerPacket(packet,key,binding);
+ let data;
+ if(packet.kind==='anchor'){
+  check(packet.expectedRevision===0&&same(base,blank()),'invalid first outbox');
+  data=checkedTidProjection(value.data);
+  check(same(value,await makeTidAnchor(data,{binding,revision:1})),'invalid outbox anchor');
+ }else{
+  check(packet.expectedRevision>0,'invalid delta outbox');
+  data=await applyTidDelta(base,value,{binding,revision:packet.expectedRevision,allowDeletes:true});
+ }
+ check(await tidDataDigest(data)===p.targetDigest,'outbox digest mismatch');
+ return {source,data};
+}
+export function createTidClientLab({store,transport,binding,key,permitted=()=>true,online=()=>true,requestId=randomId,receiptOnly=false}){
+ check(hash(binding)&&hash(key),'invalid client context');
+ let busy=false;
+ const guard=()=>check(permitted()&&online(),'sync interrupted');
+ const save=async(row,next)=>{guard();return store.compareAndSwap(row.generation,next,()=>permitted()&&online());};
+ const stale=()=>result('retry',{reason:'local-changed'});
+ const recover=checkpoint=>recoverTidLedger({binding,key,checkpoint,incremental:true,getHead:async()=>{guard();const r=await transport.head();guard();check(r?.status===200,'head denied');return r.body;},getEntry:async r=>{guard();const x=await transport.entry(r);guard();return x;}});
+ async function finishPending(row,{review,resolution}){
+  const p=row.pending,{source,data}=await pendingTarget(p,key,binding);
+  const cp={binding,revision:p.packet.expectedRevision+1,digest:p.targetDigest,data};
+  check(!row.checkpoint||cp.revision>row.checkpoint.revision,'outbox stale');
+  if(row.checkpoint&&row.checkpoint.revision===p.packet.expectedRevision)check(await tidDataDigest(p.base)===row.checkpoint.digest,'outbox base mismatch');
+  if(!p.acked||receiptOnly){
+   if(!p.acked&&review)return result('review',{reason:'pending-ack'});
+   if(!p.acked&&resolution)return result('review',{reason:'changed'});
+   // In rollback mode this transport is a read-only receipt lookup, never PUT.
+   guard();const ack=await (receiptOnly?transport.receipt(p.packet):transport.append(p.packet));guard();
+   if(ack?.status===409&&ack.body?.error==='revision'){
+    check(!p.acked,'acknowledged receipt missing');
+    // Exact request not committed (server checks receipts before CAS).
+    return await save(row,{...row,pending:null})?result('retry',{reason:'remote-changed'}):stale();
+   }
+   // Server checks exact receipts and CAS before its capacity fence. A known
+   // denial proves the packet did not commit and cannot commit after compact
+   // advances the head. Preserve local edits; ambiguous failures stay staged.
+   if(!receiptOnly&&ack?.status===507&&['ledger-full','epoch-rotation-required','receipt-limit'].includes(ack.body?.error)){
+    check(!p.acked,'acknowledged receipt missing');
+    return await save(row,{...row,pending:null})?result('capacity',{reason:ack.body.error}):stale();
+   }
+   if(![200,201].includes(ack?.status))return result('retry',{reason:'outbox-pending',code:ack?.status??null});
+   check(exact(ack.body,['revision','headRevision','replayed'])&&ack.body.revision===cp.revision&&rev(ack.body.headRevision)&&ack.body.headRevision>=cp.revision&&ack.body.replayed===(ack.status===200),'invalid acknowledgement');
+   if(receiptOnly)check(ack.status===200&&ack.body.replayed===true,'invalid rollback receipt');
+   if(!p.acked){
+    if(!await save(row,{...row,pending:{...p,acked:true}}))return stale();
+    // Reload: an edit may have committed during acknowledgement.
+    row=await store.read();guard();
+    if(!row?.pending?.acked||!same(row.pending.packet,p.packet))return stale();
+   }
+  }
+  const fp=await fingerprint(row,cp,'ack');
+  const merged=reviewTidV2Merge({base:source,local:checkedTidProjection(row.local),remote:data,resolution,review,fp,previousApproval:true,postAck:true});
+  if(merged.stop)return merged.stop;
+  return await save(row,{...row,local:merged.next,checkpoint:cp,pending:null})?result('synced',{revision:cp.revision,pushed:true}):stale();
+ }
+ return async function run({initialize=false,review=false,resolution=null}={}){
+  if(busy)return result('busy');
+  if(!online())return result('offline');
+  if(!permitted())return result('interrupted');
+  busy=true;
+  try{
+   guard();const row=await store.read();guard();
+   check(row?.binding===binding&&rev(row.generation),'different account or invalid local state');
+   const local=checkedTidProjection(row.local);
+   await validateCheckpoint(row.checkpoint,binding);
+   if(row.pending)return await finishPending(row,{review,resolution});
+   if(receiptOnly)return stale(); // Never recover or create a packet after rollback.
+   const remote=await recover(row.checkpoint);guard();
+   const empty=blank(),cloud=remote.data??empty,base=row.checkpoint?.data??empty;
+   if(!row.checkpoint&&!same(local,empty)&&!same(local,cloud)&&!initialize)return result('setup',{reason:'first-sync'});
+   const fp=await fingerprint(row,remote,'merge');
+   const merged=reviewTidV2Merge({base,local,remote:cloud,resolution,review,fp,previousApproval:!!row.checkpoint});
+   if(merged.stop)return merged.stop;
+   const next=merged.next;
+   if(same(next,cloud)){
+    const cp=remote.revision?remote:null;
+    if(same(row.local,next)&&same(row.checkpoint,cp))return result('synced',{revision:remote.revision,pushed:false});
+    return await save(row,{...row,local:next,checkpoint:cp})?result('synced',{revision:remote.revision,pushed:false}):stale();
+   }
+   if(remote.revision>=TID_LEDGER_LIMITS.receipts)return result('capacity',{reason:'receipt-limit'});
+   if(tidEpochBoundary(remote.revision))return result('capacity',{reason:'epoch-rotation-required'});
+   const kind=remote.revision?'delta':'anchor',revision=remote.revision+1;
+   const value=remote.revision?await buildTidDelta(cloud,next,{binding,baseRevision:remote.revision}):await makeTidAnchor(next,{binding,revision});
+   const packet=await sealTidLedgerPacket(value,key,{binding,requestId:requestId(),kind,expectedRevision:remote.revision});
+   const pending={packet,source:local,base:cloud,targetDigest:await tidDataDigest(next),acked:false};
+   if(!await save(row,{...row,pending}))return stale();
+   const staged=await store.read();guard();
+   if(!same(staged?.pending?.packet,packet))return stale();
+   return await finishPending(staged,{review:false,resolution:null});
+  }finally{busy=false;}
+ };
+}
+// Foreground scheduling only; no guarantee once the PWA is closed.
+export function createTidClientLabScheduler({run,events,clock,interval=60000,onResult=()=>{},onError=()=>{}}){
+ check(typeof run==='function'&&Number.isSafeInteger(interval)&&interval>=1000,'invalid scheduler');
+ let timer=null,active=false,running=false;
+ const tick=async()=>{if(!active||running)return;running=true;try{const r=await run();if(active)onResult(r);}catch(e){if(active)onError(e);}finally{running=false;}};
+ return {start(){if(active)return;active=true;events.addEventListener('online',tick);timer=clock.setInterval(tick,interval);void tick();},stop(){if(!active)return;active=false;events.removeEventListener('online',tick);clock.clearInterval(timer);timer=null;},syncNow:tick};
+}

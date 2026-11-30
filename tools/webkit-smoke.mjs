@@ -835,6 +835,11 @@ try{
   await rp.locator('.vp-board-points').waitFor();
   assert.match(await rp.locator('.match-live-label').textContent(),/ТЕСТ/);
   assert.equal(await rp.locator('.vp-mini-player').count(),12);
+  assert.equal(await rp.locator('.vp-live-studio .vp-tabs button').count(),4);
+  await rp.getByRole('button',{name:'Эфир',exact:true}).click();await rp.locator('.vp-broadcast-intro').waitFor();
+  assert.equal(await rp.locator('.vp-board-points').count(),0);assert.match(await rp.locator('.vp-broadcast-intro').textContent(),/Тестовый матч/);
+  await rp.getByRole('button',{name:'Матч',exact:true}).click();await rp.locator('.vp-board-points').waitFor();
+  assert.ok(await rp.evaluate(()=>document.documentElement.scrollWidth<=innerWidth+3));
   await rehearsalContext.setOffline(true);
   await rp.locator('.vp-points .vp-ours').click();await rp.locator('[data-reason="tip"]').click();await rp.locator('.vp-author-grid [data-player]').first().click();await rp.locator('[data-assist-player="test-a-2"]').click();
   await rp.waitForFunction(()=>document.querySelector('.vp-score-side.ours strong')?.textContent==='1');
@@ -843,6 +848,7 @@ try{
   await rp.getByRole('button',{name:'Статистика',exact:true}).click();
   await rp.getByRole('heading',{name:'Результативные связки (ассисты)',exact:true}).waitFor();
   assert.match(await rp.locator('.sheet.show').textContent(),/Отмеченные ассисты: 1 из 1/);
+  assert.match(await rp.locator('.vp-live-overview').textContent(),/Детализация 1\/1/);
   await rp.getByRole('heading',{name:/Фактический порядок P1–P6/}).waitFor();
   await rp.getByRole('heading',{name:'Серии набранных и потерянных очков',exact:true}).waitFor();
   await rp.getByRole('button',{name:'Матч',exact:true}).click();
@@ -1007,7 +1013,7 @@ try{
  await page.locator('.studio-editor canvas').waitFor();assert.equal(await page.locator('.studio-editor textarea[aria-label="Текст публикации"]').inputValue(),'Итоговый результат\n\nДемо — Гости\n\n2:1');
  await page.getByRole('button',{name:'Сохранить фирменный стиль',exact:true}).click();
  assert.match(await page.locator('.studio-status').textContent(),/сохранено/);
- await page.getByLabel('Дизайн',{exact:true}).selectOption('arena');await page.getByLabel('Положение фотографии',{exact:true}).selectOption('top');await page.getByRole('textbox',{name:'Название оформления',exact:true}).fill('Арена');await page.getByRole('button',{name:'Сохранить как пресет',exact:true}).click();assert.equal(await page.getByRole('combobox',{name:'Сохранённое оформление',exact:true}).inputValue(),'Арена');await page.getByLabel('Дизайн',{exact:true}).selectOption('editorial');await page.getByRole('button',{name:'Применить оформление',exact:true}).click();assert.equal(await page.getByLabel('Дизайн',{exact:true}).inputValue(),'arena');assert.equal(await page.getByLabel('Положение фотографии',{exact:true}).inputValue(),'top');
+ await page.getByLabel('Дизайн',{exact:true}).selectOption('arena');await page.getByLabel('Положение фотографии',{exact:true}).selectOption('top');await page.locator('summary').filter({hasText:'Пресеты оформления'}).click();await page.getByRole('textbox',{name:'Название оформления',exact:true}).fill('Арена');await page.getByRole('button',{name:'Сохранить как пресет',exact:true}).click();assert.equal(await page.getByRole('combobox',{name:'Сохранённое оформление',exact:true}).inputValue(),'Арена');await page.getByLabel('Дизайн',{exact:true}).selectOption('editorial');await page.getByRole('button',{name:'Применить оформление',exact:true}).click();assert.equal(await page.getByLabel('Дизайн',{exact:true}).inputValue(),'arena');assert.equal(await page.getByLabel('Положение фотографии',{exact:true}).inputValue(),'top');
  assert.equal(await page.locator('.studio-editor textarea[aria-label="Текст публикации"]').inputValue(),'Итоговый результат\n\nДемо — Гости\n\n2:1');
  await page.getByRole('textbox',{name:'Дата, время и место встречи',exact:true}).fill('12 декабря · зал');assert.match(await page.locator('.studio-kit-summary').textContent(),/6 PNG \+ 2 TXT/);assert.equal(await page.getByRole('button',{name:'Скачать комплект матча ZIP',exact:true}).isEnabled(),true);
  await page.getByLabel('Масштаб фотографии',{exact:true}).fill('150');

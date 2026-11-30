@@ -842,7 +842,7 @@ function bindingMatches(binding,cp,area){
  return binding?.protocol==='delta-lab-v1'&&[1,2].includes(binding.sourceProtocolVersion)&&binding.area===area&&typeof binding.migrationId==='string'&&uuid.test(binding.migrationId)&&binding.destinationWorkspaceId===binding.migrationId&&cp&&typeof binding.destinationEndpoint==='string'&&cp.endpoint===binding.destinationEndpoint&&cp.workspaceId===binding.destinationWorkspaceId&&revision(cp.revision)&&cp.revision>=binding.destinationRevision&&binding.destinationRevision===1;
 }
 function guardBinding(data,area,endpoint,client){
- check(!data.meta.some(r=>r.id==='sync-checkpoint-tid-v1'),'Данные подключены к TID. Старый обмен отключён на этом устройстве.');
+ check(!data.meta.some(r=>['sync-checkpoint-tid-v1','sync-checkpoint-tid-v2'].includes(r.id)),'Данные подключены к TID. Старый обмен отключён на этом устройстве.');
  const binding=migrationBinding(data,area),cp=getCheckpoint(data,area),candidate=candidateAdapters.get(client);
  // A candidate checkpoint may never be reused by a snapshot or LAB client.
  // Existing legacy checkpoint must not be reinterpreted as a v3 checkpoint.

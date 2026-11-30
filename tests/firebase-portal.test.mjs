@@ -205,3 +205,53 @@ test('read-only inspection, pending retry and generation fence do not let an old
   const preview=await P.previewPortalHandoff(id,d);await P.continuePortalHandoff(id,d,preview.etag,{confirmed:true});assert.equal(P.portalInfo(id).data.publisherPaused,false);assert.notEqual(map.get('teachapp:portal-fence:'+id),'new-generation');
  }finally{P.disconnectPortal(id);}
 });
+
+test('LIVE 8.3 refreshes an expired token once with identical CAS and never retries a forbidden write',async()=>{
+ const attempts=[],doc={schema:1,team:'Команда',updatedAt:1};let current=null,forbidden=false;
+ const session={uid:'owner1',async getToken(force=false){return force?'fresh-token':'old-token';}};
+ const fetcher=async(url,opts={})=>{
+  if(opts.method==='PUT'){
+   attempts.push({url,headers:opts.headers,body:opts.body});
+   if(forbidden)return json(null,403);
+   if(url.includes('old-token'))return json(null,401);
+   current={...JSON.parse(opts.body),updatedAt:1};return json(current);
+  }
+  return new Response(JSON.stringify(current),{headers:{ETag:'revision1'}});
+ };
+ const pub=firebasePublisher(origin,'demo',session,fetcher);
+ await pub.write(doc,'old-revision');assert.equal(attempts.length,2);
+ assert.match(attempts[0].url,/old-token/);assert.match(attempts[1].url,/fresh-token/);
+ assert.deepEqual(attempts[0].headers,attempts[1].headers);assert.equal(attempts[0].body,attempts[1].body);
+ forbidden=true;await assert.rejects(pub.write(doc,'revision1'),e=>e.status===403);assert.equal(attempts.length,3);
+});
+
+test('LIVE 8.3 final result queued offline survives editor closure and foreground recovery without duplicate archive rows',async t=>{
+ server=null;const map=new Map();globalThis.localStorage={getItem:k=>map.get(k)||null,setItem:(k,v)=>map.set(k,v)};
+ const old=Object.getOwnPropertyDescriptor(globalThis,'navigator');
+ const net={onLine:true};Object.defineProperty(globalThis,'navigator',{configurable:true,value:net});
+ t.after(()=>{if(old)Object.defineProperty(globalThis,'navigator',old);else delete globalThis.navigator;});
+ const id='live83-final-queue',start=Date.now(),players=Array.from({length:6},(_,i)=>({id:'a'+i,number:i+1,name:'Synthetic '+i}));
+ let d={id:'final-queue-match',teamId:id,date:localDay(start),mode:'dual',teamName:'Команда',opponent:'Гости',competition:'',venue:'',startedAt:new Date(start).toISOString(),ourPlayers:players,awayPlayers:[],roster:players.map(p=>p.id),lineup:players.map(p=>p.id),awayLineup:[],libero:null,scheme:'5-1',bestOf:3,target:15,decider:15,firstServe:'ours',events:[],revision:0};
+ await P.connectPortal(id,{origin,apiKey,email:'trainer@example.org',password:'password',slug:'finalqueue',team:'Команда'},fake);
+ P.setPortalEnabled(id,true,'Команда');await wait(()=>server?.team==='Команда'&&!P.portalInfo(id).running);
+ P.saveFixture(id,{id:'final-fixture',opponent:d.opponent,startAt:start});await wait(()=>server?.schedule?.length===1&&!P.portalInfo(id).running);
+ assert.equal(P.syncPortalMatch(d,{start:true}),true);await wait(()=>server?.match?.status==='live'&&!P.portalInfo(id).running);
+ const before=calls.filter(x=>x.method==='PUT').length;
+ net.onLine=false;
+ const {detailEvent,replayDetailed}=await import('../js/match-protocol.js');
+ for(let i=0;i<15;i++)d=detailEvent(d,{type:'rally',side:'ours',kind:'point'});
+ d=detailEvent(d,{type:'next',lineup:d.lineup,awayLineup:[],serve:'ours'});
+ for(let i=0;i<15;i++)d=detailEvent(d,{type:'rally',side:'ours',kind:'point'});
+ assert.equal(replayDetailed(d).finished,true);
+ P.syncPortalMatch(d,{finish:true});assert.equal(P.portalInfo(id).data.activeId,null);
+ assert.equal(P.portalInfo(id).data.queued,true);assert.equal(JSON.parse(map.get('teachapp:public-portal:'+id)).queued,true);
+ assert.equal(calls.filter(x=>x.method==='PUT').length,before);assert.equal(server.match.status,'live');
+ assert.deepEqual(await P.recoverQueuedPortals([id]),[]);
+ net.onLine=true;
+ assert.deepEqual(await P.recoverQueuedPortals([id,id]),[id]);
+ await wait(()=>server?.match?.status==='finished'&&!P.portalInfo(id).running);
+ assert.equal(server.archive.length,1);assert.equal(server.schedule.length,0);assert.equal(P.portalInfo(id).data.queued,false);
+ assert.equal(JSON.parse(map.get('teachapp:public-portal:'+id)).queued,false);
+ assert.deepEqual(await P.recoverQueuedPortals([id]),[]);assert.equal(calls.filter(x=>x.method==='PUT').length,before+1);
+ await P.disconnectPortal(id);
+});

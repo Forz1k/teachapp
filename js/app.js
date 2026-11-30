@@ -29,7 +29,7 @@ import {openSyncSession,runPersonalSync,autoSyncStatus,syncRetryDelay} from './a
 import {accountRuntime} from './account-runtime.js';
 import {runTidSync,tidSyncStatus,tidSyncLabel,TID_INTERVAL} from './tid-sync.js';
 import {openTeachAppId} from './screens/teachapp-id.js';
-import {restoreLinkedPortals} from './public-publisher.js';
+import {restoreLinkedPortals,recoverQueuedPortals} from './public-publisher.js';
 let restoringAccount=null;
 const accountVisible=()=>navigator.onLine!==false&&document.visibilityState!=='hidden'&&!document.body.classList.contains('privacy-covered')&&encryptedStorageAllowed();
 const restoreRememberedAccount=()=>{
@@ -43,6 +43,18 @@ const restoreRememberedAccount=()=>{
   if(account.status()&&accountVisible())await restoreLinkedPortals(teams.filter(t=>!t.archived).map(t=>t.id));
  })().catch(()=>{}).finally(()=>{restoringAccount=null;});
  return restoringAccount;
+};
+let restoringPublications=null;
+const restorePendingPublications=()=>{
+ const permitted=()=>!storageRevoked&&accountVisible();
+ if(!permitted())return;
+ if(restoringPublications)return restoringPublications;
+ restoringPublications=(async()=>{
+  const active=readLiveResume(),teams=await getAll('coachTeams');
+  if(!permitted())return;
+  await recoverQueuedPortals(teams.filter(t=>!t.archived&&(active?.rehearsal||active?.teamId!==t.id)).map(t=>t.id),{permitted});
+ })().catch(()=>{}).finally(()=>{restoringPublications=null;});
+ return restoringPublications;
 };
 import {installReminders} from './reminder-controller.js';
 import {calendarReminderEntries} from './screens/work-calendar.js';
@@ -362,6 +374,14 @@ async function boot() {
   window.addEventListener('teachapp:privacy-visibility',restoreRememberedAccount);
   window.addEventListener('teachapp:account-changed',()=>{if(accountRuntime().status()){void restoreRememberedAccount();if(accountRuntime().nativeSyncEnabled)void maybeAutoSync();}});
   window.addEventListener('teachapp:tid-sync-status',updateSyncIndicator);
+  // Offline final scores are durable even after the editor closes. Reconnect
+  // only saved, previously authorized queues; active LIVE owns its own retry.
+  window.addEventListener('online',restorePendingPublications);
+  window.addEventListener('teachapp:privacy-visibility',restorePendingPublications);
+  window.addEventListener('teachapp:account-changed',restorePendingPublications);
+  document.addEventListener('visibilitychange',restorePendingPublications);
+  void restorePendingPublications();
+  setInterval(restorePendingPublications,TID_INTERVAL);
   if(restoring&&!resume&&accountRuntime().nativeSyncEnabled)void restoring.then(()=>maybeAutoSync());
   setInterval(()=>{refreshPeriod();const pending=restoreRememberedAccount();if(pending)void pending.then(()=>maybeAutoSync());else void maybeAutoSync();},TID_INTERVAL);
 

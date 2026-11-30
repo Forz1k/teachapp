@@ -1,0 +1,67 @@
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import {readFileSync} from 'node:fs';
+import {join} from 'node:path';
+import {accountActivationPlan} from '../tools/prepare-account-activation.mjs';
+import {previewWorkerPlan} from '../tools/iphone-preview.mjs';
+import {tidUpgradePlan} from '../tools/tid-upgrade.mjs';
+import {tid82ProductionPlan,validateTid82Acceptance,TID82_ACCEPTANCE_CHECKS,probeTid82Production} from '../tools/tid82-production.mjs';
+import {tidV2ProductionAllowed,TID82_PRODUCTION,TID82_PILOT} from '../server/tid-migration-lab.mjs';
+import {tidV2ProductionClientAllowed,migrationLabAllowed} from '../js/rollout-policy.js';
+const sha='1'.repeat(40),accountId='2'.repeat(32),rootCode='3'.repeat(64),backupKey='4'.repeat(64),epoch='5'.repeat(64),root=process.cwd();
+const template=JSON.parse(readFileSync(new URL('../wrangler.platform-candidate.jsonc',import.meta.url),'utf8'));
+const p=TID82_PRODUCTION,seed=accountActivationPlan({apiOrigin:p.apiOrigin,workspace:p.workspace,sourceSha:'0a4abedbf053c1c7746c941d1a633079fef7a482',accountId,rootCode,backupKey,epoch});
+const config={...seed.client,tidSync:true},originalWorker={...template,main:join(root,template.main),account_id:accountId,workers_dev:true,vars:seed.vars};
+const common={root,template,originalWorker,review:seed.review,secretRecord:seed.secrets,rootCode};
+const previewWorker=previewWorkerPlan({...common,config:{...seed.client,origin:'https://teachapp-id-preview.pages.dev',appPath:'/'}});
+const tid81Worker=tidUpgradePlan({...common,currentWorker:previewWorker,config});
+const acceptance=()=>{
+ const area={registeredRevoked:1,adminMode:'inventory-verified',knownGrantsDenied:true};
+ return {app:'teachapp-82-acceptance',version:1,candidateSha:sha,pilotOrigin:TID82_PILOT.origin,pilotWorkspace:TID82_PILOT.workspace,acceptedAt:'2026-11-30T12:00:00.000Z',checks:Object.fromEntries(TID82_ACCEPTANCE_CHECKS.map(k=>[k,true])),legacyAudit:{app:'teachapp-legacy-audit-report',version:1,operatorInventoryConfirmed:true,relays:[{endpoint:'https://relay.example.invalid',areas:{school:{...area},coach:{...area}},knownTap1:1,knownIndividual:1}],verifiedAt:'2026-11-30T11:00:00.000Z',writes:false,productionAuthorized:false},operatorApproved:true};
+};
+test('8.2 production plan requires exact operator acceptance and preserves 8.1 Worker identity, bindings and secrets',()=>{
+ const a=acceptance(),args={...common,previewWorker,tid81Worker,config,acceptance:a,sha};
+ const files=tid82ProductionPlan(args),worker=JSON.parse(files['worker-config.json']),review=JSON.parse(files['review.json']),disabled=JSON.parse(files['worker-config-v2-disabled.json']);
+ assert.deepEqual(disabled,tid81Worker);
+ assert.deepEqual(worker.durable_objects,tid81Worker.durable_objects);assert.deepEqual(worker.migrations,tid81Worker.migrations);
+ const {TEACHAPP_TID_V2_PRODUCTION_ENABLED,TEACHAPP_TID_V2_REVIEW_DIGEST,...vars}=worker.vars;
+ assert.equal(TEACHAPP_TID_V2_PRODUCTION_ENABLED,'true');assert.equal(TEACHAPP_TID_V2_REVIEW_DIGEST,validateTid82Acceptance(a,sha));assert.deepEqual(vars,tid81Worker.vars);
+ assert.equal(review.physicalVerificationPerformedByTool,false);assert.equal(review.releaseAuthorized,false);
+ assert.ok(!Object.keys(files).some(k=>k.includes('secret')));
+ assert.ok(Object.values(files).every(v=>!v.includes(rootCode)&&!v.includes(backupKey)));
+ assert.throws(()=>tid82ProductionPlan({...args,acceptance:{...a,operatorApproved:false}}),/approval/);
+ assert.throws(()=>tid82ProductionPlan({...args,acceptance:{...a,candidateSha:'f'.repeat(40)}}),/candidate/);
+ assert.throws(()=>tid82ProductionPlan({...args,acceptance:{...a,checks:{...a.checks,pcAndIphone:false}}}),/Incomplete/);
+ const bad=structuredClone(a);bad.legacyAudit.relays[0].areas.school.knownGrantsDenied=false;
+ assert.throws(()=>tid82ProductionPlan({...args,acceptance:bad}),/retirement/);
+ assert.throws(()=>tid82ProductionPlan({...args,tid81Worker:{...tid81Worker,vars:{...tid81Worker.vars,TEACHAPP_PLATFORM_OPERATOR_IDENTITY:'f'.repeat(64)}}}),/differs/);
+});
+test('8.2 production v2 requires separate flag and digest plus exact existing origin, project and workspace',()=>{
+ const digest=validateTid82Acceptance(acceptance(),sha),cfg={...config,tidV2Production:true,tidV2Review:digest},loc=new URL(p.origin+p.appPath);
+ assert.equal(tidV2ProductionClientAllowed(config,loc),false);
+ assert.equal(tidV2ProductionClientAllowed(cfg,loc),true);assert.equal(migrationLabAllowed(new URL(loc.href+'?secure-migration=1'),cfg),true);
+ for(const patch of [{tidV2Review:'bad'},{tidV2Production:false},{workspace:'wrong'},{appPath:'/'},{firebase:{projectId:'wrong'}}])assert.equal(tidV2ProductionClientAllowed({...cfg,...patch},loc),false);
+ assert.equal(tidV2ProductionClientAllowed(cfg,new URL('https://teachapp-id-preview.pages.dev/')),false);
+ const env={TEACHAPP_PLATFORM_ORIGIN:p.origin,TEACHAPP_PLATFORM_API_ORIGIN:p.apiOrigin,TEACHAPP_TID_V2_PRODUCTION_ENABLED:'true',TEACHAPP_TID_V2_REVIEW_DIGEST:digest};
+ const settings={candidate:true,origin:p.origin,apiOrigin:p.apiOrigin,identity:{provider:'firebase',projectId:p.projectId}};
+ assert.equal(tidV2ProductionAllowed(env,settings,p.origin,p.workspace),true);
+ assert.equal(tidV2ProductionAllowed({...env,TEACHAPP_TID_V2_REVIEW_DIGEST:undefined},settings,p.origin,p.workspace),false);
+ assert.equal(tidV2ProductionAllowed({...env,TEACHAPP_TID_V2_PRODUCTION_ENABLED:'false'},settings,p.origin,p.workspace),false);
+ assert.equal(tidV2ProductionAllowed(env,settings,'https://teachapp-id-preview.pages.dev',p.workspace),false);
+ assert.equal(tidV2ProductionAllowed(env,settings,p.origin,'other'),false);
+ assert.equal(tidV2ProductionAllowed(env,{...settings,identity:{provider:'firebase',projectId:'wrong'}},p.origin,p.workspace),false);
+});
+test('8.2 production probe is anonymous and cannot confuse preview or another workspace with production',async()=>{
+ const calls=[];let foreign=false;
+ const fake=async(url,opts)=>{
+  calls.push({url,opts});const u=new URL(url);assert.equal(u.origin,p.apiOrigin);assert.ok(!opts.headers.Authorization);
+  if(u.pathname==='/healthz')return Response.json({tidSync:'enabled'});
+  if(opts.method==='OPTIONS')return new Response(null,{status:204,headers:{'Access-Control-Allow-Origin':p.origin}});
+  if(opts.headers.Origin==='https://teachapp-id-preview.pages.dev')return Response.json({error:'tid-sync-disabled'},{status:404});
+  if(u.pathname.includes('/other-workspace/'))return Response.json({error:foreign?'unauthorized':'tid-v2-disabled'},{status:foreign?401:404});
+  return Response.json({error:'unauthorized'},{status:401});
+ };
+ assert.equal(await probeTid82Production({fetcher:fake}),true);
+ assert.ok(calls.every(c=>['GET','OPTIONS'].includes(c.opts.method)));
+ foreign=true;await assert.rejects(probeTid82Production({fetcher:fake}),/workspace/);
+});

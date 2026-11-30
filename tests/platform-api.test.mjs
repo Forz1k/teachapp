@@ -207,3 +207,24 @@ test('RC6 rotating an assistant fences the old LIVE lease and preserves score an
  assert.equal(c('w','POST',path+'score',next.token,{...score,opId:'r2',expectedRevision:1,generation:renewed.generation}).body.match.score.ours,2);
  assert.equal(c('w','GET','members',next.token).status,403);
 });
+
+test('attendance for a full schedule is revision-bound and visible only to the assigned athlete', () => {
+ const {call}=fixture();
+ const owner=call('w','POST','bootstrap',root,{name:'Synthetic'}).body.token;
+ const players=['alice','bob'].map((id,index)=>({id,name:id,number:index+1}));
+ assert.equal(call('w','POST','teams',owner,{id:'t',name:'T',players}).status,201);
+ const tokenFor=id=>{
+  const {invite}=call('w','POST','invite',owner,{role:'athlete',teamId:'t',athleteId:id,matchId:null}).body;
+  return call('w','POST','redeem',invite).body.token;
+ };
+ const alice=tokenFor('alice'),bob=tokenFor('bob'),path='teams/t/athletes/alice';
+ const schedule=Array.from({length:32},(_,i)=>({id:'s'+i,title:'Practice',date:'2026-11-30',time:'16:00',attendance:i%2?'present':'absent',matchStats:{points:i,assists:32-i}}));
+ const packet={expectedRevision:0,assignments:[],goals:[],schedule};
+ assert.equal(call('w','PUT',path,owner,packet).status,200);
+ assert.deepEqual(call('w','GET',path,alice).body.record.schedule,schedule);
+ assert.equal(call('w','GET',path,bob).status,403);
+ assert.equal(call('w','PUT',path,owner,packet).status,409);
+ const invalid={...packet,expectedRevision:1,schedule:[{...schedule[0],attendance:'unreviewed'}]};
+ assert.equal(call('w','PUT',path,owner,invalid).status,400);
+ assert.deepEqual(call('w','GET',path,alice).body.record.schedule,schedule);
+});

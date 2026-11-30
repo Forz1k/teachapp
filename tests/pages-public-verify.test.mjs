@@ -25,5 +25,6 @@ test('8.0.1 public manifest is supported while unrelated versions remain refused
  assert.equal(validatePublicManifest({...manifest,version:'8.1.0-rc.13'},sha).length,manifest.files.length-1);
  assert.equal(validatePublicManifest({...manifest,version:'8.1.0'},sha).length,manifest.files.length-1);
  assert.throws(()=>validatePublicManifest({...manifest,version:'8.1.0-rc.10'},sha),/identity/);
- for(const version of ['8.0.2','8.0.1-rc.1','9.0.0'])assert.throws(()=>validatePublicManifest({...manifest,version},sha),/identity/);
+ assert.equal(validatePublicManifest({...manifest,version:'9.0.0'},sha).length,manifest.files.length-1);
+ for(const version of ['8.0.2','8.0.1-rc.1','9.0.0-rc.1','9.0.1'])assert.throws(()=>validatePublicManifest({...manifest,version},sha),/identity/);
 });

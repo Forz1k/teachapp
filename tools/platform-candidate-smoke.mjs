@@ -6,10 +6,21 @@ import {readdir,readFile,mkdtemp,rm} from 'node:fs/promises';
 import {join,resolve} from 'node:path';
 import {tmpdir} from 'node:os';
 import {setTimeout as sleep} from 'node:timers/promises';
+import {chromium} from 'playwright';
+import {spawnSync} from 'node:child_process';
 import {DatabaseSync} from 'node:sqlite';
+import {encryptBackup,decryptBackup} from '../js/privacy.js';
+import {BACKUP_VERSION} from '../js/backup.js';
+import {SCHEMA} from '../js/db.js';
+import {defaultSettings} from '../js/model.js';
+import {projectTidData} from '../js/tid-sync.js';
+import {tidDataDigest,buildTidDelta} from './tid-delta-lab.mjs';
+import {sealTidLedgerPacket} from '../server/tid-ledger-wire-lab.mjs';
+import {verifyTidBackup} from './tid-backup-client-lab.mjs';
 import {digestToken} from '../server/cloudflare-protocol.mjs';
 import {createPairingRequest,approvePairing,receivePairing} from '../js/account-pairing.js';
 import {FIREBASE_JWKS} from '../server/platform-firebase-identity.mjs';
+import {TID82_PILOT as pilot,TID82_PRODUCTION as production} from '../server/tid-migration-lab.mjs';
 const [bundle]=process.argv.slice(2),entries=(await readdir(bundle)).filter(n=>/\.(m?js)$/.test(n));assert.equal(entries.length,1);
 const script=await readFile(resolve(bundle,entries[0]),'utf8'),dir=await mkdtemp(join(tmpdir(),'teachapp-platform-candidate-'));
 const apiOrigin='https://platform-api.example.invalid',origin='https://platform-ui.example.invalid',issuer='https://identity.example.invalid/',audience='teachapp-candidate',clientId='candidate-test';
@@ -25,7 +36,7 @@ async function token(sub,extra={}){
 }
 const endpoint='https://fcm.googleapis.com/fcm/send/synthetic-candidate',sent=[];
 let firebaseKeyReads=0,revokedSince=0,disabledUid=null;
-const createRuntime=()=>new Miniflare(convertV4MiniflareOptions({name:'teachapp-platform-candidate',modules:true,script,compatibilityDate:'2026-11-01',bindings,durableObjects:{WORKSPACES:{className:'PlatformWorkspace',useSQLite:true},INGRESS:{className:'PlatformIngress',useSQLite:true}},ratelimits:{EDGE_LIMIT:{namespace_id:'80000601',simple:{limit:120,period:60}}},resourcePersistencePath:dir,enableDevRegistry:false,cf:{colo:'TST',country:'GB'},upstream:apiOrigin,verbose:false,outboundService:async req=>{
+const createRuntime=()=>new Miniflare(convertV4MiniflareOptions({name:'teachapp-platform-candidate',modules:true,script,compatibilityDate:'2026-11-01',compatibilityFlags:['nodejs_compat'],bindings,durableObjects:{WORKSPACES:{className:'PlatformWorkspace',useSQLite:true},INGRESS:{className:'PlatformIngress',useSQLite:true}},ratelimits:{EDGE_LIMIT:{namespace_id:'80000601',simple:{limit:120,period:60}}},resourcePersistencePath:dir,enableDevRegistry:false,cf:{colo:'TST',country:'GB'},upstream:bindings.TEACHAPP_PLATFORM_API_ORIGIN,verbose:false,outboundService:async req=>{
   if(new URL(req.url).origin==='https://www.googleapis.com'&&decodeURIComponent(new URL(req.url).pathname)===new URL(FIREBASE_JWKS).pathname){assert.equal(req.method,'GET');assert.equal(req.headers.get('Authorization'),null);firebaseKeyReads++;return new Response(JSON.stringify({keys:[{kid:'firebase-test',kty:'RSA',alg:'RS256',use:'sig',e:pub.e,n:pub.n}]}),{headers:{'Cache-Control':'public, max-age=300','Content-Type':'application/json'}});}
   if(new URL(req.url).origin==='https://identitytoolkit.googleapis.com'&&new URL(req.url).pathname==='/v1/accounts:lookup'){
    assert.equal(req.method,'POST');assert.equal(new URL(req.url).searchParams.get('key'),'synthetic_public_key');const {idToken}=await req.json(),claims=JSON.parse(Buffer.from(idToken.split('.')[1],'base64url').toString('utf8'));return new Response(JSON.stringify({users:[{localId:claims.sub,validSince:String(revokedSince),disabled:claims.sub===disabledUid}]}),{headers:{'Content-Type':'application/json'}});
@@ -36,7 +47,7 @@ const createRuntime=()=>new Miniflare(convertV4MiniflareOptions({name:'teachapp-
 }}));
 let mf=createRuntime();
 async function call(w,path,secret,method='GET',body){
- const res=await mf.dispatchFetch(apiOrigin+'/v1/workspaces/'+w+'/'+path,{method,headers:{Origin:origin,'CF-Connecting-IP':'192.0.2.10',Authorization:'Bearer '+secret,...(body===undefined?{}:{'Content-Type':'application/json'})},...(body===undefined?{}:{body:JSON.stringify(body)})});
+ const res=await mf.dispatchFetch(apiOrigin+'/v1/workspaces/'+w+'/'+path,{method,headers:{Origin:origin,'CF-Connecting-IP':w==='tid-migrate'?'192.0.2.11':w==='tid-ui'?'192.0.2.20':w==='tid-main'?'192.0.2.30':'192.0.2.10',Authorization:'Bearer '+secret,...(body===undefined?{}:{'Content-Type':'application/json'})},...(body===undefined?{}:{body:JSON.stringify(body)})});
  return {status:res.status,...await res.json()};
 }
 try{
@@ -152,6 +163,163 @@ try{
  assert.equal((await call('firebase-w','account-sync/snapshot',phone.token,'PUT',{expectedRevision:0,envelope})).status,409);
  await mf.dispose();mf=createRuntime();const synced=await call('firebase-w','account-sync/snapshot',phone.token);assert.equal(synced.status,200);assert.equal(synced.revision,1);assert.deepEqual(synced.envelope,envelope);
  console.log('TID SYNC PASS: opt-in, independent devices, isolated workspace, CAS, chunked SQLite persistence after restart.');
+ // Separate synthetic workspace, actual Worker routes and durable protocol fence.
+ assert.equal((await call('firebase-w','account-sync/v2/status',pc.token)).status,404);
+ const migrationOwner=await call('tid-migrate','identity/setup',await firebaseToken('firebase-owner'),'POST',{credential:root,name:'Synthetic migration',recoveryHash:await digestToken(random())});assert.equal(migrationOwner.status,201);
+ const mpc=await call('tid-migrate','identity/device',await firebaseToken('firebase-owner'),'POST',{name:'Migration PC'}),mphone=await call('tid-migrate','identity/device',await firebaseToken('firebase-owner'),'POST',{name:'Migration phone'});
+ assert.equal(mpc.status,201);assert.equal(mphone.status,201);
+ const mcall=(path,method='GET',body,device=mpc.token)=>call('tid-migrate','account-sync/'+path,device,method,body);
+ const oldKey=await mcall('key'),data=projectTidData(Object.fromEntries(Object.keys(SCHEMA).map(n=>[n,n==='meta'?[defaultSettings()]:[]])));
+ data.classes.push({id:'one',name:'Synthetic class',gradeLevel:7});
+ const oldEnvelope=await encryptBackup({app:'teachapp-tid-sync',version:1,backupVersion:BACKUP_VERSION,binding:oldKey.binding,revision:1,data},oldKey.key);
+ assert.equal((await mcall('snapshot','PUT',{expectedRevision:0,envelope:oldEnvelope})).revision,1);
+ const originalDigest=await tidDataDigest(data),confirm={expectedRevision:1,expectedDigest:originalDigest,confirmed:true,backupVerified:true};
+ bindings.TEACHAPP_TID_V2_LAB_ENABLED='true';await mf.dispose();mf=createRuntime();
+ assert.equal((await mcall('v2/status')).mode,'v1');
+ assert.equal((await mcall('v2/migrate','POST',{...confirm,backupVerified:false})).status,400);
+ assert.equal((await mcall('v2/migrate','POST',{...confirm,expectedDigest:'f'.repeat(64)})).status,409);
+ assert.equal((await mcall('v2/migrate','POST',confirm,'f'.repeat(64))).status,401);
+ assert.equal((await mcall('v2/migrate','POST',confirm)).status,201);
+ assert.equal((await mcall('snapshot','PUT',{expectedRevision:1,envelope:oldEnvelope},mphone.token)).status,409);
+ assert.equal((await mcall('key')).status,409);
+ const v2=await mcall('v2/key');assert.equal(v2.status,200);assert.notEqual(v2.key,oldKey.key);
+ const backups=await mcall('v2/backups');assert.equal(backups.copies.length,1);
+ const backupRow=await mcall('v2/backup/'+backups.copies[0].id);delete backupRow.status;
+ assert.equal((await verifyTidBackup(backupRow,v2)).digest,originalDigest);
+ const next=structuredClone(data);next.classes.push({id:'two',name:'Synthetic newer class',gradeLevel:7});
+ const delta=await buildTidDelta(data,next,{binding:v2.binding,baseRevision:1});
+ const packet=await sealTidLedgerPacket(delta,v2.key,{binding:v2.binding,requestId:'a'.repeat(32),kind:'delta',expectedRevision:1});
+ assert.equal((await mcall('v2/append','PUT',packet,mphone.token)).status,201);
+ await mf.dispose();mf=createRuntime();
+ assert.equal((await mcall('v2/head')).revision,2);
+ assert.equal((await mcall('snapshot')).status,409);
+ const oldConfirm={...confirm,expectedRevision:1};assert.equal((await mcall('v2/rollback','POST',oldConfirm)).status,409);
+ bindings.TEACHAPP_TID_V2_LAB_ENABLED='false';await mf.dispose();mf=createRuntime();
+ assert.equal((await mcall('v2/head')).status,404);assert.equal((await mcall('snapshot')).status,409,'disabling flag must not reopen v1 writes');
+ bindings.TEACHAPP_TID_V2_LAB_ENABLED='true';await mf.dispose();mf=createRuntime();
+ assert.equal((await mcall('v2/rollback','POST',{...confirm,expectedRevision:2,expectedDigest:await tidDataDigest(next)})).status,200);
+ assert.equal((await mcall('v2/append','PUT',packet)).status,409);
+ assert.equal((await mcall('v2/status')).mode,'rolled-back');
+ const rolled=await mcall('snapshot');assert.equal(rolled.revision,2);
+ assert.equal(await tidDataDigest((await decryptBackup(rolled.envelope,oldKey.key)).data),await tidDataDigest(next));
+ assert.equal((await mcall('v2/migrate','POST',confirm)).status,409);
+ console.log('TID V2 MIGRATION LAB PASS: real bundled Worker, atomic fence, backup, delta, restart, disable fail-closed, forward rollback with latest data.');
+ // Actual browser modules, independent persistent IndexedDB contexts, HTTP
+ // routed into this exact bundled worker. All requests intercepted.
+ const browserOwner=await call('tid-ui','identity/setup',await firebaseToken('firebase-owner'),'POST',{credential:root,name:'Synthetic TID UI',recoveryHash:await digestToken(random())});assert.equal(browserOwner.status,201);
+ const uiPC=await call('tid-ui','identity/device',await firebaseToken('firebase-owner'),'POST',{name:'UI PC'}),uiPhone=await call('tid-ui','identity/device',await firebaseToken('firebase-owner'),'POST',{name:'UI phone'});assert.equal(uiPC.status,201);assert.equal(uiPhone.status,201);
+ const uiKey=await call('tid-ui','account-sync/key',uiPC.token),uiEnvelope=await encryptBackup({app:'teachapp-tid-sync',version:1,backupVersion:BACKUP_VERSION,binding:uiKey.binding,revision:1,data},uiKey.key);
+ assert.equal((await call('tid-ui','account-sync/snapshot',uiPC.token,'PUT',{expectedRevision:0,envelope:uiEnvelope})).revision,1);
+ const executablePath=['google-chrome','google-chrome-stable','chromium','chromium-browser'].map(x=>spawnSync('which',[x],{encoding:'utf8'})).find(r=>r.status===0)?.stdout.trim();assert.ok(executablePath,'Chromium required');
+ const browser=await chromium.launch({executablePath,args:['--no-sandbox']});
+ try{
+  const errors=[],trace=[];
+  async function uiPage(name,secret,ip,viewport){
+   const context=await browser.newContext({viewport});
+   await context.route('**/*',async route=>{
+    const req=route.request(),url=new URL(req.url());
+    if(url.origin===origin&&/^\/(?:tools|server|js)\/[A-Za-z0-9_./-]+\.(?:mjs|js|html)$/.test(url.pathname)&&!url.pathname.includes('..')){
+     const bytes=await readFile(resolve('.'+url.pathname));return route.fulfill({status:200,contentType:url.pathname.endsWith('.html')?'text/html; charset=utf-8':'text/javascript; charset=utf-8',body:bytes});
+    }
+    if(url.origin===apiOrigin&&url.pathname.startsWith('/v1/workspaces/tid-ui/account-sync/')){
+     const headers=new Headers(await req.allHeaders());headers.set('Origin',origin);headers.set('CF-Connecting-IP',ip);headers.delete('content-length');headers.delete('host');
+     const res=await mf.dispatchFetch(req.url(),{method:req.method(),headers:Object.fromEntries(headers.entries()),...(req.postData()===null?{}:{body:req.postData()})});
+     trace.push([req.method(),url.pathname,res.status]);
+     return route.fulfill({status:res.status,headers:Object.fromEntries(res.headers.entries()),body:Buffer.from(await res.arrayBuffer())});
+    }
+    return route.abort();
+   });
+   const page=await context.newPage();page.on('pageerror',e=>errors.push(e.message));page.on('console',m=>{if(m.type()==='warning'||m.type()==='error')trace.push([m.type(),m.text().slice(0,200)]);});page.on('requestfailed',r=>trace.push(['requestfailed',new URL(r.url()).pathname,r.failure()?.errorText]));
+   await page.goto(origin+'/tools/tid-ui-lab.html');await page.locator('#device').fill(name);await page.locator('#credential').fill(secret);
+   return {context,page};
+  }
+  const idle=page=>page.waitForFunction(()=>document.body.dataset.busy==='false');
+  const click=async(page,id)=>{await idle(page);await page.locator('#'+id).click();await idle(page);};
+  const status=async(page,value)=>{try{await page.waitForFunction(v=>document.querySelector('#status').textContent.includes(v),value,{timeout:10000});await idle(page);}catch(e){throw Error('Expected '+value+'; actual '+await page.locator('#status').textContent()+'; browser '+JSON.stringify({errors,trace:trace.slice(-24)}));}};
+  const preflight=await call('tid-ui','account-sync/v2/status',uiPC.token);assert.equal(preflight.status,200,JSON.stringify({status:preflight.status,error:preflight.error}));assert.equal(preflight.mode,'v1');
+  const a=await uiPage('pc',uiPC.token,'192.0.2.21',{width:1280,height:900}),b=await uiPage('phone',uiPhone.token,'192.0.2.22',{width:390,height:844});
+  await click(a.page,'connect');await status(a.page,'Протокол: v1');await click(a.page,'migration-review');await status(a.page,'Проверен снимок 8.1');
+  await a.page.locator('#backup-confirm').check();await click(a.page,'migrate');await a.page.locator('#records').getByText('Synthetic class · one').waitFor();await idle(a.page);
+  await click(b.page,'connect');await b.page.locator('#records').getByText('Synthetic class · one').waitFor();await idle(b.page);
+  await a.page.locator('#record-id').fill('new');await a.page.locator('#record-name').fill('Synthetic browser edit');await click(a.page,'add');await click(a.page,'sync');await status(a.page,'synced');
+  await click(b.page,'sync');await b.page.locator('#records').getByText('Synthetic browser edit · new').waitFor();await idle(b.page);
+  await a.page.locator('#records li').filter({hasText:'Synthetic class · one'}).getByRole('button',{name:'Удалить'}).click();await idle(a.page);
+  await click(a.page,'sync');await status(a.page,'deletion');await click(a.page,'review');await status(a.page,'review-ready');await a.page.locator('#delete-confirm').check();await click(a.page,'resolve');await status(a.page,'synced');
+  await a.page.locator('#restore-id').fill('one');await click(a.page,'restore-review');await status(a.page,'review');await click(a.page,'restore');await status(a.page,'restored');await click(a.page,'sync');await status(a.page,'synced');
+  await click(a.page,'backup');await status(a.page,'verified');await click(a.page,'compact');await status(a.page,'compacted');
+  await click(b.page,'sync');await status(b.page,'synced');assert.equal(await b.page.locator('#records li').count(),2);
+  await b.page.reload();await b.page.locator('#device').fill('phone');await b.page.locator('#credential').fill(uiPhone.token);await click(b.page,'connect');await status(b.page,'synced');assert.equal(await b.page.locator('#records li').count(),2);
+  assert.equal(await b.page.evaluate(()=>document.documentElement.scrollWidth<=innerWidth),true);
+  assert.equal(await a.page.locator('#credential').inputValue(),'');assert.deepEqual(errors,[]);
+  console.log('TID V2 BROWSER LAB PASS: real HTTP Worker, migration, independent PC and phone IndexedDB, delete review, selected restore, backup and compaction, reconnect and mobile layout.');
+  // Actual main PWA, protected v11, normal TID sign-in and the same real
+  // bundled Worker. A separate browser context and workspace contain no user data.
+  await a.context.close();await b.context.close();
+  const mainOwner=await call('tid-main','identity/setup',await firebaseToken('firebase-owner'),'POST',{credential:root,name:'Main protected UI',recoveryHash:await digestToken(random())});assert.equal(mainOwner.status,201);
+  const mainDevice=await call('tid-main','identity/device',await firebaseToken('firebase-owner'),'POST',{name:'Synthetic source'});assert.equal(mainDevice.status,201);
+  const mainCall=(path,method='GET',body)=>call('tid-main','account-sync/'+path,mainDevice.token,method,body);
+  const mainKey=await mainCall('key'),mainEnvelope=await encryptBackup({app:'teachapp-tid-sync',version:1,backupVersion:BACKUP_VERSION,binding:mainKey.binding,revision:1,data},mainKey.key);
+  assert.equal((await mainCall('snapshot','PUT',{expectedRevision:0,envelope:mainEnvelope})).revision,1);
+  assert.equal((await mainCall('v2/migrate','POST',confirm)).status,201);
+  const main=await browser.newContext({viewport:{width:390,height:844},locale:'ru-RU',serviceWorkers:'block'});
+  try{
+   const mainErrors=[],config={origin,apiOrigin,appPath:'/',workspace:'tid-main',tidSync:true,tidV2Lab:true,firebase:{projectId:firebaseProject,apiKey:'synthetic_public_key'}};
+   const mime={'.html':'text/html; charset=utf-8','.js':'text/javascript; charset=utf-8','.mjs':'text/javascript; charset=utf-8','.css':'text/css; charset=utf-8','.svg':'image/svg+xml','.json':'application/json','.webmanifest':'application/manifest+json','.png':'image/png'};
+   await main.route('**/*',async route=>{
+    const req=route.request(),u=new URL(req.url()),headers={'Access-Control-Allow-Origin':origin,'Access-Control-Allow-Methods':'GET, POST, PUT, OPTIONS','Access-Control-Allow-Headers':'Authorization, Content-Type','Content-Type':'application/json'};
+    if(u.origin===origin){
+     if(u.pathname==='/js/teachapp-id-config.js')return route.fulfill({status:200,contentType:'text/javascript',body:'export const teachappIdConfig = '+JSON.stringify(config)+';'});
+     const name=u.pathname==='/'?'/index.html':u.pathname;
+     if(!/^\/[A-Za-z0-9_./-]+$/.test(name)||name.includes('..'))return route.abort();
+     try{return route.fulfill({status:200,contentType:mime[name.slice(name.lastIndexOf('.'))]??'application/octet-stream',body:await readFile(resolve('.'+name))});}catch{return route.fulfill({status:404,body:''});}
+    }
+    if(u.origin==='https://identitytoolkit.googleapis.com'){
+     if(req.method()==='OPTIONS')return route.fulfill({status:204,headers});
+     if(u.pathname==='/v1/accounts:signInWithPassword')return route.fulfill({status:200,headers,body:JSON.stringify({localId:'firebase-owner',idToken:await firebaseToken('firebase-owner'),refreshToken:'synthetic-refresh',expiresIn:'3600'})});
+     return route.abort();
+    }
+    if(u.origin===apiOrigin&&u.pathname.startsWith('/v1/workspaces/tid-main/')){
+     const h=new Headers(await req.allHeaders());h.set('Origin',origin);h.set('CF-Connecting-IP','192.0.2.31');h.delete('content-length');h.delete('host');
+     const res=await mf.dispatchFetch(req.url(),{method:req.method(),headers:Object.fromEntries(h.entries()),...(req.postData()===null?{}:{body:req.postData()})});
+     return route.fulfill({status:res.status,headers:Object.fromEntries(res.headers.entries()),body:Buffer.from(await res.arrayBuffer())});
+    }
+    return route.abort();
+   });
+   const page=await main.newPage();page.on('pageerror',e=>mainErrors.push(e.message));
+   await page.goto(origin+'/index.html');await page.locator('.workspace-nav').waitFor({timeout:90000});
+   const passwords={school:'synthetic-school-ui',coach:'synthetic-coach-ui',workspace:'synthetic-workspace-ui'},backupPassword='synthetic-independent-ui';
+   await page.evaluate(async({passwords,backupPassword})=>{
+    const D=await import('/js/db.js'),M=await import('/js/model.js'),E=await import('/js/encrypted-storage.js');
+    await D.replaceAll(Object.fromEntries(Object.keys(D.SCHEMA).map(n=>[n,n==='meta'?[M.defaultSettings()]:[]])));
+    const file=await E.prepareNativeEncryptionCopy({backupPassword});
+    await E.activateNativeEncryption({passwords,backupPassword,file,confirmed:true});
+   },{passwords,backupPassword});
+   // v10 versionchange triggers the app's own reload; do not race it.
+   await page.getByRole('heading',{name:'Защищённый TeachApp'}).waitFor({timeout:90000});
+   for(const [scope,password] of Object.entries(passwords))await page.locator('input[name='+scope+']').fill(password);
+   await page.getByRole('button',{name:'Войти',exact:true}).click();await page.locator('.workspace-nav').waitFor({timeout:90000});
+   await page.evaluate(async()=>{(await import('/js/screens/teachapp-id.js')).openTeachAppId();});
+   await page.getByLabel('Почта TeachApp ID').fill('synthetic@example.invalid');await page.getByLabel('Пароль TeachApp ID').fill('synthetic-password');await page.getByLabel('Название устройства').fill('Protected phone');
+   await page.getByRole('button',{name:'Войти',exact:true}).click();await page.getByText('TeachApp ID подключён',{exact:true}).waitFor({timeout:90000});
+   await page.locator('.sheet.show').getByRole('button',{name:'Синхронизировать сейчас',exact:true}).click();
+   let adopted=false;for(let i=0;i<100&&!adopted;i++){adopted=await page.evaluate(async()=>!!(await (await import('/js/db.js')).get('meta','sync-checkpoint-tid-v2')));if(!adopted)await page.waitForTimeout(200);}
+   assert.equal(adopted,true,'blank encrypted device must adopt without pairing');
+   await page.evaluate(async()=>{(await import('/js/screens/teachapp-id.js')).openTeachAppId();});
+   await page.getByText('Устройство использует TID v2.',{exact:true}).waitFor();
+   await page.getByText('Резервные копии и история',{exact:true}).click();
+   await page.getByRole('button',{name:'Обновить историю',exact:true}).click();await page.getByText(/Копии: 1\/8/).waitFor();
+   await page.getByRole('button',{name:'Проверить выбранную копию',exact:true}).click();await page.getByText('Копия проверена · ревизия 1',{exact:true}).waitFor();
+   assert.ok(await page.getByLabel('Запись для восстановления').locator('option').count()>0);
+   assert.equal(await page.evaluate(async()=>{const d=await (await import('/js/db.js')).dumpAll();return d.classes.some(r=>r.id==='one');}),true);
+   assert.equal(await page.evaluate(()=>document.documentElement.scrollWidth<=innerWidth+1),true);
+   assert.equal((await mainCall('v2/head')).revision,1);
+   assert.deepEqual(mainErrors,[]);
+   console.log('TID V2 PROTECTED MAIN PWA PASS: actual encrypted vault, account login, blank-device adoption, history and verified backup UI against bundled Worker.');
+  }finally{await main.close();}
+
+ }finally{await browser.close();}
+
+
  const pcMe=await call('firebase-w','me',pc.token),phoneMe=await call('firebase-w','me',phone.token);
  assert.equal(pcMe.member.id,phoneMe.member.id);assert.notEqual(pcMe.deviceId,phoneMe.deviceId);assert.equal((await call('firebase-w','members',phone.token)).members.length,1);
  assert.equal((await call('firebase-w','devices',pc.token)).devices.length,2);
@@ -195,6 +363,49 @@ try{
  disabledUid='firebase-owner';assert.equal((await call('firebase-w','identity/device',await firebaseToken('firebase-owner'),'POST',{name:'Disabled'})).status,401);disabledUid=null;
  console.log('TEACHAPP ID ACCOUNT STATUS PASS: revoked authentication and disabled account rejected by Firebase lookup.');
  console.log('TEACHAPP ID DEVICES PASS: simultaneous PC and phone, same member, independent renewal/revocation, fenced LIVE handoff, restart.');
+ // Pilot exact-origin and single-workspace fence in the actual bundled Worker.
+ // Fresh secrets and a synthetic signed token; no deployed identity or data.
+ await mf.dispose();const pilotRoot=random(),pilotIssuer='https://securetoken.google.com/'+pilot.projectId;
+ Object.assign(bindings,{TEACHAPP_PLATFORM_ORIGIN:pilot.origin,TEACHAPP_PLATFORM_API_ORIGIN:pilot.apiOrigin,TEACHAPP_PLATFORM_ROOT_HASH:await digestToken(pilotRoot),TEACHAPP_PLATFORM_BACKUP_KEY:random(),TEACHAPP_TID_SYNC_KEY:random(),TEACHAPP_PLATFORM_IDENTITY:JSON.stringify({provider:'firebase',projectId:pilot.projectId,epoch:random(),apiKey:'synthetic_public_key'}),TEACHAPP_PLATFORM_OPERATOR_IDENTITY:await digestToken(JSON.stringify([pilotIssuer,'firebase-owner'])),TEACHAPP_TID_V2_LAB_ENABLED:'false',TEACHAPP_TID_V2_PILOT_ENABLED:'true'});
+ mf=createRuntime();
+ const pilotCall=async(path,{workspace=pilot.workspace,from=pilot.origin,secret,method='GET',body}={})=>{
+  const res=await mf.dispatchFetch(pilot.apiOrigin+'/v1/workspaces/'+workspace+'/'+path,{method,headers:{Origin:from,'CF-Connecting-IP':'192.0.2.41',...(secret?{Authorization:'Bearer '+secret}:{}),...(body===undefined?{}:{'Content-Type':'application/json'})},...(body===undefined?{}:{body:JSON.stringify(body)})});return {status:res.status,...await res.json()};
+ };
+ assert.equal((await pilotCall('account-sync/v2/status')).status,401);
+ assert.equal((await pilotCall('account-sync/v2/status',{workspace:'teachapp'})).error,'pilot-workspace');
+ assert.equal((await pilotCall('account-sync/v2/status',{from:'https://forz1k.github.io'})).status,403);
+ const pilotToken=()=>firebaseToken('firebase-owner',{iss:pilotIssuer,aud:pilot.projectId});
+ const pilotOwner=await pilotCall('identity/setup',{secret:await pilotToken(),method:'POST',body:{credential:pilotRoot,name:'Synthetic pilot',recoveryHash:await digestToken(random())}});assert.equal(pilotOwner.status,201);
+ const pilotDevice=await pilotCall('identity/device',{secret:await pilotToken(),method:'POST',body:{name:'Pilot PC'}});assert.equal(pilotDevice.status,201);
+ const pilotRead=(path,method='GET',body)=>pilotCall('account-sync/'+path,{secret:pilotDevice.token,method,body});
+ const pilotKey=await pilotRead('key');assert.equal(pilotKey.revision,0);
+ const pilotEnvelope=await encryptBackup({app:'teachapp-tid-sync',version:1,backupVersion:BACKUP_VERSION,binding:pilotKey.binding,revision:1,data},pilotKey.key);
+ assert.equal((await pilotRead('snapshot','PUT',{expectedRevision:0,envelope:pilotEnvelope})).status,200);
+ assert.equal((await pilotRead('v2/migrate','POST',confirm)).status,201);
+ assert.equal((await pilotRead('v2/status')).mode,'v2');
+ assert.equal((await pilotRead('snapshot')).status,409);
+ bindings.TEACHAPP_TID_V2_PILOT_ENABLED='false';await mf.dispose();mf=createRuntime();
+ assert.equal((await pilotRead('v2/status')).status,404);assert.equal((await pilotRead('snapshot')).status,409);
+ assert.equal((await pilotCall('me',{workspace:'teachapp',secret:pilotDevice.token})).error,'pilot-workspace');
+ console.log('TID 8.2 PILOT BOUNDARY PASS: exact isolated workspace, separate identity, old origin rejected, durable v1 fence after disabling pilot.');
+ // Production pins are rehearsed against local workerd only. Separate
+ // operator digest is required; the pilot flag cannot activate production.
+ await mf.dispose();Object.assign(bindings,{TEACHAPP_PLATFORM_ORIGIN:production.origin,TEACHAPP_PLATFORM_API_ORIGIN:production.apiOrigin,TEACHAPP_PLATFORM_PREVIEW_ORIGIN:'https://teachapp-id-preview.pages.dev',TEACHAPP_TID_V2_PILOT_ENABLED:'true',TEACHAPP_TID_V2_PRODUCTION_ENABLED:'true'});delete bindings.TEACHAPP_TID_V2_REVIEW_DIGEST;mf=createRuntime();
+ const prodCall=async(workspace=production.workspace,from=production.origin,path='account-sync/v2/status')=>{
+  const res=await mf.dispatchFetch(production.apiOrigin+'/v1/workspaces/'+workspace+'/'+path,{headers:{Origin:from,'CF-Connecting-IP':'192.0.2.42'}});
+  return {status:res.status,...await res.json()};
+ };
+ assert.equal((await prodCall()).error,'tid-v2-disabled');
+ assert.equal((await prodCall(production.workspace,production.origin,'account-sync/key')).error,'unauthorized');
+ bindings.TEACHAPP_TID_V2_REVIEW_DIGEST='f'.repeat(64);await mf.dispose();mf=createRuntime();
+ assert.equal((await prodCall()).status,401);
+ assert.equal((await prodCall('other-workspace')).error,'tid-v2-disabled');
+ assert.equal((await prodCall(production.workspace,'https://teachapp-id-preview.pages.dev')).error,'tid-sync-disabled');
+ bindings.TEACHAPP_TID_V2_PRODUCTION_ENABLED='false';await mf.dispose();mf=createRuntime();
+ assert.equal((await prodCall()).error,'tid-v2-disabled');
+ console.log('TID 8.2 PRODUCTION GATE PASS: explicit digest, exact workspace/origin, preview and default-disabled isolation; synthetic Worker only.');
+
+
 
 
 }finally{await mf.dispose();await rm(dir,{recursive:true,force:true});}

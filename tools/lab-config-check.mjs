@@ -16,9 +16,10 @@ export function validateLabConfigs(read=path=>readFileSync(path,'utf8')){
  assert(typeof production.name==='string'&&production.name.length>0,'wrangler.jsonc','missing worker name');
  for(const [file,[name,main,binding,className]] of Object.entries(lab)){
   const c=readConfig(file),platform=file.startsWith('wrangler.platform-'),candidate=file==='wrangler.platform-candidate.jsonc';
-  assert(exact(c,['name','main','compatibility_date','workers_dev','preview_urls','observability','durable_objects','migrations',...(candidate?['ratelimits']:[])]),file,'unexpected configuration fields (routes, env, vars and external bindings forbidden)');
+  assert(exact(c,['name','main','compatibility_date',...(platform?['compatibility_flags']:[]),'workers_dev','preview_urls','observability','durable_objects','migrations',...(candidate?['ratelimits']:[])]),file,'unexpected configuration fields (routes, env, vars and external bindings forbidden)');
   assert(c.name===name&&!names.has(c.name)&&c.main===main,file,'unexpected worker identity or entrypoint');
   assert(typeof c.compatibility_date==='string'&&/^\d{4}-\d{2}-\d{2}$/.test(c.compatibility_date),file,'invalid compatibility date');
+  if(platform)assert(Array.isArray(c.compatibility_flags)&&c.compatibility_flags.length===1&&c.compatibility_flags[0]==='nodejs_compat',file,'exact Node compatibility flag required');
   assert(c.workers_dev===false&&c.preview_urls===false,file,'public or preview endpoint enabled');
   assert(exact(c.observability,['enabled'])&&c.observability.enabled===false,file,'observability must stay disabled');
   const b=c.durable_objects?.bindings;

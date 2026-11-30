@@ -19,3 +19,8 @@ test('LAB config check refuses routes, preview, env, credentials and cross-worke
 test('HTTPS Delta candidate config cannot silently expose public routes',()=>{assert.throws(()=>validateLabConfigs(changed('wrangler.delta-candidate.jsonc',c=>c.workers_dev=true)),/wrangler.delta-candidate/);});
 
 test('HTTPS Platform candidate config remains route-free and forbids external binding substitutions',()=>{for(const fn of [c=>c.routes=[],c=>c.vars={TEACHAPP_PLATFORM_STAGE:'candidate'},c=>c.preview_urls=true,c=>c.ratelimits[0].simple.limit=100000,c=>c.durable_objects.bindings[1].script_name='production'])assert.throws(()=>validateLabConfigs(changed('wrangler.platform-candidate.jsonc',fn)),/wrangler.platform-candidate/);});
+
+test('Only exact nodejs_compat allowed on Platform LAB; no additional flags or other worker changes',()=>{
+ for(const file of ['wrangler.platform-dev.jsonc','wrangler.platform-candidate.jsonc'])for(const fn of [c=>delete c.compatibility_flags,c=>c.compatibility_flags=[],c=>c.compatibility_flags=['nodejs_compat','unsafe_module'],c=>c.compatibility_flags=['nodejs_compat_v2'],c=>c.compatibility_flags='nodejs_compat'])assert.throws(()=>validateLabConfigs(changed(file,fn)),/compatibility|unexpected configuration/);
+ assert.throws(()=>validateLabConfigs(changed('wrangler.delta-dev.jsonc',c=>c.compatibility_flags=['nodejs_compat'])),/wrangler.delta-dev/);
+});

@@ -1,3 +1,4 @@
+import {validAthleteSessionFields} from './workspace-policy.mjs';
 /* Operator recovery rehearsal: authenticated encrypted data-only workspace
  * package, never copies bearer hashes, identities, invitations or push keys.
  * Restore only into an explicitly named empty workspace. */
@@ -28,7 +29,7 @@ function valid(data){
  }
  for(const a of data.athletes){
   if(!exact(a,['id','teamId','goals','assignments','schedule','revision','responses'])||!teams.get(a.teamId)?.has(a.id)||!int(a.revision)||!['goals','assignments','schedule','responses'].every(k=>Array.isArray(a[k])&&a[k].length<=32))return false;
-  if(a.goals.some(g=>!exact(g,['id','name','status','to']))||a.assignments.some(g=>!exact(g,['id','name','due','status']))||a.schedule.some(g=>!exact(g,['id','date','time','title']))||a.responses.some(g=>!exact(g,['assignmentId','response','at'])))return false;
+  if(a.goals.some(g=>!exact(g,['id','name','status','to']))||a.assignments.some(g=>!exact(g,['id','name','due','status']))||a.schedule.some(g=>!validAthleteSessionFields(g))||a.responses.some(g=>!exact(g,['assignmentId','response','at'])))return false;
  }
  const score=s=>exact(s,['ours','theirs'])&&int(s.ours)&&int(s.theirs)&&s.ours<=999&&s.theirs<=999;
  for(const m of data.matches){

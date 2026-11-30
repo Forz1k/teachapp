@@ -2,6 +2,7 @@
  * origin and application path. Firebase token stays in the provider and opaque bearer stays
  * in memory/explicit opt-in encrypted vault. Old sync credentials stay separate. */
 import {teachappIdConfig} from './teachapp-id-config.js';
+import {tidV2PilotClientAllowed,tidV2ProductionClientAllowed} from './rollout-policy.js';
 import {candidateFirebaseConfig,openFirebaseDevice,firebaseDeviceVault,renewFirebaseDeviceInMemory,exchangeFirebaseCandidate} from './account-login.js';
 import {platformCandidateClient} from './platform-client.js';
 import {isEncryptedStorage,encryptedStorageAllowed} from './db.js';
@@ -58,6 +59,7 @@ export function createAccountRuntime({config=teachappIdConfig,location=globalThi
  return {
   configured:!!cfg,
   nativeSyncEnabled:cfg?.tidSync===true,
+  tidV2LabEnabled:(cfg?.tidV2Lab===true&&cfg.origin==='https://platform-ui.example.invalid'&&cfg.apiOrigin==='https://platform-api.example.invalid'&&cfg.firebase?.projectId==='teachapp-synthetic'&&location?.origin===cfg.origin)||tidV2PilotClientAllowed(cfg,location)||tidV2ProductionClientAllowed(cfg,location),
   canRemember:()=>!!cfg&&!encrypted()&&!!locks?.request&&!!globalThis.indexedDB,
   status:visible,
   remembered,
