@@ -107,13 +107,13 @@ export function openTeachAppId(back=closeSheet){
    content.append(p(state.remembered?'Вход запомнен на этом устройстве':'Вход до завершения сеанса'),logout,el('h3',{text:'Устройства'}),refreshButton,devices);await refreshDevices();
   }
   if(state.member.role==='owner'&&runtime.nativeSyncEnabled){
-   const syncNotice=el('p',{class:'tid-sync-state',role:'status','data-tid-sync-status':'',text:'Подключение…'}),reviewBox=el('div',{class:'coach-stack'}),action=btn('Проверить изменения',run(reviewData),true);
+   const syncNotice=el('p',{class:'tid-sync-state',role:'status','data-tid-sync-status':'',text:'Подключение…'}),reviewBox=el('div',{class:'coach-stack'}),action=el('button',{type:'button',class:'btn wide primary',text:'Проверить изменения',hidden:true});
    const advanced=el('details',{class:'card-block','data-tid-advanced':''},[el('summary',{text:'Дополнительные настройки'}),el('details',{class:'card-block'},[el('summary',{text:'Устройства'}),refreshButton,devices])]);
    const refreshStatus=()=>{
     if(!allowed()||!syncNotice.isConnected)return;
     const report=tidSyncStatus(),row=report.areas[0],reason=row?.reason;
-    syncNotice.textContent=runtime.status()?tidSyncLabel(report):'Вход завершён';
-    syncNotice.dataset.state=report.phase==='running'?'running':report.phase==='offline'?'offline':row?.status==='synced'?'synced':row?.status==='conflict'||row?.status==='review'||row?.status==='error'?'review':'idle';
+    syncNotice.textContent=!runtime.status()?'Вход завершён':navigator.onLine===false?'Нет сети · данные сохранены':tidSyncLabel(report);
+    syncNotice.dataset.state=navigator.onLine===false?'offline':report.phase==='running'?'running':report.phase==='offline'?'offline':row?.status==='synced'?'synced':row?.status==='conflict'||row?.status==='review'||row?.status==='error'?'review':'idle';
     const reviewNeeded=row?.status==='conflict'||['deletion','v2-rollback-review','changed'].includes(reason);
     const setupNeeded=['v2-join-review','v2-pending','protected-storage','ledger-full','epoch-rotation-required','receipt-limit','legacy-migration'].includes(reason);
     action.hidden=!(reviewNeeded||setupNeeded);
@@ -130,35 +130,36 @@ export function openTeachAppId(back=closeSheet){
    const syncIfIdle=run(async()=>{if(reviewBox.childElementCount||advanced.open)return;await syncNow();});
    autoSync=syncIfIdle;
    // Opening the account or completing login is enough; no second button.
-   await syncNow();
+   if(!busy){busy=true;try{await syncNow();}finally{busy=false;}}else await syncNow();
    if(!allowed())return;
    refreshStatus();
    advanced.addEventListener('toggle',()=>{if(advanced.open&&!devices.childElementCount)void refreshDevices().catch(()=>{});});
    async function reviewData(){
     reviewBox.replaceChildren();const preview=await withSyncSession(()=>reviewTidSync({runtime,permitted:allowed}));guard();if(!preview)throw Error('Закройте другие вкладки TeachApp');
-    if(!['conflict','review-ready'].includes(preview.status)){reviewBox.append(p(tidSyncLabel({phase:'finished',areas:[preview]})));return;}
+    if(!['conflict','review-ready'].includes(preview.status)){reviewBox.append(p(tidSyncLabel({phase:'finished',areas:[preview]})),btn('Закрыть проверку',()=>reviewBox.replaceChildren()));return;}
     const selections=[];
     for(const row of preview.details??[]){const select=el('select',{'aria-label':'Версия '+row.store+' '+row.id},[el('option',{value:'',text:'Выберите версию'}),el('option',{value:'local',text:'На этом устройстве'}),el('option',{value:'remote',text:'В облаке'})]);
      const show=x=>x===null?'Удалена':JSON.stringify(x,null,2);selections.push({key:row.key,select});reviewBox.append(el('div',{class:'card-block'},[el('strong',{text:row.store+' · '+row.id}),el('details',{},[el('summary',{text:'На этом устройстве'}),el('pre',{text:show(row.local)})]),el('details',{},[el('summary',{text:'В облаке'}),el('pre',{text:show(row.remote)})]),select]));}
     reviewBox.append(btn('Проверить и применить',run(async()=>{if(selections.some(x=>!x.select.value))throw Error('Выберите версию каждой записи');const resolution={fingerprint:preview.fingerprint,choices:Object.fromEntries(selections.map(x=>[x.key,x.select.value])),allowDeletes:true};
      const checked=await withSyncSession(()=>reviewTidSync({runtime,permitted:allowed,resolution}));guard();if(checked?.status!=='review-ready')throw Error('Данные изменились или выбор не согласован. Проверьте заново.');
      if(!await confirmDialog({title:'Применить сверенные данные?',text:'Сохраните независимую резервную копию. Удаляемых записей (максимум на одной стороне): '+checked.deletes+'. Выбранные версии будут сохранены в TID.',ok:'Применить',danger:checked.deletes>0}))return;
-     guard();await syncNow(true,resolution);reviewBox.replaceChildren();}),true));
+     guard();await syncNow(true,resolution);reviewBox.replaceChildren();}),true),btn('Отмена',()=>reviewBox.replaceChildren()));
    }
    if(runtime.tidV2LabEnabled===true){
     const state=await D.get('meta',TID_V2_CHECKPOINT);guard();
-    const cloud=await request('account-sync/v2/status');guard();
+    let cloud=null;try{cloud=await request('account-sync/v2/status');}catch{}guard();
     const box=el('div',{class:'coach-stack'},[el('h3',{text:'Обновление и обслуживание облака'}),p('Разовая подготовка и восстановление. Обычная синхронизация выполняется автоматически.')]);
-    if(!D.isEncryptedStorage())box.append(p('Для нового формата облака требуется защищённое локальное хранилище.'),btn('Настроить защиту устройства',()=>{const u=new URL(location.href);u.searchParams.set('secure-migration','1');location.assign(u.href);}));
+    if(!cloud)box.append(p('Состояние облака недоступно. Повторите при наличии связи.'));
+    else if(!D.isEncryptedStorage())box.append(p('Для нового формата облака требуется защищённое локальное хранилище.'),btn('Настроить защиту устройства',()=>{const u=new URL(location.href);u.searchParams.set('secure-migration','1');location.assign(u.href);}));
     else if(!state){
      const file=el('input',{type:'file',accept:'.json,application/json','aria-label':'Независимая копия устройства'});
-     box.append(file,btn(cloud.mode==='v2'?'Подключить существующие данные':'Подготовить переход',run(async()=>{
+     box.append(file,btn(cloud.mode==='v2'?'Подключить существующие данные':'Обновить облако',run(async()=>{
       if(!file.files?.[0]||file.files[0].size>90*1024*1024)throw Error('Выберите актуальную независимую копию');
       const password=await promptDialog({title:'Пароль независимой копии',password:true,ok:'Проверить'});if(!password)return;
       const data=await file.files[0].text();guard();
-      if(!await confirmDialog({title:'Подготовить TID 8.2?',text:'Старый обмен на этом устройстве будет остановлен. Рабочие записи не изменятся.',ok:'Подготовить'}))return;
+      if(!await confirmDialog({title:cloud.mode==='v2'?'Подключить данные?':'Обновить облако до TID 8.2?',text:cloud.mode==='v2'?'Независимая копия будет проверена. Объединение без удалений продолжится автоматически; при конфликте потребуется выбор.':'Все старые устройства перестанут записывать данные в TID 8.1. Независимая копия будет проверена. Выполняйте только после согласованной приёмки и подготовки остальных устройств.',ok:'Продолжить',danger:cloud.mode!=='v2'}))return;
       const prepare=cloud.mode==='v2'?prepareJoinProtectedTidV2:prepareProtectedTidV2;
-      const prepared=await withSyncSession(()=>prepare({runtime,backupFile:data,backupPassword:password,confirmed:true,permitted:allowed}));if(!prepared)throw Error('Закройте другие вкладки TeachApp');guard();await draw();
+      const prepared=await withSyncSession(async()=>{const value=await prepare({runtime,backupFile:data,backupPassword:password,confirmed:true,permitted:allowed});if(cloud.mode==='v1')await migratePreparedTidV2({runtime,confirmed:true,permitted:allowed});return value;});if(!prepared)throw Error('Закройте другие вкладки TeachApp');guard();await draw();
      }),true));
     }else if(state.phase==='prepared'){
      box.append(btn('Переключить / завершить переход',run(async()=>{
@@ -221,7 +222,7 @@ export function openTeachAppId(back=closeSheet){
  }
  root.append(el('h2',{text:'TeachApp ID'}),notice,content,btn('Назад',back));
  const refresh=()=>statusListener?.(),kick=()=>{if(allowed()&&runtime.status()&&!busy)void autoSync?.();};
- openSheet(root,{fullHeight:true,onClose:()=>{closed=true;local=null;received=null;clearInterval(autoTimer);window.removeEventListener('teachapp:tid-sync-status',refresh);window.removeEventListener('online',kick);document.removeEventListener('visibilitychange',kick);}});
- window.addEventListener('teachapp:tid-sync-status',refresh);window.addEventListener('online',kick);document.addEventListener('visibilitychange',kick);autoTimer=setInterval(kick,60000);
+ openSheet(root,{fullHeight:true,onClose:()=>{closed=true;local=null;received=null;clearInterval(autoTimer);window.removeEventListener('teachapp:tid-sync-status',refresh);window.removeEventListener('online',kick);window.removeEventListener('offline',refresh);document.removeEventListener('visibilitychange',kick);}});
+ window.addEventListener('teachapp:tid-sync-status',refresh);window.addEventListener('online',kick);window.addEventListener('offline',refresh);document.addEventListener('visibilitychange',kick);autoTimer=setInterval(kick,60000);
  void (async()=>{try{if(runtime.remembered())await runtime.restore();}catch(e){await report(e,false);}if(allowed())try{await draw();}catch(e){await report(e,true);}})();
 }
