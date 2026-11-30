@@ -18,7 +18,7 @@ test('RC9 public Pages verifier refuses stale/foreign, duplicate, missing and al
  await assert.rejects(verifyPublishedPackage(manifest,sha,{fetcher:async(url,opts)=>new URL(url).pathname.endsWith('/css/app.css')?new Response('missing',{status:404}):fetcher(url,opts)}),/HTTP 404/);
 });
 
-test('8.0.1 public manifest is supported while unrelated versions remain refused',()=>{
+test('Approved public patch versions are supported while unrelated versions remain refused',()=>{
  assert.equal(validatePublicManifest({...manifest,version:'8.0.1'},sha).length,manifest.files.length-1);
  assert.equal(validatePublicManifest({...manifest,version:'8.1.0-rc.11'},sha).length,manifest.files.length-1);
  assert.equal(validatePublicManifest({...manifest,version:'8.1.0-rc.12'},sha).length,manifest.files.length-1);
@@ -26,5 +26,15 @@ test('8.0.1 public manifest is supported while unrelated versions remain refused
  assert.equal(validatePublicManifest({...manifest,version:'8.1.0'},sha).length,manifest.files.length-1);
  assert.throws(()=>validatePublicManifest({...manifest,version:'8.1.0-rc.10'},sha),/identity/);
  assert.equal(validatePublicManifest({...manifest,version:'9.0.0'},sha).length,manifest.files.length-1);
- for(const version of ['8.0.2','8.0.1-rc.1','9.0.0-rc.1','9.0.1'])assert.throws(()=>validatePublicManifest({...manifest,version},sha),/identity/);
+ assert.equal(validatePublicManifest({...manifest,version:'9.0.1'},sha).length,manifest.files.length-1);
+ for(const version of ['8.0.2','8.0.1-rc.1','9.0.0-rc.1','9.0.2','9.0.1-rc.1','9.0.10'])assert.throws(()=>validatePublicManifest({...manifest,version},sha),/identity/);
+});
+
+test('9.0.1 full public package requires matching version, worker and every file digest',async()=>{
+ const v='9.0.1',files={...data,'js/version.js':data['js/version.js'].replace(version,v),'sw.js':data['sw.js'].replace(version,v)};
+ const m={format:1,sha,version:v,files:Object.entries(files).map(([path,value])=>({path,bytes:Buffer.byteLength(value),sha256:createHash('sha256').update(value).digest('hex')}))};
+ const serve=async url=>new Response(files[new URL(url).pathname.slice('/teachapp/'.length)]);
+ assert.deepEqual(await verifyPublishedPackage(m,sha,{fetcher:serve}),{sha,version:v,files:9,origin:'https://forz1k.github.io/teachapp/',releaseAuthorized:false});
+ await assert.rejects(verifyPublishedPackage(m,sha,{fetcher:async url=>new URL(url).pathname.endsWith('/sw.js')?new Response(data['sw.js']):serve(url)}),/mismatch/);
+ await assert.rejects(verifyPublishedPackage(m,sha,{fetcher:async url=>new URL(url).pathname.endsWith('/js/app.js')?new Response('old'):serve(url)}),/mismatch/);
 });
