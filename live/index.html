@@ -7,21 +7,27 @@
   <meta name="theme-color" content="#191619">
   <meta name="robots" content="noindex,nofollow">
   <meta name="description" content="Волейбол Гимназии №26. Прямой счёт, расписание встреч и результаты по партиям.">
-  <title>Гимназия №26 — волейбольный матч-центр | TeachApp</title>
-  <link rel="icon" href="../icons/brand.svg" type="image/svg+xml">
+  <title>Гимназия №26 — волейбольный матч-центр</title>
+  <link rel="icon" href="../icons/fan-brand.svg" type="image/svg+xml">
+  <meta property="og:type" content="website">
+  <meta property="og:title" content="Волейбольный матч-центр">
+  <meta property="og:description" content="Прямой счёт, расписание и результаты команды.">
+  <meta name="twitter:card" content="summary">
   <link rel="stylesheet" href="../css/public-portal.css">
   <link rel="preload" as="image" href="../icons/fan-court.png">
 </head>
 <body>
   <a class="skip" href="#portal">К содержанию</a>
   <header class="top">
-    <a class="brand" href="./" aria-label="TeachApp — Гимназия №26">
+    <a class="brand" href="./" aria-label="Гимназия №26 — матч-центр">
       <svg class="brand-mark" viewBox="0 0 48 48" aria-hidden="true" focusable="false">
         <rect width="48" height="48" rx="12" fill="#ab2044"></rect>
-        <path fill="#fff" d="M10 12h28v6H27v18h-6V18H10z"></path>
-        <path d="m31 34 6-7" fill="none" stroke="#ffc5ce" stroke-width="4" stroke-linecap="round"></path>
+        <g fill="none" stroke="#fff5f1" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round">
+          <circle cx="24" cy="24" r="15"></circle>
+          <path d="M24 24C19 19 16 15 18 10M24 24C30 22 35 23 39 27M24 24C23 31 19 35 15 36M22 18C28 14 33 16 36 18M30 25C31 31 29 35 27 38M17 29C12 27 10 23 10 20"></path>
+        </g>
       </svg>
-      <span><strong>TeachApp</strong><small id="brand-team">Гимназия №26</small></span>
+      <span><strong id="brand-team">Гимназия №26</strong><small>Волейбольная команда</small></span>
     </a>
     <nav id="portal-nav" class="portal-nav" aria-label="Разделы портала" hidden></nav>
     <div class="top-actions">
@@ -47,11 +53,10 @@
     <div><strong id="footer-team">Гимназия №26</strong><p>Волейбол · Матчи и результаты</p></div>
     <div class="credit">
       <button class="fan-motion" id="fan-motion" type="button">Анимации</button>
-      <span>Разработано <strong>Forzik</strong></span>
-      <a href="https://github.com/Forz1k/teachapp" target="_blank" rel="noopener noreferrer">GitHub проекта</a>
+      <span>Дочерний проект <strong>TeachApp</strong></span>
     </div>
   </footer>
-  <noscript>Для просмотра счёта включите JavaScript.</noscript>
+  <noscript><p class="notice noscript-note">Для просмотра счёта и расписания включите JavaScript в браузере.</p></noscript>
   <script type="module" src="../js/public-view.js"></script>
 </body>
 </html>

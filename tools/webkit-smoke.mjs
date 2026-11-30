@@ -1125,6 +1125,10 @@ try{
  // The redesigned brand is a static SVG. Verify actual motion on the live
  // status indicator, with a positive control before testing both opt-outs.
  assert.equal(await fan.locator('.brand svg.brand-mark').count(),1);
+ assert.equal(await fan.locator('.brand strong').textContent(),'Гимназия №26');
+ assert.equal(await fan.locator('footer a[href*="github.com"]').count(),0);
+ assert.ok((await fan.locator('footer').textContent()).includes('Дочерний проект TeachApp'));
+ assert.ok(await fan.locator('#connection').evaluate(n=>parseFloat(getComputedStyle(n).fontSize)>=14));
  await fan.emulateMedia({reducedMotion:'no-preference'});
  assert.equal(await fan.locator('html').getAttribute('data-motion'),'full');
  const pulseLive={...live,events:[{set:1,score:'7:6',side:'theirs',kind:'point',actor:'theirs'},{set:1,score:'8:6',side:'ours',kind:'tip',actor:'ours',number:8}]};

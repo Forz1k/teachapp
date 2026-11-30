@@ -269,7 +269,7 @@ function draw(){
    enterGroup(root.children);
   }
  };
- const name=teamName();for(const id of ['brand-team','footer-team']){const n=document.getElementById(id);if(n)n.textContent=name;}document.title=name+' — волейбольный матч-центр | TeachApp';if(brand)brand.setAttribute('aria-label','TeachApp — '+name);
+ updateBrand();
  connection.textContent=f.transport?(stale?'Счёт не обновляется':'На связи'):received?'Нет актуальной связи':'Подключение…';connection.dataset.state=fresh?'online':'offline';renderNav();
  if(!data){
   rallyChoice=null;setScoreboard(false);
@@ -303,6 +303,15 @@ function draw(){
 }
 let shareLink=location.href;
 const brand=document.querySelector('.brand');if(brand)brand.href=shareLink;
+function updateBrand(){
+ const name=teamName();
+ for(const id of ['brand-team','footer-team']){const n=document.getElementById(id);if(n&&n.textContent!==name)n.textContent=name;}
+ const title=name+' — волейбольный матч-центр';
+ if(document.title!==title)document.title=title;
+ if(brand)brand.setAttribute('aria-label',name+' — матч-центр');
+ const description=document.querySelector('meta[name="description"]');
+ if(description)description.content='Волейбол: '+name+'. Прямой счёт, расписание встреч и результаты по партиям.';
+}
 const motionControl=document.getElementById('fan-motion');
 function viewerMotion(value){const v=normalizeMotion(value);document.documentElement.dataset.motion=v;if(motionControl){motionControl.textContent='Анимации: '+motionModes[v];motionControl.setAttribute('aria-label','Анимации: '+motionModes[v]+'; нажмите для смены режима');}try{window.localStorage.setItem('teachapp:viewer-motion',v);}catch{}}
 try{viewerMotion(window.localStorage.getItem('teachapp:viewer-motion'));}catch{viewerMotion('full');}
@@ -314,7 +323,7 @@ if(theme)theme.onclick=()=>setTheme(document.documentElement.dataset.theme==='li
 const share=document.getElementById('share');
 if(share)share.onclick=async()=>{try{if(window.navigator.share){await window.navigator.share({title:teamName()+' — матчи и результаты',url:shareLink});return;}await window.navigator.clipboard.writeText(shareLink);share.dataset.copied='true';share.setAttribute('aria-label','Ссылка скопирована');setTimeout(()=>{delete share.dataset.copied;share.setAttribute('aria-label','Поделиться ссылкой');},1500);}catch(e){if(e.name==='AbortError')return;let input=document.querySelector('.share-fallback');if(!input){input=el('input','share-fallback');input.readOnly=true;input.setAttribute('aria-label','Ссылка для копирования');root.before(input);}input.value=shareLink;input.focus();input.select();}};
 try{
- const target=viewerTarget(location.href);primaryPage=target.primary;shareLink=target.share;if(brand)brand.href=viewerPageLink(shareLink);for(const id of ['brand-team','footer-team']){const n=document.getElementById(id);if(n)n.textContent=teamName();}
+ const target=viewerTarget(location.href);primaryPage=target.primary;shareLink=target.share;if(brand)brand.href=viewerPageLink(shareLink);updateBrand();
  if(shareLink!==location.href){try{window.history.replaceState(window.history.state,'',shareLink);}catch{}}
  archiveAddress=target.address;mediaAddress=mediaTarget(target.address);
  let stream=null,current=null,generation=0,closed=false,retryTimer=null;
