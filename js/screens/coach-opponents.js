@@ -7,9 +7,27 @@ import {catalog,types} from '../health.js';
 import {todayIso,fmtFull} from '../model.js';
 import {openMatchReport,tacticalDirectionPanel} from './match-protocol.js';
 import {replayDetailed} from '../match-protocol.js';
+import {opponentPhaseIntelligence} from '../match-tactics.js';
 const {el,openSheet,closeSheet,toast,promptDialog}=ui;
 const p=text=>el('p',{text}),btn=(text,onclick,kind='')=>el('button',{type:'button',class:'btn '+kind,text,onclick});
 const card=(title,children)=>el('article',{class:'card-block'},[el('h3',{text:title}),...children]);
+function opponentPhasePanel(timelines){
+ const minimum=el('select',{'aria-label':'Минимум розыгрышей'},[5,10,20].map(n=>el('option',{value:String(n),text:n+' розыгрышей'})));
+ minimum.value='10';const out=el('div',{class:'vp-stack'});
+ const phaseName={serve:'Подача соперника',receive:'Приём соперника'};
+ const format=m=>m.won+'/'+m.total+(m.rate===null?' · мало данных':' · '+Math.round(m.rate)+'%');
+ const draw=()=>{
+  const a=opponentPhaseIntelligence(timelines,{min:Number(minimum.value)});
+  out.replaceChildren(p('Подробных матчей с розыгрышами: '+a.recordedMatches+' · розыгрышей: '+a.rallies),
+   ...['serve','receive'].map(phase=>p(phaseName[phase]+': '+format(a.totals[phase]))),
+   el('div',{class:'vp-stack'},a.rows.map(r=>el('div',{class:'card-block'},[el('strong',{text:'Цикл P'+r.position}),p('Подача: '+format(r.serve)),p('Приём: '+format(r.receive))]))),
+   ...a.suggestions.map(s=>el('div',{class:'vp-scout-tip'},[el('strong',{text:phaseName[s.phase]+' · проверить '+s.positions.map(n=>'P'+n).join(', ')}),p('Разница '+Math.round(s.gap)+' п.п. между циклами. Проверьте записи и составы: это наблюдение, не прогноз.')])),
+   !a.suggestions.length?p('Устойчивого различия при выбранной выборке не выявлено.'):null,
+   p('Отмеченные ошибки соперника: '+(a.errors.map(e=>e.label+' — '+e.count).join('; ')||'нет записанных')+'. Проиграно без причины: '+a.unknown+'.'),
+   p('P1–P6 — относительные циклы переходов, а не физические зоны и не одинаковые составы в разных матчах. Проценты относятся к выигранным розыгрышам соперника.'));
+ };
+ minimum.onchange=draw;draw();return card('Разведка · фазы и переходы соперника',[el('label',{class:'field'},[el('span',{text:'Минимальная выборка'}),minimum]),out]);
+}
 export async function openPreMatchDossier(team,back=closeSheet,initialOpponent='',initialDate=todayIso()){
  try{
   const {data}=await loadCoachTeamScope(team.id,'dossier'),view=teamView(data,team.id),[notes,goals]=await Promise.all([listWork('opponentNote'),listWork('coachGoal')]),groups=opponentProfiles(team.id,view.matches,notes);
@@ -19,10 +37,11 @@ export async function openPreMatchDossier(team,back=closeSheet,initialOpponent='
   const draw=()=>{try{
    if(!opponent.value.trim()){out.replaceChildren(p('Укажите соперника, включая нового без истории.'));return;}
    const a=preMatchDossier(team.id,view,{opponent:opponent.value,date:date.value,limit:Number(limit.value),notes,goals}),t=a.totals,max=Math.max(1,...t.zones);
+   const timelines=a.history.filter(m=>m.detail?.mode==='dual').map(m=>replayDetailed(m.detail).timeline);
    out.replaceChildren(card('История встреч',[p('Матчей: '+a.history.length+' · В '+t.wins+' / П '+t.losses+' / Н '+t.draws+' · партии '+t.setsFor+':'+t.setsAgainst),p('История до '+fmtFull(a.asOf)+' включительно; матчи в дату подготовки не предполагаются завершёнными.'),...a.history.map(m=>p(fmtFull(m.date)+' · '+matchScore(m).ours+':'+matchScore(m).theirs+(m.detail?' · подробный протокол':' · без журнала розыгрышей'))),!a.history.length?p('Встреч в этой выборке нет.'):null]),
     card('Игра против соперника',[p('Подробных протоколов: '+t.detailed+' из '+a.history.length+' · розыгрышей: '+t.rallies),p('Выиграно на своей подаче: '+pct(t.serveWon,t.serve)),p('Выиграно на приёме: '+pct(t.receiveWon,t.receive)),p('Зоны соперника при наших отмеченных результативных завершениях: известно '+t.knownZones+' из '+t.zoneTotal+'. Не показатель слабости или всех попыток.'),
      el('div',{class:'vp-heat-grid'},[4,3,2,5,6,1].map(z=>el('div',{class:'vp-heat-cell',style:'--heat:'+(t.zones[z-1]/max)},[el('small',{text:'P'+z}),el('strong',{text:String(t.zones[z-1])})]))),t.rallies<30?p('Малая выборка: не делайте устойчивых тактических выводов.'):null]),
-    tacticalDirectionPanel(a.history.filter(m=>m.detail).map(m=>replayDetailed(m.detail).timeline)),
+    tacticalDirectionPanel(timelines),opponentPhasePanel(timelines),
     card('Состав соперника и заметки',[p('Последний записанный состав (не заявка на предстоящий матч): '+(a.latestRoster.map(x=>(x.number??'—')+' '+x.name).join(', ')||'не записан')),p('Текущие приватные заметки: '+(a.note?.notes||'нет')),p('Идентификаторы игроков соперника не объединяются между матчами.')]),
     card('Наша команда · проверить перед матчем',[p('Текущий активный состав; ограничения на дату матча. Явка и фактическая нагрузка за 14 дней до '+fmtFull(a.asOf)+' включительно. Не прогноз готовности и не медицинский допуск.'),
      ...a.roster.map(({player,restrictions,attendance:v,load:l,goals:g})=>card((player.number==null?'':'№'+player.number+' · ')+player.name,[p('Явка: '+(v.present+v.limited)+' посещений · отсутствовала '+v.absent+' · неизвестно '+v.unknown),p('RPE × мин: '+(l.total??'не записано')+' · измерений '+l.known+'/'+l.attended),...restrictions.map(r=>p('Проверить: '+activity(r.activityId)+' · '+(types[r.type]||r.type))),...g.map(({goal,progress})=>p('Цель: '+goal.name+' · срок '+fmtFull(goal.to)+' · '+(progress.enough?progress.met?'порог достигнут по данным':'в работе':'недостаточно данных')))])),
