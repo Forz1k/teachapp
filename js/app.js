@@ -27,7 +27,7 @@ import {readSyncIdentity} from './device-trust.js';
 import {installPrivacyShield,screenLockEnabled} from './privacy-shield.js';
 import {openSyncSession,runPersonalSync,autoSyncStatus,syncRetryDelay} from './auto-sync.js';
 import {accountRuntime} from './account-runtime.js';
-import {runTidSync,tidSyncStatus,tidSyncLabel,TID_INTERVAL} from './tid-sync.js';
+import {runTidSync,tidSyncStatus,tidSyncLabel,tidNeedsFirstReview,TID_INTERVAL} from './tid-sync.js';
 import {openTeachAppId} from './screens/teachapp-id.js';
 import {restoreLinkedPortals,recoverQueuedPortals} from './public-publisher.js';
 let restoringAccount=null;
@@ -99,6 +99,7 @@ async function maybeAutoSync(initial=false,manual=false,retry=false){
  if(!initial&&(ui.isSheetOpen()||document.querySelector('.dialog-backdrop,.privacy-cover')||document.activeElement?.matches('input,textarea,select,[contenteditable=true]')||!manual&&(!native&&!safeAutoRoute()||!retry&&Date.now()-autoAttempt<TID_INTERVAL-5000)))return;
  clearAutoRetry(manual);autoBusy=true;autoAttempt=Date.now();syncHint='Синхронизация…';updateSyncIndicator();
  const oldTabbar=tabbarEl;
+ let firstReview=false;
  ui.setUnderlyingInert(appRoot,true);ui.setUnderlyingInert(oldTabbar,true);
  try{
   const permitted=()=>!storageRevoked&&encryptedStorageAllowed()&&document.visibilityState!=='hidden'&&!document.body.classList.contains('privacy-covered');
@@ -113,10 +114,11 @@ async function maybeAutoSync(initial=false,manual=false,retry=false){
      if(readSyncIdentity()===code)void maybeAutoSync(false,false,true);
     },delay);
    }else if(result&&!result.areas.some(x=>x.retryable===true))autoRetryCount=0;
-  if(manual&&native){ui.toast(result?tidSyncLabel(result):'Закройте другие вкладки TeachApp.');}
+  if(manual&&native){firstReview=tidNeedsFirstReview(result);if(!firstReview)ui.toast(result?tidSyncLabel(result):'Закройте другие вкладки TeachApp.');}
   else if(manual){const needsReview=result&&(result.phase!=='finished'||result.areas.some(x=>!['synced','setup'].includes(x.status))),hasSetup=result?.areas.some(x=>x.status==='setup');ui.toast(!result?'Закройте другие вкладки TeachApp.':needsReview?'Проверьте синхронизацию в настройках.':hasSetup?'Проверьте первичное подключение контуров в настройках.':'Синхронизация завершена.');}
  }catch{syncHint='Обмен не завершён';if(manual)ui.toast(syncHint);}
  finally{ui.setUnderlyingInert(appRoot,false);ui.setUnderlyingInert(oldTabbar,false);ui.setUnderlyingInert(tabbarEl,false);autoBusy=false;updateSyncIndicator();}
+ if(firstReview&&!storageRevoked&&accountVisible()&&!ui.isSheetOpen())openTeachAppId(undefined,{firstReview:true});
 }
 let journalUpdate = null;
 let renderedRoute = '';

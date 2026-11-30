@@ -206,6 +206,8 @@ export async function runTidSync({runtime=accountRuntime(),initialize=false,auto
  }
  return update({phase:'finished',areas:[row],at:new Date().toISOString()});
 }
+// Only a completed first-enrollment block can offer explicit first-merge review.
+export const tidNeedsFirstReview=status=>status?.phase==='finished'&&status.areas?.some(row=>row.status==='setup'&&row.reason==='first-sync')===true;
 export function tidSyncLabel(status=tidSyncStatus()){
  if(status.phase==='running')return 'Синхронизация…';
  if(status.phase==='offline')return 'Нет сети · данные сохранены';
