@@ -6,7 +6,7 @@ import {openTrainingDraft} from './match-tactics.js';
 const p=text=>el('p',{text}),btn=(text,onclick,kind='')=>el('button',{type:'button',class:'btn wide '+kind,text,onclick});
 const card=(title,children)=>el('section',{class:'card-block coach-card'},[el('h3',{text:title}),...children]);
 const stack=children=>el('div',{class:'coach-form teach-ai'},children);
-const field=(name,node)=>el('label',{class:'field'},[el('span',{text:name}),node]);
+const field=(name,node)=>{if(!node.hasAttribute('aria-label'))node.setAttribute('aria-label',name);return el('label',{class:'field'},[el('span',{text:name}),node]);};
 const select=(options,value)=>{const n=el('select',{},options.map(([v,text])=>el('option',{value:String(v),text})));n.value=String(value);return n;};
 const measure=(n,total)=>total?n+'/'+total+' ('+Math.round(100*n/total)+'%)':'—';
 const label=(players,id)=>{const p=players.find(x=>x.id===id);return p?(p.number!=null?'№'+p.number+' ':'')+p.name:'Игрок из истории';};
@@ -14,7 +14,7 @@ const rows=(items,empty)=>items.length?items.map(r=>el('div',{class:'teach-ai-fi
 const details=(title,children)=>el('details',{class:'teach-ai-details'},[el('summary',{text:title}),...children]);
 export function openTeachAI(match,view,back=closeSheet){
  const players=view.players||[],names=Object.fromEntries(players.map(x=>[x.id,label(players,x.id)])),part=select([[0,'Весь матч'],...match.sets.map((_,i)=>[i+1,'Партия '+(i+1)])],0),min=select([[5,'5 наблюдений'],[10,'10 наблюдений'],[20,'20 наблюдений']],10);
- const player=select([['','Вся команда'],...match.roster.map(id=>[id,label(players,id)])],'');
+ const player=select([['','Вся команда'],...(match.roster||[]).map(id=>[id,label(players,id)])],'');
  const body=el('div',{class:'coach-stack teach-ai-body'}),q=el('input',{type:'search',maxlength:300,placeholder:'Например: что показали замены?','aria-label':'Вопрос по матчу'}),answer=el('div',{class:'teach-ai-answer','role':'status','aria-live':'polite'});let report=null,lastQuestion='summary',cloudRevision=0;
  const cloudOut=el('div',{class:'teach-ai-answer','role':'status'});
  const token=el('input',{type:'password',autocomplete:'off',maxlength:128,'aria-label':'Ключ тестовой модели'}),consent=el('input',{type:'checkbox'});

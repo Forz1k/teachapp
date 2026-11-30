@@ -116,6 +116,10 @@ try{
  assert.equal(await evalJs('(async()=>{const W=await import("./js/workbench.js");return (await W.listWork("publicNewsDraft")).some(x=>x.title==="Демо-новость")})()'),true);
  await capture('390-media-draft');await closeSheet();
  await nav('Матчи');await ready('.match-history');await capture('390-match-history');
+ await clickText('button','TeachAI · Анализ матчей');await ready('.teach-ai');await capture('390-teachai-hub');
+ await evalJs('(async()=>{const C=await import("./js/coach.js"),A=await import("./js/screens/teach-ai.js"),data=await C.loadCoach(),m=data.coachMatches.find(m=>m.sets.length);if(!m)throw Error("No saved demo match");A.openTeachAI(m,C.teamView(data,m.teamId));return true})()');
+ await ready('.teach-ai-score');await capture('390-teachai-review');await clickText('.sheet button','Каких данных не хватает?');assert.match(await evalJs('document.querySelector(".teach-ai-answer").textContent'),/Источник/);
+ assert.equal(await evalJs('document.querySelectorAll(".teach-ai input[type=password]").length'),0);await closeSheet();
  // The test match uses the production screen/engine but must not alter production IndexedDB or publish.
  const coachBefore=await evalJs('(async()=>{const C=await import("./js/coach.js");return JSON.stringify(await C.loadCoach())})()');
  await clickText('button','Тестовый LIVE-матч');await clickText('.sheet button','Быстрый тест · до 5 очков');await ready('.vp-board-points');

@@ -973,6 +973,13 @@ try{
  await shown.getByRole('heading',{name:'Результативность за 10 минут LIVE',exact:true}).waitFor();assert.match(await shown.textContent(),/Отмеченные личные очки за 10 минут: 5/);
  await page.evaluate(async()=>{(await import('./js/ui.js')).closeSheet();});
  console.log('WEBKIT LINEUP ANALYSIS PASS: actual persisted LIVE and VolleyPoint, measured joint time, source and player filters, starting positions and player points per 10 minutes.');
+ await page.evaluate(async f=>{const C=await import('./js/coach.js'),A=await import('./js/screens/teach-ai.js'),view=C.teamView(await C.loadCoach(),f.teamId);A.openTeachAI(view.matches.find(m=>m.id===f.matchId),view);},lineupFixture);
+ await shown.locator('.teach-ai-score').waitFor();assert.equal(await shown.locator('.teach-ai-score').textContent(),'2:0');assert.match(await shown.textContent(),/Известные причины: 15\/30/);
+ await shown.getByLabel('Партия',{exact:true}).selectOption('2');assert.equal(await shown.locator('.teach-ai-score').textContent(),'1:0');assert.match(await shown.textContent(),/Известные причины: 0\/15/);
+ await shown.getByLabel('Вопрос по матчу',{exact:true}).fill('Эффективность атаки');await shown.getByRole('button',{name:'Спросить',exact:true}).click();assert.match(await shown.locator('.teach-ai-answer').textContent(),/нет достаточной полной выборки/);
+ assert.equal(await shown.getByText('Тестовый контур языковой модели',{exact:true}).count(),0);
+ await page.evaluate(async()=>{(await import('./js/ui.js')).closeSheet();});
+ console.log('WEBKIT TEACHAI LIVE PASS: actual completed match, whole/party coverage, no invented PRO or enabled cloud route.');
  // Actual weekly dynamics: two weeks with different effort coverage, plus the
  // persisted match time. The test uses a synthetic training date range.
  const trainingFixture=await page.evaluate(async f=>{

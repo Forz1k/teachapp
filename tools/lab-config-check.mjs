@@ -30,6 +30,13 @@ export function validateLabConfigs(read=path=>readFileSync(path,'utf8')){
   if(candidate){const a=c.ratelimits;assert(Array.isArray(a)&&a.length===1&&exact(a[0],['name','namespace_id','simple'])&&a[0].name==='EDGE_LIMIT'&&a[0].namespace_id==='80000601'&&exact(a[0].simple,['limit','period'])&&a[0].simple.limit===120&&a[0].simple.period===60,file,'unexpected edge binding');}
   names.add(c.name);results.push(file);
  }
+ const aiFile='wrangler.teach-ai-candidate.jsonc',ai=readConfig(aiFile);
+ assert(exact(ai,['name','main','compatibility_date','workers_dev','preview_urls','observability','vars','ai','ratelimits']),aiFile,'unexpected AI configuration fields');
+ assert(ai.name==='teachapp-ai-review-candidate'&&!names.has(ai.name)&&ai.main==='server/teach-ai-model.mjs',aiFile,'unexpected AI identity');
+ assert(typeof ai.compatibility_date==='string'&&/^\d{4}-\d{2}-\d{2}$/.test(ai.compatibility_date)&&ai.workers_dev===false&&ai.preview_urls===false&&exact(ai.observability,['enabled'])&&ai.observability.enabled===false,aiFile,'public or observable AI candidate');
+ assert(exact(ai.vars,['TEACH_AI_MODE'])&&ai.vars.TEACH_AI_MODE==='off'&&exact(ai.ai,['binding'])&&ai.ai.binding==='AI',aiFile,'AI must stay off');
+ const limits=ai.ratelimits;assert(Array.isArray(limits)&&limits.length===1&&exact(limits[0],['name','namespace_id','simple'])&&limits[0].name==='RATE_LIMIT'&&limits[0].namespace_id==='80000903'&&exact(limits[0].simple,['limit','period'])&&limits[0].simple.limit===5&&limits[0].simple.period===60,aiFile,'unexpected AI rate limit');
+ results.push(aiFile);
  const file='firebase.json',c=readConfig(file);
  assert(exact(c,['database','emulators'])&&exact(c.database,['rules'])&&c.database.rules==='firebase-portal.rules.json',file,'unexpected service or rules path');
  assert(exact(c.emulators,['database','auth','ui']),file,'unexpected emulator');
