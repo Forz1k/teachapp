@@ -83,10 +83,10 @@ class ReviewTests(unittest.TestCase):
             R.verify_archives(review, SHA, paths)
 
     def test_patch_release_version_is_supported_without_loosening_version_gate(self):
-        for version in ("8.0.0", "8.0.1", "8.1.0-rc.1", "8.1.0-rc.2", "8.1.0-rc.3", "8.1.0-rc.4", "8.1.0-rc.5", "8.0.2", "8.0.1-rc.1", "8.1.0", "8.1.0-rc.0", "8.2.0-rc.1", "8.2.0-rc.2", "8.2.0", "8.2.0-rc.0", "8.2.1", "8.3.0-rc.1", "8.3.0-rc.2", "8.3.0", "8.3.0-rc.0", "8.3.1", "9.0.0-rc.1", "9.0.0-rc.0", "9.0.0"):
+        for version in ("8.0.0", "8.0.1", "8.1.0-rc.1", "8.1.0-rc.2", "8.1.0-rc.3", "8.1.0-rc.4", "8.1.0-rc.5", "8.0.2", "8.0.1-rc.1", "8.1.0", "8.1.0-rc.0", "8.2.0-rc.1", "8.2.0-rc.2", "8.2.0", "8.2.0-rc.0", "8.2.1", "8.3.0-rc.1", "8.3.0-rc.2", "8.3.0", "8.3.0-rc.0", "8.3.1", "9.0.0-rc.1", "9.0.0-rc.0", "9.0.0", "9.0.1", "9.0.2", "9.0.1-rc.1"):
             self.files, self.manifest = synthetic(version)
             review, paths = self.check()
-            if version in ("8.0.0", "8.0.1", "8.1.0", "8.1.0-rc.1", "8.1.0-rc.2", "8.1.0-rc.3", "8.1.0-rc.4", "8.1.0-rc.5", "8.2.0-rc.1", "8.2.0-rc.2", "8.3.0-rc.1", "8.3.0-rc.2", "9.0.0-rc.1", "9.0.0"):
+            if version in ("8.0.0", "8.0.1", "8.1.0", "8.1.0-rc.1", "8.1.0-rc.2", "8.1.0-rc.3", "8.1.0-rc.4", "8.1.0-rc.5", "8.2.0-rc.1", "8.2.0-rc.2", "8.3.0-rc.1", "8.3.0-rc.2", "9.0.0-rc.1", "9.0.0", "9.0.1"):
                 self.assertEqual(R.verify_archives(review, SHA, paths)["version"], version)
             else:
                 with self.assertRaisesRegex(ValueError, "Manifest"):

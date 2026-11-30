@@ -318,7 +318,15 @@ try{
   }
   await login(pc,'PC');
   await pc.evaluate(async()=>{await (await import('/js/coach.js')).saveTeam({id:'tid-team-pc',name:'TID PC'});});
-  await pc.getByRole('button',{name:'Начать / перенести данные',exact:true}).click();await pc.getByRole('button',{name:'Начать',exact:true}).click();
+  await pc.getByRole('button',{name:'Начать / перенести данные',exact:true}).click();
+  const confirmUnion=pc.getByRole('button',{name:'Подтвердить объединение',exact:true});
+  await confirmUnion.waitFor();
+  assert.equal(writes,0,'first-union preview must not write');
+  await confirmUnion.click();
+  const applyUnion=pc.getByRole('button',{name:'Применить',exact:true});
+  await applyUnion.waitFor();
+  assert.equal(writes,0,'first-union confirmation must precede writes');
+  await applyUnion.click();
   await pc.getByText(/Синхронизировано ·/).first().waitFor();assert.equal(revision,1);assert.equal(writes,1);
   await pc.locator('.sheet.show').getByRole('button',{name:'Назад',exact:true}).click();
   await login(phone,'iPhone');await phone.locator('.sheet.show').getByRole('button',{name:'Назад',exact:true}).click();

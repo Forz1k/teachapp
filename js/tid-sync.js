@@ -48,12 +48,26 @@ function mergeRows(b,l,r,choices){
  }
  return {rows,conflicts};
 }
-export function mergeTidData(base,local,remote,choices={}){
+export function mergeTidData(base,local,remote,choices={}, {firstUnion=false}={}){
  for(const d of [base,local,remote])validateTidData(d);
  const scopes=[base,local,remote].map(d=>[projectScope(d,'school'),projectScope(d,'coach')]);
- const school=mergeScopes(...scopes.map(s=>s[0]),'school',choices),coach=mergeScopes(...scopes.map(s=>s[1]),'coach',choices);
+ const schoolScopes=scopes.map(s=>s[0]);
+ // An uninitialized device has no historical common ancestor. Its synthetic
+ // default calendar must never be treated as evidence of a year rollover.
+ // Settings are one indivisible record; different first-union settings require
+ // an explicit choice, while all school records still use the normal union.
+ let settingsConflict=null;
+ if(firstUnion){
+  check(same(base,empty()),'Первое объединение требует пустой базы');
+  const [,left,right]=schoolScopes.map(s=>s.meta[0]);
+  const key=JSON.stringify(['meta','settings']),choice=Object.hasOwn(choices,key)?choices[key]:null;
+  if(!same(left,right)&&choice!=='local'&&choice!=='remote')settingsConflict={key,store:'meta',id:'settings',base:null,local:left,remote:right};
+  const selected=choice==='remote'?right:left;
+  for(const scope of schoolScopes)scope.meta=[selected];
+ }
+ const school=mergeScopes(...schoolScopes,'school',choices),coach=mergeScopes(...scopes.map(s=>s[1]),'coach',choices);
  const common=mergeRows(...[base,local,remote].map((d,i)=>shared(d,...scopes[i])),choices);
- const details=[...school.conflicts,...coach.conflicts,...common.conflicts];
+ const details=[...(settingsConflict?[settingsConflict]:[]),...school.conflicts,...coach.conflicts,...common.conflicts];
  if(details.length)return {conflicts:details.length,details};
  const data={...school.snapshot,...coach.snapshot,workRecords:sorted([...school.snapshot.workRecords,...coach.snapshot.workRecords,...common.rows])};
  return {conflicts:0,data:validateTidData(data)};
@@ -107,7 +121,7 @@ export function createTidSyncEngine({access=db,now=()=>new Date().toISOString()}
    else{
     // One explicitly authorized first union without a common ancestor.
     // No deletion or silent same-ID replacement is possible.
-    const merged=mergeTidData(blank,local,cloud,choices);
+    const merged=mergeTidData(blank,local,cloud,choices,{firstUnion:true});
     if(merged.conflicts)return conflict(merged);
     next=merged.data;
    }
@@ -206,6 +220,8 @@ export async function runTidSync({runtime=accountRuntime(),initialize=false,auto
  }
  return update({phase:'finished',areas:[row],at:new Date().toISOString()});
 }
+// Only a completed first-enrollment block can offer explicit first-merge review.
+export const tidNeedsFirstReview=status=>status?.phase==='finished'&&status.areas?.some(row=>row.status==='setup'&&row.reason==='first-sync')===true;
 export function tidSyncLabel(status=tidSyncStatus()){
  if(status.phase==='running')return 'Синхронизация…';
  if(status.phase==='offline')return 'Нет сети · данные сохранены';
