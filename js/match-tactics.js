@@ -270,7 +270,7 @@ export function opponentComparison(matches,{from='',to='',min=30}={}){
 export function tacticalIntelligence(timelines,{side='theirs',set=0,min=5,kind='serve'}={}){
  if(!['ours','theirs'].includes(side)||!['serve','attack'].includes(kind)||!Number.isSafeInteger(set)||set<0||!Number.isSafeInteger(min)||min<5||min>100)throw Error('Проверьте параметры разведки');
  const source=side==='theirs'?'ours':'theirs';
- const zones=Array.from({length:6},(_,i)=>({zone:i+1,attempts:0,points:0,errors:0,continued:0,terminal:0,matches:0}));
+ const zones=Array.from({length:6},(_,i)=>({zone:i+1,attempts:0,points:0,errors:0,continued:0,resultUnknown:0,terminal:0,matches:0}));
  let rallies=0,complete=0,conflicting=0,unknown=0,attempts=0,terminal=0,terminalUnknown=0;
  for(const timeline of timelines){
   const seen=new Set();
@@ -290,12 +290,12 @@ export function tacticalIntelligence(timelines,{side='theirs',set=0,min=5,kind='
     attempts++;
     if(!Number.isInteger(t.zone)||t.zone<1||t.zone>6){unknown++;continue;}
     const z=zones[t.zone-1];z.attempts++;seen.add(z.zone);
-    if(t.result==='point')z.points++;else if(t.result==='error')z.errors++;else z.continued++;
+    if(t.result==='point')z.points++;else if(t.result==='error')z.errors++;else if(t.result==='continue')z.continued++;else z.resultUnknown++;
    }
   }
   for(const z of seen)zones[z-1].matches++;
  }
- const rows=zones.map(z=>({...z,rate:z.attempts>=min?100*(z.points-z.errors)/z.attempts:null}));
+ const rows=zones.map(z=>({...z,rate:z.attempts>=min&&z.resultUnknown===0?100*(z.points-z.errors)/z.attempts:null}));
  const eligible=rows.filter(z=>z.rate!==null).sort((a,b)=>b.rate-a.rate||a.zone-b.zone);
  const best=eligible[0],worst=eligible.at(-1),suggestions=[];
  if(best&&worst&&eligible.length>=2&&best.rate>0&&best.rate-worst.rate>=20){
