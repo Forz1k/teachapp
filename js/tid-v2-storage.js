@@ -139,6 +139,24 @@ export async function joinBlankProtectedTidV2({runtime,access=db,permitted=()=>t
  await replaceProtected(access,current,remote.data,guard,{marker});
  return {status:'synced',revision:remote.revision,changed:true};
 }
+// A previously synchronized device has an authenticated common ancestor.
+ // Automatic reattachment is read-only remotely and permits no deletions,
+ // conflict choices or account changes. Preserve the original v1 checkpoint.
+export async function joinKnownProtectedTidV2({runtime,access=db,permitted=()=>true}){
+ const allowed=actorGuard(runtime,permitted),guard=protectedGuard(access,allowed);guard();
+ const current=await access.dumpAll();guard();eligible(current);
+ const cp=meta(current,TID_CHECKPOINT);
+ if(!cp||meta(current,TID_V2_CHECKPOINT))return {status:'setup',reason:'v2-join-review'};
+ const {status,key}=await context(runtime,guard);
+ if(cp.binding!==status.sourceBinding)return {status:'review',reason:'different-account'};
+ const base=await oldBase(runtime,cp,status,guard),remote=await recover(runtime,key,guard),local=projectTidData(current);
+ const merged=reviewTidV2Merge({base,local,remote:remote.data,review:false,previousApproval:false});
+ if(merged.stop)return {status:'review',reason:'v2-join-review'};
+ const source={binding:cp.binding,revision:cp.revision,digest:await tidDataDigest(base)};
+ const marker={id:TID_V2_CHECKPOINT,phase:'active',binding:key.binding,generation:1,source,checkpoint:remote,pending:null};
+ guard();await replaceProtected(access,current,merged.next,guard,{marker});
+ return {status:'synced',revision:remote.revision,changed:true};
+}
 // A nonempty or formerly v1 device must first prove an independent copy.
 // No remote write during staging; the common ancestor is the authenticated
 // historical local v1 checkpoint, not the migration's later anchor.
