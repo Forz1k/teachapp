@@ -936,6 +936,17 @@ try{
  assert.match(await shown.textContent(),/По длительности партий: 7:00/);assert.ok(await page.evaluate(()=>document.documentElement.scrollWidth-innerWidth<=3),'historical time overflow');
  await page.evaluate(async()=>{(await import('./js/ui.js')).closeSheet();});
  console.log('WEBKIT VOLLEYPOINT TIME PASS: actual synthetic PDF upload, timing preview, re-import same ID with preserved record, historical player profile and mobile layout.');
+ await page.evaluate(async f=>{const C=await import('./js/coach.js'),A=await import('./js/screens/teach-ai.js'),data=await C.loadCoach(),view=C.teamView(data,f.teamId);A.openTeachAIHub(view);},vpFixture);
+ await shown.getByRole('heading',{name:'TeachAI · Анализ матчей',exact:true}).waitFor();await shown.getByLabel('Источник',{exact:true}).selectOption('volleypoint');
+ await shown.locator('.teach-ai button').filter({hasText:'Старое имя соперника'}).click();await shown.locator('.teach-ai-score').waitFor();
+ assert.match(await shown.textContent(),/VolleyPoint PDF/);assert.match(await shown.textContent(),/Известные причины/);
+ await shown.getByLabel('Партия',{exact:true}).selectOption('1');await shown.getByLabel('Вопрос по матчу',{exact:true}).fill('Что показали замены?');await shown.getByRole('button',{name:'Спросить',exact:true}).click();
+ assert.match(await shown.locator('.teach-ai-answer').textContent(),/контекст недоступен/);
+ await shown.getByLabel('Игрок для индивидуального вопроса',{exact:true}).selectOption(vpFixture.playerId);assert.match(await shown.locator('.teach-ai-answer').textContent(),/Индивидуальный разбор/);
+ await shown.getByLabel('Вопрос по матчу',{exact:true}).fill('Расскажи о погоде');await shown.getByRole('button',{name:'Спросить',exact:true}).click();assert.match(await shown.locator('.teach-ai-answer').textContent(),/вне доступного анализа/);
+ assert.ok(await page.evaluate(()=>document.documentElement.scrollWidth-innerWidth<=3),'TeachAI viewport overflow');
+ await page.evaluate(async()=>{(await import('./js/ui.js')).closeSheet();});
+ console.log('WEBKIT TEACHAI PASS: persisted VolleyPoint source, party filter, grounded questions, individual player, unsupported question, mobile layout.');
  // Real mobile lineup screen using a persisted imported match and a completed
  // detailed synthetic match. No real names/data in the fixture.
  const lineupFixture=await page.evaluate(async f=>{

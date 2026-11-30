@@ -28,7 +28,7 @@ test('Approved public patch versions are supported while unrelated versions rema
  assert.equal(validatePublicManifest({...manifest,version:'9.0.0'},sha).length,manifest.files.length-1);
  assert.equal(validatePublicManifest({...manifest,version:'9.0.1'},sha).length,manifest.files.length-1);
  assert.equal(validatePublicManifest({...manifest,version:'9.1.0'},sha).length,manifest.files.length-1);
- for(const version of ['8.0.2','8.0.1-rc.1','9.0.0-rc.1','9.0.2','9.0.1-rc.1','9.0.10','9.1.0-rc.1','9.1.1','9.2.0-rc.1','9.2.1','9.3.0'])assert.throws(()=>validatePublicManifest({...manifest,version},sha),/identity/);
+ for(const version of ['8.0.2','8.0.1-rc.1','9.0.0-rc.1','9.0.2','9.0.1-rc.1','9.0.10','9.1.0-rc.1','9.1.1','9.2.0-rc.1','9.2.1','9.3.0-rc.1','9.3.1','9.4.0'])assert.throws(()=>validatePublicManifest({...manifest,version},sha),/identity/);
 });
 
 test('9.0.1 full public package requires matching version, worker and every file digest',async()=>{
@@ -50,3 +50,5 @@ test('9.1.0 exact public package verifies, refuses stale assets and RC version',
 });
 
 test('9.2 stable manifest is recognized, unrelated versions refused',()=>{assert.equal(validatePublicManifest({...manifest,version:'9.2.0'},sha).length,manifest.files.length-1);});
+
+test('9.3 stable manifest is recognized, unrelated versions refused',()=>{assert.equal(validatePublicManifest({...manifest,version:'9.3.0'},sha).length,manifest.files.length-1);});
