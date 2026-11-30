@@ -12,7 +12,7 @@ const pct=(n,d)=>d?Math.round(n/d*1000)/10:null;
 const need=(v,m)=>{if(!v)throw Error(m);};
 const vpKinds={attackKills:'kill',blocks:'block',aces:'ace',serveErrors:'serveError',attackErrors:'attackError',receiveErrors:'receiveError',otherErrors:'otherError',unknown:'point'};
 const sourceNames={live:'TeachApp LIVE',volleypoint:'VolleyPoint PDF',manual:'Ручной результат',public:'Публичный итог'};
-export const aiTopics={summary:'Итоги матча',strengths:'Что получилось?',weaknesses:'Что не получилось?',turning:'Переломные моменты',substitutions:'Что показали замены?',players:'Индивидуальный вклад',training:'Что отработать?',coverage:'Каких данных не хватает?'};
+export const aiTopics={summary:'Итоги матча',strengths:'Что получилось?',weaknesses:'Что не получилось?',turning:'Переломные моменты',substitutions:'Что показали замены?',players:'Индивидуальный вклад',training:'Что отработать?',phases:'Подача, приём и атака',coverage:'Каких данных не хватает?'};
 const topicPlan={
  serveError:['Подача','Серии подач в заданные зоны, фиксировать попадания и ошибки.'],
  receiveError:['Приём','Приём подачи с изменением направления; отмечать качество каждого приёма.'],
@@ -54,8 +54,8 @@ const scoreText=s=>s.ours+':'+s.theirs;
 const runText=r=>'Партия '+r.set+' · '+scoreText(r.from)+' → '+scoreText(r.to)+' · '+r.count+' оч. подряд';
 function playerRows(match,events,timeline,onlySet,source){
  if(source==='public')return [];
- const ids=[...new Set(Array.isArray(match.roster)?match.roster:[])],own=new Map(ids.map(id=>[id,{id,recordedPoints:0,recordedErrors:0,assists:0,attributed:0,onCourt:0,onCourtWon:0,kinds:{},stats:{}}]));
- for(const e of events||[]){const p=own.get(e.player);if(p&&e.kind!=='point'){p.attributed++;if(e.side==='ours'&&!isError(e.kind)){p.recordedPoints++;p.kinds[e.kind]=(p.kinds[e.kind]||0)+1;}if(e.side==='theirs'&&isError(e.kind))p.recordedErrors++;}if(e.assist&&e.side==='ours'&&['kill','tip'].includes(e.kind)&&own.has(e.assist))own.get(e.assist).assists++;}
+ const ids=[...new Set(Array.isArray(match.roster)?match.roster:[])],own=new Map(ids.map(id=>[id,{id,recordedPoints:0,recordedErrors:0,assists:0,attributed:0,onCourt:0,onCourtWon:0,kinds:{},lossKinds:{},stats:{}}]));
+ for(const e of events||[]){const p=own.get(e.player);if(p&&e.kind!=='point'){p.attributed++;if(e.side==='ours'&&!isError(e.kind)){p.recordedPoints++;p.kinds[e.kind]=(p.kinds[e.kind]||0)+1;}if(e.side==='theirs'&&isError(e.kind)){p.recordedErrors++;p.lossKinds[e.kind]=(p.lossKinds[e.kind]||0)+1;}}if(e.assist&&e.side==='ours'&&['kill','tip'].includes(e.kind)&&own.has(e.assist))own.get(e.assist).assists++;}
  for(const e of timeline||[])if(e.type==='rally'&&(!onlySet||e.set===onlySet))for(const id of new Set(e.before.lineups.ours)){const p=own.get(id);if(p){p.onCourt++;p.onCourtWon+=Number(e.side==='ours');}}
  for(const p of own.values()){
   if(!onlySet)for(const k of Object.keys(metricNames)){if(k==='assists')continue;const n=known(match.stats?.[p.id]?.[k]);if(n!==null)p.stats[k]=n;}
@@ -64,6 +64,7 @@ function playerRows(match,events,timeline,onlySet,source){
   p.assists=source==='live'?p.assists:null;p.onCourt=source==='live'?p.onCourt:null;p.onCourtWon=source==='live'?p.onCourtWon:null;
   if(source==='live'&&p.onCourt===0){p.points=null;p.errors=null;p.assists=null;}
   if(source==='volleypoint'&&!p.attributed){p.points=null;p.errors=null;}
+  p.positive=sortCounts(p.kinds);p.losses=sortCounts(p.lossKinds);delete p.kinds;delete p.lossKinds;
  }
  return [...own.values()].sort((a,b)=>(b.points??-1)-(a.points??-1)||a.id.localeCompare(b.id));
 }
@@ -71,9 +72,9 @@ export function analyzeMatch(match,{set=0,min=10,publicOnly=false}={}){
  need(Number.isInteger(min)&&min>=5&&min<=100,'Некорректный минимум выборки');
  const n=normalize(match,publicOnly);need(Number.isInteger(set)&&set>=0&&set<=n.sets.length,'Выберите сыгранную партию');
  const chosen=n.sets.map((s,i)=>({set:i+1,...s})).filter(s=>!set||s.set===set),score=summary(chosen),total=score.ours+score.theirs,events=n.events?.filter(e=>!set||e.set===set)??null;
- const errors={},positive={},opponentPoints={};let knownWins=0,knownLosses=0,attributed=0;
- for(const e of events||[]){if(e.kind==='point')continue;if(e.side==='ours')knownWins++;else knownLosses++;if(e.player)attributed++;if(e.side==='theirs'&&isError(e.kind))errors[e.kind]=(errors[e.kind]||0)+1;if(e.side==='ours'&&!isError(e.kind))positive[e.kind]=(positive[e.kind]||0)+1;if(e.side==='theirs'&&!isError(e.kind))opponentPoints[e.kind]=(opponentPoints[e.kind]||0)+1;}
- const ownErrors=sortCounts(errors),ownPositive=sortCounts(positive),opp=sortCounts(opponentPoints),coverage={total,recorded:events?.length??0,known:knownWins+knownLosses,knownWins,knownLosses,unknown:total-knownWins-knownLosses,attributed,complete:null};
+ const errors={},positive={},opponentPoints={};let knownWins=0,knownLosses=0,attributed=0,ownActions=0;
+ for(const e of events||[]){if(e.kind==='point')continue;if(e.side==='ours')knownWins++;else knownLosses++;if(e.side==='ours'&&!isError(e.kind)||e.side==='theirs'&&isError(e.kind))ownActions++;if(e.player)attributed++;if(e.side==='theirs'&&isError(e.kind))errors[e.kind]=(errors[e.kind]||0)+1;if(e.side==='ours'&&!isError(e.kind))positive[e.kind]=(positive[e.kind]||0)+1;if(e.side==='theirs'&&!isError(e.kind))opponentPoints[e.kind]=(opponentPoints[e.kind]||0)+1;}
+ const ownErrors=sortCounts(errors),ownPositive=sortCounts(positive),opp=sortCounts(opponentPoints),coverage={total,recorded:events?.length??0,known:knownWins+knownLosses,knownWins,knownLosses,unknown:total-knownWins-knownLosses,attributed,ownActions,complete:null};
  const facts=[],strengths=[],weaknesses=[],recommendations=[],limitations=[];
  const add=(arr,title,evidence)=>arr.push({title,evidence});
  add(facts,'Счёт',score.setsOurs+':'+score.setsTheirs+' по партиям · мячи '+score.ours+':'+score.theirs);
@@ -99,33 +100,34 @@ export function analyzeMatch(match,{set=0,min=10,publicOnly=false}={}){
  if(!recommendations.length)recommendations.push({kind:'data',title:'Уточнить данные',action:'Проверьте протокол и разметку видео; затем выберите упражнения с тренером.',evidence:'Недостаточно повторяющихся и достаточно подробно отмеченных причин для адресной рекомендации.'});
  if(set&&n.source==='manual')limitations.push('Личные итоговые показатели не разбиваются по партиям.');
  const players=playerRows(match,events,n.timeline,set,n.source);
- if(events&&coverage.attributed<coverage.known)limitations.push('Автор своей команды отмечен в '+coverage.attributed+' розыгрышах; личные количества относятся только к указанным авторам, а не ко всем действиям.');
+ if(events&&coverage.attributed<coverage.ownActions)limitations.push('Автор своей команды отмечен в '+coverage.attributed+' из '+coverage.ownActions+' известных собственных результативных действий и ошибок; личные количества относятся только к указанным авторам.');
  return {source:n.source,sourceLabel:sourceNames[n.source],opponent:String(match.opponent??'').slice(0,100),date:publicOnly?new Date(match.startedAt).toISOString().slice(0,10):String(match.date??''),set,min,sets:chosen,score,coverage,facts,strengths,weaknesses,ownErrors,ownPositive,opponentPoints:opp,phase,capture,subs,turning,close,players,recommendations,limitations};
 }
 export function analyzePublicResult(row,options={}){return analyzeMatch(row,{...options,publicOnly:true});}
 const rowText=rows=>rows.map(r=>r.title+': '+r.evidence).join('\n');
 const countsText=rows=>rows.map(r=>r.label+' — '+r.count).join('; ');
-export function playerAnswer(report,id){const p=report.players.find(x=>x.id===id);if(!p)return {title:'Игрок не найден',text:'Выберите участника этого матча.'};const lines=[p.pointsLabel+': '+(p.points??'нет данных'),p.errorsLabel+': '+(p.errors??'нет данных'),'Отмеченные ассисты: '+(p.assists??'нет данных')];if(p.onCourt!==null)lines.push('На площадке: '+p.onCourt+' розыгрышей; команда выиграла '+p.onCourtWon+'. Это не личный вклад.');if(Object.keys(p.stats).length)lines.push('Внесённые показатели всего матча: '+Object.entries(p.stats).map(([k,v])=>metricNames[k]+' '+v).join('; '));lines.push('Отсутствие отметки не доказывает отсутствие действия. Не является общей оценкой игрока.');return {title:'Индивидуальный разбор',text:lines.join('\n')};}
+export function playerAnswer(report,id){const p=report.players.find(x=>x.id===id);if(!p)return {title:'Игрок не найден',text:'Выберите участника этого матча.'};const lines=[p.pointsLabel+': '+(p.points??'нет данных'),p.errorsLabel+': '+(p.errors??'нет данных'),'Отмеченные ассисты: '+(p.assists??'нет данных')];if(p.onCourt!==null)lines.push('На площадке: '+p.onCourt+' розыгрышей; команда выиграла '+p.onCourtWon+'. Это не личный вклад.');if(p.positive.length)lines.push('Результативные действия: '+countsText(p.positive));if(p.losses.length)lines.push('Отмеченные потери: '+countsText(p.losses));if(Object.keys(p.stats).length)lines.push('Внесённые показатели всего матча: '+Object.entries(p.stats).map(([k,v])=>metricNames[k]+' '+v).join('; '));lines.push('Отсутствие отметки не доказывает отсутствие действия. Не является общей оценкой игрока.');return {title:'Индивидуальный разбор',text:lines.join('\n')};}
 export function aiAnswer(report,question,{playerId=null}={}){
  const q=String(question??'').trim().toLocaleLowerCase('ru').slice(0,300);
  let topic=Object.hasOwn(aiTopics,q)?q:null;
- if(!topic){const patterns=[['substitutions',/замен/],['turning',/перелом|серии|серия|камб[эе]к|ход матча/],['players',/игрок|спортсмен|mvp|лучши[йея]|ассист/],['coverage',/данн|достовер|покрыт|полнот/],['training',/тренир|отработ|упражнен|улучш/],['weaknesses',/проигр|ошиб|слаб|не получ|причин/],['strengths',/сильн|получилось|выигр|побед|плюс/],['summary',/итог|сч[её]т|результат|разбор|анализ/]];topic=patterns.find(([,p])=>p.test(q))?.[0]??null;}
- if(topic==='players'&&playerId)return {topic,...playerAnswer(report,playerId)};
+ if(!topic){const patterns=[['substitutions',/замен/],['turning',/перелом|серии|серия|камб[эе]к|ход матча|концовк/],['players',/игрок|спортсмен|mvp|лучши[йея]|ассист/],['coverage',/данн|достовер|покрыт|полнот/],['training',/тренир|отработ|упражнен|улучш/],['weaknesses',/проигр|ошиб|слаб|не получ|причин/],['phases',/подач|при[её]м|атак|эффективност|защит|съ[её]м/],['strengths',/сильн|получилось|выигр|побед|плюс/],['summary',/итог|сч[её]т|результат|разбор|анализ|сколько очков/]];topic=patterns.find(([,p])=>p.test(q))?.[0]??null;}
+ if(playerId&&['players','phases','weaknesses','strengths'].includes(topic))return {topic,...playerAnswer(report,playerId)};
  if(!topic)return {topic:null,title:'Вопрос вне доступного анализа',text:'Я отвечаю только по зарегистрированным данным выбранного матча. Выберите тему: '+Object.values(aiTopics).join(', ')+'.'};
  const text={
  summary:()=>rowText(report.facts)+'\n'+report.sourceLabel+' · известных причин '+report.coverage.known+'/'+report.coverage.total+'.',
  strengths:()=>rowText(report.strengths)||(report.ownPositive.length?'Отмеченные действия: '+countsText(report.ownPositive)+'. Выборка или полнота недостаточна для сильного вывода.':'Нет достаточных сведений о результативных действиях.'),
  weaknesses:()=>[rowText(report.weaknesses),report.ownErrors.length?'Отмеченные ошибки: '+countsText(report.ownErrors)+'. Причины не доказывают, почему команда проиграла матч.':'Нет записанных собственных ошибок; это не означает, что их не было.'].filter(Boolean).join('\n'),
- turning:()=>report.turning.length?report.turning.map(r=>(r.side==='ours'?'Наши: ':'Соперник: ')+r.text).join('\n')+'\nЭто серии счёта, не доказанная причина результата.':'Нет достаточной последовательности для выделения серий.',
+ turning:()=>[report.turning.length?report.turning.map(r=>(r.side==='ours'?'Наши: ':'Соперник: ')+r.text).join('\n')+'\nЭто серии счёта, не доказанная причина результата.':'Нет достаточной последовательности для выделения серий.',report.close?.total?'Близкие концовки: '+report.close.won+'/'+report.close.total+' выигранных розыгрышей.':''].filter(Boolean).join('\n'),
  substitutions:()=>report.subs.length?report.subs.map(r=>'Партия '+r.set+' · '+r.score+' · до '+r.before.won+'/'+r.before.total+', после '+r.after.won+'/'+r.after.total+(r.delta===null?' · неполное окно':' · '+r.delta+' п.п.')).join('\n')+'\nОкно до и после замены — не её причинный эффект.':'Нет записанных замен нашей команды в выбранном отрезке или контекст недоступен.',
  players:()=>report.players.length?'Личные показатели доступны в разделе «Игроки». '+report.players.filter(p=>p.points!==null).length+' из '+report.players.length+' игроков имеют данные об очках. Выберите игрока для конкретного ответа. Очки не являются общей оценкой игрока.':'Личные данные по этому источнику недоступны.',
  training:()=>report.recommendations.map(r=>r.title+': '+r.action+' Основание: '+r.evidence+'.').join('\n'),
+ phases:()=>[report.phase?'На своей подаче '+report.phase.serve.won+'/'+report.phase.serve.total+'; на приёме '+report.phase.receive.won+'/'+report.phase.receive.total+' выигранных розыгрышей.':'Нет последовательности подающей стороны.',...Object.entries(report.capture||{}).map(([k,v])=>({attackEfficiency:'Эффективность атаки',serveEfficiency:'Эффективность подачи',positiveReceive:'Положительный приём',perfectReceive:'Идеальный приём',defenseConversion:'Конверсия защиты'})[k]+': '+(v.eligible?v.value.toFixed(1)+'% ('+v.n+'/'+v.total+')':'нет достаточной полной выборки ('+v.total+')')),report.ownPositive.length?'Отмеченные действия: '+countsText(report.ownPositive)+'.':'',report.ownErrors.length?'Отмеченные ошибки: '+countsText(report.ownErrors)+'.':'','Число отмеченных ошибок не равно эффективности попыток.'].filter(Boolean).join('\n'),
  coverage:()=>['Источник: '+report.sourceLabel,...report.limitations].join('\n')
  }[topic]();
  return {topic,title:aiTopics[topic],text};
 }
 export function aiReportText(report,{players=false,names={}}={}){
- const lines=['TeachAI · Тренерский отчёт','Соперник: '+report.opponent+' · '+report.date,'Источник: '+report.sourceLabel+(report.set?' · Партия '+report.set:''),'Локальный анализ по правилам, не заключение ИИ-модели.','',rowText(report.facts),'','Что получилось',aiAnswer(report,'strengths').text,'','Что проверить',aiAnswer(report,'weaknesses').text,'','Переломные моменты',aiAnswer(report,'turning').text,'','Замены',aiAnswer(report,'substitutions').text,'','Следующая тренировка',aiAnswer(report,'training').text,'','Качество данных',aiAnswer(report,'coverage').text];
+ const lines=['TeachAI · Тренерский отчёт','Соперник: '+report.opponent+' · '+report.date,'Источник: '+report.sourceLabel+(report.set?' · Партия '+report.set:''),'Локальный анализ по правилам, не заключение ИИ-модели.','',rowText(report.facts),'','Что получилось',aiAnswer(report,'strengths').text,'','Что проверить',aiAnswer(report,'weaknesses').text,'','Переломные моменты',aiAnswer(report,'turning').text,'','Игровые фазы',aiAnswer(report,'phases').text,'','Замены',aiAnswer(report,'substitutions').text,'','Следующая тренировка',aiAnswer(report,'training').text,'','Качество данных',aiAnswer(report,'coverage').text];
  if(players){lines.push('','Игроки (внутренний отчёт)',...report.players.map(p=>(Object.hasOwn(names,p.id)?String(names[p.id]):'Игрок')+' · '+p.pointsLabel.toLocaleLowerCase('ru')+' '+(p.points??'нет данных')+' · '+p.errorsLabel.toLocaleLowerCase('ru')+' '+(p.errors??'нет данных')+' · ассисты '+(p.assists??'нет данных')));}
  return lines.join('\n');
 }

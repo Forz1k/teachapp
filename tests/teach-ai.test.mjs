@@ -20,7 +20,7 @@ test('TeachAI live: verified terminal scores, actual runs, player attribution an
  assert.equal(r.turning.find(x=>x.side==='ours').count,10);assert.equal(r.turning.find(x=>x.side==='theirs').count,5);
  assert.equal(r.subs.length,1);assert.equal(r.subs[0].before.total,5);assert.equal(r.subs[0].after.total,5);assert.equal(r.subs[0].after.won,0);
  assert.equal(r.players.find(p=>p.id==='a1').points,15);assert.equal(r.players.find(p=>p.id==='a0').errors,5);
- assert.equal(r.capture.attackEfficiency.eligible,false);assert.equal(r.recommendations[0].kind,'data');assert.match(aiAnswer(r,'Почему проиграли?').text,/5/);assert.match(aiAnswer(r,'Как сыграл игрок?',{playerId:'a1'}).text,/15/);assert.match(aiAnswer(r,'Расскажи о погоде').title,/вне/);
+ assert.equal(r.capture.attackEfficiency.eligible,false);assert.equal(r.recommendations[0].kind,'data');assert.match(aiAnswer(r,'Почему проиграли?').text,/5/);assert.match(aiAnswer(r,'Как сыграл игрок?',{playerId:'a1'}).text,/15/);assert.match(aiAnswer(r,'Расскажи о погоде').title,/вне/);assert.match(aiAnswer(r,'Как играли на приёме?').text,/На своей подаче/);assert.match(aiAnswer(r,'Эффективность атаки').text,/нет достаточной полной выборки/);assert.match(aiAnswer(r,'Ошибки игрока',{playerId:'a0'}).text,/Ошибка атаки — 5/);assert.equal(r.coverage.ownActions,20);
  assert.equal(JSON.stringify(m),before);assert.throws(()=>analyzeMatch({...m,sets:[{ours:15,theirs:9}]}));assert.throws(()=>analyzeMatch({...m,detail:{...m.detail,events:[]}}));
 });
 test('TeachAI sufficient known losses: actionable recommendation, not inferred rates',()=>{
