@@ -14,4 +14,4 @@ export function authorizeWorkspace(actor,member,resource,action){
  return true;
 }
 export function assistantProjection(team){return {id:team.id,name:team.name,players:(team.players||[]).map(p=>({id:p.id,number:p.number,name:p.name}))};}
-export function athleteProjection(record){return {id:record.id,goals:(record.goals||[]).map(g=>({id:g.id,name:g.name,status:g.status,to:g.to})),assignments:(record.assignments||[]).map(g=>({id:g.id,name:g.name,due:g.due,status:g.status})),schedule:(record.schedule||[]).map(g=>({id:g.id,date:g.date,time:g.time,title:g.title}))};}
+export function athleteProjection(record){return {id:record.id,goals:(record.goals||[]).map(g=>({id:g.id,name:g.name,status:g.status,to:g.to})),assignments:(record.assignments||[]).map(g=>({id:g.id,name:g.name,due:g.due,status:g.status})),schedule:(record.schedule||[]).map(g=>({id:g.id,date:g.date,time:g.time,title:g.title,...(['present','absent'].includes(g.attendance)?{attendance:g.attendance}:{})}))};}
