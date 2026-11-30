@@ -153,41 +153,54 @@ export function createTidSyncEngine({access=db,now=()=>new Date().toISOString()}
 }
 let report={phase:'idle',areas:[],at:null};
 const engine=createTidSyncEngine();
-async function configuredEngine(options){
+export async function configuredTidEngine(options,{access=db,legacy=engine}={}){
  const {runtime}=options;
+ if(!runtime.nativeSyncEnabled||runtime.status()?.member?.role!=='owner')return result('setup',{reason:'sign-in'});
  if(runtime.tidV2LabEnabled===true){
-  const marker=await db.get('meta','sync-checkpoint-tid-v2');
+  const marker=await access.get('meta','sync-checkpoint-tid-v2');
   if(marker?.phase==='joining'){
    const {finishJoinProtectedTidV2}=await import('./tid-v2-storage.js');
-   const r=await finishJoinProtectedTidV2({...options,runtime});return result(r.status,{...r,changed:r.status==='synced',successfulAt:r.status==='synced'?new Date().toISOString():undefined});
+   const r=await finishJoinProtectedTidV2({...options,runtime,access});return result(r.status,{...r,changed:r.status==='synced',successfulAt:r.status==='synced'?new Date().toISOString():undefined});
   }
-  if(!marker&&db.isEncryptedStorage()&&db.encryptedStorageAllowed()&&runtime.status()?.member?.role==='owner'){
+  if(!marker||marker.phase==='prepared'){
    const state=await runtime.request('account-sync/v2/status');
    if(state.mode==='v2'){
-    const {joinBlankProtectedTidV2}=await import('./tid-v2-storage.js');const r=await joinBlankProtectedTidV2({...options,runtime});return result(r.status,{...r,changed:r.status==='synced',successfulAt:r.status==='synced'?new Date().toISOString():undefined});
+    if(!access.isEncryptedStorage()||!access.encryptedStorageAllowed())return result('setup',{reason:'protected-storage'});
+    const {joinBlankProtectedTidV2,adoptProtectedTidV2,joinMatchingProtectedTidV2}=await import('./tid-v2-storage.js');
+    if(marker?.phase==='prepared'){
+     if(options.review)return result('review',{reason:'v2-pending'});
+     await adoptProtectedTidV2({...options,runtime,access});
+    }else{
+     let r=await joinBlankProtectedTidV2({...options,runtime,access});
+     if(r.status==='setup'&&!options.review)r=await joinMatchingProtectedTidV2({...options,runtime,access});
+     return result(r.status,{...r,changed:r.changed??r.status==='synced',successfulAt:r.status==='synced'?new Date().toISOString():undefined});
+    }
+    const {runProtectedTidV2}=await import('./tid-v2-runtime.js');
+    const r=await runProtectedTidV2({runtime,access,permitted:options.permitted,enabled:true,options});
+    return result(r.status,{...r,changed:r.changed??r.status==='synced',successfulAt:r.status==='synced'?new Date().toISOString():undefined});
    }
   }
   if(marker?.phase==='active'){
    const {runProtectedTidV2}=await import('./tid-v2-runtime.js');
-   const r=await runProtectedTidV2({runtime,permitted:options.permitted,enabled:true,options});
+   const r=await runProtectedTidV2({runtime,access,permitted:options.permitted,enabled:true,options});
    return result(r.status,{...r,changed:r.changed??(r.status==='synced'),successfulAt:r.status==='synced'?new Date().toISOString():undefined});
   }
  }
- return engine(options);
+ return legacy(options);
 }
 export const tidSyncStatus=()=>structuredClone(report);
 function update(value){report=value;globalThis.window?.dispatchEvent(new Event('teachapp:tid-sync-status'));return tidSyncStatus();}
 export async function reviewTidSync({runtime=accountRuntime(),permitted=()=>true,resolution=null}={}){
  if(report.phase==='running')throw Error('Дождитесь завершения синхронизации');
- return configuredEngine({runtime,initialize:true,permitted,review:true,resolution});
+ return configuredTidEngine({runtime,initialize:true,permitted,review:true,resolution});
 }
-export async function runTidSync({runtime=accountRuntime(),initialize=false,permitted=()=>true,resolution=null}={}){
+export async function runTidSync({runtime=accountRuntime(),initialize=true,permitted=()=>true,resolution=null}={}){
  if(report.phase==='running')return tidSyncStatus();
  if(globalThis.navigator?.onLine===false)return update({phase:'offline',areas:[],at:null});
  if(!permitted())return update({phase:'interrupted',areas:[],at:null});
  update({phase:'running',areas:[],at:null});
  let row;
- try{row=await configuredEngine({runtime,initialize,permitted,resolution});}
+ try{row=await configuredTidEngine({runtime,initialize,permitted,resolution});}
  catch(error){
   const reason=error?.status===404?'disabled':error?.status===401?'sign-in':error?.status===413?'packet-too-large':error?.status===409?'revision':'check';
   row=result('error',{reason});
@@ -201,6 +214,6 @@ export function tidSyncLabel(status=tidSyncStatus()){
  if(!row)return 'Синхронизация через TID';
  if(row.status==='synced')return 'Синхронизировано · '+new Date(row.successfulAt).toLocaleTimeString('ru-RU',{hour:'2-digit',minute:'2-digit'});
  if(row.status==='conflict')return 'Данные на устройствах различаются · конфликтов: '+row.conflicts+'. Ничего не заменено.';
- const labels={'v2-join-review':'Подготовьте устройство и проверьте объединение данных TID 8.2.','v2-rollback-review':'Подтвердите сверку при возврате на 8.1.','pending-ack':'Сначала выполните синхронизацию для проверки ожидающего подтверждения.','outbox-pending':'Подтверждение ожидает проверки. Локальные данные сохранены.','v2-pending':'Подготовлен переход на TID 8.2. Старый обмен остановлен.','first-sync':'Подтвердите первое объединение данных.','sign-in':'Войдите в TID.','different-account':'Устройство связано с другим аккаунтом. Данные сохранены.','legacy-migration':'Сначала завершите прежний экспериментальный перенос.','active-match':'Обмен после завершения активного матча.','deletion':'Есть удаления, требующие отдельного согласования.','changed':'Данные изменились после проверки. Проверьте ещё раз.','ledger-full':'Журнал заполнен. Правки сохранены локально. Создайте независимую копию и сократите журнал в TeachApp ID.','epoch-rotation-required':'Требуется смена ключа журнала. Правки сохранены. Создайте независимую копию и сократите журнал в TeachApp ID.','receipt-limit':'Достигнут общий предел квитанций. Правки сохранены. Нужен согласованный возврат на 8.1.','packet-too-large':'Данные превышают лимит сервера.','disabled':'Облачная синхронизация TID пока не активирована.','revision':'Другое устройство изменило данные. Повторим сверку.','check':'Не удалось завершить обмен. Данные сохранены.'};
+ const labels={'protected-storage':'Для этого облака требуется защищённое хранилище. Откройте настройки защиты один раз.','v2-join-review':'На устройстве есть отличающиеся данные. Требуется разовая проверка переноса.','v2-rollback-review':'Подтвердите сверку при возврате на 8.1.','pending-ack':'Сначала выполните синхронизацию для проверки ожидающего подтверждения.','outbox-pending':'Подтверждение ожидает проверки. Локальные данные сохранены.','v2-pending':'Подготовлен переход на TID 8.2. Старый обмен остановлен.','first-sync':'Первое подключение ожидает сверки.','sign-in':'Войдите в TID.','different-account':'Устройство связано с другим аккаунтом. Данные сохранены.','legacy-migration':'Сначала завершите прежний экспериментальный перенос.','active-match':'Обмен после завершения активного матча.','deletion':'Есть удаления, требующие отдельного согласования.','changed':'Данные изменились после проверки. Проверьте ещё раз.','ledger-full':'Журнал заполнен. Правки сохранены локально. Создайте независимую копию и сократите журнал в TeachApp ID.','epoch-rotation-required':'Требуется смена ключа журнала. Правки сохранены. Создайте независимую копию и сократите журнал в TeachApp ID.','receipt-limit':'Достигнут общий предел квитанций. Правки сохранены. Нужен согласованный возврат на 8.1.','packet-too-large':'Данные превышают лимит сервера.','disabled':'Облачная синхронизация TID пока не активирована.','revision':'Другое устройство изменило данные. Повторим сверку.','check':'Не удалось завершить обмен. Данные сохранены.'};
  return labels[row.reason]||'Требуется проверка синхронизации.';
 }
