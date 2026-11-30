@@ -84,3 +84,10 @@ jobs:
           git archive 143ea39ed8e590ea690bf3e24488a3b01cebf535 | tar -x -C "$RUNNER_TEMP/teachapp-8.0.0"
       - name: Verify actual update and native rollback from 8.0.0
         run: node tools/upgrade-smoke.mjs "$RUNNER_TEMP/teachapp-8.0.0" "$RUNNER_TEMP/teachapp-candidate"
+      - name: Prepare published 8.1.0 baseline
+        run: |
+          git fetch --no-tags --depth=1 origin d0dbb5ac5c029594a3461ede49c62c58e838eac8
+          mkdir -p "$RUNNER_TEMP/teachapp-8.1.0"
+          git archive d0dbb5ac5c029594a3461ede49c62c58e838eac8 | tar -x -C "$RUNNER_TEMP/teachapp-8.1.0"
+      - name: Verify actual update and native rollback from 8.1.0
+        run: node tools/upgrade-smoke.mjs "$RUNNER_TEMP/teachapp-8.1.0" "$RUNNER_TEMP/teachapp-candidate"
