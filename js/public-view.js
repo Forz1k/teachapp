@@ -5,6 +5,7 @@ import {viewerTarget,viewerPageLink,fixtureLink,fixtureState,scheduleSections,re
 import {reasons,boardPalette} from './match-protocol.js';
 import {paintStudio,canvasPng} from './media-studio.js';
 import {tournamentView,filterNews,publishedMvpCandidates,readFanChoice,saveFanChoice,fixturePoster,fanPollConfig,requestFanPoll,fanNoticeEvents,fanNoticeReminder,rememberFanNotice} from './public-fan.js';
+import {predictionHost,publicPredictionPanel} from './public-prediction.js';
 const root=document.getElementById('portal'),connection=document.getElementById('connection'),nav=document.getElementById('portal-nav');
 const el=(tag,cls,text,...children)=>{const n=document.createElement(tag);if(cls)n.className=cls;if(text!=null)n.textContent=String(text);n.append(...children.filter(Boolean));return n;};
 const p=(t,c='muted')=>el('p',c,t),card=(...children)=>el('section','card',null,...children);
@@ -149,7 +150,9 @@ function choicePanel(kind,id,options,title,description){
  function paint(){for(const [value,b] of buttons)b.setAttribute('aria-pressed',String(value===selected));const chosen=options.find(([value])=>value===selected);status.textContent=chosen?'Ваш выбор: '+chosen[1]:'Выберите вариант.';}
  paint();return card(head(title),p(description),el('div','fan-choice-row',null,...buttons.map(([,b])=>b)),status);
 }
-function predictionPanel(fixture){return choicePanel('prediction',fixture.id,[['ours',teamName()],['theirs',fixture.opponent]],'Ваш прогноз','Кто победит? Без ставок и денег. Выбор сохраняется только в этом браузере; общих результатов голосования нет.');}
+const predictionPanels=new Map();
+function commonPrediction(fixture){const key=fixture.id+':'+fixture.opponent;let panel=predictionPanels.get(key);if(!panel){panel=publicPredictionPanel(fixture.id,[['ours',teamName()],['theirs',fixture.opponent]]);predictionPanels.set(key,panel);if(predictionPanels.size>4)predictionPanels.delete(predictionPanels.keys().next().value);}queueMicrotask(()=>{if(panel.isConnected)panel.refreshPrediction();});return panel;}
+function predictionPanel(fixture){if(primaryPage&&location.origin===predictionHost)return commonPrediction(fixture);if(primaryPage){const a=el('a','archive-link','Проголосовать на основном сайте');a.href=predictionHost+'/?fixture='+encodeURIComponent(fixture.id);return card(head('Кто победит?'),a);}return choicePanel('prediction',fixture.id,[['ours',teamName()],['theirs',fixture.opponent]],'Ваш прогноз','Кто победит? Выбор сохраняется только в этом браузере; общих результатов голосования нет.');}
 function mvpPanel(m){const candidates=publishedMvpCandidates(m);return candidates.length?choicePanel('mvp',m.id,candidates.map(n=>[n,'№'+n]),'Игрок матча','Ваш выбор из опубликованных номеров с результативными действиями. Локальная отметка, не официальный MVP и не общий рейтинг.'):null;}
 function setScoreboard(active){
  document.body.classList.toggle('fan-fullscreen',active);
@@ -332,7 +335,9 @@ function draw(){
   if(f.live)stamps.push(p(ageText(f),'portal-age'));
   // Every tab has one accessible page heading, including direct archive routes.
    if(!parts.some(part=>part.matches('h1')||part.querySelector('h1')))parts.unshift(el('h1','visually-hidden',tabs.find(([key])=>key===tab)?.[1]||'Матч-центр'));
-   root.replaceChildren(...parts,el('div','publication-time',null,...stamps));
+   const persistent=parts.find(part=>part.classList.contains('prediction-card')&&part.parentNode===root);
+   const publicationTime=el('div','publication-time',null,...stamps);
+   if(persistent){const index=parts.indexOf(persistent);for(const n of [...root.children])if(n!==persistent)n.remove();root.prepend(...parts.slice(0,index));root.append(...parts.slice(index+1),publicationTime);}else root.replaceChildren(...parts,publicationTime);
    if(focusedSelect)[...root.querySelectorAll('select')].find(n=>n.getAttribute('aria-label')===focusedSelect)?.focus({preventScroll:true});
   if(!root.querySelector('.hero'))setScoreboard(false);
   if(rallyFocused)root.querySelector('.rally-slider')?.focus({preventScroll:true});
@@ -375,6 +380,7 @@ function draw(){
  if(finished&&current&&(!pinned||m?.id===current.id)){const final=el('div','fan-final'+(current.setsWon.ours>current.setsWon.theirs?'':' neutral'),null,el('strong','',current.setsWon.ours>current.setsWon.theirs?'Победа!':'Матч завершён'),el('span','',teamName()+' — '+current.opponent+' · '+current.setsWon.ours+':'+current.setsWon.theirs));if(current.setsWon.ours>current.setsWon.theirs&&document.documentElement.dataset.motion==='full'&&motionAllowed()){const sparks=el('div','fan-sparks');sparks.setAttribute('aria-hidden','true');for(let i=0;i<16;i++){const n=el('i');n.style.setProperty('--x',Math.round(Math.cos(i*Math.PI/8)*(70+(i%3)*15))+'px');n.style.setProperty('--y',Math.round(Math.sin(i*Math.PI/8)*(40+(i%3)*10))+'px');n.style.setProperty('--turn',(i%2?1:-1)*(45+i*17)+'deg');n.style.setProperty('--spark', ['#FDE68A','#86EFAC','#F8FAFC','#93C5FD'][i%4]);sparks.append(n);}final.append(sparks);}parts.push(final);final.classList.add('fan-final-enter');}
  parts.push(hero);
  if(fresh&&state.mode==='upcoming'&&state.next)parts.push(predictionPanel(state.next));
+  else if(fresh&&primaryPage&&location.origin===predictionHost&&m?.scheduledId)parts.push(commonPrediction({id:m.scheduledId,opponent:m.opponent}));
  if(fresh&&!latest&&m?.status==='finished'){const poll=mvpPanel(m);if(poll)parts.push(poll);}
  if(!latest&&m?.events.length){const trend=momentum(m);parts.push(trend?el('div','overview-grid',null,trend,eventsPanel(m)):eventsPanel(m));}
  if(!pinned&&past.length){
@@ -459,5 +465,5 @@ try{
  window.addEventListener('offline',offline);window.addEventListener('online',startStream);
  const visible=()=>{if(!document.hidden){if(!connected||awaitingSnapshot)startStream();else draw();}};document.addEventListener('visibilitychange',visible);
  window.addEventListener('pagehide',()=>{closed=true;clearRetry();stream?.close();clearInterval(clock);window.removeEventListener('offline',offline);window.removeEventListener('online',startStream);document.removeEventListener('visibilitychange',visible);},{once:true});window.addEventListener('pageshow',e=>{if(e.persisted)location.reload();});
- const clock=setInterval(()=>{if(!data)return;checkFanReminder();const state=selectedState(data),f=viewerFreshness(data,{connected,awaitingSnapshot}),stale=f.stale;if(state.mode!==lastMode||stale!==lastStale){draw();return;}const age=root.querySelector('.portal-age');if(age)age.textContent=ageText(f);if(state.mode==='upcoming'&&tab==='overview')root.querySelectorAll('.clock strong').forEach((n,i)=>{const value=String(countdown(state.remaining)[i]).padStart(2,'0');if(n.textContent===value)return;n.textContent=value;if(i<3&&!document.hidden)animateOnce(n,'score',{duration:200});});},1000);
+ const clock=setInterval(()=>{if(!data)return;if(!document.hidden)root.querySelector('.prediction-card')?.refreshPrediction?.();checkFanReminder();const state=selectedState(data),f=viewerFreshness(data,{connected,awaitingSnapshot}),stale=f.stale;if(state.mode!==lastMode||stale!==lastStale){draw();return;}const age=root.querySelector('.portal-age');if(age)age.textContent=ageText(f);if(state.mode==='upcoming'&&tab==='overview')root.querySelectorAll('.clock strong').forEach((n,i)=>{const value=String(countdown(state.remaining)[i]).padStart(2,'0');if(n.textContent===value)return;n.textContent=value;if(i<3&&!document.hidden)animateOnce(n,'score',{duration:200});});},1000);
 }catch{received=true;invalidLink=!archiveAddress;problem=invalidLink?'Откройте постоянную ссылку, которую отправил тренер.':'Не удалось подключиться. Проверьте интернет или обновите страницу.';if(invalidLink&&share)share.disabled=true;draw();}

@@ -1130,7 +1130,31 @@ try{
  const future={schema:1,team:'Тестовая команда',updatedAt:Date.now(),schedule:[{id:'fixture1',opponent:'Гости',startAt:Date.now()+3600000}],archive:[]};
  await fan.evaluate(x=>window.__fanPush(x),future);await fan.locator('.clock').waitFor();
  assert.equal(await fan.locator('[data-tab=overview]').getAttribute('aria-current'),'page');
- await fan.locator('.fan-choice-row button').first().click();assert.match(await fan.locator('.fan-choice-status').textContent(),/Ваш выбор/);
+ // Primary viewers use one canonical origin for anonymous browser identity.
+ const voteLink=await fan.getByRole('link',{name:'Проголосовать на основном сайте'}).getAttribute('href');
+ assert.equal(voteLink,'https://live.myteachapp.ru/?fixture=fixture1');
+ const votes=new Map();let predictionPosts=0,predictionClosed=false;
+ await fan.route('https://live.myteachapp.ru/**',async route=>{
+  const u=new URL(route.request().url()),req=route.request();
+  if(u.pathname==='/api/predictions/fixture1'){
+   const device=req.headers()['x-prediction-device'];
+   if(req.method()==='POST'){assert.match(device,/^[a-f0-9]{64}$/);assert.deepEqual(req.postDataJSON(),{choice:'ours',token:'synthetic-challenge'});predictionPosts++;if(!votes.has(device))votes.set(device,'ours');}
+   const state={counts:[votes.size,0],total:votes.size,closesAt:future.schedule[0].startAt,open:!predictionClosed,selected:predictionClosed?null:votes.get(device)||null,siteKey:predictionClosed?'':'synthetic-site'};
+   return route.fulfill({status:200,json:state});
+  }
+  const response=await route.fetch({url:origin+(u.pathname==='/'?'/live/index.html':u.pathname)});return route.fulfill({response});
+ });
+ await fan.addInitScript(()=>{if(location.hostname==='live.myteachapp.ru')window.turnstile={render(container,options){if(options.action!=='prediction'||options.cData!=='fixture1')throw Error('wrong challenge scope');setTimeout(()=>options.callback('synthetic-challenge'),0);return 'synthetic-widget';},remove(){}};});
+ await fan.goto(voteLink);await fan.waitForFunction(()=>typeof window.__fanPush==='function');await fan.evaluate(x=>window.__fanPush(x),future);
+ await fan.getByRole('heading',{name:'Кто победит?'}).waitFor();await fan.waitForFunction(()=>document.querySelector('.prediction-card .fan-choice-status')?.textContent==='Голосов: 0');
+ assert.equal(await fan.evaluate(()=>localStorage.getItem('teachapp_prediction_device')),null);
+ await fan.locator('.prediction-option').first().click();await fan.getByText('Голосов: 1 · Ваш голос учтён',{exact:true}).waitFor();assert.equal(predictionPosts,1);
+ assert.equal(await fan.locator('.prediction-option').first().getAttribute('aria-pressed'),'true');assert.equal(await fan.locator('.prediction-option').first().isDisabled(),true);
+ assert.equal(await fan.locator('.prediction-percent').first().textContent(),'100%');assert.ok(await fan.evaluate(()=>document.documentElement.scrollWidth-innerWidth<=3),'prediction viewport overflow');
+ await fan.reload();await fan.waitForFunction(()=>typeof window.__fanPush==='function');await fan.evaluate(x=>window.__fanPush(x),future);await fan.getByText('Голосов: 1 · Ваш голос учтён',{exact:true}).waitFor();assert.equal(predictionPosts,1);
+ predictionClosed=true;await fan.locator('.prediction-card').getByRole('button',{name:'Обновить',exact:true}).click();await fan.getByText('Голосов: 1 · Голосование закрыто',{exact:true}).waitFor();assert.equal(await fan.locator('.prediction-option').last().isDisabled(),true);
+ console.log('WEBKIT PUBLIC PREDICTION PASS: canonical link, first-party identity after click, challenge, aggregate, reload and closure');
+ await fan.goto(origin+'/live/index.html');await fan.waitForFunction(()=>typeof window.__fanPush==='function');await fan.evaluate(x=>window.__fanPush(x),future);await fan.locator('.clock').waitFor();
  await fan.evaluate(payload=>{const baseFetch=window.fetch.bind(window);window.__fanMediaReads=0;window.fetch=(input,opts)=>{const u=new URL(typeof input==='string'?input:input instanceof URL?input.href:input.url,location.href);if(u.pathname.startsWith('/publicMedia/')){window.__fanMediaReads++;return Promise.resolve(new Response(JSON.stringify(payload),{headers:{'Content-Type':'application/json'}}));}return baseFetch(input,opts);};},{schema:1,news:[{publicId:'n1',type:'announcement',title:'Турнир завтра',body:'Анонс',date:'2026-12-01'}],tournament:{name:'Кубок',system:'league',format:'volleyball',rows:[{name:'Гимназия №26',place:1,group:0,played:1,won:1,draw:0,lost:0,points:3},{name:'Гости',place:2,group:0,played:1,won:0,draw:0,lost:1,points:0}],games:[{round:1,group:0,a:'Гимназия №26',b:'Гости',date:'2026-12-01',time:'13:00',venue:'Зал',status:'finished',score:'3:1'}]}});
  await fan.locator('[data-tab=schedule]').click();await fan.getByRole('button',{name:'Турнир · таблица и игры',exact:true}).click();await fan.locator('.tournament-public-table').waitFor();assert.equal(await fan.locator('.tournament-public-game').count(),1);await fan.locator('[aria-label="Статус игры"]').selectOption('scheduled');assert.equal(await fan.locator('.tournament-public-game').count(),0);assert.ok(await fan.evaluate(()=>document.documentElement.scrollWidth-innerWidth<=3),'tournament viewport overflow');await fan.locator('[data-tab=news]').click();await fan.locator('.media-news').waitFor();assert.match(await fan.locator('.media-news').textContent(),/Турнир завтра/);assert.ok(await fan.evaluate(()=>window.__fanMediaReads>0),'synthetic public media read');console.log('WEBKIT FAN MEDIA PASS');await fan.locator('[data-tab=overview]').click();
  assert.equal(await fan.locator('.credit a').count(),0);assert.ok((await fan.locator('.credit').textContent()).includes('Дочерний проект TeachApp'));

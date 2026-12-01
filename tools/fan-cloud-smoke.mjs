@@ -7,9 +7,9 @@ import {join,resolve} from 'node:path';
 import {tmpdir} from 'node:os';
 import {digest} from '../server/fan-poll.mjs';
 import {budgetLimits} from '../server/teach-ai-budget.mjs';
-const args=process.argv.slice(2);assert.equal(args.length,3,'Expected AI, poll and notification bundle directories');
+const args=process.argv.slice(2);assert.equal(args.length,4,'Expected AI, poll, notification and public prediction bundle directories');
 async function bundle(dir){const entries=(await readdir(dir)).filter(n=>/\.(m?js)$/.test(n));assert.equal(entries.length,1);return readFile(resolve(dir,entries[0]),'utf8');}
-const [ai,poll,notify]=await Promise.all(args.map(bundle));
+const [ai,poll,notify,publicPrediction]=await Promise.all(args.map(bundle));
 const root=await mkdtemp(join(tmpdir(),'teachapp-fan-cloud-'));
 const origin='https://synthetic-ui.example.invalid',api='https://synthetic-api.example.invalid',source='https://synthetic-demo.firebaseio.com/publicTeams/test/club.json',endpoint='https://fcm.googleapis.com/fcm/send/synthetic-fan';
 const random=()=>Buffer.from(crypto.getRandomValues(new Uint8Array(32))).toString('hex'),owner=random(),joinCode=random(),device=random(),aiToken=random(),storageKey=random();
@@ -28,6 +28,9 @@ async function outbound(req){
  if(req.url===source&&req.method==='GET'){
   reads++;assert.equal(req.headers.get('Authorization'),null);assert.equal(req.headers.get('Cookie'),null);
   return sourceDown?new Response(null,{status:503}):new Response(JSON.stringify(publication),{headers:{'Content-Type':'application/json'}});
+ }
+ if(req.url==='https://challenges.cloudflare.com/turnstile/v0/siteverify'&&req.method==='POST'){
+  const b=JSON.parse(await req.text());assert.equal(b.secret,'synthetic-secret');return new Response(JSON.stringify({success:b.response!=='bad',hostname:new URL(api).hostname,action:'prediction',cdata:'fixture'}),{headers:{'Content-Type':'application/json'}});
  }
  if(req.url===endpoint&&req.method==='POST'){
   const bytes=new Uint8Array(await req.arrayBuffer());
@@ -88,6 +91,25 @@ try{
  assert.equal((await call('/v1/unsubscribe',{},device)).status,200);
  publication=finished;const result=await call('/v1/sync',{},owner);assert.equal(result.body.announcements,1);assert.equal(result.body.attempted,0);assert.equal(deliveries.length,1);
  await stop();console.log('FAN NOTIFY WORKERD PASS: encrypted provider request, persistence, deduplication and consent withdrawal');
+ publication=initial;
+ const startPrediction=()=>start('teachapp-public-prediction',publicPrediction,{PREDICTION_MODE:'public',PREDICTION_TEST:'yes',PREDICTION_ORIGIN:api,PREDICTION_SOURCE_URL:source,PREDICTION_HASH_KEY:randomKey,TURNSTILE_SECRET:'synthetic-secret',TURNSTILE_SITE_KEY:'synthetic-site'},{PREDICTIONS:{className:'PublicPredictions',useSQLite:true}},rate('EDGE_LIMIT','80000906',120));
+ const randomKey=random();
+ async function cast(device,token,choice='ours',from=api){const r=await mf.dispatchFetch(api+'/api/predictions/fixture',{method:token===undefined?'GET':'POST',headers:{Origin:from,'CF-Connecting-IP':'192.0.2.1','X-Prediction-Device':device,...(token===undefined?{}:{'Content-Type':'application/json'})},...(token===undefined?{}:{body:JSON.stringify({choice,token})})});return {status:r.status,body:await r.json()};}
+ await startPrediction();
+ const p1=random(),p2=random(),p3=random();
+ assert.equal((await cast(p1)).body.total,0);
+ const invalid=await cast(p1,'bad');assert.equal(invalid.status,403,JSON.stringify(invalid.body));
+ assert.equal((await cast(p1,'first','ours','https://wrong.example.invalid')).status,403);
+ const double=await Promise.all([cast(p1,'first'),cast(p1,'second','theirs')]);assert.ok(double.some(r=>r.status===200));assert.equal((await cast(p1)).body.total,1);
+ const selected=(await cast(p1)).body.selected;assert.ok(['ours','theirs'].includes(selected));
+ assert.equal((await cast(p1,'third')).body.selected,selected);
+ assert.equal((await cast(p2,'fresh','theirs')).body.total,2);
+ assert.equal((await cast(p3,'fresh')).status,409);
+ await stop();await startPrediction();assert.equal((await cast(p1)).body.total,2);
+ sourceDown=true;assert.equal((await cast(p3,'fourth')).status,503);sourceDown=false;
+ publication=live;assert.equal((await cast(p3,'fourth')).status,409);
+ const finalPrediction=await cast(p1);assert.equal(finalPrediction.body.open,false);assert.equal(finalPrediction.body.total,2);assert.equal(finalPrediction.body.selected,null);
+ await stop();console.log('PUBLIC PREDICTION WORKERD PASS: same IP, duplicate, Turnstile, persistence and close');
  // AI binding intentionally absent: disabled endpoint and real persistent SQLite budget.
  const startAI=()=>start('teachapp-ai-review-candidate',ai,{TEACH_AI_MODE:'off',TEACH_AI_ORIGIN:origin,TEACH_AI_TOKEN_HASH:aiHash},{AI_BUDGET:{className:'TeachAiBudget',useSQLite:true}},rate('RATE_LIMIT','80000903',5));
  await startAI();assert.equal((await call('/v1/review',{},aiToken)).status,404);
