@@ -12,6 +12,7 @@ permissions:
 jobs:
   webkit:
     runs-on: ubuntu-24.04
+    container: mcr.microsoft.com/playwright:v1.65.1-noble@sha256:1507cbfc550a63a6b7396791ca4f00df17beb56342d2447b3f106c306f525579
     timeout-minutes: 15
     steps:
       - uses: actions/checkout@v4
@@ -20,7 +21,6 @@ jobs:
           node-version: 24
       - run: npm ci
       - run: npm install --no-save --package-lock=false playwright@1.65.1
-      - run: npx playwright install --with-deps webkit
       - run: node tools/webkit-smoke.mjs
       - name: Rehearse actual application against isolated encrypted owner backend
         run: node tools/vault-app-smoke.mjs
