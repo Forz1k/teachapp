@@ -31,11 +31,14 @@ export function validateLabConfigs(read=path=>readFileSync(path,'utf8')){
   names.add(c.name);results.push(file);
  }
  const aiFile='wrangler.teach-ai-candidate.jsonc',ai=readConfig(aiFile);
- assert(exact(ai,['name','main','compatibility_date','workers_dev','preview_urls','observability','vars','ai','ratelimits']),aiFile,'unexpected AI configuration fields');
+ assert(exact(ai,['name','main','compatibility_date','workers_dev','preview_urls','observability','vars','ai','ratelimits','durable_objects','migrations']),aiFile,'unexpected AI configuration fields');
  assert(ai.name==='teachapp-ai-review-candidate'&&!names.has(ai.name)&&ai.main==='server/teach-ai-model.mjs',aiFile,'unexpected AI identity');
  assert(typeof ai.compatibility_date==='string'&&/^\d{4}-\d{2}-\d{2}$/.test(ai.compatibility_date)&&ai.workers_dev===false&&ai.preview_urls===false&&exact(ai.observability,['enabled'])&&ai.observability.enabled===false,aiFile,'public or observable AI candidate');
  assert(exact(ai.vars,['TEACH_AI_MODE'])&&ai.vars.TEACH_AI_MODE==='off'&&exact(ai.ai,['binding'])&&ai.ai.binding==='AI',aiFile,'AI must stay off');
  const limits=ai.ratelimits;assert(Array.isArray(limits)&&limits.length===1&&exact(limits[0],['name','namespace_id','simple'])&&limits[0].name==='RATE_LIMIT'&&limits[0].namespace_id==='80000903'&&exact(limits[0].simple,['limit','period'])&&limits[0].simple.limit===5&&limits[0].simple.period===60,aiFile,'unexpected AI rate limit');
+ const budget=ai.durable_objects?.bindings,migration=ai.migrations;
+ assert(exact(ai.durable_objects,['bindings'])&&Array.isArray(budget)&&budget.length===1&&exact(budget[0],['name','class_name'])&&budget[0].name==='AI_BUDGET'&&budget[0].class_name==='TeachAiBudget',aiFile,'unexpected AI budget binding');
+ assert(Array.isArray(migration)&&migration.length===1&&exact(migration[0],['tag','new_sqlite_classes'])&&migration[0].tag==='v1'&&Array.isArray(migration[0].new_sqlite_classes)&&migration[0].new_sqlite_classes.join('|')==='TeachAiBudget',aiFile,'unexpected AI budget migration');
  results.push(aiFile);
  const file='firebase.json',c=readConfig(file);
  assert(exact(c,['database','emulators'])&&exact(c.database,['rules'])&&c.database.rules==='firebase-portal.rules.json',file,'unexpected service or rules path');

@@ -26,5 +26,5 @@ test('Only exact nodejs_compat allowed on Platform LAB; no additional flags or o
 });
 
 test('TeachAI model candidate is isolated and off by default',()=>{
- for(const fn of [c=>c.routes=[],c=>c.workers_dev=true,c=>c.preview_urls=true,c=>c.vars.TEACH_AI_MODE='candidate',c=>c.vars.TEACH_AI_TOKEN_HASH='x',c=>c.ai.binding='PRODUCTION',c=>c.ratelimits[0].simple.limit=10000,c=>c.observability.enabled=true])assert.throws(()=>validateLabConfigs(changed('wrangler.teach-ai-candidate.jsonc',fn)),/wrangler.teach-ai-candidate/);
+ for(const fn of [c=>c.routes=[],c=>c.workers_dev=true,c=>c.preview_urls=true,c=>c.vars.TEACH_AI_MODE='candidate',c=>c.vars.TEACH_AI_TOKEN_HASH='x',c=>c.ai.binding='PRODUCTION',c=>c.ratelimits[0].simple.limit=10000,c=>c.observability.enabled=true,c=>delete c.durable_objects,c=>c.durable_objects.bindings[0].script_name='production',c=>c.migrations[0].new_sqlite_classes=['Other']])assert.throws(()=>validateLabConfigs(changed('wrangler.teach-ai-candidate.jsonc',fn)),/wrangler.teach-ai-candidate/);
 });

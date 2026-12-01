@@ -2,6 +2,7 @@
  * No names, identifiers, dates, free-form questions, match objects or health. */
 export const cloudTopics=Object.freeze(['summary','strengths','weaknesses','turning','substitutions','training','phases','coverage']);
 export const modelId='@cf/openai/gpt-oss-20b';
+export const cloudFocus=topic=>cloudTopics.includes(topic)?topic:'summary';
 const kinds=['kill','tip','block','ace','serveError','attackError','receiveError','defenseError','setError','netError','otherError'];
 const integer=(n,max=100000)=>Number.isSafeInteger(n)&&n>=0&&n<=max;
 const exact=(v,keys)=>v&&typeof v==='object'&&!Array.isArray(v)&&Object.keys(v).sort().join('|')===keys.slice().sort().join('|');
@@ -33,5 +34,5 @@ export async function fetchCloudSelection(packet,{origin,token,confirmed=false,f
  if(!confirmed||!validCloudPacket(packet)||typeof token!=='string'||!/^[A-Za-z0-9_-]{32,128}$/.test(token))throw Error('Требуется явное подтверждение и ключ тестового контура');
  const u=new URL(origin);if(u.protocol!=='https:'||u.origin!==origin||u.username||u.password||u.port)throw Error('Некорректный адрес тестового контура');
  const controller=new AbortController(),timer=setTimeout(()=>controller.abort(),15000);
- try{const response=await fetcher(u.origin+'/v1/review',{method:'POST',headers:{'Content-Type':'application/json',Authorization:'Bearer '+token},body:JSON.stringify(packet),signal:controller.signal,credentials:'omit',cache:'no-store',redirect:'error'});if(!response.ok)throw Error('Модель недоступна');const text=await response.text();if(text.length>1000)throw Error('Ответ превышает лимит');return checkedModelSelection(JSON.parse(text),packet);}finally{clearTimeout(timer);}
+ try{const response=await fetcher(u.origin+'/v1/review',{method:'POST',headers:{'Content-Type':'application/json',Authorization:'Bearer '+token},body:JSON.stringify(packet),signal:controller.signal,credentials:'omit',cache:'no-store',redirect:'error'});if(response.status===429)throw Error('Лимит запросов модели исчерпан');if(!response.ok)throw Error('Модель недоступна');const reader=response.body?.getReader();if(!reader)throw Error('Нет ответа модели');let text='',bytes=0;const decoder=new TextDecoder('utf-8',{fatal:true});try{while(true){const {done,value}=await reader.read();if(done)break;bytes+=value.byteLength;if(bytes>1000){await reader.cancel();throw Error('Ответ превышает лимит');}text+=decoder.decode(value,{stream:true});}text+=decoder.decode();}finally{reader.releaseLock();}return checkedModelSelection(JSON.parse(text),packet);}finally{clearTimeout(timer);}
 }
