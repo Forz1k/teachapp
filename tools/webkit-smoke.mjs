@@ -849,7 +849,7 @@ try{
   await rp.getByRole('button',{name:'Матч',exact:true}).click();await rp.locator('.vp-board-points').waitFor();
   assert.ok(await rp.evaluate(()=>document.documentElement.scrollWidth<=innerWidth+3));
   await rehearsalContext.setOffline(true);
-  await rp.locator('.vp-points .vp-ours').click();await rp.locator('[data-reason="tip"]').click();await rp.locator('.vp-author-grid [data-player]').first().click();await rp.locator('[data-assist-player="test-a-2"]').click();
+  await rp.locator('.vp-points .vp-ours').click();await rp.locator('[data-reason="tip"]').click();await rp.locator('.vp-author-grid [data-player]').first().click();await rp.locator('[data-assist-player="test-a-2"]').click();await rp.locator('[data-ending="clean"]').click();await rp.getByRole('button',{name:'Начислить очко',exact:true}).click();
   await rp.waitForFunction(()=>document.querySelector('.vp-score-side.ours strong')?.textContent==='1');
   assert.match(await rp.locator('[data-live-save-status]').textContent(),/Сохранено/);
   assert.equal(await rp.evaluate(()=>JSON.parse(localStorage.getItem('teachapp.live.rehearsal.v1')).events[0].assist),'test-a-2');
