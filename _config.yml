@@ -33,6 +33,7 @@ exclude:
   - wrangler.delta-dev.jsonc
   - wrangler.fan-notify-candidate.jsonc
   - wrangler.fan-poll-candidate.jsonc
+  - wrangler.fan-prediction-candidate.jsonc
   - wrangler.jsonc
   - wrangler.migration-source-dev.jsonc
   - wrangler.platform-candidate.jsonc

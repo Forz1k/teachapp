@@ -30,7 +30,7 @@ async function body(request){
 export async function verifyChallenge(env,token,match,origin,fetcher=fetch){
  const controller=new AbortController(),timer=setTimeout(()=>controller.abort(),6000);
  try{
-  const r=await fetcher('https://challenges.cloudflare.com/turnstile/v0/siteverify',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({secret:env.TURNSTILE_SECRET,response:token}),redirect:'error',signal:controller.signal});
+  const r=await fetcher('https://challenges.cloudflare.com/turnstile/v0/siteverify',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({secret:env.TURNSTILE_SECRET,response:token}),redirect:'manual',signal:controller.signal});
   if(!r.ok)fail(503,'challenge-unavailable');const v=await r.json();
   assert(v.success===true&&v.hostname===new URL(origin).hostname&&v.action==='prediction'&&v.cdata===match,403,'challenge');
  }finally{clearTimeout(timer);}
@@ -107,4 +107,4 @@ export default {async fetch(request,env){try{
  }
  const stub=env.PREDICTIONS.get(env.PREDICTIONS.idFromName(match));
  return await stub.fetch('https://internal.invalid/prediction',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify(args)});
- }catch(e){if(env.PREDICTION_TEST==='yes'&&!e.status)console.error('synthetic prediction:',e.name,e.message);return error(e);}}};
+ }catch(e){return error(e);}}};
