@@ -1,5 +1,6 @@
 /* Isolated, invitation-code polling. One code = one immutable ballot.
  * No accounts, names, browser fingerprints, IP addresses or raw codes stored. */
+import {pollPublicationSource,readPollPublication,pollEligibility,sameOptions,pollBinding,matchesPoll} from './fan-poll-publication.mjs';
 const id=v=>typeof v==='string'&&/^[A-Za-z0-9_-]{1,100}$/.test(v);
 const token=v=>typeof v==='string'&&/^[a-f0-9]{64}$/.test(v);
 const exact=(v,keys)=>v&&typeof v==='object'&&!Array.isArray(v)&&Object.keys(v).sort().join('|')===keys.slice().sort().join('|');
@@ -19,12 +20,12 @@ const project=(r,now)=>({options:r.options.slice(),counts:r.counts.slice(),total
 export function pollRead(storage,kind,match,now){
  const r=storage.kv.get(key(kind,match));assert(r,404,'not-found');return project(r,now);
 }
-export function pollCreate(storage,kind,match,body,hashes,now){
+export function pollCreate(storage,kind,match,body,hashes,now,binding=null){
  validatePoll(kind,body,now);assert(Array.isArray(hashes)&&hashes.length===body.ballots&&hashes.every(token)&&new Set(hashes).size===hashes.length,500,'codes');
  return storage.transactionSync(()=>{
   const k=key(kind,match),n=storage.kv.get('count')??0;
   assert(!storage.kv.get(k),409,'exists');assert(Number.isInteger(n)&&n>=0&&n<limits.polls,409,'capacity');
-  const r={options:body.options.slice(),counts:body.options.map(()=>0),closesAt:body.closesAt,closed:false,remaining:hashes.slice()};
+  const r={options:body.options.slice(),counts:body.options.map(()=>0),closesAt:body.closesAt,closed:false,remaining:hashes.slice(),...(binding?{binding}:{})};
   storage.kv.put(k,r);storage.kv.put('count',n+1);return project(r,now);
  });
 }
@@ -47,14 +48,40 @@ async function boundedBody(request){
 }
 const route=path=>/^\/v1\/polls\/(prediction|mvp)\/([A-Za-z0-9_-]{1,100})(?:\/(create|vote|close))?$/.exec(path);
 export class FanPolls{
- constructor(ctx){this.storage=ctx.storage;}
+ constructor(ctx,env,fetcher=(...args)=>fetch(...args),clock=Date.now){this.storage=ctx.storage;this.env=env;this.fetcher=fetcher;this.clock=clock;this.sequence=0;this.completed=0;}
+ async observe(kind,match){
+  const source=pollPublicationSource(this.env??{});assert(source,503,'source-disabled');
+  const sourceHash=await digest(source),seq=++this.sequence;let snapshot;
+  try{snapshot=await readPollPublication(source,this.fetcher);}catch{this.completed=Math.max(this.completed,seq);assert(false,503,'source-unavailable');}
+  const now=this.clock();assert(seq>=this.completed,503,'superseded');this.completed=seq;
+  assert(!snapshot||snapshot.updatedAt<=now+60000,503,'source-clock');
+  // No await after this point until the caller applies the synchronous poll operation.
+  const prior=this.storage.kv.get('publication-watermark');
+  assert(!prior||prior.source===sourceHash,503,'source-changed');
+  assert(!snapshot||!prior||snapshot.updatedAt>=prior.updatedAt,503,'source-regression');
+  if(snapshot&&(!prior||snapshot.updatedAt>prior.updatedAt))this.storage.kv.put('publication-watermark',{source:sourceHash,updatedAt:snapshot.updatedAt});
+  return {eligible:pollEligibility(snapshot,kind,match,now),sourceHash,now,seq};
+ }
+ fence(observation){assert(observation.seq===this.completed,503,'superseded');}
+ checkedExisting(kind,match,observation){
+  this.fence(observation);const s=this.storage,r=s.kv.get(key(kind,match));assert(r,404,'not-found');
+  if(!r.closed&&!matchesPoll(r,observation.eligible,observation.sourceHash,observation.now))return pollClose(s,kind,match,observation.now);
+  return project(r,observation.now);
+ }
  async fetch(request){
-  try{const u=new URL(request.url),m=route(u.pathname);assert(m&&!u.search,404,'route');const [,kind,match,action]=m,now=Date.now();
-   if(request.method==='GET'&&!action)return json(200,pollRead(this.storage,kind,match,now));
+  try{const u=new URL(request.url),m=route(u.pathname);assert(m&&!u.search,404,'route');const [,kind,match,action]=m,now=this.clock();
+   if(request.method==='GET'&&!action){assert(this.storage.kv.get(key(kind,match)),404,'not-found');return json(200,this.checkedExisting(kind,match,await this.observe(kind,match)));}
    assert(request.method==='POST'&&action,405,'method');const body=await boundedBody(request);
-   if(action==='create'){validatePoll(kind,body,now);const codes=Array.from({length:body.ballots},code),hashes=await Promise.all(codes.map(digest));return json(201,{poll:pollCreate(this.storage,kind,match,body,hashes,Date.now()),codes});}
-   if(action==='close'){assert(exact(body,[]),400,'body');return json(200,pollClose(this.storage,kind,match,now));}
-   assert(exact(body,['choice','code'])&&token(body.code)&&choice(kind,body.choice),400,'ballot');return json(200,pollVote(this.storage,kind,match,body.choice,await digest(body.code),Date.now()));
+   if(action==='create'){
+    validatePoll(kind,body,now);assert(!this.storage.kv.get(key(kind,match)),409,'exists');
+    const codes=Array.from({length:body.ballots},code),hashes=await Promise.all(codes.map(digest));
+    const o=await this.observe(kind,match);this.fence(o);assert(o.eligible&&sameOptions(body.options,o.eligible.options),409,'publication-ineligible');
+    assert(o.eligible.deadline===null||body.closesAt<=o.eligible.deadline,409,'publication-deadline');
+    return json(201,{poll:pollCreate(this.storage,kind,match,body,hashes,o.now,pollBinding(o.sourceHash,o.eligible)),codes});
+   }
+   if(action==='close'){assert(exact(body,[]),400,'body');return json(200,pollClose(this.storage,kind,match,this.clock()));}
+   assert(exact(body,['choice','code'])&&token(body.code)&&choice(kind,body.choice),400,'ballot');assert(this.storage.kv.get(key(kind,match)),404,'not-found');
+   const hash=await digest(body.code),o=await this.observe(kind,match),state=this.checkedExisting(kind,match,o);assert(state.open,409,'closed');return json(200,pollVote(this.storage,kind,match,body.choice,hash,o.now));
   }catch(e){return json(e.status||503,{error:e.status?e.message:'unavailable'});}
  }
 }
@@ -65,7 +92,7 @@ async function authorized(request,hash){
 }
 export default {async fetch(request,env){
  const origin=exactOrigin(env.FAN_POLL_ORIGIN);
- if(env.FAN_POLL_MODE!=='candidate'||!origin||!id(env.FAN_POLL_SCOPE)||!token(env.FAN_POLL_OWNER_HASH)||!env.POLLS||!env.EDGE_LIMIT)return json(404,{error:'disabled'});
+ if(env.FAN_POLL_MODE!=='candidate'||!origin||!id(env.FAN_POLL_SCOPE)||!token(env.FAN_POLL_OWNER_HASH)||!pollPublicationSource(env)||!env.POLLS||!env.EDGE_LIMIT)return json(404,{error:'disabled'});
  if(request.headers.get('Origin')!==origin)return json(403,{error:'origin'});
  const cors=response=>{const h=new Headers(response.headers);h.set('Access-Control-Allow-Origin',origin);h.set('Vary','Origin');return new Response(response.body,{status:response.status,headers:h});};
  const u=new URL(request.url),m=route(u.pathname);

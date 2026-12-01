@@ -27,14 +27,14 @@ export function publicationProjection(raw){
  if(m?.status==='finished'&&(!m.sets.length||m.sets.some(s=>s.ours===s.theirs)||m.sets.filter(s=>s.ours>s.theirs).length!==m.setsWon.ours||m.sets.filter(s=>s.ours<s.theirs).length!==m.setsWon.theirs||m.setsWon.ours===m.setsWon.theirs))throw Error('result');
  return {updatedAt:parsed.updatedAt,match:m?{id:m.id,status:m.status,startedAt:m.startedAt,scheduledId:m.scheduledId??null}:null,schedule:parsed.schedule.map(x=>({id:x.id,startAt:x.startAt})).sort((a,b)=>a.id.localeCompare(b.id))};
 }
-export async function fetchPublication(source,fetcher=fetch){
+export async function fetchPublication(source,fetcher=fetch,project=publicationProjection){
  const controller=new AbortController(),timer=setTimeout(()=>controller.abort(),5000);
  try{
   const response=await fetcher(source,{method:'GET',headers:{Accept:'application/json','Cache-Control':'no-cache'},redirect:'manual',signal:controller.signal});
   if(response.status!==200||!/^application\/json(?:\s*;|$)/i.test(response.headers.get('Content-Type')||''))throw Error('source');
   const reader=response.body?.getReader();if(!reader)throw Error('source body');let bytes=0,text='';const decoder=new TextDecoder('utf-8',{fatal:true});
   try{while(true){const {done,value}=await reader.read();if(done)break;bytes+=value.byteLength;if(bytes>262144){await reader.cancel();throw Error('source size');}text+=decoder.decode(value,{stream:true});}text+=decoder.decode();}finally{reader.releaseLock();}
-  return publicationProjection(JSON.parse(text));
+  return project(JSON.parse(text));
  }finally{clearTimeout(timer);}
 }
 export function publicationChanges(before,after,now){
