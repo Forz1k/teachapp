@@ -129,3 +129,19 @@ export function personalInsights(sessions,id,range={}){
  }
  return notes;
 }
+
+/** Team results, independent of player/position filters; unknown outcomes never become losses. */
+export function seasonTeamResults(matches,filter={}){
+ const selected=filteredMatches(matches,filter),months=new Map(),recent=[];
+ const empty=()=>({matches:0,wins:0,losses:0,unknown:0,setsWon:0,setsLost:0});
+ const total=empty(),apply=(r,won,lost,outcome)=>{r.matches++;r.setsWon+=won;r.setsLost+=lost;r[outcome==='win'?'wins':outcome==='loss'?'losses':'unknown']++;};
+ for(const m of selected){
+  const valid=Array.isArray(m.sets)&&m.sets.length>0&&m.sets.every(s=>Number.isSafeInteger(s.ours)&&s.ours>=0&&Number.isSafeInteger(s.theirs)&&s.theirs>=0&&s.ours!==s.theirs);
+  const won=valid?m.sets.filter(s=>s.ours>s.theirs).length:0,lost=valid?m.sets.length-won:0,outcome=!valid||won===lost?'unknown':won>lost?'win':'loss';
+  const key=m.date.slice(0,7);if(!months.has(key))months.set(key,{month:key,...empty()});
+  apply(total,won,lost,outcome);apply(months.get(key),won,lost,outcome);
+  recent.push({date:m.date,opponent:m.opponent,won,lost,outcome,source:matchSource(m)});
+ }
+ const known=total.wins+total.losses;
+ return {...total,winRate:known?100*total.wins/known:null,months:[...months.values()].sort((a,b)=>a.month.localeCompare(b.month)),recent:recent.sort((a,b)=>b.date.localeCompare(a.date)).slice(0,5)};
+}

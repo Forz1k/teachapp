@@ -4,7 +4,7 @@ import assert from 'node:assert/strict';
 import * as S from '../js/store.js';
 import * as C from '../js/coach.js';
 import * as db from '../js/db.js';
-import {saveSeasonPlan,validateSeasonPlan,seasonPlanProgress} from '../js/season-plan.js';
+import {saveSeasonPlan,validateSeasonPlan,seasonPlanProgress,seasonNextActions} from '../js/season-plan.js';
 import {projectScope} from '../js/sync.js';
 import {makeScopedBackup} from '../js/selective-backup.js';
 const phase={name:'Подготовка',kind:'general',from:'2026-11-01',to:'2026-11-14',goal:'Техника',sessions:4,minutes:300};
@@ -37,4 +37,11 @@ test('Indexed season progress matches independent range scans and reads each dat
  const expected=(from,to)=>{const t=trainings.filter(t=>t.teamId==='t'&&t.date>=from&&t.date<=to),held=t.filter(t=>t.held&&t.date<=today);return {scheduled:t.length,held:held.length,unconfirmed:t.filter(t=>!t.held&&t.date<today).length,future:t.filter(t=>t.date>today||t.date===today&&!t.held).length,recordedMinutes:held.reduce((n,t)=>n+t.minutes,0),matches:matches.filter(m=>m.teamId==='t'&&m.date>=from&&m.date<=to&&m.date<=today).length};};
  assert.equal(reads,trainings.filter(t=>t.teamId==='t').length+matches.filter(t=>t.teamId==='t').length);
  assert.equal(actual.weeks.length,105);assert.deepEqual(actual.total,expected(plan.from,plan.to));for(const row of [...actual.weeks,...actual.phases,...actual.gaps])for(const [k,v] of Object.entries(expected(row.from,row.to)))assert.equal(row[k],v);
+});
+
+test('Next seven days separate planned work and unconfirmed past, within team and season',()=>{
+ const plan={id:'p',kind:'seasonPlan',teamId:'t',name:'S',from:'2026-11-01',to:'2026-11-30',revision:0,phases:[phase]};
+ const t=(id,date,held=false,teamId='t')=>({id,date,held,teamId,minutes:60});
+ const v=seasonNextActions(plan,[t('past','2026-11-02'),t('now','2026-11-10'),t('gap','2026-11-15'),t('late','2026-11-17'),t('other','2026-11-10',false,'x'),t('done','2026-11-10',true)],'2026-11-10');
+ assert.deepEqual(v.upcoming.map(x=>[x.id,x.phase]),[['now','Подготовка'],['gap',null]]);assert.deepEqual(v.unconfirmed.map(x=>x.id),['past']);assert.equal(v.plannedMinutes,120);
 });
