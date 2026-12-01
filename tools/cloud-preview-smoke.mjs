@@ -16,7 +16,7 @@ function create(){return new Miniflare(convertV4MiniflareOptions({name:'teachapp
  if(req.url===endpoint&&req.method==='POST'){assert.equal(req.headers.get('Content-Encoding'),'aes128gcm');assert.equal(req.headers.get('Topic'),'teachapp-fan-update');assert.match(req.headers.get('Authorization'),/^vapid t=/);assert.ok((await req.arrayBuffer()).byteLength>86);delivered++;return new Response(null,{status:201});}
  unexpected++;return new Response(null,{status:403});
 }}));}
-async function call(path,body,credential,from=origin){const r=await mf.dispatchFetch(origin+path,{method:body===undefined?'GET':'POST',headers:{...(from?{Origin:from}:{}),...(credential?{Authorization:'Bearer '+credential}:{}),...(body===undefined?{}:{'Content-Type':'application/json'})},...(body===undefined?{}:{body:JSON.stringify(body)})});return {status:r.status,...await r.json()};}
+async function call(path,body,credential,from=origin){const r=await mf.dispatchFetch(origin+path,{method:body===undefined?'GET':'POST',headers:{...(from?{Origin:from}:{}),...(credential?{Authorization:'Bearer '+credential}:{}),...(body===undefined?{}:{'Content-Type':'application/json'})},...(body===undefined?{}:{body:JSON.stringify(body)})});return {...await r.json(),status:r.status};}
 const action=(a,key=owner)=>call('/api/owner',{action:a},key);
 try{
  mf=create();await mf.ready;
