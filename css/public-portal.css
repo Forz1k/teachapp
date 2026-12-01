@@ -315,7 +315,6 @@ td:nth-child(2) { font-weight: 750; }
   .portal-footer, .credit { align-items: flex-start; }
 }
 @media (max-width: 23.5rem) {
-  .portal-nav { grid-template-columns: repeat(2,minmax(0,1fr)); }
   #connection { max-width: 5.1rem; }
   .brand { gap: .37rem; }
   .brand strong { font-size: 1.1rem; }
@@ -327,7 +326,7 @@ td:nth-child(2) { font-weight: 750; }
 /* 9.1: legible labels, resilient header and safe narrow layouts. */
 .card > p, .media-body { line-height: 1.6; overflow-wrap: anywhere; }
 .noscript-note { width: min(100%, 76rem); margin: 1rem auto; }
-.portal-nav button { overflow-wrap: anywhere; }
+.portal-nav button { white-space: nowrap; }
 .portal-footer > div { min-width: 0; overflow-wrap: anywhere; }
 @media (max-width: 23.5rem) {
   .top-actions { display: grid; grid-template-columns: repeat(2, 44px); justify-items: end; }
@@ -452,7 +451,6 @@ td:nth-child(2) { font-weight: 750; }
   .broadcast-cover .team-icon { width: 1.65rem; font-size: .75rem; }
   .broadcast-cover .team-name { font-size: 1rem; }
 }
-@media (min-width: 23.51rem) and (max-width: 40rem) {
-  .portal-nav { grid-template-columns: auto auto minmax(max-content, 1fr) minmax(max-content, 1fr); }
-  .portal-nav button { padding-inline: .33rem; }
+@media (max-width: 27rem) {
+  .portal-nav { grid-template-columns: repeat(2,minmax(0,1fr)); }
 }
