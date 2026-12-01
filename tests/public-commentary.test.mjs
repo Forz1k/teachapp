@@ -12,7 +12,7 @@ test('commentary requires latest published event to agree with scoreboard',()=>{
 test('initiative uses only continuous suffix and never guesses rules',()=>{
  const c=liveCommentary(m([e('0:1','theirs'),e('2:2'),e('3:2'),e('4:2')]),'Наши');
  assert.deepEqual(c.initiative,{ours:3,theirs:0,total:3});assert.match(c.headline,/серию/);
- const close=liveCommentary(m([e('24:23')],{ours:24,theirs:23}),'Наши');assert.notMatch(close.headline,/сетбол|матчбол/i);
+ const close=liveCommentary(m([e('24:23')],{ours:24,theirs:23}),'Наши');assert.doesNotMatch(close.headline,/сетбол|матчбол/i);
 });
 test('confirmed set and match ending take priority',()=>{
  const events=[e('25:23','ours','block')],score={ours:25,theirs:23};
