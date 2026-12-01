@@ -27,11 +27,11 @@ test('Approved public patch versions are supported while unrelated versions rema
  assert.throws(()=>validatePublicManifest({...manifest,version:'8.1.0-rc.10'},sha),/identity/);
  assert.equal(validatePublicManifest({...manifest,version:'9.0.0'},sha).length,manifest.files.length-1);
  assert.equal(validatePublicManifest({...manifest,version:'9.0.1'},sha).length,manifest.files.length-1);
- for(const version of ['8.0.2','8.0.1-rc.1','9.0.0-rc.1','9.0.2','9.0.1-rc.1','9.0.10'])assert.throws(()=>validatePublicManifest({...manifest,version},sha),/identity/);
+ for(const version of ['8.0.2','8.0.1-rc.1','9.0.0-rc.1','9.0.3','9.0.1-rc.1','9.0.10'])assert.throws(()=>validatePublicManifest({...manifest,version},sha),/identity/);
 });
 
-test('9.0.1 full public package requires matching version, worker and every file digest',async()=>{
- const v='9.0.1',files={...data,'js/version.js':data['js/version.js'].replace(version,v),'sw.js':data['sw.js'].replace(version,v)};
+test('9.0.2 full public package requires matching version, worker and every file digest',async()=>{
+ const v='9.0.2',files={...data,'js/version.js':data['js/version.js'].replace(version,v),'sw.js':data['sw.js'].replace(version,v)};
  const m={format:1,sha,version:v,files:Object.entries(files).map(([path,value])=>({path,bytes:Buffer.byteLength(value),sha256:createHash('sha256').update(value).digest('hex')}))};
  const serve=async url=>new Response(files[new URL(url).pathname.slice('/teachapp/'.length)]);
  assert.deepEqual(await verifyPublishedPackage(m,sha,{fetcher:serve}),{sha,version:v,files:9,origin:'https://forz1k.github.io/teachapp/',releaseAuthorized:false});
