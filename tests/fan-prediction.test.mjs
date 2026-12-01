@@ -20,14 +20,14 @@ test('network burst cap permits 40 distinct browser votes, no single-IP lock',()
  assert.equal(recordPrediction(s,{...args,value:undefined}).total,40);
 });
 test('server verifies challenge hostname, action and match; digest scoped',async()=>{
- const env={TURNSTILE_SECRET:'private'},origin='https://myteachapp.ru';
- const verified={success:true,hostname:'myteachapp.ru',action:'prediction',cdata:'f'};
+ const env={TURNSTILE_SECRET:'private'},origin='https://live.myteachapp.ru';
+ const verified={success:true,hostname:'live.myteachapp.ru',action:'prediction',cdata:'f'};
  await verifyChallenge(env,'token','f',origin,async()=>Response.json(verified));
  for(const field of ['hostname','action','cdata'])await assert.rejects(verifyChallenge(env,'token','f',origin,async()=>Response.json({...verified,[field]:'wrong'})),/challenge/);
  assert.notEqual(await keyed(a,'match1:'+b),await keyed(a,'match2:'+b));
 });
 test('automatic published fixture, fail closed when source unavailable, closes on live',async()=>{
- const s=storage(),origin='https://myteachapp.ru',source='https://synthetic-demo.firebaseio.com/publicTeams/test/club.json';
+ const s=storage(),origin='https://live.myteachapp.ru',source='https://synthetic-demo.firebaseio.com/publicTeams/test/club.json';
  const env={PREDICTION_MODE:'public',PREDICTION_TEST:'yes',PREDICTION_ORIGIN:origin,PREDICTION_SOURCE_URL:source,PREDICTION_HASH_KEY:a,TURNSTILE_SECRET:'secret',TURNSTILE_SITE_KEY:siteKey,PREDICTIONS:{},EDGE_LIMIT:{}};
  let raw={schema:1,team:'Synthetic',updatedAt:now,schedule:[{id:'f',opponent:'Guests',startAt:eligible.deadline}]},down=false;
  const d=new PublicPredictions({storage:s},env,async()=>{if(down)throw Error('down');return Response.json(raw);},()=>now);

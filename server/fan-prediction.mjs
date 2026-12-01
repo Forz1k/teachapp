@@ -33,7 +33,7 @@ export async function verifyChallenge(env,token,match,origin,fetcher=fetch){
  assert(v.success===true&&v.hostname===new URL(origin).hostname&&v.action==='prediction'&&v.cdata===match,403,'challenge');
 }
 const projection=(r,selected,siteKey)=>({counts:r.counts.slice(),total:r.counts[0]+r.counts[1],closesAt:r.closesAt,open:!r.closed,selected:selected??null,siteKey:r.closed?'':siteKey});
-function close(s,r){if(!r.closed){r.closed=true;s.kv.put('poll',r);for(const [k] of s.kv.list())if(k.startsWith('v:')||k.startsWith('t:')||k.startsWith('n:'))s.kv.delete(k);}return r;}
+function close(s,r){if(!r.closed){r.closed=true;s.kv.put('poll',r);for(const [k] of Array.from(s.kv.list()))if(k.startsWith('v:')||k.startsWith('t:')||k.startsWith('n:'))s.kv.delete(k);}return r;}
 export function recordPrediction(s,{match,eligible,updatedAt,now,deviceHash,networkHash,tokenHash,value,siteKey}){
  return s.transactionSync(()=>{
   let r=s.kv.get('poll');
@@ -49,6 +49,7 @@ export function recordPrediction(s,{match,eligible,updatedAt,now,deviceHash,netw
   assert(!s.kv.get('t:'+tokenHash),409,'challenge-used');
   const netKey='n:'+networkHash,old=s.kv.get(netKey),n=old&&now-old.since<10*minute?old:{since:now,count:0};
   assert(n.count<cap,429,'network-limit');
+  assert(r.counts[0]+r.counts[1]<10000,429,'capacity');
   // One transaction owns duplicate check, token redemption, network limit, and count.
   s.kv.put('v:'+deviceHash,value);s.kv.put('t:'+tokenHash,true);s.kv.put(netKey,{since:n.since,count:n.count+1});
   r.counts[value==='ours'?0:1]++;s.kv.put('poll',r);

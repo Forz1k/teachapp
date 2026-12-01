@@ -1,6 +1,6 @@
 /* First-party anonymous prediction identity; server is the sole source of totals. */
 const key='teachapp_prediction_device',valid=v=>typeof v==='string'&&/^[a-f0-9]{64}$/.test(v);
-export const predictionHost='https://myteachapp.ru';
+export const predictionHost='https://live.myteachapp.ru';
 export function predictionDevice(win=window){
  let local,cookie;try{local=win.localStorage.getItem(key);}catch{}
  try{cookie=win.document.cookie.split(';').map(x=>x.trim()).find(x=>x.startsWith(key+'='))?.slice(key.length+1);}catch{}
@@ -43,13 +43,13 @@ export async function challenge(container,siteKey,id){
 export function publicPredictionPanel(id,options){
  const el=(tag,cls,text)=>{const n=document.createElement(tag);if(cls)n.className=cls;if(text!==undefined)n.textContent=text;return n;};
  const root=el('section','card prediction-card'),title=el('h2','','Кто победит?'),status=el('p','fan-choice-status','Загрузка голосов…'),box=el('div','prediction-challenge'),rows=el('div','prediction-rows'),retry=el('button','archive-link','Обновить');
- status.setAttribute('role','status');retry.type='button';root.append(title,rows,status,box,retry);
+ status.setAttribute('role','status');retry.type='button';root.append(title,rows,status,box,retry,el('small','muted','Один голос на браузер. Для защиты от накрутки сохраняется случайный идентификатор браузера и используется проверка Cloudflare.'));
  let busy=false,state=null,device=null,lastRead=0;
  try{device=predictionDevice();}catch(e){status.textContent=e.message;}
  const buttons=options.map(([value,label],i)=>{const b=el('button','prediction-option'),caption=el('span','prediction-label',label),percent=el('strong','prediction-percent','—'),bar=el('span','prediction-track'),fill=el('span','prediction-fill '+value);b.type='button';b.disabled=true;bar.append(fill);b.append(caption,percent,bar);rows.append(b);b.onclick=()=>void vote(value);return {b,percent,fill,value,i};});
  function paint(){for(const {b,percent,fill,value,i} of buttons){const n=state?.total?Math.round(state.counts[i]*100/state.total):0;percent.textContent=state?n+'%':'—';fill.style.width=n+'%';b.disabled=busy||!device||!state?.open||state.selected!==null;b.setAttribute('aria-pressed',String(state?.selected===value));}retry.disabled=busy;}
  function setState(next){state=next;lastRead=Date.now();status.textContent='Голосов: '+next.total+(next.selected?' · Ваш голос учтён':!next.open?' · Голосование закрыто':device?'':' · Разрешите хранение данных сайта для голосования');paint();}
- async function read(){if(busy)return;busy=true;paint();try{setState(await requestPrediction(id,{device}));}catch(e){state=null;status.textContent=e.message;}finally{busy=false;paint();}}
+ async function read(){if(busy)return;busy=true;lastRead=Date.now();paint();try{setState(await requestPrediction(id,{device}));}catch(e){state=null;status.textContent=e.message;}finally{busy=false;paint();}}
  async function vote(value){if(busy||!state?.open||state.selected||!device)return;busy=true;paint();status.textContent='Проверка голоса…';try{const token=await challenge(box,state.siteKey,id);setState(await requestPrediction(id,{device,choice:value,token}));}catch(e){status.textContent=e.message;try{const next=await requestPrediction(id,{device});if(next.selected||!next.open)setState(next);else state=next;}catch{state=null;}}finally{busy=false;paint();}}
- retry.onclick=()=>void read();root.refreshPrediction=()=>{if(!busy&&Date.now()-lastRead>20000)void read();};return root;
+ retry.onclick=()=>void read();root.refreshPrediction=()=>{if(!busy&&Date.now()-lastRead>35000)void read();};return root;
 }

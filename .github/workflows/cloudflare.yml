@@ -41,7 +41,7 @@ jobs:
       - run: npx --yes wrangler@4.161.0 deploy --dry-run --config wrangler.fan-poll-candidate.jsonc --outdir "${RUNNER_TEMP}/fan-poll-build"
       - run: npx --yes wrangler@4.161.0 deploy --dry-run --config wrangler.fan-notify-candidate.jsonc --outdir "${RUNNER_TEMP}/fan-notify-build"
       - run: npx --yes wrangler@4.161.0 deploy --dry-run --config wrangler.fan-prediction-candidate.jsonc --outdir "${RUNNER_TEMP}/fan-prediction-build"
-      - run: node tools/fan-cloud-smoke.mjs "${RUNNER_TEMP}/teach-ai-build" "${RUNNER_TEMP}/fan-poll-build" "${RUNNER_TEMP}/fan-notify-build"
+      - run: node tools/fan-cloud-smoke.mjs "${RUNNER_TEMP}/teach-ai-build" "${RUNNER_TEMP}/fan-poll-build" "${RUNNER_TEMP}/fan-notify-build" "${RUNNER_TEMP}/fan-prediction-build"
   deploy:
     needs: verify
     if: github.ref == 'refs/heads/main' && github.event_name == 'workflow_dispatch' && vars.TEACHAPP_CLOUDFLARE_DEPLOY == 'true'
