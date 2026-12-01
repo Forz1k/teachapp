@@ -34,6 +34,11 @@ export async function openPlayerGoals(team,player,back=closeSheet){
  async function draw(){try{
   const data=await C.loadCoach(),goals=(await W.listWork('coachGoal')).filter(g=>g.teamId===team.id&&g.playerId===player.id);
   const body=stack([el('h2',{text:'Индивидуальный план · '+player.name}),p('Прогресс считается по той же методике. Для долей — два последних сопоставимых теста, не менее 20 попыток. Для замера — последний сопоставимый результат. Выполнение подтверждает тренер.')]);
+  body.append(btn('Кабинет спортсмена',()=>{
+   const active=goals.filter(goal=>goal.status==='active').sort((a,b)=>a.to.localeCompare(b.to));
+   const cards=active.map(goal=>card(goal.name,[p('До '+fmtFull(goal.to)),p(goal.actions),...goal.exercises.map(exercise=>p(exercise.name+' · '+exercise.minutes+' мин')),p('Цель: '+fmt(goal.target,goalProgress(goal,data.coachTests).unit))]));
+   openSheet(stack([el('h2',{text:player.name}),el('h3',{text:'Мои задания'}),...(cards.length?cards:[p('Активных заданий пока нет.')]),btn('Назад',draw)]));
+  }));
   if(!team.archived&&!player.archived)body.append(btn('+ Новая цель',()=>goalForm(team,player,null,draw).catch(e=>toast(e.message)),'primary'));
   for(const g of goals.sort((a,b)=>a.status.localeCompare(b.status)||a.to.localeCompare(b.to))){
    const v=goalProgress(g,data.coachTests),indicator=v.progress==null?null:el('progress',{max:100,value:Math.max(0,Math.min(100,v.progress)),'aria-label':'Прогресс к цели'});
