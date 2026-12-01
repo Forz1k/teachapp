@@ -11,7 +11,7 @@ test('Candidate device enrollment, encrypted storage, one-use announcement, cons
  const subscription={endpoint:'https://fcm.googleapis.com/fcm/send/synthetic',p256dh:b64(new Uint8Array(await crypto.subtle.exportKey('raw',receiver.publicKey))),auth:b64(crypto.getRandomValues(new Uint8Array(16))),expirationTime:null};
  const owner='a'.repeat(64),join='b'.repeat(64),device='c'.repeat(64),origin='https://preview.example.invalid',endpoint='https://notice.example.invalid';
  const env={FAN_NOTIFY_MODE:'candidate',FAN_NOTIFY_SCOPE:'synthetic',FAN_NOTIFY_ORIGIN:origin,FAN_NOTIFY_OWNER_HASH:await digestFanToken(owner),FAN_NOTIFY_JOIN_HASH:await digestFanToken(join),FAN_NOTIFY_STORAGE_KEY:'d'.repeat(64),FAN_NOTIFY_PROVIDERS:JSON.stringify([{origin:'https://fcm.googleapis.com',prefix:'/fcm/send/'}]),FAN_NOTIFY_CONTACT:'mailto:test@example.invalid',FAN_NOTIFY_VAPID_PRIVATE_JWK:JSON.stringify({kty:j.kty,crv:j.crv,x:j.x,y:j.y,d:j.d}),EDGE_LIMIT:{limit:async()=>({success:true})}};
- const s=store();let sends=0,now=Date.now();const d=new FanNotices({storage:s},env,async opts=>{assert.equal(opts.kind,'fan-update');assert.deepEqual(opts.subscription,subscription);assert.equal(await opts.stillCurrent(),true);sends++;return {outcome:'accepted'};},()=>now);
+ const s=store();let sends=0,now=Date.now(),publication=null,reads=0;const d=new FanNotices({storage:s},env,async opts=>{assert.equal(opts.kind,'fan-update');assert.deepEqual(opts.subscription,subscription);assert.equal(await opts.stillCurrent(),true);sends++;return {outcome:'accepted'};},()=>now,async url=>{assert.equal(url,'https://synthetic-demo.firebaseio.com/publicTeams/test/club.json');reads++;return Response.json(publication);});
  env.NOTICES={idFromName:v=>{assert.equal(v,'synthetic');return v;},get:()=>({fetch:(url,opts)=>d.fetch(new Request(url,opts))})};
  const req=(path,body=null,auth=null,from=origin)=>new Request(endpoint+'/v1/'+path,{method:body===null?'GET':'POST',headers:{Origin:from,'Content-Type':'application/json',...(auth?{Authorization:'Bearer '+auth}:{})},...(body===null?{}:{body:JSON.stringify(body)})});
  assert.equal((await worker.fetch(req('config'),{...env,FAN_NOTIFY_MODE:'off'})).status,404);
@@ -30,6 +30,20 @@ test('Candidate device enrollment, encrypted storage, one-use announcement, cons
  assert.equal((await worker.fetch(req('subscribe',{join,subscription},device),env)).status,200);now+=fanNotifyLimits.days*86400000;
  assert.equal((await (await worker.fetch(req('status',null,device),env)).json()).enabled,false);
  const third=await worker.fetch(req('announce',{id:'m2',kind:'schedule'},owner),env);assert.equal(third.status,200);assert.equal((await third.json()).attempted,0);assert.equal(s.rows.has('device:'+await digestFanToken(device)),false);
+ now+=86400000;assert.equal((await worker.fetch(req('subscribe',{join,subscription},device),env)).status,200);
+ env.FAN_NOTIFY_AUTOMATION='candidate';env.FAN_NOTIFY_SOURCE_URL='https://synthetic-demo.firebaseio.com/publicTeams/test/club.json';
+ publication={schema:1,team:'Synthetic',updatedAt:now,schedule:[],archive:[]};
+ assert.equal((await worker.fetch(req('sync',{},device),env)).status,401);assert.equal(reads,0);
+ const synced=async()=>await (await worker.fetch(req('sync',{},owner),env)).json();
+ assert.equal((await synced()).announcements,0);assert.equal(reads,1);
+ now+=60000;publication={...publication,updatedAt:now,match:{id:'auto-match',opponent:'Synthetic opponent',startedAt:now,status:'live',set:1,score:{ours:0,theirs:0},setsWon:{ours:0,theirs:0},sets:[],serve:'ours'}};
+ assert.equal((await synced()).accepted,1);assert.equal(sends,2);
+ now+=60000;publication.updatedAt=now;assert.equal((await synced()).announcements,0);
+ assert.equal((await worker.fetch(req('announce',{kind:'start',id:'auto-match'},owner),env)).status,409);
+ now+=60000;publication={...publication,updatedAt:now,match:{...publication.match,status:'finished',setsWon:{ours:2,theirs:0},sets:[{ours:25,theirs:20},{ours:25,theirs:20}]}};
+ await worker.scheduled({},env);assert.equal(sends,3);assert.equal(reads,4);
+ now+=60000;await worker.scheduled({},env);assert.equal(sends,3);
+ assert.doesNotMatch(JSON.stringify(s.rows.get('publication')),/Synthetic|score|stats|firebaseio/);
 });
 test('Global notice cap and malformed event fail closed',()=>{
  const s=store(),now=Date.parse('2026-12-01T10:00:00Z');
