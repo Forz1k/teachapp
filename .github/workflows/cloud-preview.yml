@@ -1,0 +1,34 @@
+name: TeachApp Cloud HTTPS preview
+on:
+  push:
+    branches:
+      - 'preview/9.9-cloud-acceptance'
+permissions:
+  contents: read
+jobs:
+  preview:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    env:
+      WRANGLER_SEND_METRICS: 'false'
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '24'
+      - run: npm ci
+      - run: npm install --no-save --package-lock=false wrangler@4.161.0
+      - run: npx --yes wrangler@4.161.0 deploy --dry-run --config wrangler.cloud-preview.jsonc --outdir "${RUNNER_TEMP}/cloud-preview"
+      - run: node tools/cloud-preview-smoke.mjs "${RUNNER_TEMP}/cloud-preview"
+      - name: Export verified bundle (source only, no secrets)
+        run: |
+          node --input-type=module <<'NODE'
+          import {readdirSync,readFileSync} from 'node:fs';
+          import {join} from 'node:path';
+          import {createHash} from 'node:crypto';
+          const dir=join(process.env.RUNNER_TEMP,'cloud-preview'),files=readdirSync(dir).filter(x=>/\.(m?js)$/.test(x));
+          if(files.length!==1)throw Error('Missing exact worker bundle');
+          const bytes=readFileSync(join(dir,files[0])),b64=bytes.toString('base64'),sha=createHash('sha256').update(bytes).digest('hex');
+          console.log('PREVIEW_BUNDLE_SHA256 '+sha+' '+bytes.length);
+          for(let offset=0;offset<b64.length;offset+=4096)console.log('PREVIEW_BUNDLE '+String(offset/4096).padStart(6,'0')+' '+b64.slice(offset,offset+4096));
+          NODE

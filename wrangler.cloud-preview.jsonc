@@ -1,0 +1,73 @@
+{
+  "name": "teachapp-99-acceptance",
+  "main": "server/cloud-preview.mjs",
+  "compatibility_date": "2026-11-01",
+  "workers_dev": false,
+  "preview_urls": false,
+  "observability": {
+    "enabled": false
+  },
+  "vars": {
+    "PREVIEW_MODE": "off"
+  },
+  "ai": {
+    "binding": "AI"
+  },
+  "durable_objects": {
+    "bindings": [
+      {
+        "name": "AI_BUDGET",
+        "class_name": "TeachAiBudget"
+      },
+      {
+        "name": "POLLS",
+        "class_name": "FanPolls"
+      },
+      {
+        "name": "NOTICES",
+        "class_name": "FanNotices"
+      },
+      {
+        "name": "SOURCE",
+        "class_name": "PreviewSource"
+      }
+    ]
+  },
+  "migrations": [
+    {
+      "tag": "v1",
+      "new_sqlite_classes": [
+        "TeachAiBudget",
+        "FanPolls",
+        "FanNotices",
+        "PreviewSource"
+      ]
+    }
+  ],
+  "ratelimits": [
+    {
+      "name": "RATE_LIMIT",
+      "namespace_id": "9909001",
+      "simple": {
+        "limit": 5,
+        "period": 60
+      }
+    },
+    {
+      "name": "POLL_RATE",
+      "namespace_id": "9909002",
+      "simple": {
+        "limit": 120,
+        "period": 60
+      }
+    },
+    {
+      "name": "NOTICE_RATE",
+      "namespace_id": "9909003",
+      "simple": {
+        "limit": 60,
+        "period": 60
+      }
+    }
+  ]
+}
