@@ -285,9 +285,22 @@ try{
  };
  await checkPublicNav();await capture('390-public-upcoming');await ready('.fan-choice-row');await click('.fan-choice-row button');assert.ok(await evalJs('document.querySelector(".fan-choice-status").textContent.includes("Ваш выбор")'));
  const longTeam='Волейбольная команда '+('Сверхдлинноеназвание'.repeat(3));await evalJs('window.__portalTestPush('+JSON.stringify({...upcoming,team:longTeam})+')');
- for(const width of [320,360,375,390,430,768,1024,1440]){await viewport(width,844);await checkPublicNav();assert.ok(await evalJs('document.documentElement.scrollWidth-innerWidth<=3'),'long team viewport overflow '+width);assert.ok(await evalJs('document.querySelector(".brand").getBoundingClientRect().right<=innerWidth+1'),'brand overflow '+width);}
+ const checkTeamLayout=async width=>{
+  await viewport(width,844);
+  await checkPublicNav();
+  const bounds=await evalJs(`({
+   content:document.documentElement.scrollWidth,
+   brandRight:document.querySelector('.brand').getBoundingClientRect().right
+  })`);
+  assert.ok(bounds.content<=width+1,'Long team name widened '+width+'px viewport to '+bounds.content);
+  assert.ok(bounds.brandRight<=width+1,'Brand overflows '+width+'px viewport');
+ };
+ for(const width of [320,360,375,390,430,768,1024,1440])await checkTeamLayout(width);
  await viewport(390,844);await evalJs('window.__portalTestPush('+JSON.stringify(upcoming)+')');assert.equal(await evalJs('document.querySelectorAll(".credit a").length'),0);assert.ok(await evalJs('document.querySelector(".credit").textContent.includes("Дочерний проект TeachApp")'));assert.equal(await evalJs('document.querySelector(".brand strong").textContent'),upcoming.team);assert.ok(await evalJs('parseFloat(getComputedStyle(document.querySelector("#connection")).fontSize)>=14'));await click('[data-tab="schedule"]');await ready('.fixture');await capture('390-public-schedule');const fixtureHref=await evalJs('document.querySelector(".fixture a").href');assert.equal(new URL(fixtureHref).searchParams.get('fixture'),'f1');await send('Page.navigate',{url:fixtureHref});await wait(()=>evalJs('typeof window.__portalTestPush==="function"&&location.search.includes("fixture=f1")'),'fixture route');await evalJs('window.__portalTestPush('+JSON.stringify(upcoming)+')');await ready('.clock');await capture('390-public-fixture');
  const current={id:'m1',opponent:'Гости',startedAt:Date.now(),status:'live',set:1,score:{ours:8,theirs:6},setsWon:{ours:0,theirs:0},sets:[],serve:'ours',colors:{ours:'blue',theirs:'red'},events:[{set:1,score:'7:6',side:'theirs',kind:'point',actor:'theirs'},{set:1,score:'8:6',side:'ours',kind:'tip',actor:'ours',number:8}],stats:[{side:'ours',number:8,points:1,attack:1,tip:1,ace:0,block:0}],scheduledId:'f1'};
+ await evalJs('window.__portalTestPush('+JSON.stringify({...upcoming,team:longTeam,match:{...current,opponent:longTeam}})+')');
+ for(const width of [320,390,1280])await checkTeamLayout(width);
+ await viewport(390,844);
  await evalJs('window.__portalTestPush('+JSON.stringify({...upcoming,match:current})+')');await ready('.event');assert.equal(await exists('.workspace-nav'),false);await ready('.fan-stat-sort');assert.ok(await evalJs('document.querySelector(".portal-age")?.textContent.includes("Последняя публикация")'));await capture('390-public-live');await evalJs('window.__portalTestPush('+JSON.stringify({...upcoming,match:{...current,score:{ours:9,theirs:6}}})+')');await wait(()=>evalJs('document.querySelector("[data-score-side=ours]")?.textContent==="9"'),'animated public score');await click('#fan-motion');await click('#fan-motion');assert.equal(await evalJs('document.documentElement.dataset.motion'),'off');await capture('390-public-motion-off');
  await evalJs('document.querySelector(".rally-slider").focus({preventScroll:true})');
  for(const type of ['keyDown','keyUp'])await send('Input.dispatchKeyEvent',{type,key:'ArrowLeft',code:'ArrowLeft',windowsVirtualKeyCode:37});
