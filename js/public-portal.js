@@ -185,6 +185,42 @@ export function publicMatchMoments(match){
  return result;
 }
 
+/** Commentary is deterministic, based exclusively on the public event suffix.
+ * No assumed set target: custom regulations are not part of this projection. */
+export function liveCommentary(match,team){
+ const rows=publicMatchMoments(match),e=rows.at(-1);
+ if(!e||!match.score||e.set!==match.set||e.score!==match.score.ours+':'+match.score.theirs)return null;
+ const names={ours:team,theirs:match.opponent},winner=names[e.side],actor=names[e.actor];
+ const action={ace:'Эйс',kill:'Результативная атака',tip:'Результативная скидка',block:'Результативный блок'}[e.kind];
+ const detail=action?action+' · '+actor+(e.number!=null?' · №'+e.number:''):e.kind==='point'?'Очко без детализации':(reasons[e.kind]||'Розыгрыш')+' · '+actor;
+ const notes=e.notes;
+ let headline=winner+' получает очко';
+ let kind=action?e.kind:'point';
+ if(match.status==='finished'&&match.setsWon.ours!==match.setsWon.theirs){headline=names[match.setsWon.ours>match.setsWon.theirs?'ours':'theirs']+' выигрывает матч';kind='match';}
+ else if(notes.includes('Партия завершена')){headline=winner+' выигрывает партию';kind='set';}
+ else if(notes.includes('Смена лидера'))headline=winner+' выходит вперёд';
+ else if(notes.includes('Счёт сравнялся'))headline='Счёт сравнялся';
+ else if(notes.some(n=>n.startsWith('Серия:')))headline=winner+' продолжает серию очков';
+ // Only the contiguous, same-set suffix of at most eight rallies.
+ const recent=[e];for(let i=rows.length-2;i>=0&&recent.length<8;i--){
+  const prior=rows[i],next=recent[0];if(prior.set!==next.set)break;
+  const [a,b]=prior.score.split(':').map(Number),[c,d]=next.score.split(':').map(Number);
+  if(c-a!==(next.side==='ours'?1:0)||d-b!==(next.side==='theirs'?1:0))break;
+  recent.unshift(prior);
+ }
+ const ours=recent.filter(r=>r.side==='ours').length;
+ return {headline,detail,kind,side:e.side,score:e.score,set:e.set,notes,initiative:{ours,theirs:recent.length-ours,total:recent.length}};
+}
+/** Feedback only for a newly confirmed single rally, never snapshot, correction,
+ * missed sequence, heartbeat, or unrelated match. */
+export function liveFeedback(before,after,team){
+ if(!before||!after||before.id!==after.id||before.status!=='live'||before.set!==after.set)return null;
+ const c=liveCommentary(after,team);if(!c)return null;
+ const other=c.side==='ours'?'theirs':'ours';
+ if(after.score[c.side]!==before.score[c.side]+1||after.score[other]!==before.score[other])return null;
+ return c;
+}
+
 /** Only the public scoreboard and published suffix can be compared. This is
  * not proof of identical private drafts. No unpublished data is returned. */
 export function checkHandoffMatch(local,remote){
