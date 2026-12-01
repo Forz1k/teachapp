@@ -38,3 +38,31 @@ body{background:var(--bg)}.app-shell{padding-block:14px 8px;gap:9px}.app-brand{l
 
 /* Private measured-time strip, on-demand, with an accessible interval list. */
 .court-time-strip{display:flex;min-height:16px;border-radius:5px;overflow:hidden;background:var(--card-2);margin:6px 0}.court-time-strip span{min-width:0;flex-shrink:0}.court-time-strip .on{background:var(--accent)}.court-time-strip .off{background:var(--sep-strong)}.court-time-timeline{display:grid;gap:4px}.court-time-timeline p{margin:4px 0}
+
+/* LIVE Studio — visual skin, preserving existing grid areas and controls. */
+.vp-live-studio .vp-board-score{background:transparent;padding:0;gap:6px;border-radius:20px}
+.vp-live-studio .vp-board-score .vp-score-side.ours,.vp-live-studio .vp-board-score .vp-score-side.theirs{position:relative;isolation:isolate;border:1px solid #ffffff24;border-radius:16px;box-shadow:inset 0 1px 0 #ffffff20,0 4px 12px #00000018;background:linear-gradient(145deg,var(--live-team-start),var(--live-team-end))}
+.vp-live-studio .vp-score-side.ours{--live-team-start:var(--vp-ours-start,#2265b8);--live-team-end:var(--vp-ours-end,#123c79)}
+.vp-live-studio .vp-score-side.theirs{--live-team-start:var(--vp-theirs-start,#c33e50);--live-team-end:var(--vp-theirs-end,#812238)}
+.vp-live-studio .vp-board-score .vp-score-side.score-serving{box-shadow:inset 0 0 0 2px #ffffffb3,0 4px 12px #00000018}
+.vp-live-studio .vp-score-side>span{font-weight:750;letter-spacing:-.025em}
+.vp-live-studio .vp-board-score .vp-score-number{font-variant-numeric:tabular-nums;letter-spacing:-.07em;text-shadow:0 2px 6px #0002}
+.vp-live-studio .vp-board-score .vp-mini-court{background:#101f36a0;border:1px solid #ffffff66;box-shadow:none;border-radius:9px}
+.vp-live-studio .vp-mini-player{background:#ffffff16;border:1px solid #ffffff30;color:#fff;border-radius:7px;box-shadow:none}
+.vp-live-studio .vp-mini-player .vp-mini-number,.vp-live-studio .vp-mini-player small{color:#fff;font-variant-numeric:tabular-nums}
+.vp-live-studio .vp-mini-player.serving{background:#ffffff35;border:2px solid #ffe29a}
+.vp-live-studio .vp-mini-player.libero{border-style:dashed}
+.vp-live-studio .vp-board-serving{background:#101f3655;border-radius:8px;padding:4px;line-height:1.3}
+.vp-live-studio .vp-tabs,.vp-live-studio .vp-board-points{border-radius:14px;box-shadow:none}
+.vp-live-studio .vp-board-points .btn{border-radius:10px;box-shadow:none;font-weight:700}
+.vp-live-studio .vp-board-points strong{font-variant-numeric:tabular-nums;letter-spacing:-.04em}
+.vp-live-studio .vp-board-controls .btn,.vp-live-studio .vp-match-more{border-radius:10px}
+.vp-live-studio .vp-rally-overlay{background:#0b1528b8}
+.vp-live-studio .vp-rally-overlay>.vp-attribution{border:1px solid var(--sep);border-radius:18px;box-shadow:0 16px 48px #0005;padding:14px;gap:12px}
+.vp-live-studio .vp-rally-heading{padding-bottom:10px;border-bottom:1px solid var(--sep);font-size:16px}
+.vp-live-studio .vp-author-grid .btn,.vp-live-studio .vp-reason-grid .btn,.vp-live-studio .vp-ending-options .btn{border-radius:10px;font-weight:650}
+.vp-live-studio .vp-ending-options{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:7px}
+.vp-live-studio .vp-ending-options .btn:last-child{grid-column:1/-1}
+.vp-live-studio .vp-rally-author{font-size:14px;font-weight:750;overflow-wrap:anywhere}
+.vp-live-studio button:focus-visible{outline:2px solid var(--accent,#2563eb);outline-offset:2px}
+@media (prefers-reduced-motion:reduce){.vp-live-studio *{animation:none!important;transition:none!important}}
