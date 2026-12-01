@@ -1,0 +1,64 @@
+/* Read-only spectator helpers. Local choices never leave this browser.
+ * No accounts, identities, fabricated totals or private roster fields. */
+const name=v=>String(v??'').trim().replace(/\s+/gu,' ').toLocaleLowerCase('ru');
+const safeId=v=>typeof v==='string'&&/^[A-Za-z0-9_-]{1,100}$/.test(v);
+export function tournamentView(t,{status='all',team='',group='all'}={}){
+ const chosen=g=> (status==='all'||g.status===status)&&(group==='all'||String(g.group)===group)&&(!team||[g.a,g.b].some(n=>name(n)===name(team)));
+ const groups=[...new Set(t.rows.map(r=>r.group))].sort((a,b)=>a-b).map(group=>({group,rows:t.rows.filter(r=>r.group===group).slice().sort((a,b)=>a.place-b.place)}));
+ const games=t.games.filter(chosen).slice().sort((a,b)=>Number(a.status==='finished')-Number(b.status==='finished')||(a.date||'9999-12-31').localeCompare(b.date||'9999-12-31')||(a.time||'99:99').localeCompare(b.time||'99:99')||a.round-b.round);
+ return {groups,games,teams:[...new Set(t.rows.map(r=>r.name))].sort((a,b)=>a.localeCompare(b,'ru')),finished:t.games.filter(g=>g.status==='finished').length,total:t.games.length};
+}
+export function filterNews(news,type='all',query=''){const q=name(query);return news.filter(n=>(type==='all'||n.type===type)&&(!q||name(n.title+' '+n.body).includes(q)));}
+export function publishedMvpCandidates(match){return match?.status==='finished'?[...new Set((match.stats||[]).filter(r=>r.side==='ours'&&Number.isInteger(r.number)&&r.number>=0&&r.number<=99&&r.points>0).map(r=>r.number))].sort((a,b)=>a-b):[];}
+const storageKey='teachapp:viewer-choices:v1';
+function readRows(storage){try{const rows=JSON.parse(storage.getItem(storageKey)||'[]');return Array.isArray(rows)?rows.filter(r=>typeof r?.scope==='string'&&safeId(r.id)&&['prediction','mvp'].includes(r.kind)&&validChoice(r.kind,r.value)).slice(0,60):[];}catch{return [];}}
+function validChoice(kind,value){return kind==='prediction'?['ours','theirs'].includes(value):kind==='mvp'&&Number.isInteger(value)&&value>=0&&value<=99;}
+export function readFanChoice(scope,id,kind,storage){return readRows(storage).find(r=>r.scope===scope&&r.id===id&&r.kind===kind)?.value??null;}
+export function saveFanChoice(scope,id,kind,value,storage){
+ if(typeof scope!=='string'||scope.length>1000||!safeId(id)||!validChoice(kind,value))throw Error('Некорректный выбор');
+ const rows=readRows(storage).filter(r=>!(r.scope===scope&&r.id===id&&r.kind===kind));const row={scope,id,kind,value};
+ const encoded=JSON.stringify([row,...rows].slice(0,60));storage.setItem(storageKey,encoded);if(storage.getItem(storageKey)!==encoded)throw Error('Не удалось сохранить выбор');return value;
+}
+export function fixturePoster(team,fixture){
+ if(!safeId(fixture?.id)||!Number.isFinite(fixture.startAt)||typeof fixture.opponent!=='string')throw Error('Некорректная встреча');
+ return {template:'matchday',format:'square',title:'Следующий матч',team:String(team).slice(0,100),opponent:fixture.opponent.slice(0,100),details:new Intl.DateTimeFormat('ru-RU',{dateStyle:'long',timeStyle:'short'}).format(fixture.startAt)+' · Местное время',footer:'TeachApp · Расписание'};
+}
+
+/* Preview-only configuration. Production remains local; never send the viewer link
+ * or archive credentials to the voting service. */
+export const fanPollConfig=null;
+export function checkedPoll(value,kind,options){
+ if(!value||Object.keys(value).sort().join('|')!=='closesAt|counts|open|options|total'||!Array.isArray(value.options)||!Array.isArray(value.counts)||value.options.length!==options.length||value.counts.length!==options.length||new Set(value.options).size!==options.length||!value.options.every(v=>validChoice(kind,v)&&options.includes(v))||!value.counts.every(n=>Number.isSafeInteger(n)&&n>=0&&n<=500)||value.total!==value.counts.reduce((a,b)=>a+b,0)||value.total>500||!Number.isSafeInteger(value.closesAt)||typeof value.open!=='boolean')throw Error('Несовместимое голосование');
+ return value;
+}
+export async function requestFanPoll(kind,id,options,{origin,code,value,fetcher=fetch}={}){
+ const u=new URL(origin);if(u.origin!==origin||u.protocol!=='https:'||u.port||!safeId(id)||!['prediction','mvp'].includes(kind))throw Error('Некорректный адрес голосования');
+ const voting=code!==undefined;if(voting&&(!/^[a-f0-9]{64}$/.test(code)||!options.includes(value)))throw Error('Проверьте код и вариант');
+ const controller=new AbortController(),timer=setTimeout(()=>controller.abort(),8000);
+ try{
+  const response=await fetcher(origin+'/v1/polls/'+kind+'/'+id+(voting?'/vote':''),{method:voting?'POST':'GET',credentials:'omit',cache:'no-store',redirect:'error',referrerPolicy:'no-referrer',signal:controller.signal,...(voting?{headers:{'Content-Type':'application/json'},body:JSON.stringify({code,choice:value})}:{})});
+  if(!response.ok){if(response.status===404)throw Error('Голосование не открыто');if(response.status===409)throw Error('Голосование закрыто или код уже использован');if(response.status===429)throw Error('Слишком много запросов');throw Error('Голосование недоступно');}
+  const text=await response.text();if(text.length>4096)throw Error('Ответ превышает лимит');return checkedPoll(JSON.parse(text),kind,options);
+ }finally{clearTimeout(timer);}
+}
+
+/** Viewer-only signals from consecutive verified public snapshots. Never infer
+ * a game started just because its scheduled time passed. */
+export function fanNoticeEvents(previous,next,now=Date.now()){
+ if(!previous||!next||!Number.isFinite(next.updatedAt)||next.updatedAt>now+60000||next.updatedAt<previous.updatedAt)return [];
+ const events=[],before=previous.match,after=next.match,active=m=>m&&['live','break'].includes(m.status);
+ if(active(after)&&(!before||before.id!==after.id||!active(before)&&before.status!=='finished'))events.push({key:'start:'+after.id,text:'Матч начался · '+after.opponent});
+ if(before&&active(before)&&after?.id===before.id&&after.status==='finished')events.push({key:'result:'+after.id,text:'Матч завершён · '+after.opponent+' · '+after.setsWon.ours+':'+after.setsWon.theirs});
+ const old=new Map((previous.schedule||[]).map(x=>[x.id,x])),current=new Map((next.schedule||[]).map(x=>[x.id,x]));
+ for(const [id,x] of current){const prior=old.get(id);if(prior&&prior.startAt!==x.startAt&&x.startAt>now)events.push({key:'reschedule:'+id+':'+x.startAt,text:'Изменилось время встречи · '+x.opponent});}
+ for(const [id,x] of old)if(x.startAt>now&&!current.has(id)&&after?.scheduledId!==id)events.push({key:'removed:'+id+':'+x.startAt,text:'Встреча снята с опубликованного расписания · '+x.opponent});
+ return events;
+}
+export function fanNoticeReminder(data,now=Date.now()){
+ const upcoming=(data?.schedule||[]).filter(x=>x.id!==data?.match?.scheduledId&&x.startAt>now&&x.startAt-now<=30*60000).slice().sort((a,b)=>a.startAt-b.startAt||a.id.localeCompare(b.id))[0];
+ return upcoming?{key:'reminder:'+upcoming.id+':'+upcoming.startAt,text:'До встречи с '+upcoming.opponent+' осталось '+Math.ceil((upcoming.startAt-now)/60000)+' мин. по расписанию'}:null;
+}
+export function rememberFanNotice(seen,event){
+ if(!event||seen.has(event.key))return false;
+ seen.add(event.key);if(seen.size>100)seen.delete(seen.values().next().value);return true;
+}

@@ -12,6 +12,8 @@ on:
       - 'package.json'
       - 'server/**'
       - 'tools/cloudflare-smoke.mjs'
+      - 'tools/fan-cloud-smoke.mjs'
+      - 'wrangler.*-candidate.jsonc'
       - 'js/**sync*.js'
       - 'wrangler.jsonc'
       - '.github/workflows/cloudflare.yml'
@@ -32,8 +34,13 @@ jobs:
         with:
           node-version: '24'
       - run: npm ci
+      - run: npm install --no-save --package-lock=false wrangler@4.161.0
       - run: npx --yes wrangler@4.161.0 deploy --dry-run --outdir "${RUNNER_TEMP}/worker-build"
       - run: node tools/cloudflare-smoke.mjs
+      - run: npx --yes wrangler@4.161.0 deploy --dry-run --config wrangler.teach-ai-candidate.jsonc --outdir "${RUNNER_TEMP}/teach-ai-build"
+      - run: npx --yes wrangler@4.161.0 deploy --dry-run --config wrangler.fan-poll-candidate.jsonc --outdir "${RUNNER_TEMP}/fan-poll-build"
+      - run: npx --yes wrangler@4.161.0 deploy --dry-run --config wrangler.fan-notify-candidate.jsonc --outdir "${RUNNER_TEMP}/fan-notify-build"
+      - run: node tools/fan-cloud-smoke.mjs "${RUNNER_TEMP}/teach-ai-build" "${RUNNER_TEMP}/fan-poll-build" "${RUNNER_TEMP}/fan-notify-build"
   deploy:
     needs: verify
     if: github.ref == 'refs/heads/main' && github.event_name == 'workflow_dispatch' && vars.TEACHAPP_CLOUDFLARE_DEPLOY == 'true'

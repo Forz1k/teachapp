@@ -12,15 +12,17 @@ permissions:
 jobs:
   webkit:
     runs-on: ubuntu-24.04
+    container: mcr.microsoft.com/playwright:v1.65.1-noble@sha256:1507cbfc550a63a6b7396791ca4f00df17beb56342d2447b3f106c306f525579
     timeout-minutes: 15
     steps:
       - uses: actions/checkout@v4
+      - name: Trust the mounted checkout inside the browser container
+        run: git config --global --add safe.directory "$GITHUB_WORKSPACE"
       - uses: actions/setup-node@v4
         with:
           node-version: 24
       - run: npm ci
       - run: npm install --no-save --package-lock=false playwright@1.65.1
-      - run: npx playwright install --with-deps webkit
       - run: node tools/webkit-smoke.mjs
       - name: Rehearse actual application against isolated encrypted owner backend
         run: node tools/vault-app-smoke.mjs
@@ -91,3 +93,9 @@ jobs:
           git archive d0dbb5ac5c029594a3461ede49c62c58e838eac8 | tar -x -C "$RUNNER_TEMP/teachapp-8.1.0"
       - name: Verify actual update and native rollback from 8.1.0
         run: node tools/upgrade-smoke.mjs "$RUNNER_TEMP/teachapp-8.1.0" "$RUNNER_TEMP/teachapp-candidate"
+      - name: Verify update and rollback with the published 9.0.1 PWA
+        run: |
+          git fetch --no-tags --depth=1 origin f1c01c7358eecab0a69e3b0c7befb0cff71f5f91
+          mkdir -p "$RUNNER_TEMP/teachapp-9.0.1"
+          git archive f1c01c7358eecab0a69e3b0c7befb0cff71f5f91 | tar -x -C "$RUNNER_TEMP/teachapp-9.0.1"
+          node tools/upgrade-smoke.mjs "$RUNNER_TEMP/teachapp-9.0.1" "$RUNNER_TEMP/teachapp-candidate"

@@ -74,3 +74,16 @@ export function seasonPlanProgress(plan,trainings,matches,today=todayIso()){
  }
  return {total,phases,weeks,gaps,targets,covered,targetBalance,sessionProgress:targetProgress(targetBalance.sessions.actual,targets.sessions),minuteProgress:targetProgress(targetBalance.minutes.actual,targets.minutes)};
 }
+
+/** Bounded operational view: past unconfirmed sessions and future scheduled work.
+ * Planned minutes are not recorded or prescribed athlete load. */
+export function seasonNextActions(plan,trainings,today=todayIso()){
+ validateSeasonPlan(plan);
+ const horizon=addDays(today,6),within=t=>t.teamId===plan.teamId&&inRange(t.date,plan.from,plan.to);
+ const phaseFor=date=>plan.phases.find(p=>inRange(date,p.from,p.to))?.name??null;
+ const project=t=>({id:t.id,date:t.date,minutes:t.minutes,phase:phaseFor(t.date)});
+ const ordered=trainings.filter(within).slice().sort((a,b)=>a.date.localeCompare(b.date)||String(a.id).localeCompare(String(b.id)));
+ const upcoming=ordered.filter(t=>!t.held&&t.date>=today&&t.date<=horizon).map(project);
+ const unconfirmed=ordered.filter(t=>!t.held&&t.date<today).map(project);
+ return {today,horizon,upcoming,unconfirmed,plannedMinutes:upcoming.reduce((n,t)=>n+t.minutes,0)};
+}

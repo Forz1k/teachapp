@@ -2,7 +2,7 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import {JSDOM} from 'jsdom';
 import {testPresets,definitionKey} from '../js/coach-tests.js';
-import {matchComparison,testComparison,ranked,personalInsights} from '../js/coach-season.js';
+import {matchComparison,testComparison,ranked,personalInsights,seasonTeamResults} from '../js/coach-season.js';
 const players=[{id:'a',name:'А',position:'setter',archived:false},{id:'b',name:'Б',position:'middle',archived:false},{id:'c',name:'В',position:'setter',archived:true}];
 const m=(date,stats,extra={})=>({date,opponent:'Тест',roster:['a','b','c'],stats,...extra});
 const matches=[m('2026-09-01',{a:{aces:3,serves:20,serveErrors:2},b:{aces:2,serves:1,serveErrors:0}}),m('2026-09-02',{a:{aces:2,serves:20,serveErrors:2},b:{aces:3}}),m('2026-09-03',{a:{aces:7,serves:10,serveErrors:0}},{imported:{}}),m('2026-08-01',{a:{aces:100},c:{aces:200}})];
@@ -100,4 +100,9 @@ test('Seasonal match comparison does not read detailed logs for excluded rosters
  const included=matchComparison(input,'points',{...filter,archived:true});
  assert.equal(included.find(r=>r.player.id==='c').total,archive.length);
  assert.equal(included.find(r=>r.player.id==='c').value,20000);
+});
+
+test('Team results respect source and dates, do not invent a result for tied or missing sets',()=>{
+ const a=seasonTeamResults([m('2026-09-01',{}, {sets:[{ours:25,theirs:10}]}),m('2026-09-02',{}, {sets:[{ours:10,theirs:25}]}),m('2026-09-03',{}, {sets:[]}),m('2026-08-31',{}, {sets:[{ours:25,theirs:10}]}),m('2026-09-04',{}, {imported:{},sets:[{ours:25,theirs:10}]})],{from:'2026-09-01',source:'manual',position:'setter'});
+ assert.deepEqual([a.matches,a.wins,a.losses,a.unknown,a.winRate],[3,1,1,1,50]);assert.equal(a.months[0].matches,3);assert.equal(a.recent[0].outcome,'unknown');
 });

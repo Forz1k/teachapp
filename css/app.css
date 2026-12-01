@@ -1026,3 +1026,15 @@ body.privacy-covered {overflow:hidden;}
 .lineup-player-list{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:6px}
 .lineup-picker .btn{min-height:44px;white-space:normal;overflow-wrap:anywhere}
 .lineup-status{margin:0}
+
+/* TeachAI 9.3 — compact private report, responsive with native controls. */
+.teach-ai,.teach-ai-body,.teach-ai-finding,.teach-ai-answer,.teach-ai-details { min-width:0; overflow-wrap:anywhere; }
+.teach-ai-score { font-size:clamp(2rem,7vw,3rem); font-weight:800; font-variant-numeric:tabular-nums; line-height:1.15; }
+.teach-ai-finding { display:grid; gap:.3rem; padding:.65rem 0; border-bottom:1px solid var(--border, #80808040); }
+.teach-ai-details { padding:.85rem; border:1px solid var(--border,#80808040); border-radius:.75rem; }
+.teach-ai-details>summary { cursor:pointer; padding:.3rem 0; font-weight:650; }
+.teach-ai-answer { padding:.75rem; border:1px solid var(--border,#80808040); border-radius:.75rem; }
+.teach-ai-answer p { white-space:pre-wrap; }
+.teach-ai-topics { display:grid; grid-template-columns:repeat(auto-fit,minmax(min(100%,9rem),1fr)); gap:.4rem; }
+.teach-ai-topics .btn { white-space:normal; min-width:0; height:auto; min-height:44px; }
+.teach-ai progress { width:100%; }

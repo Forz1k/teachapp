@@ -1,4 +1,5 @@
 import {openLineupAnalysis} from './lineup-analysis.js';
+import {analyzeMatch} from '../teach-ai.js';
 import {seasonCapture,touchActions} from '../match-capture.js';
 import {replayDetailed} from '../match-protocol.js';
 import {matchTactics,teamTactics,opponentHistory,matchDebrief,trainingRecommendations,recordedConnections,setterAnalysis,orderedLineups,opponentComparison,rallyStreaks} from '../match-tactics.js';
@@ -97,11 +98,11 @@ export function debriefCard(detail){
  const d=matchDebrief(detail);
  return card('Выводы тренеру',[p('Причины указаны: '+d.detailed+'/'+d.rallies+'. Рекомендации основаны только на внесённых розыгрышах и не заменяют оценку тренера.'),...d.notes.map(n=>el('div',{class:'insight-note '+n.kind},[el('strong',{text:n.title}),p(n.text)])),!d.notes.length?p('Выраженных закономерностей по выбранным порогам не обнаружено.'):null,el('details',{},[el('summary',{text:'Основания выводов'}),...d.errors.map(x=>p('Потеря очка · '+x.label+': '+x.count)),...d.positive.map(x=>p('Наше очко · '+x.label+': '+x.count)),p('Указаны количества зарегистрированных действий, а не полные попытки.')])]);
 }
-export async function openTrainingDraft(match,back=closeSheet){
+export async function openTrainingDraft(match,back=closeSheet,{teachAiMin=null}={}){
  try{
   const [data,saved,goals]=await Promise.all([loadCoach(),listWork('exercise'),listWork('coachGoal')]),team=data.coachTeams.find(t=>t.id===match.teamId);
-  if(!team||team.archived||!match.detail)throw Error('Выберите подробный матч действующей команды');
-  const view=teamView(data,team.id),players=view.players.filter(p=>!p.archived),exercises=[...builtinExercises,...saved],recommendations=trainingRecommendations(matchDebrief(match.detail),exercises);
+  if(!team||team.archived||!match.detail&&!match.imported)throw Error('Выберите подробный матч действующей команды');
+  const view=teamView(data,team.id),players=view.players.filter(p=>!p.archived),exercises=[...builtinExercises,...saved],recommendations=(()=>{if(match.detail&&teachAiMin===null)return trainingRecommendations(matchDebrief(match.detail),exercises);const a=analyzeMatch(match,{min:teachAiMin??10});return trainingRecommendations({detailed:a.coverage.known,rallies:a.coverage.recorded,errors:a.ownErrors.filter(r=>a.recommendations.some(x=>x.kind===r.kind))},exercises,{minDetailed:teachAiMin??10});})();
   const candidates=new Map(),add=(ex,label)=>{if(!ex||['warmup','cooldown'].includes(ex.category))return;if(!candidates.has(ex.id))candidates.set(ex.id,{exercise:ex,labels:new Set()});candidates.get(ex.id).labels.add(label);};
   for(const r of recommendations)for(const x of r.exercises)add(exercises.find(e=>e.id===x.id),r.topic+' · '+r.count+' отмеченных потерь');
   const day=el('input',{type:'date',value:todayIso()}),duration=el('input',{type:'number',min:1,max:600,value:90}),selection=new Set(),out=el('div',{class:'coach-stack','aria-live':'polite'}),choices=el('div',{class:'coach-stack'}),goalInfo=el('div',{class:'coach-stack'});

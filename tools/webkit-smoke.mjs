@@ -849,7 +849,7 @@ try{
   await rp.getByRole('button',{name:'Матч',exact:true}).click();await rp.locator('.vp-board-points').waitFor();
   assert.ok(await rp.evaluate(()=>document.documentElement.scrollWidth<=innerWidth+3));
   await rehearsalContext.setOffline(true);
-  await rp.locator('.vp-points .vp-ours').click();await rp.locator('[data-reason="tip"]').click();await rp.locator('.vp-author-grid [data-player]').first().click();await rp.locator('[data-assist-player="test-a-2"]').click();
+  await rp.locator('.vp-points .vp-ours').click();await rp.locator('[data-reason="tip"]').click();await rp.locator('.vp-author-grid [data-player]').first().click();await rp.locator('[data-assist-player="test-a-2"]').click();await rp.locator('[data-ending="clean"]').click();await rp.getByRole('button',{name:'Начислить очко',exact:true}).click();
   await rp.waitForFunction(()=>document.querySelector('.vp-score-side.ours strong')?.textContent==='1');
   assert.match(await rp.locator('[data-live-save-status]').textContent(),/Сохранено/);
   assert.equal(await rp.evaluate(()=>JSON.parse(localStorage.getItem('teachapp.live.rehearsal.v1')).events[0].assist),'test-a-2');
@@ -936,6 +936,19 @@ try{
  assert.match(await shown.textContent(),/По длительности партий: 7:00/);assert.ok(await page.evaluate(()=>document.documentElement.scrollWidth-innerWidth<=3),'historical time overflow');
  await page.evaluate(async()=>{(await import('./js/ui.js')).closeSheet();});
  console.log('WEBKIT VOLLEYPOINT TIME PASS: actual synthetic PDF upload, timing preview, re-import same ID with preserved record, historical player profile and mobile layout.');
+ await page.evaluate(async f=>{const C=await import('./js/coach.js'),A=await import('./js/screens/teach-ai.js'),data=await C.loadCoach(),view=C.teamView(data,f.teamId);A.openTeachAIHub(view);},vpFixture);
+ await shown.getByRole('heading',{name:'TeachAI · Анализ матчей',exact:true}).waitFor();
+ await shown.getByRole('button',{name:'Сравнение матчей',exact:true}).click();await shown.getByRole('heading',{name:'TeachAI · Сравнение матчей',exact:true}).waitFor();assert.ok(await page.evaluate(()=>document.documentElement.scrollWidth-innerWidth<=3),'TeachAI comparison overflow');await shown.getByRole('button',{name:'Назад',exact:true}).click();
+ await shown.getByRole('button',{name:'Тактическая разведка',exact:true}).click();await shown.getByRole('heading',{name:'TeachAI · Тактическая разведка',exact:true}).waitFor();assert.match(await shown.textContent(),/Подготовка к следующей игре/);assert.ok(await page.evaluate(()=>document.documentElement.scrollWidth-innerWidth<=3),'TeachAI scouting overflow');await shown.getByRole('button',{name:'Назад',exact:true}).click();await shown.getByLabel('Источник',{exact:true}).selectOption('volleypoint');
+ await shown.locator('.teach-ai button').filter({hasText:'Старое имя соперника'}).click();await shown.locator('.teach-ai-score').waitFor();
+ assert.match(await shown.textContent(),/VolleyPoint PDF/);assert.match(await shown.textContent(),/Известные причины/);
+ await shown.getByLabel('Партия',{exact:true}).selectOption('1');await shown.getByLabel('Вопрос по матчу',{exact:true}).fill('Что показали замены?');await shown.getByRole('button',{name:'Спросить',exact:true}).click();
+ assert.match(await shown.locator('.teach-ai-answer').textContent(),/контекст недоступен/);
+ await shown.getByLabel('Игрок для индивидуального вопроса',{exact:true}).selectOption(vpFixture.playerId);assert.match(await shown.locator('.teach-ai-answer').textContent(),/Индивидуальный разбор/);
+ await shown.getByLabel('Вопрос по матчу',{exact:true}).fill('Расскажи о погоде');await shown.getByRole('button',{name:'Спросить',exact:true}).click();assert.match(await shown.locator('.teach-ai-answer').textContent(),/вне доступного анализа/);
+ assert.ok(await page.evaluate(()=>document.documentElement.scrollWidth-innerWidth<=3),'TeachAI viewport overflow');
+ await page.evaluate(async()=>{(await import('./js/ui.js')).closeSheet();});
+ console.log('WEBKIT TEACHAI PASS: persisted VolleyPoint source, party filter, grounded questions, individual player, unsupported question, mobile layout.');
  // Real mobile lineup screen using a persisted imported match and a completed
  // detailed synthetic match. No real names/data in the fixture.
  const lineupFixture=await page.evaluate(async f=>{
@@ -962,6 +975,13 @@ try{
  await shown.getByRole('heading',{name:'Результативность за 10 минут LIVE',exact:true}).waitFor();assert.match(await shown.textContent(),/Отмеченные личные очки за 10 минут: 5/);
  await page.evaluate(async()=>{(await import('./js/ui.js')).closeSheet();});
  console.log('WEBKIT LINEUP ANALYSIS PASS: actual persisted LIVE and VolleyPoint, measured joint time, source and player filters, starting positions and player points per 10 minutes.');
+ await page.evaluate(async f=>{const C=await import('./js/coach.js'),A=await import('./js/screens/teach-ai.js'),view=C.teamView(await C.loadCoach(),f.teamId);A.openTeachAI(view.matches.find(m=>m.id===f.matchId),view);},lineupFixture);
+ await shown.locator('.teach-ai-score').waitFor();assert.equal(await shown.locator('.teach-ai-score').textContent(),'2:0');assert.match(await shown.textContent(),/Известные причины: 15\/30/);
+ await shown.getByLabel('Партия',{exact:true}).selectOption('2');assert.equal(await shown.locator('.teach-ai-score').textContent(),'1:0');assert.match(await shown.textContent(),/Известные причины: 0\/15/);
+ await shown.getByLabel('Вопрос по матчу',{exact:true}).fill('Эффективность атаки');await shown.getByRole('button',{name:'Спросить',exact:true}).click();assert.match(await shown.locator('.teach-ai-answer').textContent(),/нет достаточной полной выборки/);
+ assert.equal(await shown.getByText('Тестовый контур языковой модели',{exact:true}).count(),0);
+ await page.evaluate(async()=>{(await import('./js/ui.js')).closeSheet();});
+ console.log('WEBKIT TEACHAI LIVE PASS: actual completed match, whole/party coverage, no invented PRO or enabled cloud route.');
  // Actual weekly dynamics: two weeks with different effort coverage, plus the
  // persisted match time. The test uses a synthetic training date range.
  const trainingFixture=await page.evaluate(async f=>{
@@ -1109,22 +1129,30 @@ try{
  await fan.waitForFunction(()=>typeof window.__fanPush==='function');
  const future={schema:1,team:'Тестовая команда',updatedAt:Date.now(),schedule:[{id:'fixture1',opponent:'Гости',startAt:Date.now()+3600000}],archive:[]};
  await fan.evaluate(x=>window.__fanPush(x),future);await fan.locator('.clock').waitFor();
- assert.equal(await fan.locator('.credit a').getAttribute('href'),'https://github.com/Forz1k/teachapp');
+ assert.equal(await fan.locator('[data-tab=overview]').getAttribute('aria-current'),'page');
+ await fan.locator('.fan-choice-row button').first().click();assert.match(await fan.locator('.fan-choice-status').textContent(),/Ваш выбор/);
+ await fan.evaluate(payload=>{const baseFetch=window.fetch.bind(window);window.__fanMediaReads=0;window.fetch=(input,opts)=>{const u=new URL(typeof input==='string'?input:input instanceof URL?input.href:input.url,location.href);if(u.pathname.startsWith('/publicMedia/')){window.__fanMediaReads++;return Promise.resolve(new Response(JSON.stringify(payload),{headers:{'Content-Type':'application/json'}}));}return baseFetch(input,opts);};},{schema:1,news:[{publicId:'n1',type:'announcement',title:'Турнир завтра',body:'Анонс',date:'2026-12-01'}],tournament:{name:'Кубок',system:'league',format:'volleyball',rows:[{name:'Гимназия №26',place:1,group:0,played:1,won:1,draw:0,lost:0,points:3},{name:'Гости',place:2,group:0,played:1,won:0,draw:0,lost:1,points:0}],games:[{round:1,group:0,a:'Гимназия №26',b:'Гости',date:'2026-12-01',time:'13:00',venue:'Зал',status:'finished',score:'3:1'}]}});
+ await fan.locator('[data-tab=schedule]').click();await fan.getByRole('button',{name:'Турнир · таблица и игры',exact:true}).click();await fan.locator('.tournament-public-table').waitFor();assert.equal(await fan.locator('.tournament-public-game').count(),1);await fan.locator('[aria-label="Статус игры"]').selectOption('scheduled');assert.equal(await fan.locator('.tournament-public-game').count(),0);assert.ok(await fan.evaluate(()=>document.documentElement.scrollWidth-innerWidth<=3),'tournament viewport overflow');await fan.locator('[data-tab=news]').click();await fan.locator('.media-news').waitFor();assert.match(await fan.locator('.media-news').textContent(),/Турнир завтра/);assert.ok(await fan.evaluate(()=>window.__fanMediaReads>0),'synthetic public media read');console.log('WEBKIT FAN MEDIA PASS');await fan.locator('[data-tab=overview]').click();
+ assert.equal(await fan.locator('.credit a').count(),0);assert.ok((await fan.locator('.credit').textContent()).includes('Дочерний проект TeachApp'));
  await fan.locator('[data-tab="schedule"]').click();await fan.locator('.fixture').waitFor();
  const fixtureHref=await fan.locator('.fixture a').getAttribute('href');assert.equal(new URL(fixtureHref).searchParams.get('fixture'),'fixture1');await fan.goto(fixtureHref);await fan.waitForFunction(()=>typeof window.__fanPush==='function');await fan.evaluate(x=>window.__fanPush(x),future);await fan.locator('.clock').waitFor();await fan.locator('.scoreboard-toggle').click();assert.equal(await fan.locator('.scoreboard-toggle').getAttribute('aria-pressed'),'true');await fan.locator('.scoreboard-toggle').click();await fan.goto(origin+'/live/index.html');await fan.waitForFunction(()=>typeof window.__fanPush==='function');await fan.evaluate(x=>window.__fanPush(x),future);await fan.locator('.clock').waitFor();
  const live={id:'viewer-live',opponent:'Гости',startedAt:Date.now(),status:'live',set:1,score:{ours:8,theirs:6},setsWon:{ours:0,theirs:0},sets:[],serve:'ours',colors:{ours:'blue',theirs:'red'},events:[],stats:[{side:'ours',number:1,points:5,attack:4,tip:0,ace:1,block:0},{side:'ours',number:2,points:3,attack:0,tip:0,ace:3,block:0}]};
  await fan.evaluate(x=>window.__fanPush(x),{...future,match:live,updatedAt:Date.now()-95000});await fan.getByText('Счёт не обновляется',{exact:true}).waitFor();assert.equal(await fan.locator('.status-pill').textContent(),'ПОСЛЕДНИЙ СЧЁТ');
  await fan.getByRole('button',{name:'Обновить соединение',exact:true}).click();await fan.evaluate(()=>window.__fanOpen());await fan.evaluate(()=>window.__fanPatch('/match/score/ours',99));assert.equal(await fan.locator('[data-score-side=ours]').textContent(),'8');
- await fan.evaluate(x=>window.__fanPush(x),{...future,match:live,updatedAt:Date.now()});await fan.getByText('LIVE',{exact:true}).waitFor();await fan.locator('.fan-stat-sort').selectOption('ace');assert.equal(await fan.locator('.fan-stat-lead').textContent(),'Эйсы: 3 · №2');
+ await fan.evaluate(x=>window.__fanPush(x),{...future,match:live,updatedAt:Date.now()});await fan.getByText('LIVE',{exact:true}).waitFor();assert.match(await fan.locator('#score-announcement').textContent(),/Партия 1: .* 8, Гости 6/);await fan.locator('.fan-stat-sort').selectOption('ace');assert.equal(await fan.locator('.fan-stat-lead').textContent(),'Эйсы: 3 · №2');
  await fan.evaluate(()=>window.__fanError());await fan.getByText('Нет актуальной связи',{exact:true}).waitFor();assert.equal(await fan.locator('.status-pill').textContent(),'ПОСЛЕДНИЙ СЧЁТ');
  await fan.evaluate(x=>{window.__fanOpen();window.__fanPush(x);},{...future,match:live,updatedAt:Date.now()});await fan.getByText('LIVE',{exact:true}).waitFor();assert.equal(await fan.locator('.fan-stat-sort').inputValue(),'ace');
  await fan.evaluate(x=>window.__fanPush(x),future);await fan.locator('.clock').waitFor();
  console.log('WEBKIT VIEWER RECONNECT PASS: stale heartbeat, patch before root ignored, fresh snapshot, player sort and offline status.');
- await fan.locator('#theme').click();assert.equal(await fan.locator('html').getAttribute('data-theme'),'light');
+ await fan.locator('#theme').click();assert.equal(await fan.locator('html').getAttribute('data-theme'),'light');assert.equal(await fan.locator('meta[name=theme-color]').getAttribute('content'),'#f5f2ef');
  assert.ok(await fan.evaluate(()=>document.documentElement.scrollWidth-innerWidth<=3),'public viewport overflow');
  // The redesigned brand is a static SVG. Verify actual motion on the live
  // status indicator, with a positive control before testing both opt-outs.
  assert.equal(await fan.locator('.brand svg.brand-mark').count(),1);
+ assert.equal(await fan.locator('.brand strong').textContent(),'Гимназия №26');
+ assert.equal(await fan.locator('footer a[href*="github.com"]').count(),0);
+ assert.ok((await fan.locator('footer').textContent()).includes('Дочерний проект TeachApp'));
+ assert.ok(await fan.locator('#connection').evaluate(n=>parseFloat(getComputedStyle(n).fontSize)>=14));
  await fan.emulateMedia({reducedMotion:'no-preference'});
  assert.equal(await fan.locator('html').getAttribute('data-motion'),'full');
  const pulseLive={...live,events:[{set:1,score:'7:6',side:'theirs',kind:'point',actor:'theirs'},{set:1,score:'8:6',side:'ours',kind:'tip',actor:'ours',number:8}]};

@@ -19,6 +19,20 @@ jobs:
         run: |
           node tools/release-package-integrity.mjs --create "$RUNNER_TEMP/teachapp-static" "$(git rev-parse HEAD)" "$RUNNER_TEMP/teachapp-static-manifest.json"
           node tools/release-package-integrity.mjs --verify "$RUNNER_TEMP/teachapp-static" "$(git rev-parse HEAD)" "$RUNNER_TEMP/teachapp-static-manifest.json"
+      - name: Check Pages source against static manifest
+        run: |
+          python3 - "$RUNNER_TEMP/teachapp-static-manifest.json" <<'PYTHON'
+          import json, pathlib, subprocess, sys
+          config = pathlib.Path("_config.yml").read_text().splitlines()
+          entries = [line for line in config if line and not line.startswith("#")]
+          assert entries[0] == "exclude:" and all(line.startswith("  - ") for line in entries[1:])
+          excluded = {line[4:] for line in entries[1:]}
+          tracked = subprocess.check_output(["git", "ls-files", "-z"]).decode().split("\0")[:-1]
+          published = {p for p in tracked if not any(p == entry or p.startswith(entry + "/") for entry in excluded)}
+          expected = {f["path"] for f in json.loads(pathlib.Path(sys.argv[1]).read_text())["files"]} - {".nojekyll"}
+          if published != expected:
+              sys.exit(f"Unexpected Pages files: {sorted(published - expected)}; missing: {sorted(expected - published)}")
+          PYTHON
       - name: RC8 archive integrity rehearsal
         env:
           TEACHAPP_STATIC_REHEARSAL: ${{ runner.temp }}/teachapp-static
@@ -40,6 +54,16 @@ jobs:
         if: github.ref == 'refs/heads/main' && github.event_name == 'push'
         timeout-minutes: 6
         run: node tools/pages-public-verify.mjs "$(git rev-parse HEAD)" "$RUNNER_TEMP/teachapp-static-manifest.json"
+      - name: Verify excluded files are absent on Pages
+        if: github.ref == 'refs/heads/main' && github.event_name == 'push'
+        run: |
+          for path in fan-notify-candidate/index.html platform-candidate/index.html platform-dev/index.html delta-dev/index.html server/cloudflare-relay.mjs tools/build-static-release.mjs js/screens/monthly.js; do
+            code=$(curl --silent --show-error --output /dev/null --write-out '%{http_code}' --max-time 20 "https://forz1k.github.io/teachapp/$path?release-check=$GITHUB_SHA")
+            if [ "$code" != 404 ]; then
+              echo "::error::Excluded Pages path $path returned $code"
+              exit 1
+            fi
+          done
       - run: node tools/performance-benchmark.mjs
       - run: npm run test:browser
       - uses: actions/upload-artifact@v4

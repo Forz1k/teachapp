@@ -116,16 +116,27 @@ try{
  assert.equal(await evalJs('(async()=>{const W=await import("./js/workbench.js");return (await W.listWork("publicNewsDraft")).some(x=>x.title==="Демо-новость")})()'),true);
  await capture('390-media-draft');await closeSheet();
  await nav('Матчи');await ready('.match-history');await capture('390-match-history');
+ await clickText('button','TeachAI · Анализ матчей');await ready('.teach-ai');await capture('390-teachai-hub');
+ await clickText('.sheet button','Сравнение матчей');await ready('.teach-ai');await capture('390-teachai-compare');await clickText('.sheet button','Назад');await clickText('.sheet button','Тактическая разведка');await ready('.teach-ai');await capture('390-teachai-scout');await clickText('.sheet button','Назад');
+ await evalJs('(async()=>{const C=await import("./js/coach.js"),A=await import("./js/screens/teach-ai.js"),data=await C.loadCoach(),m=data.coachMatches.find(m=>m.sets.length);if(!m)throw Error("No saved demo match");A.openTeachAI(m,C.teamView(data,m.teamId));return true})()');
+ await ready('.teach-ai-score');await capture('390-teachai-review');await clickText('.sheet button','Каких данных не хватает?');assert.match(await evalJs('document.querySelector(".teach-ai-answer").textContent'),/Источник/);
+ assert.equal(await evalJs('document.querySelectorAll(".teach-ai input[type=password]").length'),0);await closeSheet();
  // The test match uses the production screen/engine but must not alter production IndexedDB or publish.
  const coachBefore=await evalJs('(async()=>{const C=await import("./js/coach.js");return JSON.stringify(await C.loadCoach())})()');
  await clickText('button','Тестовый LIVE-матч');await clickText('.sheet button','Быстрый тест · до 5 очков');await ready('.vp-board-points');
  assert.ok(await evalJs('document.querySelector(".match-live-label").textContent.includes("ТЕСТ")'));
  assert.equal(await evalJs('document.querySelectorAll(".vp-mini-player").length'),12);
- await click('.vp-points .vp-ours');await click('[data-reason="tip"]');await click('.vp-author-grid [data-player]');await ready('[data-assist-player="test-a-2"]');await click('[data-assist-player="test-a-2"]');
+ await click('.vp-points .vp-ours');await click('[data-reason="tip"]');await click('.vp-author-grid [data-player]');await ready('[data-assist-player="test-a-2"]');await click('[data-assist-player="test-a-2"]');await click('[data-ending="clean"]');await clickText('.sheet button','Начислить очко');
  await wait(()=>evalJs('document.querySelector(".vp-score-side.ours strong")?.textContent==="1"'),'rehearsal first point');
  assert.ok(await evalJs('document.querySelector("[data-live-save-status]").textContent.includes("Сохранено")'));
  assert.equal(await evalJs('JSON.parse(localStorage.getItem("teachapp.live.rehearsal.v1")).events[0].assist'),'test-a-2');
  await capture('390-live-rehearsal');
+ await click('.vp-points .vp-ours');await click('[data-reason="ace"]');await ready('[data-ending="error"]');
+ assert.equal(await evalJs('document.querySelectorAll(".match-attribution [data-player]").length'),0);
+ await click('[data-ending="error"]');await click('[data-defender="test-b-1"]');await clickText('.sheet button','Начислить очко');
+ await wait(()=>evalJs('document.querySelector(".vp-score-side.ours strong")?.textContent==="2"'),'ace and reception error single score');
+ assert.deepEqual(await evalJs('(()=>{const e=JSON.parse(localStorage.getItem("teachapp.live.rehearsal.v1")).events.at(-1);return [e.kind,e.player,e.ending,e.secondary.kind,e.secondary.player]})()'),['ace','test-a-1','error','receiveError','test-b-1']);
+ await click('.vp-undo');await wait(()=>evalJs('document.querySelector(".vp-score-side.ours strong")?.textContent==="1"'),'undo ace with error');
  assert.ok(await evalJs('document.querySelector(".vp-live-studio")&&document.querySelector(".vp-live-status-strip")&&document.querySelectorAll(".vp-tabs button").length===4'));
  await clickText('.vp-tabs button','Эфир');await ready('.vp-broadcast-intro');
  assert.equal(await evalJs('document.querySelectorAll(".vp-board-points").length'),0);
@@ -178,7 +189,7 @@ try{
  await capture('390-live-reasons');await clickText('.sheet button','Отмена');await ready('.vp-points');
  assert.equal(await evalJs('document.querySelector(".vp-score-side.ours strong").textContent'),'0');
  await click('.vp-points .vp-ours');await ready('.match-attribution');await click('[data-reason="tip"]');await ready('.vp-author-grid [data-player]');await capture('390-live-author');
- await click('.vp-author-grid [data-player]');await clickText('.sheet button','Без ассиста');await ready('.vp-points');
+ await click('.vp-author-grid [data-player]');await clickText('.sheet button','Без ассиста');await click('[data-ending="unknown"]');await clickText('.sheet button','Начислить очко');await ready('.vp-points');
  assert.equal(await evalJs('document.querySelector(".vp-score-side.ours strong").textContent'),'1');
  await clickText('.sheet summary','Детали последнего очка');await click('[data-zone="4"]');
  await wait(()=>evalJs('document.querySelector(".vp-last-event")?.textContent.includes("зона 4")'),'placement saved');
@@ -193,7 +204,7 @@ try{
  await click('.vp-scout-open');await ready('.vp-scout-panel');await capture('390-live-scout');await click('.vp-radar-grid .vp-scout-cell');assert.equal(await evalJs('document.querySelector(".vp-scout-cell[aria-pressed=true]")?.getAttribute("aria-pressed")'),'true');
  await click('[data-scout-entry]');await clickText('.sheet button','Вернуться к матчу');await ready('.vp-undo');
  await click('.vp-undo');await wait(()=>evalJs('document.querySelector(".vp-score-side.ours strong")?.textContent==="0"'),'undo score');
- await click('.vp-points .vp-ours');await click('[data-reason="tip"]');await click('.vp-author-grid [data-player]');await clickText('.sheet button','Без ассиста');await ready('[data-scout-zone]');await click('[data-scout-zone="6"]');await clickText('.sheet button','Начислить очко');await wait(()=>evalJs('document.querySelector(".vp-score-side.ours strong")?.textContent==="1"'),'scout point saved');
+ await click('.vp-points .vp-ours');await click('[data-reason="tip"]');await click('.vp-author-grid [data-player]');await clickText('.sheet button','Без ассиста');await click('[data-ending="error"]');if(await evalJs('!!document.querySelector("[data-defender]")'))await click('[data-defender]');await ready('[data-scout-zone]');await click('[data-scout-zone="6"]');await clickText('.sheet button','Начислить очко');await wait(()=>evalJs('document.querySelector(".vp-score-side.ours strong")?.textContent==="1"'),'scout point saved');
  await click('.vp-scout-open');await ready('.vp-scout-panel');assert.ok(await evalJs('document.querySelector(".vp-scout-panel").textContent.includes("с зоной: 1 из 1")'));await clickText('.sheet button','Вернуться к матчу');await click('.vp-undo');await wait(()=>evalJs('document.querySelector(".vp-score-side.ours strong")?.textContent==="0"'),'scout undo');
  await clickText('.sheet button','Пауза времени');await wait(()=>evalJs('document.querySelector(".court-time-panel")?.textContent.includes("Возобновить время")'),'clock paused before leaving');
  await closeSheet();
@@ -248,9 +259,48 @@ try{
  await wait(()=>evalJs('typeof window.__portalTestPush==="function"'),'mock public stream');
  const upcoming={schema:1,team:'Демо-команда',updatedAt:Date.now(),schedule:[{id:'f1',opponent:'Гости',startAt:Date.now()+3600000}],archive:[]};
  await evalJs('window.__portalTestPush('+JSON.stringify(upcoming)+')');await ready('.clock');
- const checkPublicNav=async()=>{const result=await evalJs(`(()=>{const nav=document.querySelector('.portal-nav'),buttons=[...nav.querySelectorAll('button')],rect=nav.getBoundingClientRect(),items=buttons.map(b=>{const r=document.createRange();r.selectNodeContents(b);const text=r.getBoundingClientRect(),box=b.getBoundingClientRect();return {label:b.textContent,left:box.left,right:box.right,top:box.top,bottom:box.bottom,textLeft:text.left,textRight:text.right,textTop:text.top,textBottom:text.bottom};});return {width:innerWidth,nav:{left:rect.left,right:rect.right},items};})()`);assert.deepEqual(result.items.map(x=>x.label),['Новости','Главная','Расписание','Результаты']);assert.ok(result.nav.left>=-1&&result.nav.right<=result.width+1,'Navigation outside viewport');for(const b of result.items)assert.ok(b.textLeft>=b.left-1&&b.textRight<=b.right+1&&b.textTop>=b.top-1&&b.textBottom<=b.bottom+1,'Label outside button: '+b.label+' @ '+result.width);for(let i=0;i<result.items.length;i++)for(let j=i+1;j<result.items.length;j++){const a=result.items[i],b=result.items[j];assert.ok(a.right<=b.left+1||b.right<=a.left+1||a.bottom<=b.top+1||b.bottom<=a.top+1,'Navigation buttons overlap');}console.log('PUBLIC NAV PASS: '+result.width+'px, four labels contained and buttons disjoint');};
- await checkPublicNav();await capture('390-public-upcoming');assert.equal(await evalJs('document.querySelector(".credit a").href'),'https://github.com/Forz1k/teachapp');await click('[data-tab="schedule"]');await ready('.fixture');await capture('390-public-schedule');const fixtureHref=await evalJs('document.querySelector(".fixture a").href');assert.equal(new URL(fixtureHref).searchParams.get('fixture'),'f1');await send('Page.navigate',{url:fixtureHref});await wait(()=>evalJs('typeof window.__portalTestPush==="function"&&location.search.includes("fixture=f1")'),'fixture route');await evalJs('window.__portalTestPush('+JSON.stringify(upcoming)+')');await ready('.clock');await capture('390-public-fixture');
+ const checkPublicNav=async()=>{
+  const result=await evalJs(`(()=>{
+   const nav=document.querySelector('.portal-nav'),rect=nav.getBoundingClientRect();
+   const items=[...nav.querySelectorAll('button')].map(button=>{
+    const range=document.createRange();
+    range.selectNodeContents(button);
+    return {
+     label:button.textContent,box:button.getBoundingClientRect().toJSON(),
+     text:range.getBoundingClientRect().toJSON(),fragments:range.getClientRects().length
+    };
+   });
+   return {width:innerWidth,nav:rect.toJSON(),items};
+  })()`);
+  assert.deepEqual(result.items.map(item=>item.label),['Новости','Главная','Расписание','Результаты']);
+  assert.ok(result.nav.left>=-1&&result.nav.right<=result.width+1,'Navigation outside viewport');
+  for(const [index,{label,box,text,fragments}] of result.items.entries()){
+   assert.equal(fragments,1,'Wrapped navigation label: '+label+' @ '+result.width);
+   assert.ok(text.left>=box.left-1&&text.right<=box.right+1&&text.top>=box.top-1&&text.bottom<=box.bottom+1,'Label outside button: '+label+' @ '+result.width);
+   for(const {box:other} of result.items.slice(index+1)){
+    assert.ok(box.right<=other.left+1||other.right<=box.left+1||box.bottom<=other.top+1||other.bottom<=box.top+1,'Navigation buttons overlap');
+   }
+  }
+  console.log('PUBLIC NAV PASS: '+result.width+'px, four single-line labels contained in disjoint buttons');
+ };
+ await checkPublicNav();await capture('390-public-upcoming');await ready('.fan-choice-row');await click('.fan-choice-row button');assert.ok(await evalJs('document.querySelector(".fan-choice-status").textContent.includes("Ваш выбор")'));
+ const longTeam='Волейбольная команда '+('Сверхдлинноеназвание'.repeat(3));await evalJs('window.__portalTestPush('+JSON.stringify({...upcoming,team:longTeam})+')');
+ const checkTeamLayout=async width=>{
+  await viewport(width,844);
+  await checkPublicNav();
+  const bounds=await evalJs(`({
+   content:document.documentElement.scrollWidth,
+   brandRight:document.querySelector('.brand').getBoundingClientRect().right
+  })`);
+  assert.ok(bounds.content<=width+1,'Long team name widened '+width+'px viewport to '+bounds.content);
+  assert.ok(bounds.brandRight<=width+1,'Brand overflows '+width+'px viewport');
+ };
+ for(const width of [320,360,375,390,430,768,1024,1440])await checkTeamLayout(width);
+ await viewport(390,844);await evalJs('window.__portalTestPush('+JSON.stringify(upcoming)+')');assert.equal(await evalJs('document.querySelectorAll(".credit a").length'),0);assert.ok(await evalJs('document.querySelector(".credit").textContent.includes("Дочерний проект TeachApp")'));assert.equal(await evalJs('document.querySelector(".brand strong").textContent'),upcoming.team);assert.ok(await evalJs('parseFloat(getComputedStyle(document.querySelector("#connection")).fontSize)>=14'));await click('[data-tab="schedule"]');await ready('.fixture');await capture('390-public-schedule');const fixtureHref=await evalJs('document.querySelector(".fixture a").href');assert.equal(new URL(fixtureHref).searchParams.get('fixture'),'f1');await send('Page.navigate',{url:fixtureHref});await wait(()=>evalJs('typeof window.__portalTestPush==="function"&&location.search.includes("fixture=f1")'),'fixture route');await evalJs('window.__portalTestPush('+JSON.stringify(upcoming)+')');await ready('.clock');await capture('390-public-fixture');
  const current={id:'m1',opponent:'Гости',startedAt:Date.now(),status:'live',set:1,score:{ours:8,theirs:6},setsWon:{ours:0,theirs:0},sets:[],serve:'ours',colors:{ours:'blue',theirs:'red'},events:[{set:1,score:'7:6',side:'theirs',kind:'point',actor:'theirs'},{set:1,score:'8:6',side:'ours',kind:'tip',actor:'ours',number:8}],stats:[{side:'ours',number:8,points:1,attack:1,tip:1,ace:0,block:0}],scheduledId:'f1'};
+ await evalJs('window.__portalTestPush('+JSON.stringify({...upcoming,team:longTeam,match:{...current,opponent:longTeam}})+')');
+ for(const width of [320,390,1280])await checkTeamLayout(width);
+ await viewport(390,844);
  await evalJs('window.__portalTestPush('+JSON.stringify({...upcoming,match:current})+')');await ready('.event');assert.equal(await exists('.workspace-nav'),false);await ready('.fan-stat-sort');assert.ok(await evalJs('document.querySelector(".portal-age")?.textContent.includes("Последняя публикация")'));await capture('390-public-live');await evalJs('window.__portalTestPush('+JSON.stringify({...upcoming,match:{...current,score:{ours:9,theirs:6}}})+')');await wait(()=>evalJs('document.querySelector("[data-score-side=ours]")?.textContent==="9"'),'animated public score');await click('#fan-motion');await click('#fan-motion');assert.equal(await evalJs('document.documentElement.dataset.motion'),'off');await capture('390-public-motion-off');
  await evalJs('document.querySelector(".rally-slider").focus({preventScroll:true})');
  for(const type of ['keyDown','keyUp'])await send('Input.dispatchKeyEvent',{type,key:'ArrowLeft',code:'ArrowLeft',windowsVirtualKeyCode:37});

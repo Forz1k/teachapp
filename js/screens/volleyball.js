@@ -91,12 +91,23 @@ function setup(team,players,preset,refresh){
 function live(team,players,initial,refresh){
  let d=initial,busy=false,selected=null;
  const body=el('div',{class:'vb-stack vb-live'});
- const perform=async ev=>{if(busy)return;busy=true;try{d=await C.changeLiveMatch(d.id,d.revision,ev);draw();}catch(e){toast(e.message);}finally{busy=false;}};
+ const saveStatus=el('p',{role:'status'});
+ async function perform(ev){
+  if(busy)return;
+  busy=true;
+  try{
+   d=await C.changeLiveMatch(d.id,d.revision,ev);
+   saveStatus.textContent='';
+   draw();
+  }catch(error){
+   saveStatus.replaceChildren(p(error.message),btn('Открыть сохранённый счёт',()=>openMatchCenter(team,refresh,{draftId:d.id})));
+  }finally{busy=false;}
+ }
  function draw(){
   const s=V.replay(d),won=s.sets.filter(x=>x.ours>x.theirs).length;
   const ids=s.lineup.map(id=>id===s.liberoFor?d.libero:id);
   if(!ids.includes(selected))selected=null;
-  body.replaceChildren(el('h2',{text:team.name+' — '+d.opponent}),p('Партии: '+won+':'+(s.sets.length-won)+' · '+s.sets.map(x=>x.ours+':'+x.theirs).join(' / ')),
+  body.replaceChildren(el('h2',{text:team.name+' — '+d.opponent}),saveStatus,p('Партии: '+won+':'+(s.sets.length-won)+' · '+s.sets.map(x=>x.ours+':'+x.theirs).join(' / ')),
    el('div',{class:'vp-scoreboard'},[['ours',team.name,s.ours,won],['theirs',d.opponent,s.theirs,s.sets.length-won]].map(([side,name,value,sets])=>el('div',{class:'vp-score-side '+side+(s.serve===side?' score-serving':'')},[el('span',{text:name}),el('strong',{text:String(value)}),el('small',{text:(s.serve===side?'● Подача · ':'')+'Партии '+sets})]))),p('Схема '+V.schemes[d.scheme]),p('Учёт игрового времени доступен в подробном режиме матча.'),
    court(players,s.lineup,d.libero,s.liberoFor,s.serve,id=>{selected=id;draw();}),p('Выбран: '+name(players,selected)));
   if(s.finished)body.append(p('Матч завершён'),btn('Сохранить в историю матчей',async()=>{

@@ -1,5 +1,5 @@
 import * as C from '../coach.js';
-import {sourceLabels,matchMetrics,testMetrics,matchComparison,testComparison,testDefinitions,ranked,personalInsights,eligiblePlayers} from '../coach-season.js';
+import {sourceLabels,matchMetrics,testMetrics,matchComparison,testComparison,testDefinitions,ranked,personalInsights,eligiblePlayers,seasonTeamResults} from '../coach-season.js';
 import {todayIso,fmtFull} from '../model.js';
 import {el,openSheet,closeSheet} from '../ui.js';
 import {trendChart,trendDomain} from '../dashboard.js';
@@ -24,7 +24,7 @@ export function seasonPanel(view){
  const position=select([['','Все амплуа'],...Object.entries(C.positions)],''),archived=el('input',{type:'checkbox'});
  const mode=select([['match','Матчи'],['test','Тренировочные тесты']],'match'),source=select(Object.entries(sourceLabels),'all'),definition=select([], ''),metric=select(Object.entries(matchMetrics),'aces');
  const a=select([['','Не выбран']]),b=select([['','Не выбран']]);
- const modeFields=el('div',{class:'coach-stack'}),result=el('div',{class:'coach-stack',role:'status'}),compare=el('div',{class:'coach-stack'});
+ const teamResults=el('div',{class:'coach-stack'}),modeFields=el('div',{class:'coach-stack'}),result=el('div',{class:'coach-stack',role:'status'}),compare=el('div',{class:'coach-stack'});
  let defs=[],rows=[];
  const filter=()=>({from:from.value,to:to.value,position:position.value,archived:archived.checked,source:source.value});
  function setOptions(node,options,fallback){const old=node.value;node.replaceChildren(...options.map(([value,text])=>el('option',{value,text})));node.value=options.some(([v])=>v===old)?old:(fallback??options[0]?.[0]??'');}
@@ -47,8 +47,10 @@ export function seasonPanel(view){
  }
  function draw(){
   const f=filter();
-  if(f.from&&f.to&&f.from>f.to){result.replaceChildren(p('Начало периода позже окончания'));compare.replaceChildren();return;}
+  if(f.from&&f.to&&f.from>f.to){result.replaceChildren(p('Начало периода позже окончания'));teamResults.replaceChildren();compare.replaceChildren();return;}
   const isTest=mode.value==='test';
+  teamResults.replaceChildren();
+  if(!isTest){const t=seasonTeamResults(view.matches,f);const labels={win:'Победа',loss:'Поражение',unknown:'Не определён'};teamResults.append(card('Результаты команды',[el('div',{class:'coach-columns'},[p('Матчей: '+t.matches),p('Побед: '+t.wins+' · поражений: '+t.losses),p('Доля побед: '+format(t.winRate,'%')),p('Партии: '+t.setsWon+' : '+t.setsLost)]),t.unknown?p('Неопределённые итоги: '+t.unknown):null,p('Командные итоги по выбранным датам и источнику; амплуа не меняет счёт команды.'),el('details',{},[el('summary',{text:'По месяцам · '+t.months.length}),...t.months.map(m=>p(m.month+' · '+m.wins+' побед / '+m.losses+' поражений · '+m.unknown+' без итога'))]),el('details',{},[el('summary',{text:'Последние встречи'}),...t.recent.map(m=>p(fmtFull(m.date)+' · '+m.opponent+' · '+labels[m.outcome]+(m.outcome==='unknown'?'':' '+m.won+':'+m.lost)))])]));}
   defs=testDefinitions(view.tests,f);setOptions(definition,defs.map(([k,d])=>[k,d.name+' · '+d.protocol]));
   const def=defs.find(([k])=>k===definition.value)?.[1];
   if(isTest){const keys=def?.kind==='measure'?['latest','best','progress']:['success','errors','target','stability','progress'];setOptions(metric,keys.map(k=>[k,testMetrics[k]]));}
@@ -58,7 +60,7 @@ export function seasonPanel(view){
   const leaders=ranked(rows),excluded=rows.filter(r=>!r.eligible);
   const max=Math.max(1,...leaders.map(r=>Math.abs(r.value)));
   const help=isTest?(def?.kind==='measure'?'Физические замеры сравниваются только по одной методике и единице. Прогресс учитывает направление улучшения.':'Для долей: от 30 попыток и 2 тестирований; для стабильности — от 3 тестов по 10 попыток. Стабильность = разброс успешности между тестами (меньше — лучше), не показатель качества. Прогресс: первые и последние два теста, по 20 попыток. Адаптация исключена из сравнения.'):['setPositiveRate','setErrorRate'].includes(metric.value)?'Только передачи в полностью записанных непротиворечивых PRO-розыгрышах. Положительная доля — среди матчей, где качество всех записанных передач игрока известно; ошибки — среди записанных попыток. Минимум 30 попыток и 2 матча для рейтинга. Меньше ошибок — лучше.': ['assists','contribution'].includes(metric.value)?'Только зафиксированные ассисты, без догадок по старым протоколам. Баллы — личные очки плюс ассисты, не командный счёт; пропуск передачи означает отсутствие отметки, а не ноль.':metric.value==='pointsPer10'?'Только измеренные интервалы LIVE и отмеченные личные очки; минимум 10 минут, 10 розыгрышей и 2 матча для рейтинга. График включает матчи, каждый из которых достиг порога 10 минут и 10 розыгрышей. Не все очки могут иметь автора; PDF не включается.':'Считаются только известные показатели. Рейтинг по сумме не учитывает игровое время; для процентов нужны парные числитель/знаменатель в ручных данных, минимум 30 попыток и 2 матча. Подробные и PDF-протоколы не дают всех попыток.';
-  result.replaceChildren(p(help));
+  result.replaceChildren(p('В рейтинге: '+leaders.length+' из '+rows.length+' игроков по выбранным условиям.'),p(help));
   if(leaders.length){
    const winners=leaders.filter(r=>r.place===1);
    const meaningful=metric.value!=='progress'||winners[0].value>0;
@@ -73,6 +75,6 @@ export function seasonPanel(view){
  for(const n of [from,to,position,archived,mode,source,definition,metric])n.onchange=draw;
  a.onchange=b.onchange=drawComparison;
  draw();
- return el('div',{class:'coach-stack season-panel'},[el('h2',{text:'Сезонная аналитика'}),el('div',{class:'coach-columns'},[field('С',from),field('По',to)]),btn('Весь архив',()=>{from.value='';to.value='';draw();}),field('Амплуа',position),field('Включить архивных игроков',archived),field('Данные',mode),modeFields,result,el('h3',{text:'Сравнить двух игроков'}),field('Игрок A',a),field('Игрок B',b),compare]);
+ return el('div',{class:'coach-stack season-panel'},[el('h2',{text:'Сезонная аналитика'}),el('div',{class:'coach-columns'},[field('С',from),field('По',to)]),btn('Весь архив',()=>{from.value='';to.value='';draw();}),field('Амплуа',position),field('Включить архивных игроков',archived),field('Данные',mode),modeFields,teamResults,result,el('h3',{text:'Сравнить двух игроков'}),field('Игрок A',a),field('Игрок B',b),compare]);
 }
 export function openSeasonAnalytics(view){openSheet(el('div',{class:'coach-form'},[seasonPanel(view),btn('Закрыть',closeSheet)]));}

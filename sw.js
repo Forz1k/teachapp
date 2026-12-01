@@ -1,4 +1,4 @@
-const VERSION = 'v9.0.1';
+const VERSION = 'v10.0.0';
 const PREFIX = `teachapp:${self.registration.scope}:`;
 const CACHE = PREFIX + VERSION;
 
@@ -6,7 +6,7 @@ const CACHE = PREFIX + VERSION;
 const PRECACHE = [
   './',
   './index.html',
-  './live/index.html','./css/public-portal.css','./js/public-view.js','./js/public-portal.js','./js/public-archive.js','./js/public-media.js','./js/public-media-drafts.js','./js/screens/public-media.js','./js/firebase-portal.js','./js/portal-session-storage.js','./js/public-publisher.js','./js/screens/public-portal.js',
+  './live/index.html','./icons/fan-brand.svg','./css/public-portal.css','./js/public-view.js','./js/public-fan.js','./js/public-portal.js','./js/public-archive.js','./js/public-media.js','./js/public-media-drafts.js','./js/screens/public-media.js','./js/firebase-portal.js','./js/portal-session-storage.js','./js/public-publisher.js','./js/screens/public-portal.js',
   './manifest.webmanifest',
   './css/app.css',
   './css/design.css','./css/next.css','./js/motion.js',
@@ -72,7 +72,7 @@ const PRECACHE = [
   './js/screens/volleypoint-import.js',
   './js/volleyball.js',
   './js/match-protocol.js','./js/match-rules.js','./js/match-transfer.js','./js/match-capture.js','./js/video-review.js','./js/video-clip.js','./js/screens/video-review.js',
-  './js/match-tactics.js','./js/lineup-analysis.js','./js/screens/lineup-analysis.js','./js/match-history.js','./js/screens/match-history.js',
+  './js/match-tactics.js','./js/teach-ai.js','./js/teach-ai-scout.js','./js/teach-ai-cloud.js','./js/teach-ai-cloud-config.js','./js/screens/teach-ai.js','./js/lineup-analysis.js','./js/screens/lineup-analysis.js','./js/match-history.js','./js/screens/match-history.js',
   './js/screens/match-tactics.js',
   './js/screens/match-protocol.js',
   './js/screens/lineup-picker.js',

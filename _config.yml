@@ -1,0 +1,40 @@
+# GitHub Pages builds main:/ with Jekyll. Keep the published files in sync
+# with the static release manifest generated from the service worker.
+exclude:
+  - .git
+  - .github
+  - .gitignore
+  - .jekyll-cache
+  - .sass-cache
+  - _config.yml
+  - _site
+  - artifacts
+  - CHANGELOG.md
+  - delta-dev
+  - docs
+  - fan-notify-candidate
+  - firebase-archive-dev.json
+  - firebase-portal-v2.rules.json
+  - firebase-portal.rules.json
+  - firebase.json
+  - IMPLEMENTATION_PROGRESS.md
+  - js/screens/monthly.js
+  - node_modules
+  - package-lock.json
+  - package.json
+  - platform-candidate
+  - platform-dev
+  - README.md
+  - server
+  - shots
+  - tests
+  - tools
+  - wrangler.delta-candidate.jsonc
+  - wrangler.delta-dev.jsonc
+  - wrangler.fan-notify-candidate.jsonc
+  - wrangler.fan-poll-candidate.jsonc
+  - wrangler.jsonc
+  - wrangler.migration-source-dev.jsonc
+  - wrangler.platform-candidate.jsonc
+  - wrangler.platform-dev.jsonc
+  - wrangler.teach-ai-candidate.jsonc

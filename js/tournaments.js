@@ -25,11 +25,15 @@ function pairList(teams,system){
  }return list;
 }
 const groupTeams=(t,n)=>t.teams.filter((_,i)=>i%2===n);
+export const qualificationCount=t=>t.qualifiers??2;
+export const tieBreakModes=Object.freeze({standard:'Победы, разница партий, разница мячей',sets:'Победы, разница партий',manual:'Только очки; равенство мест решает организатор'});
+const tieValues=(t,r)=>[r.points,...((t.tieBreak??'standard')==='manual'?[]:[r.won,r.for-r.against,...((t.tieBreak??'standard')==='standard'?[r.rallyFor-r.rallyAgainst]:[])])];
 function groupFixtures(t,n){return pairList(groupTeams(t,n),'league').map(g=>({...g,id:'g'+(n+1)+'-'+g.id,group:n+1}));}
 function fixtures(t){
  if(t.system!=='groups')return pairList(t.teams,t.system);
  const groups=[...groupFixtures(t,0),...groupFixtures(t,1)],round=Math.max(...groups.map(g=>g.round));
- return [...groups,{id:'semi1',round:round+1,playoff:true},{id:'semi2',round:round+1,playoff:true},{id:'final',round:round+2,playoff:true}];
+ if(qualificationCount(t)===4)return [...groups,{id:'quarter1',round:round+1,playoff:true,seedA:[0,0],seedB:[1,3]},{id:'quarter2',round:round+1,playoff:true,seedA:[1,1],seedB:[0,2]},{id:'quarter3',round:round+1,playoff:true,seedA:[1,0],seedB:[0,3]},{id:'quarter4',round:round+1,playoff:true,seedA:[0,1],seedB:[1,2]},{id:'semi1',round:round+2,playoff:true,fromA:'quarter1',fromB:'quarter2'},{id:'semi2',round:round+2,playoff:true,fromA:'quarter3',fromB:'quarter4'},{id:'final',round:round+3,playoff:true,fromA:'semi1',fromB:'semi2'}];
+ return [...groups,{id:'semi1',round:round+1,playoff:true,seedA:[0,0],seedB:[1,1]},{id:'semi2',round:round+1,playoff:true,seedA:[1,0],seedB:[0,1]},{id:'final',round:round+2,playoff:true,fromA:'semi1',fromB:'semi2'}];
 }
 export function validateResult(t,a,b,r){
  require(only(r,['aId','bId','a','b','sets'])&&r.aId===a&&r.bId===b&&integer(r.a)&&integer(r.b)&&Array.isArray(r.sets),'Результат не соответствует участникам');
@@ -58,10 +62,11 @@ export function gamesOf(t){
  }return result;
 }
 export function validateTournament(t){
- require(only(t,['id','kind','name','system','format','bestOf','target','decider','teams','games','revision','groupSeeds'])&&txt(t.id)&&t.kind==='tournament'&&txt(t.name)&&Object.hasOwn(systems,t.system)&&Object.hasOwn(formats,t.format)&&[1,3,5].includes(t.bestOf)&&Number.isInteger(t.target)&&t.target>=2&&t.target<=99&&Number.isInteger(t.decider)&&t.decider>=2&&t.decider<=99&&integer(t.revision,1000000)&&Array.isArray(t.teams)&&t.teams.length>=2&&t.teams.length<=32,'Проверьте параметры турнира');
+ require(only(t,['id','kind','name','system','format','bestOf','target','decider','teams','games','revision','groupSeeds','qualifiers','tieBreak'])&&txt(t.id)&&t.kind==='tournament'&&txt(t.name)&&Object.hasOwn(systems,t.system)&&Object.hasOwn(formats,t.format)&&[1,3,5].includes(t.bestOf)&&Number.isInteger(t.target)&&t.target>=2&&t.target<=99&&Number.isInteger(t.decider)&&t.decider>=2&&t.decider<=99&&integer(t.revision,1000000)&&Array.isArray(t.teams)&&t.teams.length>=2&&t.teams.length<=32,'Проверьте параметры турнира');
  require(t.teams.every(x=>only(x,['id','name'])&&txt(x.id)&&txt(x.name))&&new Set(t.teams.map(x=>x.id)).size===t.teams.length&&new Set(t.teams.map(x=>x.name.toLowerCase())).size===t.teams.length,'Названия участников должны быть уникальны');
- require(t.system==='groups'?t.teams.length>=4:!Object.hasOwn(t,'groupSeeds'),'Групповой этап требует не менее четырёх участников');
- if(t.groupSeeds!==undefined){require(t.system==='groups'&&only(t.groupSeeds,['1','2'])&&Object.values(t.groupSeeds).every(ids=>Array.isArray(ids)&&ids.length===2&&new Set(ids).size===2&&ids.every(id=>t.teams.some(x=>x.id===id))),'Проверьте подтверждённые места групп');}
+ require(!Object.hasOwn(t,'tieBreak')||Object.hasOwn(tieBreakModes,t.tieBreak),'Неизвестный порядок определения мест');
+ require(t.system==='groups'?[2,4].includes(qualificationCount(t))&&t.teams.length>=2*qualificationCount(t):!Object.hasOwn(t,'groupSeeds')&&!Object.hasOwn(t,'qualifiers'),'Для группового этапа нужно не меньше двух групп выбранного размера');
+ if(t.groupSeeds!==undefined){require(t.system==='groups'&&only(t.groupSeeds,['1','2'])&&Object.values(t.groupSeeds).every(ids=>Array.isArray(ids)&&ids.length===qualificationCount(t)&&new Set(ids).size===qualificationCount(t)&&ids.every(id=>t.teams.some(x=>x.id===id))),'Проверьте подтверждённые места групп');}
  const ids=fixtures(t).map(f=>f.id);
  require(only(t.games,ids)&&Object.keys(t.games).length===ids.length,'Повреждена сетка турнира');
  for(const g of Object.values(t.games))require(only(g,['date','time','venue','referee','result'])&&typeof g.date==='string'&&(!g.date||validPeriod(g.date,null))&&timeOK(g.time)&&(!g.time||g.date)&&opt(g.venue,200)&&(!Object.hasOwn(g,'referee')||opt(g.referee,200))&&Object.hasOwn(g,'result')&&(g.result===null||typeof g.result==='object'),'Проверьте расписание игр');
@@ -69,7 +74,7 @@ export function validateTournament(t){
 }
 export function makeTournament(input){
  require(Array.isArray(input.names)&&input.names.length>=2&&input.names.length<=32&&Object.hasOwn(systems,input.system),'Добавьте от 2 до 32 участников');
- const t={id:uid('tournament'),kind:'tournament',name:String(input.name||'').trim(),system:input.system,format:input.format,bestOf:input.bestOf,target:input.target,decider:input.decider,teams:input.names.map(name=>({id:uid('entry'),name:String(name).trim()})),games:{},revision:0};
+ const t={id:uid('tournament'),kind:'tournament',name:String(input.name||'').trim(),system:input.system,format:input.format,bestOf:input.bestOf,target:input.target,decider:input.decider,teams:input.names.map(name=>({id:uid('entry'),name:String(name).trim()})),games:{},revision:0,...(input.system==='groups'&&input.qualifiers!==undefined?{qualifiers:input.qualifiers}:{}),...(input.tieBreak!==undefined?{tieBreak:input.tieBreak}:{})};
  for(const f of fixtures(t))t.games[f.id]={date:'',time:'',venue:'',result:null};
  return validateTournament(t);
 }
@@ -107,8 +112,8 @@ function rankRows(t,teams,games){
   if(t.format==='volleyball'&&t.bestOf>1&&Math.min(r.a,r.b)===(t.bestOf-1)/2){w.points+=2;l.points++;}
   else w.points+=3;
  }
- const sorted=[...rows.values()].sort((a,b)=>b.points-a.points||b.won-a.won||(b.for-b.against)-(a.for-a.against)||(b.rallyFor-b.rallyAgainst)-(a.rallyFor-a.rallyAgainst)||a.name.localeCompare(b.name,'ru'));
- const key=r=>[r.points,r.won,r.for-r.against,r.rallyFor-r.rallyAgainst].join('/');
+ const sorted=[...rows.values()].sort((a,b)=>{const av=tieValues(t,a),bv=tieValues(t,b);for(let i=0;i<av.length;i++)if(av[i]!==bv[i])return bv[i]-av[i];return a.name.localeCompare(b.name,'ru');});
+ const key=r=>tieValues(t,r).join('/');
  let previous='',place=0;return sorted.map((r,i)=>{if(key(r)!==previous){place=i+1;previous=key(r);}return {...r,place};});
 }
 function groupGames(t,n){
@@ -118,24 +123,29 @@ function groupGames(t,n){
 export function groupStandings(t){
  if(t.system!=='groups')return [];
  return [0,1].map(n=>{const games=groupGames(t,n),rows=rankRows(t,groupTeams(t,n),games),complete=games.every(g=>g.result!==null);
- const tied=rows.length>2&&rows[1].place===rows[2].place||rows[0].place===rows[1].place;
+ const count=qualificationCount(t),tied=rows.some((r,i)=>i<count&&rows[i+1]?.place===r.place);
  const selected=t.groupSeeds?.[n+1];
  let seeds=null;
  if(complete&&selected){require(selected.every((id,i)=>rows.find(x=>x.id===id)?.place===rows[i].place),'Подтверждённые места не соответствуют результатам группы');seeds=selected;}
- else if(complete&&!tied)seeds=rows.slice(0,2).map(x=>x.id);
+ else if(complete&&!tied)seeds=rows.slice(0,count).map(x=>x.id);
  return {group:n+1,games,rows,complete,tied,seeds};
  });
 }
 function groupedGames(t){
- const groups=groupStandings(t),[a,b]=groups.map(g=>g.seeds),list=fixtures(t).filter(g=>g.playoff),result=groups.flatMap(g=>g.games);
+ const groups=groupStandings(t),result=groups.flatMap(g=>g.games),list=fixtures(t).filter(g=>g.playoff),winners=new Map();
  result.sort((x,y)=>x.round-y.round||x.group-y.group||x.id.localeCompare(y.id));
- const playoff=(f,x,y)=>{const saved=t.games[f.id]||{},ready=!!x&&!!y;if(saved.result){require(ready,'Сначала определите участников плей-офф');validateResult(t,x,y,saved.result);}
- return {...f,a:x||null,b:y||null,ready,bye:false,winner:saved.result?(saved.result.a>saved.result.b?x:y):null,date:saved.date||'',time:saved.time||'',venue:saved.venue||'',referee:saved.referee||'',result:saved.result||null};};
- const s1=playoff(list[0],a?.[0],b?.[1]),s2=playoff(list[1],b?.[0],a?.[1]);return [...result,s1,s2,playoff(list[2],s1.winner,s2.winner)];
+ const pick=(seed,from)=>seed?groups[seed[0]].seeds?.[seed[1]]??null:winners.get(from)??null;
+ for(const f of list){
+  const a=pick(f.seedA,f.fromA),b=pick(f.seedB,f.fromB),saved=t.games[f.id]||{},ready=!!a&&!!b;
+  if(saved.result){require(ready,'Сначала определите участников плей-офф');validateResult(t,a,b,saved.result);}
+  const winner=saved.result?(saved.result.a>saved.result.b?a:b):null;
+  winners.set(f.id,winner);result.push({...f,a,b,ready,bye:false,winner,date:saved.date||'',time:saved.time||'',venue:saved.venue||'',referee:saved.referee||'',result:saved.result||null});
+ }
+ return result;
 }
 export function standings(t){return t.system==='groups'?groupStandings(t).flatMap(g=>g.rows.map(r=>({...r,group:g.group}))):rankRows(t,t.teams,gamesOf(t));}
 export function applyGroupSeeds(t,group,ids){
- require(t.system==='groups'&&[1,2].includes(group)&&Array.isArray(ids)&&ids.length===2&&new Set(ids).size===2,'Выберите двух участников группы');
+ require(t.system==='groups'&&[1,2].includes(group)&&Array.isArray(ids)&&ids.length===qualificationCount(t)&&new Set(ids).size===qualificationCount(t),'Выберите участников группы');
  const g=groupStandings(t).find(x=>x.group===group);require(g.complete,'Сначала завершите игры группы');
  const next=structuredClone(t);next.groupSeeds={...next.groupSeeds,[group]:ids};next.revision++;return validateTournament(next);
 }
@@ -145,7 +155,7 @@ export function tournamentChampion(t){if(!['knockout','groups'].includes(t.syste
 function csv(value){let s=String(value??'');if(/^[\s\uFEFF]*[=+\-@]|^[\t\r\n]/.test(s))s="'"+s;return '"'+s.replaceAll('"','""')+'"';}
 export function tournamentCsv(t,type='games'){
  const name=id=>t.teams.find(p=>p.id===id)?.name||'';
- const rows=type==='standings'?[['Группа','Место','Команда','Игры','Победы','Ничьи','Поражения','Очки','За','Против'],...standings(t).map(r=>[r.group||'',r.place,r.name,r.played,r.won,r.draw,r.lost,r.points,r.for,r.against])]:[['Раунд','Дата','Время','Место','Судья','Команда А','Команда Б','Счёт А','Счёт Б','Партии'],...gamesOf(t).filter(g=>!g.bye).map(g=>[g.round,g.date,g.time,g.venue,g.referee,name(g.a),name(g.b),g.result?.a,g.result?.b,g.result?.sets.map(s=>s.a+':'+s.b).join(' / ')])];
+ const rows=type==='entries'?[['Группа','Команда'],...t.teams.map((team,i)=>[t.system==='groups'?i%2+1:'',team.name])]:type==='standings'?[['Группа','Место','Команда','Игры','Победы','Ничьи','Поражения','Очки','За','Против'],...standings(t).map(r=>[r.group||'',r.place,r.name,r.played,r.won,r.draw,r.lost,r.points,r.for,r.against])]:[['Раунд','Дата','Время','Место','Судья','Команда А','Команда Б','Счёт А','Счёт Б','Партии'],...gamesOf(t).filter(g=>!g.bye).map(g=>[g.round,g.date,g.time,g.venue,g.referee,name(g.a),name(g.b),g.result?.a,g.result?.b,g.result?.sets.map(s=>s.a+':'+s.b).join(' / ')])];
  return '\uFEFF'+rows.map(r=>r.map(csv).join(';')).join('\r\n');
 }
 export function tournamentCalendar(tournaments,from,to){
@@ -163,3 +173,20 @@ export function drawTournamentNames(names,random=()=>crypto.getRandomValues(new 
 }
 /** Only equal start times can be checked, because fixture duration is not stored. */
 export function tournamentScheduleConflicts(t){const rows=gamesOf(t).filter(g=>!g.bye&&g.date&&g.time),result=[];const normalize=s=>String(s||'').trim().replace(/\s+/g,' ').toLocaleLowerCase('ru');for(let i=0;i<rows.length;i++)for(let j=i+1;j<rows.length;j++){const a=rows[i],b=rows[j];if(a.date!==b.date||a.time!==b.time)continue;const reasons=[];if(normalize(a.venue)&&normalize(a.venue)===normalize(b.venue))reasons.push('Площадка');if(normalize(a.referee)&&normalize(a.referee)===normalize(b.referee))reasons.push('Судья');if([a.a,a.b].filter(Boolean).some(x=>[b.a,b.b].includes(x)))reasons.push('Команда');if(reasons.length)result.push({a:a.id,b:b.id,date:a.date,time:a.time,reasons});}return result;}
+
+/** A format preset, not a league or an assertion of official tie-break rules. */
+export const schoolVolleyballPreset=Object.freeze({format:'volleyball',bestOf:5,target:25,decider:15});
+export function editTournamentNames(t,{name,names}){
+ require(Array.isArray(names)&&names.length===t.teams.length,'Состав нельзя изменять после создания; можно переименовать участников');
+ const next=structuredClone(t);next.name=String(name??'').trim();next.teams=next.teams.map((team,i)=>({...team,name:String(names[i]??'').trim()}));next.revision++;return validateTournament(next);
+}
+export async function saveTournamentNames(id,revision,input){return db.transaction(['workRecords'],'readwrite',async s=>{const t=await s.workRecords.get(id);require(t?.kind==='tournament'&&t.revision===revision,'Турнир изменился. Откройте его заново');const next=editTournamentNames(t,input);await s.workRecords.put(next);return next;});}
+const sameName=(a,b)=>String(a??'').trim().replace(/\s+/gu,' ').toLocaleLowerCase('ru')===String(b??'').trim().replace(/\s+/gu,' ').toLocaleLowerCase('ru');
+/** Explicit import of a saved completed match; no guessed aliases, side or score. */
+export function tournamentResultFromMatch(t,g,match,teamName){
+ require(t.format==='volleyball'&&g.ready&&!g.bye&&match&&Array.isArray(match.sets),'Нет совместимого завершённого матча');
+ const a=t.teams.find(x=>x.id===g.a)?.name,b=t.teams.find(x=>x.id===g.b)?.name;
+ const ownA=sameName(a,teamName)&&sameName(b,match.opponent),ownB=sameName(b,teamName)&&sameName(a,match.opponent);
+ require(ownA!==ownB&&(!g.date||g.date===match.date),'Команды или дата не совпадают');
+ return resultOf(t,g,{sets:match.sets.map(s=>ownA?{a:s.ours,b:s.theirs}:{a:s.theirs,b:s.ours})});
+}

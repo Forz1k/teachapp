@@ -1,0 +1,41 @@
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import {publicationSource,publicationProjection,fetchPublication,publicationChanges,publicationCursor,publicationEventId} from '../server/fan-publication.mjs';
+import {primaryPortal} from '../js/public-portal.js';
+const source='https://synthetic-demo.firebaseio.com/publicTeams/test/club.json',now=Date.parse('2026-12-01T10:00:00Z');
+const fixture={id:'f',startAt:now+600000,opponent:'PRIVATE_NAME'},base={schema:1,team:'PRIVATE_TEAM',updatedAt:now-60000,schedule:[fixture],archive:[]};
+const match={id:'m',scheduledId:'f',opponent:'PRIVATE_NAME',startedAt:now-1000,status:'live',set:1,score:{ours:0,theirs:0},setsWon:{ours:0,theirs:0},sets:[],serve:'ours',stats:[{side:'ours',number:8,points:5,attack:5,tip:0,ace:0,block:0}]};
+test('Fixed read-only source; production, redirects, credentials and arbitrary paths refused',async()=>{
+ const cfg={FAN_NOTIFY_AUTOMATION:'candidate',FAN_NOTIFY_SOURCE_URL:source};
+ assert.equal(publicationSource(cfg),source);
+ for(const url of [primaryPortal.origin+'/publicTeams/test/club.json',source+'?auth=secret',source.replace('/publicTeams/','/private/'),source.replace('https://','http://'),source.replace('https://','https://user@'),source.replace('firebaseio.com','example.com')])assert.equal(publicationSource({...cfg,FAN_NOTIFY_SOURCE_URL:url}),null);
+ assert.equal(publicationSource({...cfg,FAN_NOTIFY_AUTOMATION:'off'}),null);
+ assert.deepEqual(await fetchPublication(source,async(u,o)=>{assert.equal(u,source);assert.equal(o.method,'GET');assert.equal(o.redirect,'manual');assert.equal(o.headers.Authorization,undefined);return Response.json(base);}),publicationProjection(base));
+ await assert.rejects(fetchPublication(source,async()=>new Response(null,{status:302,headers:{Location:source}})));
+ await assert.rejects(fetchPublication(source,async()=>new Response('x'.repeat(262145),{headers:{'Content-Type':'application/json'}})),/size/);
+ await assert.rejects(fetchPublication(source,async()=>Response.json({...base,schedule:[fixture,fixture]})),/schedule/);
+ assert.equal(await fetchPublication(source,async()=>Response.json(null)),null);
+});
+test('Minimal projection, no replay, no elapsed-clock start, no invalid result',async()=>{
+ const a=publicationProjection(base),b=publicationProjection({...base,updatedAt:now,schedule:[],match});
+ assert.doesNotMatch(JSON.stringify(b),/PRIVATE|points|score|stats|number/);
+ assert.deepEqual(publicationChanges(null,b,now),[]);
+ assert.deepEqual(publicationChanges(a,b,now),[{kind:'start',identity:'m'}]);
+ assert.deepEqual(publicationChanges(b,b,now),[]);
+ assert.deepEqual(publicationChanges(a,{...a,updatedAt:now},now+600000),[]);
+ const finished={...match,status:'finished',setsWon:{ours:2,theirs:0},sets:[{ours:25,theirs:15},{ours:25,theirs:19}]};
+ const c=publicationProjection({...base,updatedAt:now+1000,schedule:[],match:finished});
+ assert.deepEqual(publicationChanges(b,c,now+1000),[{kind:'result',identity:'m'}]);
+ assert.throws(()=>publicationProjection({...base,updatedAt:now,match:{...finished,setsWon:{ours:1,theirs:0}}}),/result/);
+ assert.deepEqual(publicationChanges(a,publicationProjection({...base,updatedAt:now,schedule:[{...fixture,startAt:now+1200000}]}),now).map(e=>e.kind),['schedule']);
+ assert.deepEqual(publicationChanges(a,publicationProjection({...base,updatedAt:now,schedule:[],match:{...match,startedAt:now-360000}}),now),[]);
+ assert.match(await publicationEventId({kind:'start',identity:'m'}),/^[a-f0-9]{64}$/);
+});
+test('Cursor prevents gaps, first-run announcements, source changes and stale concurrent observations',()=>{
+ const a=publicationProjection(base),b=publicationProjection({...base,updatedAt:now,schedule:[],match});
+ const old=publicationCursor(undefined,{source:'s',observedAt:now-60000,snapshot:a},now).cursor;
+ assert.equal(publicationCursor(old,{source:'s',observedAt:now,snapshot:b},now).events.length,1);
+ for(const [src,t,snap] of [['other',now,b],['s',now+180001,b],['s',now,null]])assert.deepEqual(publicationCursor(old,{source:src,observedAt:t,snapshot:snap},now).events,[]);
+ assert.equal(publicationCursor(old,{source:'s',observedAt:now-60000,snapshot:b},now).ignore,true);
+ assert.equal(publicationCursor(old,{source:'s',observedAt:now,snapshot:{...a,updatedAt:a.updatedAt-1}},now).ignore,true);
+});
