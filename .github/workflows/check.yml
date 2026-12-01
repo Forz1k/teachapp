@@ -2,6 +2,9 @@ name: TeachApp
 on: [push, pull_request]
 permissions:
   contents: read
+concurrency:
+  group: teachapp-${{ github.ref == 'refs/heads/main' && 'pages-production' || github.run_id }}
+  cancel-in-progress: false
 jobs:
   check:
     runs-on: ubuntu-latest
@@ -36,10 +39,6 @@ jobs:
           path: ${{ runner.temp }}/teachapp-static/
           include-hidden-files: true
           retention-days: 7
-      - name: Verify deployed public Pages bytes (main push only)
-        if: github.ref == 'refs/heads/main' && github.event_name == 'push'
-        timeout-minutes: 6
-        run: node tools/pages-public-verify.mjs "$(git rev-parse HEAD)" "$RUNNER_TEMP/teachapp-static-manifest.json"
       - run: node tools/performance-benchmark.mjs
       - run: npm run test:browser
       - uses: actions/upload-artifact@v4
@@ -48,6 +47,43 @@ jobs:
           name: teachapp-ui-smoke
           path: artifacts/ui/
           retention-days: 7
+      - name: Package verified static files for Pages
+        if: github.ref == 'refs/heads/main' && github.event_name == 'push'
+        uses: actions/upload-pages-artifact@v3
+        with:
+          path: ${{ runner.temp }}/teachapp-static/
+          include-hidden-files: true
+
+  deploy-pages:
+    if: github.ref == 'refs/heads/main' && github.event_name == 'push'
+    needs: check
+    runs-on: ubuntu-latest
+    permissions:
+      pages: write
+      id-token: write
+    environment:
+      name: github-pages
+      url: ${{ steps.deployment.outputs.page_url }}
+    steps:
+      - name: Deploy reviewed static package
+        id: deployment
+        uses: actions/deploy-pages@v4
+
+  verify-pages:
+    needs: deploy-pages
+    runs-on: ubuntu-latest
+    timeout-minutes: 8
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 24
+      - uses: actions/download-artifact@v4
+        with:
+          name: teachapp-static-manifest
+          path: ${{ runner.temp }}
+      - name: Verify deployed public Pages bytes
+        run: node tools/pages-public-verify.mjs "$GITHUB_SHA" "$RUNNER_TEMP/teachapp-static-manifest.json"
 
   cloudflare-sync:
     if: github.event_name == 'pull_request'

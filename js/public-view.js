@@ -185,8 +185,20 @@ function matchHero(state,latest,fresh,pinned){
   const title=latest?'Последний результат':done?'Матч завершён':live?'Партия '+game.set:'Перерыв · партия '+game.set;
   const status=done?'ФИНАЛ':!fresh?'ПОСЛЕДНИЙ СЧЁТ':live?'LIVE':'ПЕРЕРЫВ';
   const when=format(game.startedAt,{dateStyle:'long',...(game.id.startsWith('result_')?{timeZone:'UTC'}:{})});
-  hero.append(matchCover(title,when));
-  board.append(el('div','board-meta',null,el('span','status-pill'+(live&&fresh?' live':''),status),el('span','board-caption',done?'Итог по партиям':'Партии '+game.setsWon.ours+':'+game.setsWon.theirs)),teams(teamName(),game.opponent,game));
+  const badge=el('span','status-pill'+(live&&fresh?' live':''),status);
+  const caption=el('span','board-caption',done?'Итог по партиям':'Партии '+game.setsWon.ours+':'+game.setsWon.theirs);
+  const lineup=teams(teamName(),game.opponent,game);
+  if(done){
+   hero.append(matchCover(title,when));
+   board.append(el('div','board-meta',null,badge,caption),lineup);
+  }else{
+   hero.classList.add('broadcast');
+   const header=el('div','broadcast-heading',null,badge,el('h1','',title));
+   const cover=el('div','match-cover broadcast-cover',null,
+    el('div','broadcast-header',null,header,p(when,'broadcast-date')),lineup);
+   hero.append(cover);
+   board.append(caption);
+  }
   if(game.sets.length||live)board.append(sets(game));
   if(done)actions.append(resultDownload(game));
   actions.append(pinned&&!latest?shareFixture(game):shareMatch(game));

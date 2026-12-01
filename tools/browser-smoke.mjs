@@ -259,10 +259,33 @@ try{
  await wait(()=>evalJs('typeof window.__portalTestPush==="function"'),'mock public stream');
  const upcoming={schema:1,team:'Демо-команда',updatedAt:Date.now(),schedule:[{id:'f1',opponent:'Гости',startAt:Date.now()+3600000}],archive:[]};
  await evalJs('window.__portalTestPush('+JSON.stringify(upcoming)+')');await ready('.clock');
- const checkPublicNav=async()=>{const result=await evalJs(`(()=>{const nav=document.querySelector('.portal-nav'),buttons=[...nav.querySelectorAll('button')],rect=nav.getBoundingClientRect(),items=buttons.map(b=>{const r=document.createRange();r.selectNodeContents(b);const text=r.getBoundingClientRect(),box=b.getBoundingClientRect();return {label:b.textContent,left:box.left,right:box.right,top:box.top,bottom:box.bottom,textLeft:text.left,textRight:text.right,textTop:text.top,textBottom:text.bottom};});return {width:innerWidth,nav:{left:rect.left,right:rect.right},items};})()`);assert.deepEqual(result.items.map(x=>x.label),['Новости','Главная','Расписание','Результаты']);assert.ok(result.nav.left>=-1&&result.nav.right<=result.width+1,'Navigation outside viewport');for(const b of result.items)assert.ok(b.textLeft>=b.left-1&&b.textRight<=b.right+1&&b.textTop>=b.top-1&&b.textBottom<=b.bottom+1,'Label outside button: '+b.label+' @ '+result.width);for(let i=0;i<result.items.length;i++)for(let j=i+1;j<result.items.length;j++){const a=result.items[i],b=result.items[j];assert.ok(a.right<=b.left+1||b.right<=a.left+1||a.bottom<=b.top+1||b.bottom<=a.top+1,'Navigation buttons overlap');}console.log('PUBLIC NAV PASS: '+result.width+'px, four labels contained and buttons disjoint');};
+ const checkPublicNav=async()=>{
+  const result=await evalJs(`(()=>{
+   const nav=document.querySelector('.portal-nav'),rect=nav.getBoundingClientRect();
+   const items=[...nav.querySelectorAll('button')].map(button=>{
+    const range=document.createRange();
+    range.selectNodeContents(button);
+    return {
+     label:button.textContent,box:button.getBoundingClientRect().toJSON(),
+     text:range.getBoundingClientRect().toJSON(),fragments:range.getClientRects().length
+    };
+   });
+   return {width:innerWidth,nav:rect.toJSON(),items};
+  })()`);
+  assert.deepEqual(result.items.map(item=>item.label),['Новости','Главная','Расписание','Результаты']);
+  assert.ok(result.nav.left>=-1&&result.nav.right<=result.width+1,'Navigation outside viewport');
+  for(const [index,{label,box,text,fragments}] of result.items.entries()){
+   assert.equal(fragments,1,'Wrapped navigation label: '+label+' @ '+result.width);
+   assert.ok(text.left>=box.left-1&&text.right<=box.right+1&&text.top>=box.top-1&&text.bottom<=box.bottom+1,'Label outside button: '+label+' @ '+result.width);
+   for(const {box:other} of result.items.slice(index+1)){
+    assert.ok(box.right<=other.left+1||other.right<=box.left+1||box.bottom<=other.top+1||other.bottom<=box.top+1,'Navigation buttons overlap');
+   }
+  }
+  console.log('PUBLIC NAV PASS: '+result.width+'px, four single-line labels contained in disjoint buttons');
+ };
  await checkPublicNav();await capture('390-public-upcoming');await ready('.fan-choice-row');await click('.fan-choice-row button');assert.ok(await evalJs('document.querySelector(".fan-choice-status").textContent.includes("Ваш выбор")'));
  const longTeam='Волейбольная команда '+('Сверхдлинноеназвание'.repeat(3));await evalJs('window.__portalTestPush('+JSON.stringify({...upcoming,team:longTeam})+')');
- for(const width of [320,390,768,1024,1440]){await viewport(width,844);await checkPublicNav();assert.ok(await evalJs('document.documentElement.scrollWidth-innerWidth<=3'),'long team viewport overflow '+width);assert.ok(await evalJs('document.querySelector(".brand").getBoundingClientRect().right<=innerWidth+1'),'brand overflow '+width);}
+ for(const width of [320,360,375,390,430,768,1024,1440]){await viewport(width,844);await checkPublicNav();assert.ok(await evalJs('document.documentElement.scrollWidth-innerWidth<=3'),'long team viewport overflow '+width);assert.ok(await evalJs('document.querySelector(".brand").getBoundingClientRect().right<=innerWidth+1'),'brand overflow '+width);}
  await viewport(390,844);await evalJs('window.__portalTestPush('+JSON.stringify(upcoming)+')');assert.equal(await evalJs('document.querySelectorAll(".credit a").length'),0);assert.ok(await evalJs('document.querySelector(".credit").textContent.includes("Дочерний проект TeachApp")'));assert.equal(await evalJs('document.querySelector(".brand strong").textContent'),upcoming.team);assert.ok(await evalJs('parseFloat(getComputedStyle(document.querySelector("#connection")).fontSize)>=14'));await click('[data-tab="schedule"]');await ready('.fixture');await capture('390-public-schedule');const fixtureHref=await evalJs('document.querySelector(".fixture a").href');assert.equal(new URL(fixtureHref).searchParams.get('fixture'),'f1');await send('Page.navigate',{url:fixtureHref});await wait(()=>evalJs('typeof window.__portalTestPush==="function"&&location.search.includes("fixture=f1")'),'fixture route');await evalJs('window.__portalTestPush('+JSON.stringify(upcoming)+')');await ready('.clock');await capture('390-public-fixture');
  const current={id:'m1',opponent:'Гости',startedAt:Date.now(),status:'live',set:1,score:{ours:8,theirs:6},setsWon:{ours:0,theirs:0},sets:[],serve:'ours',colors:{ours:'blue',theirs:'red'},events:[{set:1,score:'7:6',side:'theirs',kind:'point',actor:'theirs'},{set:1,score:'8:6',side:'ours',kind:'tip',actor:'ours',number:8}],stats:[{side:'ours',number:8,points:1,attack:1,tip:1,ace:0,block:0}],scheduledId:'f1'};
  await evalJs('window.__portalTestPush('+JSON.stringify({...upcoming,match:current})+')');await ready('.event');assert.equal(await exists('.workspace-nav'),false);await ready('.fan-stat-sort');assert.ok(await evalJs('document.querySelector(".portal-age")?.textContent.includes("Последняя публикация")'));await capture('390-public-live');await evalJs('window.__portalTestPush('+JSON.stringify({...upcoming,match:{...current,score:{ours:9,theirs:6}}})+')');await wait(()=>evalJs('document.querySelector("[data-score-side=ours]")?.textContent==="9"'),'animated public score');await click('#fan-motion');await click('#fan-motion');assert.equal(await evalJs('document.documentElement.dataset.motion'),'off');await capture('390-public-motion-off');

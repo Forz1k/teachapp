@@ -7,7 +7,11 @@ import {webkit,devices} from 'playwright';
 
 const candidate=resolve(process.argv[3]||process.cwd()),baseline=resolve(process.argv[2]||'');
 const readVersion=async root=>{const raw=await readFile(resolve(root,'js/version.js'),'utf8'),m=/^export const APP_VERSION = '([^']+)';\s*$/.exec(raw);assert.ok(m,'Missing packaged application version');return m[1];};
-const baselineVersion=await readVersion(baseline);assert.ok(['5.1.0','5.1.1','6.0.0','6.0.2','6.0.6','6.0.7','8.0.0-rc.9','8.0.0','8.1.0'].includes(baselineVersion));
+const baselineVersion=await readVersion(baseline);
+const timedLiveBaselines=['6.0.7','8.0.0-rc.9','8.0.0','8.1.0','9.0.1'];
+const timedLive=timedLiveBaselines.includes(baselineVersion);
+const assistedRallies=timedLive||baselineVersion==='6.0.6';
+assert.ok(assistedRallies||['5.1.0','5.1.1','6.0.0','6.0.2'].includes(baselineVersion),'Unknown upgrade baseline');
 const expected=await readVersion(candidate);assert.notEqual(expected,baselineVersion);
 let root=baseline;
 const mime={'.html':'text/html; charset=utf-8','.js':'text/javascript; charset=utf-8','.css':'text/css; charset=utf-8','.json':'application/json','.webmanifest':'application/manifest+json','.svg':'image/svg+xml','.png':'image/png'};
@@ -32,7 +36,7 @@ try{
  await page.waitForFunction(()=>Boolean(navigator.serviceWorker.controller),undefined,{timeout:45000});
  const installed=await page.evaluate(async()=>({version:(await import('./js/version.js')).APP_VERSION,db:(await (await import('./js/db.js')).open()).version,caches:await caches.keys()}));
  assert.equal(installed.version,baselineVersion);assert.equal(installed.db,10);assert.ok(installed.caches.some(x=>x.endsWith(':v'+baselineVersion)));
- const fixture=await page.evaluate(async baseline=>{
+ const fixture=await page.evaluate(async ({timedLive,assistedRallies})=>{
   const S=await import('./js/store.js'),M=await import('./js/model.js'),C=await import('./js/coach.js'),W=await import('./js/workbench.js'),db=await import('./js/db.js'),sync=await import('./js/sync.js'),{encryptBackup}=await import('./js/privacy.js');
   const date=M.todayIso(),from=date.slice(0,4)+'-01-01',to=date.slice(0,4)+'-12-31';await S.setYear(from,to);
   const cls=await S.addClass('7А'),p=await S.addStudent(cls.id,'Синтетический ученик',1,'girls');
@@ -45,11 +49,11 @@ try{
   const ids=players.map(x=>x.id);
   await C.saveTraining({teamId:team.id,date,time:'10:00',title:'Синтетическая тренировка',minutes:60,exercises:[],roster:ids,held:true,attendance:{[ids[0]]:'present'},effort:{[ids[0]]:{minutes:55,rpe:4}}});
   await C.saveMatch({teamId:team.id,date,opponent:'Тестовые гости',competition:'',sets:[{ours:25,theirs:18}],roster:ids,stats:{}});
-  let d=await C.startDetailedMatch({teamId:team.id,date,teamName:team.name,opponent:'Тестовый черновик',competition:'',venue:'',ourPlayers:players,awayPlayers:[],roster:ids,lineup:ids,awayLineup:[],libero:null,scheme:'5-1',bestOf:3,target:15,decider:15,firstServe:'ours',...(['6.0.7','8.0.0-rc.9','8.0.0','8.1.0'].includes(baseline)?{liveTiming:true,ourSide:'right'}:{})});
-  if(['6.0.7','8.0.0-rc.9','8.0.0','8.1.0'].includes(baseline)){await C.saveLineup({teamId:team.id,name:'Подача',scheme:'5-1',roster:ids,lineup:ids,libero:null,purpose:'serve'});await C.saveLineup({teamId:team.id,name:'Приём',scheme:'5-1',roster:ids,lineup:[...ids.slice(1),ids[0]],libero:null,purpose:'receive'});}
-  d=await C.changeLiveMatch(d.id,d.revision,['6.0.6','6.0.7','8.0.0-rc.9','8.0.0','8.1.0'].includes(baseline)?{type:'rally',side:'ours',kind:'kill',player:ids[0],assist:ids[1]}:{type:'rally',side:'ours',kind:'point'});
-  let rehearsal=null;if(['6.0.6','6.0.7','8.0.0-rc.9','8.0.0','8.1.0'].includes(baseline)){const {rehearsalStore}=await import('./js/volleyball.js'),test=rehearsalStore();const draft=await test.start({short:true});rehearsal=await test.change(draft.id,draft.revision,{type:'rally',side:'ours',kind:'kill',player:'test-a-1',assist:'test-a-2'});}
-  if(['6.0.7','8.0.0-rc.9','8.0.0','8.1.0'].includes(baseline))d=await C.changeLiveMatch(d.id,d.revision,{type:'timeout',side:'theirs'});
+  let d=await C.startDetailedMatch({teamId:team.id,date,teamName:team.name,opponent:'Тестовый черновик',competition:'',venue:'',ourPlayers:players,awayPlayers:[],roster:ids,lineup:ids,awayLineup:[],libero:null,scheme:'5-1',bestOf:3,target:15,decider:15,firstServe:'ours',...(timedLive?{liveTiming:true,ourSide:'right'}:{})});
+  if(timedLive){await C.saveLineup({teamId:team.id,name:'Подача',scheme:'5-1',roster:ids,lineup:ids,libero:null,purpose:'serve'});await C.saveLineup({teamId:team.id,name:'Приём',scheme:'5-1',roster:ids,lineup:[...ids.slice(1),ids[0]],libero:null,purpose:'receive'});}
+  d=await C.changeLiveMatch(d.id,d.revision,assistedRallies?{type:'rally',side:'ours',kind:'kill',player:ids[0],assist:ids[1]}:{type:'rally',side:'ours',kind:'point'});
+  let rehearsal=null;if(assistedRallies){const {rehearsalStore}=await import('./js/volleyball.js'),test=rehearsalStore();const draft=await test.start({short:true});rehearsal=await test.change(draft.id,draft.revision,{type:'rally',side:'ours',kind:'kill',player:'test-a-1',assist:'test-a-2'});}
+  if(timedLive)d=await C.changeLiveMatch(d.id,d.revision,{type:'timeout',side:'theirs'});
   const password='synthetic-upgrade-password',endpoint='https://synthetic.example.test',area='school';
   let remote={revision:0,envelope:null};const client={get:async()=>structuredClone(remote),put:async(revision,envelope)=>{if(revision!==remote.revision)throw Error('CAS');remote={revision:revision+1,envelope};return structuredClone(remote);}};
   const plan=await sync.prepareSync({area,endpoint,password,client});await sync.executeSync({plan,choices:{},password,client,confirmed:true});
@@ -66,8 +70,8 @@ try{
   const futureVersion=backup.version+1,futureEnvelope=await encryptBackup({...oldPacket,backupVersion:futureVersion},password);
   let oldRejected=false;try{await sync.verifySyncSnapshot({revision:1,envelope:futureEnvelope},password,area);}catch{oldRejected=true;}
   let oldBackupRejected=false;try{(await import('./js/backup.js')).validateBackup({...backup,version:futureVersion});}catch{oldBackupRejected=true;}
-  return {rehearsal,assist:['6.0.6','6.0.7','8.0.0-rc.9','8.0.0','8.1.0'].includes(baseline)?ids[1]:null,profile,data:await db.dumpAll(),backupData:backup.data,protectedBackup:await encryptBackup(backup,password),remote,matchId:d.id,password,endpoint,futureEnvelope,futureVersion,oldRejected,oldBackupRejected};
- },baselineVersion);
+  return {rehearsal,assist:assistedRallies?ids[1]:null,profile,data:await db.dumpAll(),backupData:backup.data,protectedBackup:await encryptBackup(backup,password),remote,matchId:d.id,password,endpoint,futureEnvelope,futureVersion,oldRejected,oldBackupRejected};
+ },{timedLive,assistedRallies});
  assert.equal(fixture.oldRejected,true,'old published client must reject a newer sync format');assert.equal(fixture.oldBackupRejected,true,'old client must reject a newer backup format');
  assert.equal(fixture.remote.revision,1);assert.equal(fixture.data.lessons.length,2);assert.equal(fixture.data.coachLive.length,1);
  assert.equal(fixture.backupData.meta.some(x=>x.id.startsWith('sync-checkpoint-')),false);
@@ -111,10 +115,9 @@ try{
  const diagnostic=await page.evaluate(async()=> (await import('./js/update-diagnostics.js')).collectUpdateDiagnostics());
  assert.equal(diagnostic.version,expected);assert.equal(diagnostic.storageRoute,'native');assert.equal(diagnostic.network,'offline');assert.equal(diagnostic.worker,'controlled');assert.equal(diagnostic.versionCache,'matching');
  console.log('UPDATE DIAGNOSTICS PASS: actual offline controlled PWA and matching version cache, no record content.');
- // Reverse compatibility is only rehearsed for the current stable schema and
- // actual 6.0.6. Capture the *latest* data, not the pre-upgrade backup.
+ // Capture edits made after the upgrade for the subsequent rollback.
  let latest=null;
- if(['6.0.6','6.0.7','8.0.0-rc.9','8.0.0','8.1.0'].includes(baselineVersion)){
+ if(assistedRallies){
   latest=await page.evaluate(async({id,password})=>{
    const S=await import('./js/store.js'),C=await import('./js/coach.js'),V=await import('./js/volleyball.js'),db=await import('./js/db.js'),{encryptBackup,decryptBackup}=await import('./js/privacy.js');
    const draft=await C.readLiveMatch(id),next=await C.changeLiveMatch(id,draft.revision,{type:'rally',side:'ours',kind:'kill',player:draft.lineup[0],assist:draft.lineup[1]});
@@ -124,7 +127,7 @@ try{
    const decoded=await decryptBackup(protectedBackup,password);
    return {data:await db.dumpAll(),backupData:backup.data,verified:JSON.stringify(decoded)===JSON.stringify(backup),protectedBackup,rehearsal,revision:next.revision,assist:next.events.at(-1).assist};
   },{id:fixture.matchId,password:fixture.password});
-  assert.equal(latest.verified,true);assert.equal(latest.revision,['6.0.7','8.0.0-rc.9','8.0.0','8.1.0'].includes(baselineVersion)?5:3);assert.equal(latest.assist,fixture.assist);
+  assert.equal(latest.verified,true);assert.equal(latest.revision,timedLive?5:3);assert.equal(latest.assist,fixture.assist);
  }
  await context.setOffline(false);
  const restoredContext=await browser.newContext({...devices['iPhone 13'],locale:'ru-RU',serviceWorkers:'allow'}),fresh=await restoredContext.newPage();fresh.on('pageerror',e=>errors.push(e.message));
@@ -145,7 +148,7 @@ try{
   await context.setOffline(true);await page.reload();await page.locator('.workspace-nav').waitFor();
   const score=await page.evaluate(async id=>{const C=await import('./js/coach.js'),V=await import('./js/volleyball.js'),d=await C.readLiveMatch(id);return V.replay(d).ours;},fixture.matchId);assert.equal(score,3);
   await context.setOffline(false);
-  // The latest independent encrypted copy also restores on 6.0.6 in a
+  // The latest independent encrypted copy also restores on the baseline in a
   // different browser context. Failure to authenticate must not mutate it.
   const recovery=await browser.newContext({...devices['iPhone 13'],locale:'ru-RU',serviceWorkers:'allow'}),rp=await recovery.newPage();rp.on('pageerror',e=>errors.push(e.message));
   await rp.goto(origin+'/index.html');await rp.locator('.workspace-nav').waitFor();

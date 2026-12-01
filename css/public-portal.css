@@ -367,3 +367,91 @@ td:nth-child(2) { font-weight: 750; }
 .media-list { min-width:0; }
 
 .fan-notice{margin:0 auto .6rem;padding:.65rem 1rem;max-width:min(100%,72rem);border-bottom:1px solid var(--accent);background:var(--accent-bg);color:var(--accent);font-weight:650;overflow-wrap:anywhere}.fan-notice[hidden]{display:none}
+
+/* Live and between-set scores share one photographic broadcast board. */
+.broadcast-cover {
+  --score-ink: #fffaf7;
+  --score-rule: #ffffff47;
+  align-content: center;
+  align-items: stretch;
+  gap: clamp(1.3rem, 3vw, 2.4rem);
+  min-height: clamp(17rem, 29vw, 24rem);
+  padding: clamp(1.25rem, 3.6vw, 3.3rem);
+  color: var(--score-ink);
+}
+.broadcast-cover::before {
+  background-image: linear-gradient(90deg, #190d15 0%, #21101af2 33%, #26141de6 50%, #1d0a128c 70%, #190c1521), url('../icons/fan-court.png');
+  background-size: cover, auto 112%;
+  background-position: center, right center;
+}
+.broadcast-header, .broadcast-cover .teams { width: min(68%, 48rem); }
+.broadcast-header {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: .6rem 1rem;
+  padding-bottom: .95rem;
+  border-bottom: 1px solid var(--score-rule);
+}
+.broadcast-heading { display: flex; flex-wrap: wrap; align-items: center; gap: .5rem .85rem; }
+.broadcast-heading h1 { font: 720 clamp(1.15rem, 2.2vw, 1.8rem)/1.15 var(--display); letter-spacing: -.035em; }
+.broadcast-date { color: #e7d5da; font-size: .875rem; }
+.broadcast-heading .status-pill { border-radius: .3rem; background: #e1d5d9; color: #341b26; }
+.broadcast-heading .status-pill.live { background: #b31b41; color: white; }
+.broadcast-cover .teams { align-items: start; gap: clamp(.55rem, 2vw, 1.5rem); }
+.broadcast-cover .team {
+  grid-template: 'score score' auto 'crest label' auto / auto minmax(0, 1fr);
+  justify-items: start;
+  align-content: start;
+  align-items: center;
+  gap: .75rem .65rem;
+  text-align: left;
+}
+.broadcast-cover .team-score {
+  justify-self: start;
+  font: 800 clamp(4.5rem, 9.5vw, 9rem)/.87 var(--display);
+  font-variant-numeric: tabular-nums;
+  letter-spacing: -.065em;
+}
+.broadcast-cover .teams .vs {
+  align-self: stretch;
+  width: 1px;
+  margin: .2rem clamp(.35rem, 1vw, 1rem);
+  background: var(--score-rule);
+  font-size: 0;
+  transform: skewX(-7deg);
+}
+.broadcast-cover .team.theirs { grid-template-columns: auto minmax(0, 1fr); }
+.broadcast-cover .team-icon { width: clamp(2.1rem, 3.4vw, 3.25rem); border-radius: 50%; }
+.broadcast-cover .team-name { font-size: clamp(1.05rem, 2vw, 1.8rem); }
+.broadcast-cover .serve-mark { justify-content: start; color: #e7d5da; }
+.broadcast-cover .serve-mark.active { color: #abf2cc; }
+.broadcast .board-body { display: flex; align-items: center; flex-wrap: wrap; gap: .55rem 1rem; }
+.broadcast .sets { justify-content: start; }
+.broadcast .sets .current { background: var(--accent-bg); }
+.fan-fullscreen .broadcast-cover { padding-block: clamp(1.25rem, 5vh, 4rem); }
+.fan-fullscreen .broadcast-cover .team-score { font-size: clamp(5rem, 13vw, 12rem); }
+
+@media (max-width: 46rem) {
+  .broadcast-cover { min-height: 0; gap: 1.15rem; }
+  .broadcast-header, .broadcast-cover .teams { width: 100%; }
+  .broadcast-cover::before {
+    background-image: linear-gradient(90deg,#1d0d16f5,#25131be8 42%,#210c17cc), url('../icons/fan-court.png');
+    background-size: cover, auto 110%;
+  }
+  .broadcast-cover .team, .broadcast-cover .team.theirs { gap: .65rem .45rem; }
+  .broadcast-cover .team-score { font-size: clamp(4rem, 13vw, 6rem); }
+  .broadcast-cover .team-icon { width: 2rem; }
+}
+@media (max-width: 28rem) {
+  .broadcast-header { gap: .35rem; padding-bottom: .7rem; }
+  .broadcast-date { font-size: .8rem; }
+  .broadcast-cover .team, .broadcast-cover .team.theirs { grid-template: 'score score' auto 'crest label' auto / auto minmax(0, 1fr); align-items: start; }
+  .broadcast-cover .team-icon { width: 1.65rem; font-size: .75rem; }
+  .broadcast-cover .team-name { font-size: 1rem; }
+}
+@media (min-width: 23.51rem) and (max-width: 40rem) {
+  .portal-nav { grid-template-columns: auto auto minmax(max-content, 1fr) minmax(max-content, 1fr); }
+  .portal-nav button { padding-inline: .33rem; }
+}
