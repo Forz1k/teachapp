@@ -30,10 +30,11 @@ export async function sealPushRecordVectorLab({payload,receiverPublic,auth,sende
  return concat(header,encrypted);
 }
 // Only a fixed generic signal, never an arbitrary personal message.
-export async function sealGenericPushLab({receiverPublic,auth}){
+export async function sealGenericPushLab({receiverPublic,auth,kind='workspace-update'}){
+ check(['workspace-update','fan-update'].includes(kind),'Invalid generic signal');
  check(bytes(receiverPublic,65)&&receiverPublic[0]===4&&bytes(auth,16),'Invalid subscription key');
  receiverPublic=receiverPublic.slice();auth=auth.slice();
  const sender=await crypto.subtle.generateKey(ecdh,false,['deriveBits']);
  const salt=crypto.getRandomValues(new Uint8Array(16));
- return sealPushRecordVectorLab({payload:encoder.encode(JSON.stringify({version:1,kind:'workspace-update'})),receiverPublic,auth,sender,salt});
+ return sealPushRecordVectorLab({payload:encoder.encode(JSON.stringify({version:1,kind})),receiverPublic,auth,sender,salt});
 }

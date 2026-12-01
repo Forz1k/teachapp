@@ -365,3 +365,5 @@ td:nth-child(2) { font-weight: 750; }
 .tournament-score { flex:none; font-size:1.35rem; font-variant-numeric:tabular-nums; }
 .tournament-group { display:grid; gap:.45rem; min-width:0; }
 .media-list { min-width:0; }
+
+.fan-notice{margin:0 auto .6rem;padding:.65rem 1rem;max-width:min(100%,72rem);border-bottom:1px solid var(--accent);background:var(--accent-bg);color:var(--accent);font-weight:650;overflow-wrap:anywhere}.fan-notice[hidden]{display:none}

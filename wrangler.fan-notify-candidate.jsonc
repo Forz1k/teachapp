@@ -1,0 +1,39 @@
+{
+  "name": "teachapp-fan-notify-candidate",
+  "main": "server/fan-notify.mjs",
+  "compatibility_date": "2026-11-01",
+  "workers_dev": false,
+  "preview_urls": false,
+  "observability": {
+    "enabled": false
+  },
+  "vars": {
+    "FAN_NOTIFY_MODE": "off"
+  },
+  "durable_objects": {
+    "bindings": [
+      {
+        "name": "NOTICES",
+        "class_name": "FanNotices"
+      }
+    ]
+  },
+  "migrations": [
+    {
+      "tag": "v1",
+      "new_sqlite_classes": [
+        "FanNotices"
+      ]
+    }
+  ],
+  "ratelimits": [
+    {
+      "name": "EDGE_LIMIT",
+      "namespace_id": "80000905",
+      "simple": {
+        "limit": 60,
+        "period": 60
+      }
+    }
+  ]
+}

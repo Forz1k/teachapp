@@ -39,9 +39,9 @@ export function parseProviderSubscription(value,policy){
   return receiverPublic[0]===4?{endpoint:value.endpoint,receiverPublic,auth,expiresAt:value.expirationTime}:null;
  }catch{return null;}
 }
-export async function deliverProviderPush({subscription,policy,keyPair,contact,noticeExpiresAt,sendBefore,readClock=Date.now,stillCurrent,fetcher,timeoutMs=10000}){
+export async function deliverProviderPush({subscription,policy,keyPair,contact,noticeExpiresAt,sendBefore,readClock=Date.now,stillCurrent,fetcher,timeoutMs=10000,kind='workspace-update'}){
  const sub=parseProviderSubscription(subscription,policy);
- if(!sub||typeof stillCurrent!=='function'||typeof fetcher!=='function'||typeof contact!=='string'||!/^mailto:[A-Za-z0-9._%+-]+@[A-Za-z0-9.-]+\.[A-Za-z]{2,}$/.test(contact)||!Number.isSafeInteger(noticeExpiresAt)||!Number.isSafeInteger(sendBefore)||!Number.isSafeInteger(timeoutMs)||timeoutMs<100||timeoutMs>15000)return invalid();
+ if(!['workspace-update','fan-update'].includes(kind)||!sub||typeof stillCurrent!=='function'||typeof fetcher!=='function'||typeof contact!=='string'||!/^mailto:[A-Za-z0-9._%+-]+@[A-Za-z0-9.-]+\.[A-Za-z]{2,}$/.test(contact)||!Number.isSafeInteger(noticeExpiresAt)||!Number.isSafeInteger(sendBefore)||!Number.isSafeInteger(timeoutMs)||timeoutMs<100||timeoutMs>15000)return invalid();
  const expiry=Math.min(noticeExpiresAt,sub.expiresAt??noticeExpiresAt);
  let observed=-1;
  const clock=()=>{try{const v=readClock();if(!Number.isSafeInteger(v)||v<0||v<observed)return null;observed=v;return v;}catch{return null;}};
@@ -59,14 +59,14 @@ export async function deliverProviderPush({subscription,policy,keyPair,contact,n
   const sig=new Uint8Array(await crypto.subtle.sign(alg,privateKey,enc.encode(unsigned)));
   if(sig.length!==64||!await crypto.subtle.verify(alg,publicKey,sig,enc.encode(unsigned)))return invalid();
   authorization='vapid t='+unsigned+'.'+b64(sig)+', k='+b64(raw);
-  body=await sealGenericPushLab({receiverPublic:sub.receiverPublic,auth:sub.auth});
+  body=await sealGenericPushLab({receiverPublic:sub.receiverPublic,auth:sub.auth,kind});
  }catch{return invalid();}
  if(!await consent())return invalid();
  t=clock();if(!permitted(t)||Math.floor(t/1000)>=tokenExpires)return invalid();
  const ttl=Math.min(86400,Math.floor((expiry-t)/1000));if(ttl<1)return invalid();
  const controller=new AbortController(),timer=setTimeout(()=>controller.abort(),Math.min(timeoutMs,Math.max(1,sendBefore-t)));
  try{
-  const response=await fetcher(sub.endpoint,{method:'POST',headers:{Authorization:authorization,'Content-Encoding':'aes128gcm','Content-Type':'application/octet-stream',TTL:String(ttl),Urgency:'normal',Topic:'teachapp-workspace-update'},body,redirect:'manual',signal:controller.signal});
+  const response=await fetcher(sub.endpoint,{method:'POST',headers:{Authorization:authorization,'Content-Encoding':'aes128gcm','Content-Type':'application/octet-stream',TTL:String(ttl),Urgency:'normal',Topic:'teachapp-'+kind},body,redirect:'manual',signal:controller.signal});
   // workerd only supports manual/follow; never forward subscription credentials to Location.
   if(response?.status>=300&&response.status<400)return {outcome:'rejected',retryAfter:null};
   const after=clock();

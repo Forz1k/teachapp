@@ -41,3 +41,24 @@ export async function requestFanPoll(kind,id,options,{origin,code,value,fetcher=
   const text=await response.text();if(text.length>4096)throw Error('Ответ превышает лимит');return checkedPoll(JSON.parse(text),kind,options);
  }finally{clearTimeout(timer);}
 }
+
+/** Viewer-only signals from consecutive verified public snapshots. Never infer
+ * a game started just because its scheduled time passed. */
+export function fanNoticeEvents(previous,next,now=Date.now()){
+ if(!previous||!next||!Number.isFinite(next.updatedAt)||next.updatedAt>now+60000||next.updatedAt<previous.updatedAt)return [];
+ const events=[],before=previous.match,after=next.match,active=m=>m&&['live','break'].includes(m.status);
+ if(active(after)&&(!before||before.id!==after.id||!active(before)&&before.status!=='finished'))events.push({key:'start:'+after.id,text:'Матч начался · '+after.opponent});
+ if(before&&active(before)&&after?.id===before.id&&after.status==='finished')events.push({key:'result:'+after.id,text:'Матч завершён · '+after.opponent+' · '+after.setsWon.ours+':'+after.setsWon.theirs});
+ const old=new Map((previous.schedule||[]).map(x=>[x.id,x])),current=new Map((next.schedule||[]).map(x=>[x.id,x]));
+ for(const [id,x] of current){const prior=old.get(id);if(prior&&prior.startAt!==x.startAt&&x.startAt>now)events.push({key:'reschedule:'+id+':'+x.startAt,text:'Изменилось время встречи · '+x.opponent});}
+ for(const [id,x] of old)if(x.startAt>now&&!current.has(id)&&after?.scheduledId!==id)events.push({key:'removed:'+id+':'+x.startAt,text:'Встреча снята с опубликованного расписания · '+x.opponent});
+ return events;
+}
+export function fanNoticeReminder(data,now=Date.now()){
+ const upcoming=(data?.schedule||[]).filter(x=>x.id!==data?.match?.scheduledId&&x.startAt>now&&x.startAt-now<=30*60000).slice().sort((a,b)=>a.startAt-b.startAt||a.id.localeCompare(b.id))[0];
+ return upcoming?{key:'reminder:'+upcoming.id+':'+upcoming.startAt,text:'До встречи с '+upcoming.opponent+' осталось '+Math.ceil((upcoming.startAt-now)/60000)+' мин. по расписанию'}:null;
+}
+export function rememberFanNotice(seen,event){
+ if(!event||seen.has(event.key))return false;
+ seen.add(event.key);if(seen.size>100)seen.delete(seen.values().next().value);return true;
+}
