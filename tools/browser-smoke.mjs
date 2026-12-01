@@ -272,7 +272,7 @@ try{
    });
    return {width:innerWidth,nav:rect.toJSON(),items};
   })()`);
-  assert.deepEqual(result.items.map(item=>item.label),['Новости','Главная','Расписание','Результаты']);
+  assert.deepEqual(result.items.map(item=>item.label),['Новости','Главная','Расписание','Турниры','Результаты']);
   assert.ok(result.nav.left>=-1&&result.nav.right<=result.width+1,'Navigation outside viewport');
   for(const [index,{label,box,text,fragments}] of result.items.entries()){
    assert.equal(fragments,1,'Wrapped navigation label: '+label+' @ '+result.width);
@@ -281,7 +281,7 @@ try{
     assert.ok(box.right<=other.left+1||other.right<=box.left+1||box.bottom<=other.top+1||other.bottom<=box.top+1,'Navigation buttons overlap');
    }
   }
-  console.log('PUBLIC NAV PASS: '+result.width+'px, four single-line labels contained in disjoint buttons');
+  console.log('PUBLIC NAV PASS: '+result.width+'px, five single-line labels contained in disjoint buttons');
  };
  await checkPublicNav();await capture('390-public-upcoming');await ready('.fan-choice-row');await click('.fan-choice-row button');assert.ok(await evalJs('document.querySelector(".fan-choice-status").textContent.includes("Ваш выбор")'));
  const longTeam='Волейбольная команда '+('Сверхдлинноеназвание'.repeat(3));await evalJs('window.__portalTestPush('+JSON.stringify({...upcoming,team:longTeam})+')');

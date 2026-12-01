@@ -451,7 +451,7 @@ td:nth-child(2) { font-weight: 750; }
   .broadcast-cover .team-icon { width: 1.65rem; font-size: .75rem; }
   .broadcast-cover .team-name { font-size: 1rem; }
 }
-@media (max-width: 27rem) {
+@media (max-width: 40rem) {
   .portal-nav { grid-template-columns: repeat(6,minmax(0,1fr)); }
   .portal-nav button { grid-column: span 2; }
   .portal-nav button:nth-last-child(-n+2) { grid-column: span 3; }
