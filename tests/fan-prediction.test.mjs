@@ -46,5 +46,5 @@ test('client uses server response and never silently counts locally',async()=>{
  const read=await requestPrediction('f',{device:a,fetcher:async(url,opts)=>{assert.equal(url,'/api/predictions/f');assert.equal(opts.headers['X-Prediction-Device'],a);return Response.json(x);}});assert.equal(read.selected,'ours');
  await assert.rejects(requestPrediction('f',{fetcher:async()=>Response.json({}, {status:503})}));
  let cookie='',local=null;const win={crypto,document:{get cookie(){return cookie},set cookie(x){cookie=x.split(';')[0]}},localStorage:{getItem:()=>local,setItem:(_,v)=>{local=v;}}};
- const first=predictionDevice(win);local=null;assert.equal(predictionDevice(win),first);cookie='';assert.equal(predictionDevice(win),first);
+ assert.equal(predictionDevice(win,{create:false}),null);assert.equal(local,null);assert.equal(cookie,'');const first=predictionDevice(win);local=null;assert.equal(predictionDevice(win),first);cookie='';assert.equal(predictionDevice(win),first);
 });

@@ -335,7 +335,9 @@ function draw(){
   if(f.live)stamps.push(p(ageText(f),'portal-age'));
   // Every tab has one accessible page heading, including direct archive routes.
    if(!parts.some(part=>part.matches('h1')||part.querySelector('h1')))parts.unshift(el('h1','visually-hidden',tabs.find(([key])=>key===tab)?.[1]||'Матч-центр'));
-   root.replaceChildren(...parts,el('div','publication-time',null,...stamps));
+   const persistent=parts.find(part=>part.classList.contains('prediction-card')&&part.parentNode===root);
+   const publicationTime=el('div','publication-time',null,...stamps);
+   if(persistent){const index=parts.indexOf(persistent);for(const n of [...root.children])if(n!==persistent)n.remove();root.prepend(...parts.slice(0,index));root.append(...parts.slice(index+1),publicationTime);}else root.replaceChildren(...parts,publicationTime);
    if(focusedSelect)[...root.querySelectorAll('select')].find(n=>n.getAttribute('aria-label')===focusedSelect)?.focus({preventScroll:true});
   if(!root.querySelector('.hero'))setScoreboard(false);
   if(rallyFocused)root.querySelector('.rally-slider')?.focus({preventScroll:true});

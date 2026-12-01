@@ -107,4 +107,4 @@ export default {async fetch(request,env){try{
  }
  const stub=env.PREDICTIONS.get(env.PREDICTIONS.idFromName(match));
  return await stub.fetch('https://internal.invalid/prediction',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify(args)});
- }catch(e){return error(e);}}};
+ }catch(e){if(env.PREDICTION_TEST==='yes'&&!e.status)console.error('synthetic prediction:',e.name,e.message);return error(e);}}};

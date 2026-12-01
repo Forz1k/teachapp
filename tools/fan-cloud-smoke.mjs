@@ -30,7 +30,7 @@ async function outbound(req){
   return sourceDown?new Response(null,{status:503}):new Response(JSON.stringify(publication),{headers:{'Content-Type':'application/json'}});
  }
  if(req.url==='https://challenges.cloudflare.com/turnstile/v0/siteverify'&&req.method==='POST'){
-  const b=await req.json();assert.equal(b.secret,'synthetic-secret');return new Response(JSON.stringify({success:b.response!=='bad',hostname:new URL(api).hostname,action:'prediction',cdata:'fixture'}),{headers:{'Content-Type':'application/json'}});
+  const b=JSON.parse(await req.text());assert.equal(b.secret,'synthetic-secret');return new Response(JSON.stringify({success:b.response!=='bad',hostname:new URL(api).hostname,action:'prediction',cdata:'fixture'}),{headers:{'Content-Type':'application/json'}});
  }
  if(req.url===endpoint&&req.method==='POST'){
   const bytes=new Uint8Array(await req.arrayBuffer());
