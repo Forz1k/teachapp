@@ -22,3 +22,29 @@ test('scout: normalized exact names, strict date cutoff, duplicates, malformed r
  assert.equal(r.recommendations[0].title,'Собрать дополнительные наблюдения');
  assert.throws(()=>scoutTeachOpponent([],{opponent:'гости',before:'2026-02-31'}));
 });
+
+import {detailEvent,replayDetailed} from '../js/match-protocol.js';
+import {defaultRegulation} from '../js/match-rules.js';
+function detailed(id,date){
+ const people=side=>Array.from({length:6},(_,i)=>({id:side+i,name:'Synthetic '+side+i,number:i+1}));
+ const ours=people('a'),theirs=people('b');
+ let d={mode:'dual',teamName:'Наши',opponent:'Гости',competition:'',venue:'',startedAt:date+'T12:00:00Z',ourPlayers:ours,awayPlayers:theirs,roster:ours.map(p=>p.id),lineup:ours.map(p=>p.id),awayLineup:theirs.map(p=>p.id),libero:null,scheme:'5-1',bestOf:1,target:15,decider:15,regulation:{...defaultRegulation},firstServe:'theirs',events:[]};
+ const ace=(side,zone)=>{const s=replayDetailed(d),player=(side==='ours'?s.lineup:s.awayLineup)[0];d=detailEvent(d,{type:'rally',side,kind:'ace',player,placement:zone,captureMode:'pro',captureComplete:true,touches:[{side,player,action:'serve',quality:'positive',result:'point',zone}]});};
+ for(let i=0;i<5;i++)ace('theirs',3);
+ d=detailEvent(d,{type:'rally',side:'ours',kind:'kill',player:'a1'});
+ for(let i=0;i<14;i++)ace('ours',i%2?1:2);
+ const s=replayDetailed(d);return {id,date,opponent:'Гости',sets:s.sets,roster:d.roster,stats:s.stats,detail:d};
+}
+test('scout LIVE: phase and directional populations, two-match requirement, no identity leakage or mutation',()=>{
+ const a=detailed('a','2026-01-01'),b=detailed('b','2026-01-02'),copy=JSON.stringify([a,b]);
+ const single=scoutTeachOpponent([a],{opponent:'Гости',min:5});
+ assert.ok(single.phases.every(x=>x.rate===null));assert.ok(single.zones.every(z=>z.rows.every(x=>x.rate===null)));
+ const r=scoutTeachOpponent([a,b],{opponent:'Гости',min:5});
+ assert.equal(r.liveMatches,2);assert.equal(r.phases.find(x=>x.key==='serve').won,10);assert.equal(r.phases.find(x=>x.key==='receive').won,0);
+ assert.equal(r.zones.find(z=>z.side==='theirs'&&z.kind==='serve').rows[0].attempts,14);
+ assert.equal(r.zones.find(z=>z.side==='ours'&&z.kind==='serve').rows[2].attempts,10);
+ assert.ok(r.recommendations.some(x=>x.title==='Проверить приём соперника'));
+ assert.doesNotMatch(JSON.stringify(r),/Synthetic/);assert.equal(JSON.stringify([a,b]),copy);
+ const compare=compareTeachMatches(a,b,{min:5});assert.equal(compare.rows.find(x=>x.key==='serveEfficiency').delta,0);
+ assert.match(scoutTeachOpponent([a,b,detailed('c','2026-01-03')],{opponent:'Гости',min:5}).outlook.text,/не вероятность/);
+});
