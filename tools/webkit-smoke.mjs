@@ -937,7 +937,9 @@ try{
  await page.evaluate(async()=>{(await import('./js/ui.js')).closeSheet();});
  console.log('WEBKIT VOLLEYPOINT TIME PASS: actual synthetic PDF upload, timing preview, re-import same ID with preserved record, historical player profile and mobile layout.');
  await page.evaluate(async f=>{const C=await import('./js/coach.js'),A=await import('./js/screens/teach-ai.js'),data=await C.loadCoach(),view=C.teamView(data,f.teamId);A.openTeachAIHub(view);},vpFixture);
- await shown.getByRole('heading',{name:'TeachAI · Анализ матчей',exact:true}).waitFor();await shown.getByLabel('Источник',{exact:true}).selectOption('volleypoint');
+ await shown.getByRole('heading',{name:'TeachAI · Анализ матчей',exact:true}).waitFor();
+ await shown.getByRole('button',{name:'Сравнение матчей',exact:true}).click();await shown.getByRole('heading',{name:'TeachAI · Сравнение матчей',exact:true}).waitFor();assert.ok(await page.evaluate(()=>document.documentElement.scrollWidth-innerWidth<=3),'TeachAI comparison overflow');await shown.getByRole('button',{name:'Назад',exact:true}).click();
+ await shown.getByRole('button',{name:'Тактическая разведка',exact:true}).click();await shown.getByRole('heading',{name:'TeachAI · Тактическая разведка',exact:true}).waitFor();assert.match(await shown.textContent(),/Подготовка к следующей игре/);assert.ok(await page.evaluate(()=>document.documentElement.scrollWidth-innerWidth<=3),'TeachAI scouting overflow');await shown.getByRole('button',{name:'Назад',exact:true}).click();await shown.getByLabel('Источник',{exact:true}).selectOption('volleypoint');
  await shown.locator('.teach-ai button').filter({hasText:'Старое имя соперника'}).click();await shown.locator('.teach-ai-score').waitFor();
  assert.match(await shown.textContent(),/VolleyPoint PDF/);assert.match(await shown.textContent(),/Известные причины/);
  await shown.getByLabel('Партия',{exact:true}).selectOption('1');await shown.getByLabel('Вопрос по матчу',{exact:true}).fill('Что показали замены?');await shown.getByRole('button',{name:'Спросить',exact:true}).click();
