@@ -117,6 +117,7 @@ try{
  await capture('390-media-draft');await closeSheet();
  await nav('Матчи');await ready('.match-history');await capture('390-match-history');
  await clickText('button','TeachAI · Анализ матчей');await ready('.teach-ai');await capture('390-teachai-hub');
+ await clickText('.sheet button','Сравнение матчей');await ready('.teach-ai');await capture('390-teachai-compare');await clickText('.sheet button','Назад');await clickText('.sheet button','Тактическая разведка');await ready('.teach-ai');await capture('390-teachai-scout');await clickText('.sheet button','Назад');
  await evalJs('(async()=>{const C=await import("./js/coach.js"),A=await import("./js/screens/teach-ai.js"),data=await C.loadCoach(),m=data.coachMatches.find(m=>m.sets.length);if(!m)throw Error("No saved demo match");A.openTeachAI(m,C.teamView(data,m.teamId));return true})()');
  await ready('.teach-ai-score');await capture('390-teachai-review');await clickText('.sheet button','Каких данных не хватает?');assert.match(await evalJs('document.querySelector(".teach-ai-answer").textContent'),/Источник/);
  assert.equal(await evalJs('document.querySelectorAll(".teach-ai input[type=password]").length'),0);await closeSheet();
