@@ -92,10 +92,8 @@ jobs:
       - name: Verify actual update and native rollback from 8.1.0
         run: node tools/upgrade-smoke.mjs "$RUNNER_TEMP/teachapp-8.1.0" "$RUNNER_TEMP/teachapp-candidate"
       - name: Verify update and rollback with the published 9.0.1 PWA
-        env:
-          BASELINE_SHA: f1c01c7358eecab0a69e3b0c7befb0cff71f5f91
         run: |
-          git fetch --no-tags --depth=1 origin "$BASELINE_SHA"
+          git fetch --no-tags --depth=1 origin f1c01c7358eecab0a69e3b0c7befb0cff71f5f91
           mkdir -p "$RUNNER_TEMP/teachapp-9.0.1"
-          git archive "$BASELINE_SHA" | tar -x -C "$RUNNER_TEMP/teachapp-9.0.1"
+          git archive f1c01c7358eecab0a69e3b0c7befb0cff71f5f91 | tar -x -C "$RUNNER_TEMP/teachapp-9.0.1"
           node tools/upgrade-smoke.mjs "$RUNNER_TEMP/teachapp-9.0.1" "$RUNNER_TEMP/teachapp-candidate"

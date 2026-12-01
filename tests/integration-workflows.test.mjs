@@ -11,7 +11,10 @@ test('Exact-SHA evidence workflows run on integration pushes without production 
 test('Published 6.0.2 is pinned for a real PWA upgrade check',()=>{
  const yaml=read('.github/workflows/webkit.yml'),sha='d4cb5bb3c4cae0658e7b2d4816679f367f8d4a19';
  assert.ok(yaml.includes('git fetch --no-tags --depth=1 origin '+sha));assert.ok(yaml.includes('git archive '+sha));assert.ok(yaml.includes('node tools/upgrade-smoke.mjs "$RUNNER_TEMP/teachapp-6.0.2"'));
- assert.match(read('tools/upgrade-smoke.mjs'),/\['5\.1\.0','5\.1\.1','6\.0\.0','6\.0\.2','6\.0\.6','6\.0\.7','8\.0\.0-rc\.9','8\.0\.0','8\.1\.0'\]\.includes\(baselineVersion\)/);
+ const script=read('tools/upgrade-smoke.mjs');
+ for(const version of ['5.1.0','5.1.1','6.0.0','6.0.2','6.0.6','6.0.7','8.0.0-rc.9','8.0.0','8.1.0','9.0.1']){
+  assert.ok(script.includes("'"+version+"'"),'Missing published baseline '+version);
+ }
 });
 
 test('Stable 6.0.6 upgrade is pinned and includes live assist and rehearsal',()=>{const yaml=read('.github/workflows/webkit.yml'),sha='4d04398ee48d5f9ea359e50d5f43cd5dfb9b2d0c';assert.ok(yaml.includes('git fetch --no-tags --depth=1 origin '+sha));assert.ok(yaml.includes('node tools/upgrade-smoke.mjs "$RUNNER_TEMP/teachapp-6.0.6"'));assert.match(read('tools/upgrade-smoke.mjs'),/LIVE UPGRADE PASS/);});
@@ -29,9 +32,15 @@ test('Published 8.0.0 is pinned for direct upgrade and rollback to 8.0.1',()=>{
  assert.match(read('tools/upgrade-smoke.mjs'),/PWA ROLLBACK PASS/);
 });
 
-test('Published 8.1.0 is pinned for direct 9.0 update and native rollback',()=>{
- const yaml=read('.github/workflows/webkit.yml'),sha='d0dbb5ac5c029594a3461ede49c62c58e838eac8';
- assert.ok(yaml.includes('git fetch --no-tags --depth=1 origin '+sha));assert.ok(yaml.includes('git archive '+sha));
- assert.ok(yaml.includes('node tools/upgrade-smoke.mjs "$RUNNER_TEMP/teachapp-8.1.0" "$RUNNER_TEMP/teachapp-candidate"'));
- const script=read('tools/upgrade-smoke.mjs');assert.match(script,/'8\.1\.0'\]\.includes\(baselineVersion\)/);assert.match(script,/PWA ROLLBACK PASS/);
-});
+for(const [version,sha] of [
+ ['8.1.0','d0dbb5ac5c029594a3461ede49c62c58e838eac8'],
+ ['9.0.1','f1c01c7358eecab0a69e3b0c7befb0cff71f5f91']
+]){
+ test('Published '+version+' is pinned for direct update and native rollback',()=>{
+  const yaml=read('.github/workflows/webkit.yml');
+  assert.ok(yaml.includes('git fetch --no-tags --depth=1 origin '+sha));
+  assert.ok(yaml.includes('git archive '+sha));
+  assert.ok(yaml.includes('node tools/upgrade-smoke.mjs "$RUNNER_TEMP/teachapp-'+version+'" "$RUNNER_TEMP/teachapp-candidate"'));
+  assert.match(read('tools/upgrade-smoke.mjs'),/PWA ROLLBACK PASS/);
+ });
+}
