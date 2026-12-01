@@ -28,9 +28,12 @@ async function body(request){
  try{while(true){const {done,value}=await reader.read();if(done)break;size+=value.length;if(size>4096){await reader.cancel();fail(413,'body');}s+=d.decode(value,{stream:true});}return JSON.parse(s+d.decode());}catch(e){if(e.status)throw e;fail(400,'body');}finally{reader.releaseLock();}
 }
 export async function verifyChallenge(env,token,match,origin,fetcher=fetch){
- const r=await fetcher('https://challenges.cloudflare.com/turnstile/v0/siteverify',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({secret:env.TURNSTILE_SECRET,response:token}),redirect:'error',signal:AbortSignal.timeout(6000)});
- if(!r.ok)fail(503,'challenge-unavailable');const v=await r.json();
- assert(v.success===true&&v.hostname===new URL(origin).hostname&&v.action==='prediction'&&v.cdata===match,403,'challenge');
+ const controller=new AbortController(),timer=setTimeout(()=>controller.abort(),6000);
+ try{
+  const r=await fetcher('https://challenges.cloudflare.com/turnstile/v0/siteverify',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({secret:env.TURNSTILE_SECRET,response:token}),redirect:'error',signal:controller.signal});
+  if(!r.ok)fail(503,'challenge-unavailable');const v=await r.json();
+  assert(v.success===true&&v.hostname===new URL(origin).hostname&&v.action==='prediction'&&v.cdata===match,403,'challenge');
+ }finally{clearTimeout(timer);}
 }
 const projection=(r,selected,siteKey)=>({counts:r.counts.slice(),total:r.counts[0]+r.counts[1],closesAt:r.closesAt,open:!r.closed,selected:selected??null,siteKey:r.closed?'':siteKey});
 function close(s,r){if(!r.closed){r.closed=true;s.kv.put('poll',r);for(const [k] of Array.from(s.kv.list()))if(k.startsWith('v:')||k.startsWith('t:')||k.startsWith('n:'))s.kv.delete(k);}return r;}

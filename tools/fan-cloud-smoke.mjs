@@ -98,7 +98,7 @@ try{
  await startPrediction();
  const p1=random(),p2=random(),p3=random();
  assert.equal((await cast(p1)).body.total,0);
- assert.equal((await cast(p1,'bad')).status,403);
+ const invalid=await cast(p1,'bad');assert.equal(invalid.status,403,JSON.stringify(invalid.body));
  assert.equal((await cast(p1,'first','ours','https://wrong.example.invalid')).status,403);
  const double=await Promise.all([cast(p1,'first'),cast(p1,'second','theirs')]);assert.ok(double.some(r=>r.status===200));assert.equal((await cast(p1)).body.total,1);
  const selected=(await cast(p1)).body.selected;assert.ok(['ours','theirs'].includes(selected));

@@ -17,9 +17,10 @@ export function checkedPrediction(x){
 export async function requestPrediction(id,{device,choice,token,fetcher=fetch}={}){
  if(!/^[A-Za-z0-9_-]{1,100}$/.test(id))throw Error('Некорректный матч');
  const headers={...(device?{'X-Prediction-Device':device}:{}),...(choice?{'Content-Type':'application/json'}:{})};
- const r=await fetcher('/api/predictions/'+id,{method:choice?'POST':'GET',headers,credentials:'omit',cache:'no-store',redirect:'error',referrerPolicy:'no-referrer',signal:AbortSignal.timeout(12000),...(choice?{body:JSON.stringify({choice,token})}:{})});
+ const controller=new AbortController(),timer=setTimeout(()=>controller.abort(),12000);
+ try{const r=await fetcher('/api/predictions/'+id,{method:choice?'POST':'GET',headers,credentials:'omit',cache:'no-store',redirect:'error',referrerPolicy:'no-referrer',signal:controller.signal,...(choice?{body:JSON.stringify({choice,token})}:{})});
  if(!r.ok)throw Error(r.status===409?'Голосование закрыто или проверка уже использована.':r.status===429?'Слишком много голосов или запросов. Попробуйте позже.':r.status===403?'Проверка не пройдена. Попробуйте снова.':r.status===404?'Голосование пока недоступно.':'Не удалось связаться с голосованием.');
- return checkedPrediction(await r.json());
+ return checkedPrediction(await r.json());}finally{clearTimeout(timer);}
 }
 let turnstileScript;
 function loadChallenge(){
