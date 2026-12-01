@@ -144,6 +144,8 @@ test('журнал строит сетку: строки учеников, ко�
 
 test('тап по ячейке открывает шторку с кнопками и вызывает сохранение', async () => {
   const { a, l2 } = await seed();
+  // Fixed November fixtures belong to t1, regardless of the CI runner's date.
+  store.state.currentTrimesterId = 't1';
   root().innerHTML = '';
   const screen = doc.createElement('div');
   renderJournal(screen, { onOpenClassPicker() {}, onOpenExemptions() {}, onOpenLessonPlanner() {} });
