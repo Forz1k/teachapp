@@ -28,6 +28,7 @@ export const canPlace=kind=>['ace','kill','tip','receiveError','defenseError'].i
 export const isError=k=>errors.includes(k);
 export const rallyActor=(winner,kind)=>isError(kind)?other(winner):winner;
 export const secondaryKind=kind=>kind==='ace'?'receiveError':['kill','tip'].includes(kind)?'defenseError':null;
+export const rallyEndings={clean:'В чистое поле',error:'Ошибка соперника',unknown:'Без уточнения'};
 // Filter the choices for new entry; legacy receiveError events remain replayable.
 export function rallyReasonOptions(winner,serve){
  fail(sides.includes(winner)&&sides.includes(serve),'Выберите команду');
@@ -191,6 +192,7 @@ export function replayDetailed(d,{capturePlayer=null}={}){
    fail(canAssist(ev.kind)&&player!==null&&typeof ev.assist==='string'&&ev.assist!==player&&visible(winner).includes(ev.assist),'Ассист: другой игрок победившей команды на площадке до атаки');
    const counts=assistCounts[winner];counts.set(ev.assist,(counts.get(ev.assist)||0)+1);
   }
+  if(ev.ending!=null)fail(secondaryKind(ev.kind)!==null&&Object.hasOwn(rallyEndings,ev.ending)&&(!ev.secondary||ev.ending==='error'),'Проверьте завершение розыгрыша');
   if(ev.secondary!=null){
    fail(ev.secondary&&typeof ev.secondary==='object'&&secondaryKind(ev.kind)!==null&&ev.secondary.kind===secondaryKind(ev.kind)&&typeof ev.secondary.player==='string','Дополнительная ошибка: приём для эйса, защита для атаки или скидки');
    stat(other(winner),ev.secondary.player,keys[ev.secondary.kind]);
@@ -256,17 +258,17 @@ export function detailEvent(d,event,now=new Date().toISOString()){
  let events=[...d.events];
  if(event.type==='editRally'){
   const i=event.index,last=events[i];fail(integer(i,0,events.length-1)&&last?.type==='rally','Выберите розыгрыш в журнале');
-  const patch=event.patch;fail(patch&&typeof patch==='object'&&!Array.isArray(patch)&&Object.keys(patch).every(k=>['kind','player','placement','secondary','observations','touches','captureComplete','captureMode','assist'].includes(k)),'Редактирование не меняет команду, счёт и порядок событий');
-  const updated={...last};if(Object.hasOwn(patch,'kind')&&patch.kind!==last.kind){delete updated.placement;delete updated.secondary;delete updated.assist;updated.captureComplete=false;}
+  const patch=event.patch;fail(patch&&typeof patch==='object'&&!Array.isArray(patch)&&Object.keys(patch).every(k=>['kind','player','placement','secondary','observations','touches','captureComplete','captureMode','assist','ending'].includes(k)),'Редактирование не меняет команду, счёт и порядок событий');
+  const updated={...last};if(Object.hasOwn(patch,'kind')&&patch.kind!==last.kind){delete updated.placement;delete updated.secondary;delete updated.ending;delete updated.assist;updated.captureComplete=false;}
   if(Object.hasOwn(patch,'player')&&patch.player!==last.player)delete updated.assist;
-  for(const [k,v] of Object.entries(patch)){if(v===null&&['placement','secondary','observations','assist'].includes(k))delete updated[k];else updated[k]=v;}
+  for(const [k,v] of Object.entries(patch)){if(v===null&&['placement','secondary','observations','assist','ending'].includes(k))delete updated[k];else updated[k]=v;}
   events[i]=updated;
  }else if(event.type==='attribute'){
   const last=events.at(-1);fail(last?.type==='rally','Можно уточнить только последнее очко');
   events[events.length-1]={...last,kind:event.kind,player:event.player??null};
   if(last.kind!==event.kind||last.player!==event.player){events[events.length-1].captureComplete=false;delete events[events.length-1].assist;}
   if(Object.hasOwn(event,'assist')){if(event.assist===null)delete events[events.length-1].assist;else events[events.length-1].assist=event.assist;}
-  if(last.kind!==event.kind){delete events[events.length-1].placement;delete events[events.length-1].secondary;events[events.length-1].captureComplete=false;}
+  if(last.kind!==event.kind){delete events[events.length-1].placement;delete events[events.length-1].secondary;delete events[events.length-1].ending;events[events.length-1].captureComplete=false;}
  }else if(event.type==='observations'){
   const last=events.at(-1);fail(last?.type==='rally','Выберите завершённый розыгрыш');
   events[events.length-1]={...last,observations:event.observations};
@@ -274,7 +276,7 @@ export function detailEvent(d,event,now=new Date().toISOString()){
   const last=events.at(-1);fail(last?.type==='rally'&&secondaryKind(last.kind),'Уточните последнее результативное действие');
   events[events.length-1]={...last};
   if(event.player===null)delete events[events.length-1].secondary;
-  else events[events.length-1].secondary={kind:secondaryKind(last.kind),player:event.player};
+  else {events[events.length-1].secondary={kind:secondaryKind(last.kind),player:event.player};events[events.length-1].ending='error';}
  }else if(event.type==='placement'){
   const last=events.at(-1);fail(last?.type==='rally'&&canPlace(last.kind),'Укажите направление последнего завершения в приёме или защите');
   fail(event.zone===null||integer(event.zone,1,6),'Выберите зону 1–6');
