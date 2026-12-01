@@ -5,7 +5,7 @@ import {validateLabConfigs} from '../tools/lab-config-check.mjs';
 const actual=path=>readFileSync(new URL('../'+path,import.meta.url),'utf8');
 const changed=(file,fn)=>path=>{const raw=actual(path);if(path!==file)return raw;const v=JSON.parse(raw);fn(v);return JSON.stringify(v);};
 test('Checked-in LAB configs have independent names, local bindings and no public routes',()=>{
- assert.equal(validateLabConfigs(actual).length,7);
+ assert.equal(validateLabConfigs(actual).length,8);
 });
 test('LAB config check refuses routes, preview, env, credentials and cross-worker binding even if disabled elsewhere',()=>{
  for(const fn of [c=>c.routes=[],c=>c.workers_dev=true,c=>c.preview_urls=true,c=>c.env={production:{}},c=>c.vars={SECRET:'synthetic'},c=>c.name='teachapp-sync-beta',c=>c.durable_objects.bindings[0].script_name='teachapp-sync-beta',c=>c.durable_objects.bindings[0].class_name='SyncSnapshot',c=>c.observability.enabled=true]){
@@ -28,3 +28,5 @@ test('Only exact nodejs_compat allowed on Platform LAB; no additional flags or o
 test('TeachAI model candidate is isolated and off by default',()=>{
  for(const fn of [c=>c.routes=[],c=>c.workers_dev=true,c=>c.preview_urls=true,c=>c.vars.TEACH_AI_MODE='candidate',c=>c.vars.TEACH_AI_TOKEN_HASH='x',c=>c.ai.binding='PRODUCTION',c=>c.ratelimits[0].simple.limit=10000,c=>c.observability.enabled=true,c=>delete c.durable_objects,c=>c.durable_objects.bindings[0].script_name='production',c=>c.migrations[0].new_sqlite_classes=['Other']])assert.throws(()=>validateLabConfigs(changed('wrangler.teach-ai-candidate.jsonc',fn)),/wrangler.teach-ai-candidate/);
 });
+
+test('Fan polling candidate must remain isolated and disabled',()=>{for(const fn of [c=>c.routes=[],c=>c.vars.FAN_POLL_MODE='candidate',c=>c.vars.FAN_POLL_OWNER_HASH='secret',c=>c.durable_objects.bindings[0].script_name='production',c=>c.workers_dev=true,c=>c.ratelimits[0].simple.limit=10000])assert.throws(()=>validateLabConfigs(changed('wrangler.fan-poll-candidate.jsonc',fn)),/wrangler.fan-poll-candidate/);});

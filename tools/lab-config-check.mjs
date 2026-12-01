@@ -40,6 +40,11 @@ export function validateLabConfigs(read=path=>readFileSync(path,'utf8')){
  assert(exact(ai.durable_objects,['bindings'])&&Array.isArray(budget)&&budget.length===1&&exact(budget[0],['name','class_name'])&&budget[0].name==='AI_BUDGET'&&budget[0].class_name==='TeachAiBudget',aiFile,'unexpected AI budget binding');
  assert(Array.isArray(migration)&&migration.length===1&&exact(migration[0],['tag','new_sqlite_classes'])&&migration[0].tag==='v1'&&Array.isArray(migration[0].new_sqlite_classes)&&migration[0].new_sqlite_classes.join('|')==='TeachAiBudget',aiFile,'unexpected AI budget migration');
  results.push(aiFile);
+ const fanFile='wrangler.fan-poll-candidate.jsonc',fan=readConfig(fanFile);
+ assert(exact(fan,['name','main','compatibility_date','workers_dev','preview_urls','observability','vars','durable_objects','migrations','ratelimits'])&&fan.name==='teachapp-fan-poll-candidate'&&!names.has(fan.name)&&fan.name!==ai.name&&fan.main==='server/fan-poll.mjs'&&/^\d{4}-\d{2}-\d{2}$/.test(fan.compatibility_date)&&fan.workers_dev===false&&fan.preview_urls===false&&exact(fan.observability,['enabled'])&&fan.observability.enabled===false&&exact(fan.vars,['FAN_POLL_MODE'])&&fan.vars.FAN_POLL_MODE==='off',fanFile,'unexpected or exposed polling candidate');
+ const fb=fan.durable_objects?.bindings,fm=fan.migrations,fl=fan.ratelimits;
+ assert(exact(fan.durable_objects,['bindings'])&&Array.isArray(fb)&&fb.length===1&&exact(fb[0],['name','class_name'])&&fb[0].name==='POLLS'&&fb[0].class_name==='FanPolls'&&Array.isArray(fm)&&fm.length===1&&exact(fm[0],['tag','new_sqlite_classes'])&&fm[0].tag==='v1'&&Array.isArray(fm[0].new_sqlite_classes)&&fm[0].new_sqlite_classes.join('|')==='FanPolls',fanFile,'unexpected polling storage');
+ assert(Array.isArray(fl)&&fl.length===1&&exact(fl[0],['name','namespace_id','simple'])&&fl[0].name==='EDGE_LIMIT'&&fl[0].namespace_id==='80000904'&&exact(fl[0].simple,['limit','period'])&&fl[0].simple.limit===120&&fl[0].simple.period===60,fanFile,'unexpected polling limit');results.push(fanFile);
  const file='firebase.json',c=readConfig(file);
  assert(exact(c,['database','emulators'])&&exact(c.database,['rules'])&&c.database.rules==='firebase-portal.rules.json',file,'unexpected service or rules path');
  assert(exact(c.emulators,['database','auth','ui']),file,'unexpected emulator');

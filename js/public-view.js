@@ -4,7 +4,7 @@ import {animateOnce,scoreChanges,enterGroup,normalizeMotion,motionModes,motionAl
 import {viewerTarget,viewerPageLink,fixtureLink,fixtureState,scheduleSections,readPortal,portalState,countdown,fanResults,resultOutcome,resultSummary,publicMatchMoments,viewerFreshness,publicStatMetrics,publicStatRows} from './public-portal.js';
 import {reasons,boardPalette} from './match-protocol.js';
 import {paintStudio,canvasPng} from './media-studio.js';
-import {tournamentView,filterNews,publishedMvpCandidates,readFanChoice,saveFanChoice,fixturePoster} from './public-fan.js';
+import {tournamentView,filterNews,publishedMvpCandidates,readFanChoice,saveFanChoice,fixturePoster,fanPollConfig,requestFanPoll} from './public-fan.js';
 const root=document.getElementById('portal'),connection=document.getElementById('connection'),nav=document.getElementById('portal-nav');
 const el=(tag,cls,text,...children)=>{const n=document.createElement(tag);if(cls)n.className=cls;if(text!=null)n.textContent=String(text);n.append(...children.filter(Boolean));return n;};
 const p=(t,c='muted')=>el('p',c,t),card=(...children)=>el('section','card',null,...children);
@@ -131,7 +131,17 @@ function mediaPanel(){
  return card(head(t.name,'Публичная копия'),back,p('Сыграно '+view.finished+' из '+view.total+' игр. Данные обновляет тренер вручную.'),...tables,el('h3','','Расписание и результаты'),el('div','fan-filter-row',null,statusFilter,teamFilter,groupFilter),p('Показано '+view.games.length+' игр'),...view.games.slice(0,500).map(game),!view.games.length?p('Нет игр по выбранному фильтру.'):null,refresh);
 }
 function nameEqual(a,b){return String(a).trim().replace(/\s+/gu,' ').toLocaleLowerCase('ru')===String(b).trim().replace(/\s+/gu,' ').toLocaleLowerCase('ru');}
+function sharedChoicePanel(kind,id,options,title){
+ const status=p('Нажмите «Обновить», чтобы получить результаты.','fan-choice-status');status.setAttribute('role','status');
+ const code=el('input');code.type='password';code.autocomplete='off';code.maxLength=64;code.setAttribute('aria-label','Одноразовый код голосования');
+ const select=el('select');select.setAttribute('aria-label','Вариант голосования');for(const [v,label] of options){const o=el('option','',label);o.value=String(v);select.append(o);}
+ const results=el('div','fan-choice-row'),refresh=el('button','archive-link','Обновить'),vote=el('button','archive-link','Проголосовать');refresh.type=vote.type='button';vote.disabled=true;let busy=false;
+ const render=state=>{results.replaceChildren(...options.map(([v,label])=>p(label+' · '+state.counts[state.options.indexOf(v)]+' гол.')));status.textContent='Голосов: '+state.total+(state.open?'':' · голосование закрыто');vote.disabled=!state.open;code.disabled=select.disabled=!state.open;};
+ async function load(voting){if(busy)return;busy=true;refresh.disabled=vote.disabled=true;const secret=voting?code.value.trim():undefined;if(voting)code.value='';try{const state=await requestFanPoll(kind,id,options.map(([v])=>v),{origin:fanPollConfig.origin,...(voting?{code:secret,value:options.find(([v])=>String(v)===select.value)?.[0]}:{})});if(status.isConnected)render(state);}catch(e){if(status.isConnected)status.textContent=e.message+' · обновите результаты перед повтором.';}finally{busy=false;refresh.disabled=false;}}
+ refresh.onclick=()=>void load(false);vote.onclick=()=>void load(true);return card(head(title),p('Общее голосование · один выданный код на голос. Не официальный MVP или ставка.'),results,status,refresh,select,code,vote);
+}
 function choicePanel(kind,id,options,title,description){
+ if(fanPollConfig&&archiveAddress===fanPollConfig.viewerAddress&&options.length>=2)return sharedChoicePanel(kind,id,options,title);
  const scope=archiveAddress;let storage;try{storage=window.localStorage;}catch{}
  let selected=storage?readFanChoice(scope,id,kind,storage):null;
  const status=p('','fan-choice-status');status.setAttribute('role','status');

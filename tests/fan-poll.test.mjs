@@ -1,0 +1,45 @@
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import worker,{FanPolls,pollCreate,pollVote,pollRead,pollClose,digest,limits} from '../server/fan-poll.mjs';
+import {fanPollConfig,requestFanPoll,checkedPoll} from '../js/public-fan.js';
+const storage=()=>{const rows=new Map();return {rows,kv:{get:k=>structuredClone(rows.get(k)),put:(k,v)=>rows.set(k,structuredClone(v))},transactionSync:fn=>fn()};};
+const now=Date.now(),body={options:['ours','theirs'],closesAt:now+60000,ballots:2},a='a'.repeat(64),b='b'.repeat(64);
+test('Vote is atomic, one-use, scoped, expires; totals do not expose credentials',()=>{
+ const s=storage();pollCreate(s,'prediction','m1',body,[a,b],now);
+ assert.throws(()=>pollCreate(s,'prediction','m1',body,[a,b],now));
+ assert.throws(()=>pollVote(s,'prediction','m2','ours',a,now));
+ assert.throws(()=>pollVote(s,'prediction','m1','draw',a,now));
+ assert.deepEqual(pollVote(s,'prediction','m1','ours',a,now).counts,[1,0]);
+ assert.throws(()=>pollVote(s,'prediction','m1','theirs',a,now));
+ assert.throws(()=>pollVote(s,'prediction','m1','theirs',b,now+60000));
+ assert.deepEqual(pollVote(s,'prediction','m1','theirs',b,now).counts,[1,1]);
+ assert.equal(pollRead(s,'prediction','m1',now).total,2);
+ assert.doesNotMatch(JSON.stringify(pollRead(s,'prediction','m1',now)),/remaining|aaaa|bbbb/);
+ pollClose(s,'prediction','m1',now);assert.equal(pollRead(s,'prediction','m1',now).open,false);assert.deepEqual(s.rows.get('poll:prediction:m1').remaining,[]);
+ assert.throws(()=>pollCreate(s,'mvp','m1',{...body,options:[1,1]},[a,b],now));
+ assert.throws(()=>pollCreate(s,'mvp','m1',{...body,options:[1,2],ballots:limits.ballots+1},[],now));
+});
+test('Worker denies unauthorized creation, wrong origins, duplicates and stores only hashes',async()=>{
+ const s=storage(),d=new FanPolls({storage:s}),origin='https://preview.example.invalid',owner='c'.repeat(64),endpoint='https://poll.example.invalid';
+ const env={FAN_POLL_MODE:'candidate',FAN_POLL_ORIGIN:origin,FAN_POLL_SCOPE:'synthetic-team',FAN_POLL_OWNER_HASH:await digest(owner),EDGE_LIMIT:{limit:async()=>({success:true})},POLLS:{idFromName:v=>{assert.equal(v,'synthetic-team');return v;},get:()=>({fetch:(url,opts)=>d.fetch(new Request(url,opts))})}};
+ const req=(suffix='',data=null,auth=null,from=origin)=>new Request(endpoint+'/v1/polls/prediction/m1'+suffix,{method:data===null?'GET':'POST',headers:{Origin:from,'Content-Type':'application/json',...(auth?{Authorization:'Bearer '+auth}:{})},...(data===null?{}:{body:JSON.stringify(data)})});
+ assert.equal((await worker.fetch(req(),{...env,FAN_POLL_MODE:'off'})).status,404);
+ assert.equal((await worker.fetch(req('',null,null,'https://evil.invalid'),env)).status,403);
+ assert.equal((await worker.fetch(req('/create',body),env)).status,401);
+ const created=await worker.fetch(req('/create',body,owner),env);assert.equal(created.status,201);const {codes}=await created.json();assert.equal(codes.length,2);
+ assert.equal(s.rows.get('poll:prediction:m1').remaining[0],await digest(codes[0]));assert.notEqual(s.rows.get('poll:prediction:m1').remaining[0],codes[0]);
+ assert.equal((await worker.fetch(req('/vote',{choice:'ours',code:codes[0]}),env)).status,200);
+ assert.equal((await worker.fetch(req('/vote',{choice:'theirs',code:codes[0]}),env)).status,409);
+ const read=await worker.fetch(req(),env);assert.equal(read.headers.get('Access-Control-Allow-Origin'),origin);assert.equal((await read.json()).total,1);
+ assert.equal((await worker.fetch(req('/close',{}),env)).status,401);
+ assert.equal((await worker.fetch(req('/close',{},owner),env)).status,200);
+ assert.equal((await worker.fetch(req('/vote',{choice:'ours',code:codes[1]}),env)).status,409);
+ assert.equal((await worker.fetch(req(),{...env,EDGE_LIMIT:{limit:async()=>({success:false})}})).status,429);
+});
+test('Preview client validates authoritative totals and never sends viewer link or stores code',async()=>{
+ assert.equal(fanPollConfig,null);const state={options:['ours','theirs'],counts:[1,2],total:3,closesAt:now+60000,open:true};
+ const fetcher=async(url,opts)=>{assert.equal(url,'https://poll.example.invalid/v1/polls/prediction/m1/vote');assert.equal(opts.credentials,'omit');assert.equal(opts.redirect,'error');assert.equal(opts.referrerPolicy,'no-referrer');assert.deepEqual(JSON.parse(opts.body),{code:a,choice:'ours'});return Response.json(state);};
+ assert.deepEqual(await requestFanPoll('prediction','m1',['ours','theirs'],{origin:'https://poll.example.invalid',code:a,value:'ours',fetcher}),state);
+ assert.throws(()=>checkedPoll({...state,total:100},'prediction',['ours','theirs']));
+ assert.throws(()=>checkedPoll({...state,options:['ours','ours']},'prediction',['ours','theirs']));
+});
