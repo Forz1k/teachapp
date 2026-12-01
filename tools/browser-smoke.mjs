@@ -108,7 +108,7 @@ try{
  await nav('Команда');await ready('.player-directory-row');await click('.player-directory-row');await ready('.player-profile');await sleep(320);await capture('390-player');await closeSheet();
  // Media center: real local editor; public actions are disabled until a server version is available.
  await evalJs('(async()=>{const C=await import("./js/coach.js"),M=await import("./js/screens/public-media.js");await M.openMediaCenter((await C.loadCoach()).coachTeams[0],()=>{});return true})()');
- await wait(()=>evalJs('document.querySelector(".sheet.show")?.textContent.includes("Медиацентр команды")'),'media center');
+ await wait(()=>evalJs('document.querySelector(".sheet.show")?.textContent.includes("Медиацентр команды")'),'media center');assert.equal(await evalJs('Array.from(document.querySelector(".sheet.show .vb-stack").childNodes).some(n=>n.nodeType===3&&n.textContent==="null")'),false);
  await clickText('.sheet button','+ Новость');await ready('[aria-label="Заголовок новости"]');
  await evalJs(`(()=>{document.querySelector('[aria-label="Заголовок новости"]').value='Демо-новость';document.querySelector('[aria-label="Текст новости"]').value='Публичный тестовый текст';return true})()`);
  await clickText('.sheet button','Сохранить локально');await wait(()=>evalJs('document.querySelector(".sheet.show")?.textContent.includes("Демо-новость")'),'saved media draft');

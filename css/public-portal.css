@@ -276,7 +276,7 @@ td:nth-child(2) { font-weight: 750; }
   .top { display: grid; grid-template-columns: minmax(0,1fr) auto; gap: .55rem; min-height: auto; }
   .brand { grid-column: 1; grid-row: 1; }
   .top-actions { grid-column: 2; grid-row: 1; }
-  .portal-nav { grid-column: 1/-1; display: grid; grid-template-columns: repeat(4,minmax(0,1fr)); gap: .1rem; }
+  .portal-nav { grid-column: 1/-1; display: grid; grid-template-columns: repeat(5,minmax(0,1fr)); gap: .1rem; }
   .portal-nav button { min-width: 0; padding-inline: .25rem; }
   .club-overview { grid-template-columns: 1fr; }
 }
@@ -452,7 +452,9 @@ td:nth-child(2) { font-weight: 750; }
   .broadcast-cover .team-name { font-size: 1rem; }
 }
 @media (max-width: 27rem) {
-  .portal-nav { grid-template-columns: repeat(2,minmax(0,1fr)); }
+  .portal-nav { grid-template-columns: repeat(6,minmax(0,1fr)); }
+  .portal-nav button { grid-column: span 2; }
+  .portal-nav button:nth-last-child(-n+2) { grid-column: span 3; }
 }
 
 /* Shared fan predictions */
