@@ -1,4 +1,4 @@
-const VERSION = 'v10.0.3';
+const VERSION = 'v10.0.4';
 const PREFIX = `teachapp:${self.registration.scope}:`;
 const CACHE = PREFIX + VERSION;
 
