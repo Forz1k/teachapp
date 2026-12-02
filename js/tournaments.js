@@ -131,7 +131,7 @@ export function groupStandings(t){
  const count=qualificationCount(t),eligible=rows.filter(r=>!r.exhibition),tied=eligible.length>=count&&eligible.some((r,i)=>i<count&&rows[i+1]?.place===r.place);
  const selected=t.groupSeeds?.[n+1];
  let seeds=null;
- if(complete&&selected){require(selected.every((id,i)=>rows.find(x=>x.id===id)?.place===rows[i].place),'Подтверждённые места не соответствуют результатам группы');seeds=selected;}
+ if(complete&&selected){require(selected.every(id=>eligible.some(r=>r.id===id))&&selected.every((id,i)=>rows.find(x=>x.id===id)?.place===rows[i].place),'Подтверждённые места не соответствуют результатам группы');seeds=selected;}
  else if(complete&&!tied&&eligible.length>=count)seeds=rows.slice(0,count).map(x=>x.id);
  return {group:n+1,games,rows,complete,tied,seeds};
  });
