@@ -5,6 +5,7 @@ on:
     branches:
       - 'roadmap/8.0-integration'
       - 'roadmap/8.0-final'
+      - 'release/**'
       - main
   workflow_dispatch:
   pull_request:

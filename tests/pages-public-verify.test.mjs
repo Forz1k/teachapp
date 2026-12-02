@@ -29,10 +29,10 @@ test('Approved public patch versions are supported while unrelated versions rema
  assert.equal(validatePublicManifest({...manifest,version:'9.0.1'},sha).length,manifest.files.length-1);
  assert.equal(validatePublicManifest({...manifest,version:'9.1.0'},sha).length,manifest.files.length-1);
  assert.equal(validatePublicManifest({...manifest,version:'10.0.1'},sha).length,manifest.files.length-1);
- for(const version of ['8.0.2','8.0.1-rc.1','9.0.0-rc.1','9.0.2','9.0.1-rc.1','9.0.10','9.1.0-rc.1','9.1.1','9.2.0-rc.1','9.2.1','9.3.0-rc.1','9.3.1','9.4.0','9.9.0','10.0.0-rc.1','10.0.3'])assert.throws(()=>validatePublicManifest({...manifest,version},sha),/identity/);
+ for(const version of ['8.0.2','8.0.1-rc.1','9.0.0-rc.1','9.0.2','9.0.1-rc.1','9.0.10','9.1.0-rc.1','9.1.1','9.2.0-rc.1','9.2.1','9.3.0-rc.1','9.3.1','9.4.0','9.9.0','10.0.0-rc.1','10.0.4'])assert.throws(()=>validatePublicManifest({...manifest,version},sha),/identity/);
 });
 
-for (const v of ['9.0.1','10.0.0','10.0.1','10.0.2']) test(v+' full public package requires matching version, worker and every file digest',async()=>{
+for (const v of ['9.0.1','10.0.0','10.0.1','10.0.2','10.0.3']) test(v+' full public package requires matching version, worker and every file digest',async()=>{
  const files={...data,'js/version.js':data['js/version.js'].replace(version,v),'sw.js':data['sw.js'].replace(version,v)};
  const m={format:1,sha,version:v,files:Object.entries(files).map(([path,value])=>({path,bytes:Buffer.byteLength(value),sha256:createHash('sha256').update(value).digest('hex')}))};
  const serve=async url=>new Response(files[new URL(url).pathname.slice('/teachapp/'.length)]);
