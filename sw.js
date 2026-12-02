@@ -1,4 +1,4 @@
-const VERSION = 'v10.0.6';
+const VERSION = 'v10.1.0';
 const PREFIX = `teachapp:${self.registration.scope}:`;
 const CACHE = PREFIX + VERSION;
 
@@ -9,7 +9,7 @@ const PRECACHE = [
   './live/index.html','./icons/fan-brand.svg','./css/public-portal.css','./js/public-view.js','./js/live-commentary-lines.js','./js/public-fan.js','./js/public-prediction.js','./js/public-portal.js','./js/public-archive.js','./js/public-media.js','./js/public-media-drafts.js','./js/screens/public-media.js','./js/firebase-portal.js','./js/portal-session-storage.js','./js/public-publisher.js','./js/screens/public-portal.js',
   './manifest.webmanifest',
   './css/app.css',
-  './css/design.css','./css/next.css','./js/motion.js',
+  './css/design.css','./css/next.css','./css/coach-cabinet.css','./css/coach-live.css','./js/motion.js',
   './js/design.js','./js/assistant.js','./js/screens/assistant.js',
   './js/dashboard.js','./js/dashboard-preferences.js','./js/competition-center.js','./js/screens/competition-center.js',
   './js/attention.js',

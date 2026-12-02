@@ -211,3 +211,24 @@ import {defaultRegulation,saveMatchRegulation,validMatchFormat} from '../js/matc
 test('Custom single set, win-by and cap preserve old match rules',()=>{const regulation={...defaultRegulation,name:'School cup',winBy:2,pointCap:5};let d={...base,bestOf:1,target:4,decider:15,regulation};assert.equal(validMatchFormat(d),true);assert.equal(validMatchFormat({...d,regulation:{...regulation,pointCap:3}}),false);for(const side of ['ours','theirs','ours','theirs','ours','theirs','ours','theirs','ours'])d=detailEvent(d,{type:'rally',side,kind:'point'});const s=replayDetailed(d);assert.equal(s.finished,true);assert.deepEqual(s.sets,[{ours:5,theirs:4}]);assert.equal(replayDetailed(base).finished,false);});
 test('Persist real end changes, reminders, undo and optional libero interval',()=>{const regulation={...defaultRegulation,liberoInterval:'oneRally',ends:'betweenSetsDecider',deciderSwitchAt:3};let d={...base,regulation};d=detailEvent(d,{type:'libero',for:'a4',player:'a6'});assert.throws(()=>detailEvent(d,{type:'libero',for:null}),/розыгрыш/);d=detailEvent(d,{type:'libero',for:null,exception:'Судейское исключение'});assert.equal(replayDetailed(d).liberoFor,null);d=detailEvent(d,{type:'rally',side:'ours',kind:'point'});for(let i=1;i<15;i++)d=detailEvent(d,{type:'rally',side:'ours',kind:'point'});assert.equal(replayDetailed(d).changeDue,true);d=detailEvent(d,{type:'changeEnds'});assert.equal(replayDetailed(d).endsSwapped,true);assert.equal(replayDetailed(d).changeDue,false);assert.equal(replayDetailed(detailEvent(d,null)).changeDue,true);d=detailEvent(d,{type:'next',lineup:base.lineup,awayLineup:base.awayLineup,serve:'ours'});assert.equal(replayDetailed(d).endsSwapped,true);});
 test('Saved user regulation is validated and stored independently of matches',async()=>{await db.clearAll();const input={bestOf:1,target:11,decider:15,substitutionMode:'simple',limits:{substitutions:3,timeouts:1},regulation:{...defaultRegulation,name:'Кубок школы',winBy:1}};const r=await saveMatchRegulation(input);assert.equal(r.regulation.name,'Кубок школы');assert.equal((await db.get('workRecords',r.id)).target,11);await assert.rejects(saveMatchRegulation(input),/существует/);await assert.rejects(saveMatchRegulation({...input,target:0}));});
+
+test('LIVE: P3 author, P4 historical defender and P6 current are tied to the same player',()=>{
+ const first=detailEvent(base,{type:'rally',side:'ours',kind:'kill',player:'a2',placement:2,ending:'error',secondary:{kind:'defenseError',player:'b3'}});
+ let d=first;
+ // Four side-outs for the visitors move the same opponent from P4 to P6.
+ for(let i=0;i<4;i++){d=detailEvent(d,{type:'rally',side:'theirs',kind:'point'});if(i<3)d=detailEvent(d,{type:'rally',side:'ours',kind:'point'});}
+ const state=replayDetailed(d),historic=state.timeline.find(e=>e.type==='rally');
+ assert.equal(rallyCandidates(base,historic.before.lineups,historic.before.serve,'ours','kill').find(x=>x.zone===3).id,'a2');
+ assert.equal(historic.before.lineups.theirs[3],'b3');
+ assert.equal(state.awayLineup[5],'b3');
+ const scout=scoutSummary(state.timeline,'theirs',{active:state.awayLineup,kind:'attack'});
+ assert.deepEqual(scout.ranked.map(({id,zone,misses})=>({id,zone,misses})),[{id:'b3',zone:6,misses:1}]);
+ assert.equal(scout.zones[1],1);assert.equal(scout.zones[5],0); // ball direction is separate
+ d=detailEvent(d,{type:'sub',side:'theirs',out:'b3',in:'b6'});
+ const substitute=replayDetailed(d),after=scoutSummary(substitute.timeline,'theirs',{active:substitute.awayLineup,kind:'attack'});
+ assert.equal(after.rows.find(x=>x.zone===6).id,'b6');
+ assert.equal(after.rows.find(x=>x.zone===6).misses,0);
+ assert.equal(after.former.find(x=>x.id==='b3').misses,1);
+ const corrected=detailEvent(d,{type:'editRally',index:0,patch:{secondary:{kind:'defenseError',player:'b3'}}});
+ assert.deepEqual(replayDetailed(corrected).score,substitute.score);
+});
