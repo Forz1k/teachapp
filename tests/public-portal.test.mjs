@@ -90,3 +90,36 @@ test('Home shows published result through the match day, then the next future fi
 import {writeHighlightCompatible,rallyHighlight} from '../js/public-portal.js';
 test('clean attack is projected and survives handoff; old remote without flag remains compatible',()=>{const local=detailEvent(d,{type:'rally',side:'ours',kind:'kill',player:'a2',ending:'clean'}),remote=projectMatch(local);assert.equal(remote.events[0].cleanAttack,true);assert.equal(rallyHighlight(remote.events[0]),'Атака в чистое поле!');assert.equal(checkHandoffMatch(local,remote).score.ours,1);const {cleanAttack,...old}=remote.events[0];assert.equal(checkHandoffMatch(local,{...remote,events:[old]}).score.ours,1);const other=detailEvent(d,{type:'rally',side:'ours',kind:'kill',player:'a2',ending:'error'});assert.throws(()=>checkHandoffMatch(other,remote));});
 test('legacy rules fallback preserves CAS and all score data, never retries a conflict',async()=>{const desired={match:{score:{ours:1,theirs:0},events:[{kind:'kill',cleanAttack:true}]}};const calls=[];let checkpoint;const client={write:async(data,etag)=>{calls.push({data,etag});if(calls.length===1)throw Object.assign(Error('legacy rules'),{status:401});return {data,etag:'next'};}};const result=await writeHighlightCompatible(client,desired,'same',data=>{checkpoint=data;});assert.deepEqual(calls.map(x=>x.etag),['same','same']);assert.deepEqual(checkpoint,{match:{score:{ours:1,theirs:0},events:[{kind:'kill'}]}});assert.deepEqual(result.data,checkpoint);assert.equal(desired.match.events[0].cleanAttack,true);let n=0;await assert.rejects(writeHighlightCompatible({write:async()=>{n++;throw Object.assign(Error('conflict'),{status:412});}},desired,'same'));assert.equal(n,1);});
+
+test('timeout wire carries deadline, per-set allowance and only the trailing run',()=>{
+ let m={...d,liveTiming:true};
+ for(let i=0;i<6;i++)m=detailEvent(m,{type:'rally',side:'ours',kind:'point',player:null});
+ m=detailEvent(m,{type:'timeout',side:'theirs'});
+ const projected=projectMatch(m,{events:false}),t=projected.timeout;
+ assert.deepEqual(t,{side:'theirs',startedAt:Date.parse(m.events.at(-1).at),deadline:Date.parse(m.events.at(-1).at)+30000,remaining:1,ownStreak:6});
+ const raw=buildPortal('Наши',[],projected,[],t.startedAt);
+ assert.deepEqual(readPortal(raw).match.timeout,t);
+ assert.equal(publicTimeoutRemaining(projected,t.startedAt-10),30);
+ assert.equal(publicTimeoutRemaining(projected,t.startedAt+17001),13);
+ assert.equal(publicTimeoutRemaining(projected,t.deadline),null);
+ assert.equal(projectMatch(detailEvent(m,{type:'timeoutEnd'})).timeout,undefined);
+ const invalid=[{...t,deadline:t.deadline+1},{...t,remaining:5},{...t,ownStreak:8},{...t,side:'other'}];
+ for(const timeout of invalid){const parsed=readPortal({...raw,match:{...projected,timeout}});assert.equal(parsed.match.timeout,undefined);assert.equal(parsed.match.score.ours,6);}
+ assert.deepEqual(readPortal({...raw,match:{...projected,timeout:{...t,private:'x'}}}).match.timeout,t);
+ assert.equal(archiveMatch(projected).timeout,undefined);
+});
+import {publicTimeoutRemaining} from '../js/public-portal.js';
+test('old rules keep clean attack if only the timeout field is rejected',async()=>{
+ const desired={match:{timeout:{side:'ours'},score:{ours:1,theirs:0},events:[{kind:'kill',cleanAttack:true}]}};
+ for(const rejectClean of [false,true]){
+  const writes=[],persisted=[];
+  const result=await writeHighlightCompatible({write:async (data,etag)=>{
+   writes.push(data);assert.equal(etag,'etag-1');
+   if(data.match.timeout||rejectClean&&data.match.events[0].cleanAttack)throw Object.assign(Error('rules'),{status:401});
+   return {data};
+  }},desired,'etag-1',x=>persisted.push(x));
+  assert.equal(writes.length,rejectClean?3:2);assert.deepEqual(persisted,writes.slice(1));
+  assert.equal(result.data.match.timeout,undefined);assert.equal(result.data.match.events[0].cleanAttack,rejectClean?undefined:true);
+  assert.deepEqual(result.data.match.score,desired.match.score);
+ }
+});

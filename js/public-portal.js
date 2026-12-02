@@ -1,5 +1,5 @@
 /* Public portal: explicit, bounded projection. Never serialize private match objects. */
-import {replayDetailed,reasons,defaultBoardColors,validBoardColors,validBoardLogos} from './match-protocol.js';
+import {replayDetailed,reasons,defaultBoardColors,validBoardColors,validBoardLogos,matchLimits,timeoutDurationMs} from './match-protocol.js';
 export const PORTAL_SCHEMA=1;
 export const primaryPortal=Object.freeze({
  origin:'https://teachapp-96626-default-rtdb.europe-west1.firebasedatabase.app',
@@ -89,6 +89,26 @@ export function scheduleItem(x){
 export function sortedSchedule(items){return items.map(scheduleItem).sort((a,b)=>a.startAt-b.startAt||a.id.localeCompare(b.id)).slice(0,MAX_SCHEDULE);}
 export function localDay(t){const d=new Date(t);return [d.getFullYear(),String(d.getMonth()+1).padStart(2,'0'),String(d.getDate()).padStart(2,'0')].join('-');}
 export function matchingSchedule(schedule,d){const candidates=schedule.filter(x=>norm(x.opponent)===norm(d.opponent)&&localDay(x.startAt)===d.date);return candidates.length===1?candidates[0]:null;}
+// Only timing and counts leave the coach's device. Never send local clock or player state.
+function publicTimeoutOf(s,d){
+ const t=s.activeTimeout;if(!t||s.finished||s.setEnded)return null;
+ const startedAt=Date.parse(t.startedAt),set=s.sets.length+1;
+ let ownStreak=0;
+ for(let i=s.timeline.length-1;i>=0;i--){
+  const e=s.timeline[i];if(e.set!==set)break;if(e.type!=='rally')continue;
+  if(e.side!=='ours')break;if(++ownStreak===99)break;
+ }
+ return {side:t.side,startedAt,deadline:t.deadline,remaining:matchLimits(d).timeouts-s.timeouts[t.side],ownStreak};
+}
+function readPublicTimeout(t,m,updatedAt){
+ if(m.status!=='live'||!t||!sides.includes(t.side)||!Number.isSafeInteger(t.startedAt)||!dateMs(t.startedAt)||t.startedAt<m.startedAt||t.startedAt>updatedAt+60000||
+  !dateMs(t.deadline)||t.deadline!==t.startedAt+timeoutDurationMs||!int(t.remaining,4)||!int(t.ownStreak,99)||t.ownStreak>m.score.ours)return null;
+ const {side,startedAt,deadline,remaining,ownStreak}=t;return {side,startedAt,deadline,remaining,ownStreak};
+}
+export function publicTimeoutRemaining(match,now=Date.now()){
+ const t=match?.timeout;if(match?.status!=='live'||!t||t.deadline<=now)return null;
+ return Math.min(timeoutDurationMs/1000,Math.ceil((t.deadline-now)/1000));
+}
 export function projectMatch(d,{events=true,numbers=false,stats=true,scheduledId=null}={}){
  const s=replayDetailed(d),wins=s.sets.filter(x=>x.ours>x.theirs).length;
  const players={ours:d.ourPlayers,theirs:d.awayPlayers};
@@ -100,8 +120,8 @@ export function projectMatch(d,{events=true,numbers=false,stats=true,scheduledId
  const rows=stats&&numbers?sides.flatMap(side=>players[side].filter(p=>int(p.number,99)).map(p=>{
   const a=s.sides[side].stats[p.id]||{};return {side,number:p.number,points:a.points||0,attack:a.attackKills||0,tip:a.tipKills||0,ace:a.aces||0,block:a.blocks||0};
  }).filter(p=>p.points>0)).slice(0,100):[];
- const logos=validBoardLogos(d.boardLogos)?d.boardLogos:null;
- return {...(logos?{logos}:{}),id:'match_'+Date.parse(d.startedAt),opponent:clean(d.opponent),startedAt:Date.parse(d.startedAt),status:s.finished?'finished':s.setEnded?'break':'live',set:s.setEnded?s.sets.length:s.sets.length+1,score:{...s.score},setsWon:{ours:wins,theirs:s.sets.length-wins},sets:s.sets.map(x=>({...x})),serve:s.serve,colors:{...(d.boardColors||defaultBoardColors)},events:recent,stats:rows,...(scheduledId&&validId(scheduledId)?{scheduledId}:{})};
+ const logos=validBoardLogos(d.boardLogos)?d.boardLogos:null,timeout=publicTimeoutOf(s,d);
+ return {...(logos?{logos}:{}),id:'match_'+Date.parse(d.startedAt),opponent:clean(d.opponent),startedAt:Date.parse(d.startedAt),status:s.finished?'finished':s.setEnded?'break':'live',set:s.setEnded?s.sets.length:s.sets.length+1,score:{...s.score},setsWon:{ours:wins,theirs:s.sets.length-wins},sets:s.sets.map(x=>({...x})),serve:s.serve,colors:{...(d.boardColors||defaultBoardColors)},events:recent,stats:rows,...(timeout?{timeout}:{}),...(scheduledId&&validId(scheduledId)?{scheduledId}:{})};
 }
 export function archiveMatch(m){return {id:m.id,opponent:m.opponent,startedAt:m.startedAt,setsWon:{...m.setsWon},sets:m.sets.map(x=>({...x}))};}
 export async function savedResult(m){
@@ -147,7 +167,8 @@ export function readPortal(raw){
  const m=raw.match,common=archived(m);
  if(common&&['live','break','finished'].includes(m.status)&&int(m.set,5)&&m.set>0&&score(m.score)&&sides.includes(m.serve)){
   const logos={ours:raw.logos?.ours??null,theirs:raw.logos?.theirs??null};
-  match={...common,...(validBoardLogos(logos)?{logos}:{}),status:m.status,set:m.set,score:score(m.score),serve:m.serve,colors:validBoardColors(m.colors)?m.colors:defaultBoardColors,
+  const timeout=readPublicTimeout(m.timeout,m,raw.updatedAt);
+  match={...common,...(timeout?{timeout}:{}),...(validBoardLogos(logos)?{logos}:{}),status:m.status,set:m.set,score:score(m.score),serve:m.serve,colors:validBoardColors(m.colors)?m.colors:defaultBoardColors,
    ...(validId(m.scheduledId)?{scheduledId:m.scheduledId}:{}),
    events:list(m.events).filter(x=>x&&int(x.set,5)&&typeof x.score==='string'&&/^\d{1,4}:\d{1,4}$/.test(x.score)&&sides.includes(x.side)&&sides.includes(x.actor)&&Object.hasOwn(reasons,x.kind)).slice(-MAX_EVENTS).map(x=>({set:x.set,score:x.score,side:x.side,actor:x.actor,kind:x.kind,...(x.kind==='kill'&&x.cleanAttack===true?{cleanAttack:true}:{}),...(int(x.number,99)?{number:x.number}:{})})),
    stats:list(m.stats).filter(x=>x&&sides.includes(x.side)&&int(x.number,99)&&['points','attack','tip','ace','block'].every(k=>int(x[k]))).slice(0,100).map(x=>({side:x.side,number:x.number,points:x.points,attack:x.attack,tip:x.tip,ace:x.ace,block:x.block}))};
@@ -250,6 +271,7 @@ export function checkHandoffMatch(local,remote){
  if(keys.some(k=>!equal(projected[k],remote[k])))throw Error('Локальный черновик и опубликованный счёт различаются. Передача остановлена.');
  const suffix=projected.events.slice(-remote.events.length);
  if(remote.events.length&&(!equal(suffix.map(e=>{const {number,cleanAttack,...rest}=e;return rest;}),remote.events.map(e=>{const {number,cleanAttack,...rest}=e;return rest;}))||remote.events.some((e,i)=>(e.number!=null&&e.number!==suffix[i]?.number)||(e.cleanAttack===true&&suffix[i]?.cleanAttack!==true))))throw Error('Опубликованная история розыгрышей отличается от локального черновика.');
+ if(remote.timeout&&!equal(projected.timeout,remote.timeout))throw Error('Опубликованный тайм-аут отличается от локального черновика.');
  if(remote.stats.length&&!equal(projected.stats,remote.stats))throw Error('Опубликованная статистика отличается от локального черновика.');
  return {id:remote.id,opponent:remote.opponent,set:remote.set,score:{...remote.score},setsWon:{...remote.setsWon},events:remote.events.length,stats:remote.stats.length};
 }
@@ -274,6 +296,16 @@ export function rallyHighlight(event){
  return null;
 }
 
-// Older RTDB rules may reject only the optional highlight flag. Keep the score, identities and CAS unchanged.
+// Older RTDB rules may reject optional match fields. Preserve identities, score and CAS.
+// First remove only timeout, so a supported clean-attack effect is not lost.
 export function withoutCleanAttack(portal){if(!portal?.match?.events?.some(e=>e.cleanAttack===true))return portal;return {...portal,match:{...portal.match,events:portal.match.events.map(({cleanAttack,...event})=>event)}};}
-export async function writeHighlightCompatible(client,desired,etag,beforeFallback=()=>{}){try{return await client.write(desired,etag);}catch(e){const legacy=withoutCleanAttack(desired);if(![401,403].includes(e.status)||legacy===desired)throw e;await beforeFallback(legacy);return client.write(legacy,etag);}}
+export function withoutPublicTimeout(portal){if(!portal?.match?.timeout)return portal;const {timeout,...match}=portal.match;return {...portal,match};}
+export async function writeHighlightCompatible(client,desired,etag,beforeFallback=()=>{}){
+ const noTimeout=withoutPublicTimeout(desired),legacy=withoutCleanAttack(noTimeout);
+ const candidates=[...new Set([desired,noTimeout,legacy])];
+ for(let i=0;i<candidates.length;i++){
+  const data=candidates[i];if(i)await beforeFallback(data);
+  try{return await client.write(data,etag);}
+  catch(e){if(![401,403].includes(e.status)||i===candidates.length-1)throw e;}
+ }
+}
