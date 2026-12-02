@@ -12,7 +12,7 @@ export function newsProjection(r){
 export function readPublicTournament(t){
  if(!t||!['league','knockout','groups'].includes(t.system)||!['volleyball','score'].includes(t.format))throw Error('Некорректный турнир');
  if(Object.hasOwn(t,'manual')&&(t.manual!==true||t.system!=='groups'||arr(t.games,500).length))throw Error('Некорректная ручная таблица');
- return {name:text(t.name,200,1),system:t.system,format:t.format,...(t.manual===true?{manual:true}:{}),rows:arr(t.rows,32).map(r=>({name:text(r.name,200,1),place:integer(r.place,32),group:integer(r.group,2),played:integer(r.played,32),won:integer(r.won,32),draw:integer(r.draw,32),lost:integer(r.lost,32),points:integer(r.points,1000)})),games:arr(t.games,500).map(g=>{
+ return {name:text(t.name,200,1),system:t.system,format:t.format,...(t.manual===true?{manual:true}:{}),rows:arr(t.rows,32).map(r=>({name:text(r.name,200,1),...(r.own===true?{own:true}:{}),place:integer(r.place,32),group:integer(r.group,2),played:integer(r.played,32),won:integer(r.won,32),draw:integer(r.draw,32),lost:integer(r.lost,32),points:integer(r.points,1000)})),games:arr(t.games,500).map(g=>{
   if(!['finished','scheduled','waiting'].includes(g.status))throw Error('Некорректный статус игры');
   const time=text(g.time,5);if(time&&!/^([01]\d|2[0-3]):[0-5]\d$/.test(time))throw Error('Некорректное время');
   const score=g.status==='finished'?text(g.score,9,1):null;if(score&&!/^\d{1,3}:\d{1,3}$/.test(score))throw Error('Некорректный счёт');
@@ -24,7 +24,7 @@ export function mediaProjection(raw){
  return {schema:1,news:news.sort((a,b)=>b.date.localeCompare(a.date)||a.publicId.localeCompare(b.publicId)),...(raw?.tournament?{tournament:readPublicTournament(raw.tournament)}:{})};
 }
 export function mediaTarget(address){const u=new URL(address);if(u.protocol!=='https:'||u.username||u.password||u.port||!/^([a-z0-9-]+\.)+(firebaseio\.com|firebasedatabase\.app)$/.test(u.hostname)||!/^\/publicTeams\/[A-Za-z0-9_-]{1,100}\/[A-Za-z0-9_-]{1,100}\.json$/.test(u.pathname)||u.search||u.hash)throw Error('Некорректный адрес медиацентра');u.pathname=u.pathname.replace('/publicTeams/','/publicMedia/');return u.href;}
-async function request(url,options,fetcher){const controller=new AbortController(),timer=setTimeout(()=>controller.abort(),12000);try{const r=await fetcher(url,{cache:'no-store',referrerPolicy:'no-referrer',signal:controller.signal,...options});if(!r.ok)throw Object.assign(Error(r.status===412?'Публикация изменилась на другом устройстве':r.status===401||r.status===403?'Медиацентр не настроен или недоступен':'Ошибка медиацентра '+r.status),{status:r.status});return {value:await r.json(),etag:r.headers.get('ETag')};}finally{clearTimeout(timer);}}
+async function request(url,options,fetcher){const controller=new AbortController(),timer=setTimeout(()=>controller.abort(),12000);try{const r=await fetcher(url,{cache:'no-store',referrerPolicy:'no-referrer',signal:controller.signal,...options});if(!r.ok)throw Object.assign(Error(r.status===412?'Публикация изменилась на другом устройстве':r.status===401||r.status===403?'Firebase отклонил доступ. Проверьте вход владельца, публикацию страницы команды и правила publicMedia':'Ошибка медиацентра '+r.status),{status:r.status});return {value:await r.json(),etag:r.headers.get('ETag')};}finally{clearTimeout(timer);}}
 
 /** A server response is not a local draft: never silently drop unknown fields
  * or sparse collection entries before a confirmed replacement. Firebase may
@@ -45,7 +45,7 @@ export function readMediaWire(raw){
  if(Object.hasOwn(raw,'news'))for(const row of wireArray(raw.news,20))wireFields(row,['publicId','type','title','body','date']);
  if(Object.hasOwn(raw,'tournament')){
   const t=raw.tournament;wireFields(t,['name','system','format','rows',...(t.manual===true?[]:['games'])],['manual',...(t.manual===true?['games']:[])]);
-  for(const row of wireArray(t.rows,32))wireFields(row,['name','place','group','played','won','draw','lost','points']);
+  const rows=wireArray(t.rows,32);for(const row of rows){wireFields(row,['name','place','group','played','won','draw','lost','points'],['own']);if(Object.hasOwn(row,'own')&&row.own!==true)throw Error('Некорректная отметка команды');}if(rows.filter(row=>row.own===true).length>1)throw Error('Выберите одну свою команду');
   for(const game of wireArray(t.games??[],500))wireFields(game,['round','group','a','b','date','time','venue','status',...(game?.status==='finished'?['score']:[])]);
  }
  return mediaProjection(raw);
@@ -73,7 +73,7 @@ export async function fetchPublicMedia(target,fetcher=fetch){
 export async function writePublicMedia(target,value,token,etag,fetcher=fetch){
  if(typeof etag!=='string'||!etag)throw Error('Нужна авторизация и версия');
  const next=mediaProjection(value),url=ownerMediaTarget(target,token);
- await request(url,{method:'PUT',headers:{'If-Match':etag,'Content-Type':'application/json'},body:JSON.stringify(next)},fetcher);
+ await request(url,{method:'PUT',headers:{'If-Match':etag,'Content-Type':'application/json'},body:JSON.stringify(next,(key,value)=>Array.isArray(value)&&value.length===0?undefined:value)},fetcher);
  const after=await readMediaVersion(target,fetcher,token);
  if(!after.exists||JSON.stringify(after.value)!==JSON.stringify(next))throw Object.assign(Error('Не удалось подтвердить опубликованную версию медиацентра'),{status:412});
  return after;

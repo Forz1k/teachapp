@@ -14,6 +14,8 @@ on:
       - 'firebase.json'
       - 'tools/firebase-media-emulator.mjs'
       - 'js/public-media.js'
+      - 'js/public-portal.js'
+      - 'tools/firebase-portal-emulator.mjs'
       - 'tools/prepare-media-rules.mjs'
       - 'firebase-archive-dev.json'
       - 'tools/firebase-archive-emulator.mjs'

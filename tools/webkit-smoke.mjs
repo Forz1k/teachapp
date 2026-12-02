@@ -1214,6 +1214,10 @@ try{
  assert.equal(await fan.locator('.rally-score').textContent(),'7:6');
  await fan.locator('.rally-latest').click();
  assert.equal(await fan.locator('.rally-score').textContent(),'9:6');
+ const highlights=[{kind:'ace',label:'Эйс!'},{kind:'block',label:'Блок!'},{kind:'kill',cleanAttack:true,label:'Атака в чистое поле!'}];
+ let highlightMatch={...pulseLive,score:{ours:9,theirs:6},events:[...pulseLive.events,{set:1,score:'9:6',side:'ours',kind:'point',actor:'ours'}]};
+ for(const {label,...event} of highlights){const score=highlightMatch.score.ours+1;highlightMatch={...highlightMatch,score:{ours:score,theirs:6},events:[...highlightMatch.events,{set:1,score:score+':6',side:'ours',actor:'ours',...event}]};await fan.evaluate(x=>window.__fanPush(x),{...future,match:highlightMatch,updatedAt:Date.now()});await fan.locator('.fan-rally-banner').getByText(label,{exact:true}).waitFor();}
+ console.log('WEBKIT RALLY HIGHLIGHTS PASS: ace, block, clean attack on new live scores');
  await fan.locator('#fan-motion').click();await fan.locator('#fan-motion').click();
  assert.equal(await fan.locator('html').getAttribute('data-motion'),'off');
  assert.equal(await indicatorAnimation(),'none');

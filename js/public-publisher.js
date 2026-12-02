@@ -1,7 +1,7 @@
 import {mediaTarget,readMediaVersion,writePublicMedia,removePublicMedia,mediaProjection} from './public-media.js';
 import {archiveTarget,archiveKey,equalArchiveResult,queueArchiveResult,archiveProjection,resolveArchiveRoute,routedArchivePage,routedArchiveVersion,routedArchiveFind,routedArchiveWrite,requireWritableArchive,inspectArchiveV3Control,transitionArchiveV3,capturePublicMigrationBundle,preparePublicMigrationBundle,copyPublicMigrationBundle,activatePublicMigrationBundle} from './public-archive.js';
 /* Team portal state is separate from school/coach records. Opt-in publishing only. */
-import {primaryPortal,buildPortal,readPortal,projectMatch,archiveMatch,matchingSchedule,sortedSchedule,scheduleItem,firebaseOrigin,portalAddress,shareUrl,savedResult,sortedArchive,resultFixtures,checkHandoffMatch,rehearsalSlug,rehearsalLink,rehearsalProjection,readRehearsalPortal} from './public-portal.js';
+import {primaryPortal,buildPortal,readPortal,projectMatch,archiveMatch,matchingSchedule,sortedSchedule,scheduleItem,firebaseOrigin,portalAddress,shareUrl,savedResult,sortedArchive,resultFixtures,checkHandoffMatch,rehearsalSlug,rehearsalLink,rehearsalProjection,readRehearsalPortal,writeHighlightCompatible} from './public-portal.js';
 import {firebaseSignIn,firebaseResume,firebasePublisher,samePortalContent} from './firebase-portal.js';
 import {portalSessionStorage} from './portal-session-storage.js';
 import {isEncryptedStorage} from './db.js';
@@ -144,7 +144,7 @@ async function flush(e){
      e.data.pendingWrite={expected:e.data.confirmedEtag,data:desired};
      if(!save(e))throw Error('Не удалось сохранить контрольную точку публикации');
      if(isPaused(e))return;
-     const result=desired===null?await client.remove(e.data.confirmedEtag):await client.write(desired,e.data.confirmedEtag);
+     const result=desired===null?await client.remove(e.data.confirmedEtag):await writeHighlightCompatible(client,desired,e.data.confirmedEtag,legacy=>{if(e.epoch!==epoch||isPaused(e))throw Error('Отправка остановлена');e.data.pendingWrite={expected:e.data.confirmedEtag,data:legacy};if(!save(e))throw Error('Не удалось сохранить контрольную точку публикации');});
      if(e.epoch!==epoch)return;isPaused(e);e.data.confirmedEtag=result.etag;e.data.confirmedAt=result.data?.updatedAt??null;e.data.pendingWrite=null;
      if(desired===null)e.data.pendingDelete=false;
      e.data.queued=e.dirty;
@@ -404,7 +404,7 @@ export async function writeRehearsalSnapshot(client,match,{clear=false}={}){
  const version=await client.readVersion();
  if(version.data!==null&&!readRehearsalPortal(version.data,match.id))throw Error('На тестовом адресе обнаружены другие данные. Запись остановлена.');
  if(clear)return version.data===null?version:client.remove(version.etag);
- return client.write(desired,version.etag);
+ return writeHighlightCompatible(client,desired,version.etag);
 }
 export async function syncRehearsalPublication(match,{clear=false,fetcher=globalThis.fetch}={}){
  rehearsalProjection(match);const slug=rehearsalSlug(match.id);

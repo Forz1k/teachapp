@@ -1,7 +1,7 @@
 import {mediaTarget,fetchPublicMedia,newsTypes} from './public-media.js';
 import {resolveArchiveRoute,routedArchivePage,routedArchiveRecord,resultLink,fixtureCalendar,archiveSeasons,archiveSeason,archiveSeasonBounds,filterArchiveSeason,searchArchive,mergeLoadedArchive,publicResultCard,archiveMatchSummary,opponentHistory} from './public-archive.js';
 import {animateOnce,scoreChanges,enterGroup,normalizeMotion,motionModes,motionAllowed} from './motion.js';
-import {viewerTarget,viewerPageLink,fixtureLink,fixtureState,scheduleSections,readPortal,portalState,countdown,fanResults,resultOutcome,resultSummary,publicMatchMoments,viewerFreshness,publicStatMetrics,publicStatRows,liveCommentary,liveFeedback,readRehearsalPortal} from './public-portal.js';
+import {viewerTarget,viewerPageLink,fixtureLink,fixtureState,scheduleSections,readPortal,portalState,countdown,fanResults,resultOutcome,resultSummary,publicMatchMoments,viewerFreshness,publicStatMetrics,publicStatRows,liveCommentary,liveFeedback,rallyHighlight,readRehearsalPortal} from './public-portal.js';
 import {reasons,boardPalette} from './match-protocol.js';
 import {paintStudio,canvasPng} from './media-studio.js';
 import {tournamentView,filterNews,publishedMvpCandidates,readFanChoice,saveFanChoice,fixturePoster,fanPollConfig,requestFanPoll,fanNoticeEvents,fanNoticeReminder,rememberFanNotice} from './public-fan.js';
@@ -124,7 +124,7 @@ function mediaPanel(){
  const all=tournamentView(t);if(!all.teams.includes(tournamentTeam))tournamentTeam='';
  if(tournamentGroup!=='all'&&!t.games.some(g=>String(g.group)===tournamentGroup))tournamentGroup='all';
  const view=tournamentView(t,{status:tournamentStatus,team:tournamentTeam,group:tournamentGroup});
- const table=group=>{const th=(t.manual?['Место','Команда','Очки']:['Место','Команда','И','В','Н','П','Очки']).map(x=>{const n=el('th','',x);n.scope='col';return n;});const node=el('table','tournament-public-table',null,el('thead','',null,el('tr','',null,...th)),el('tbody','',null,...group.rows.map(r=>el('tr',nameEqual(r.name,teamName())?'own-team':'',null,...(t.manual?[r.place,r.name,r.points]:[r.place,r.name,r.played,r.won,r.draw,r.lost,r.points]).map(x=>el('td','',x))))));node.setAttribute('aria-label',group.group?'Таблица группы '+group.group:'Турнирная таблица');return el('div','table-wrap',null,node);};
+ const table=group=>{const th=(t.manual?['Место','Команда','Очки']:['Место','Команда','И','В','Н','П','Очки']).map(x=>{const n=el('th','',x);n.scope='col';return n;});const node=el('table','tournament-public-table',null,el('thead','',null,el('tr','',null,...th)),el('tbody','',null,...group.rows.map(r=>el('tr',(t.rows.some(x=>x.own)?r.own:nameEqual(r.name,teamName()))?'own-team':'',null,...(t.manual?[r.place||'Вне зачёта',r.name+(r.own?' ★':''),r.points]:[r.place||'Вне зачёта',r.name+(r.own?' ★':''),r.played,r.won,r.draw,r.lost,r.points]).map(x=>el('td','',x))))));node.setAttribute('aria-label',group.group?'Таблица группы '+group.group:'Турнирная таблица');return el('div','table-wrap',null,node);};
  const tables=t.system==='knockout'?[]:view.groups.map(g=>el('section','tournament-group',null,el('h3','',g.group?'Группа '+(t.manual?(g.group===1?'А':'Б'):g.group):'Турнирная таблица'),table(g)));
  if(t.manual)return card(head(t.name),p('Турнирные очки обновляет тренер вручную.'),...tables,refresh);
  const statusFilter=fanSelect('Статус игры',[['all','Все игры'],['scheduled','Ожидаются'],['finished','Завершены'],['waiting','Участники не определены']],tournamentStatus,v=>{tournamentStatus=v;draw();});
@@ -313,7 +313,20 @@ function commentaryPanel(m,fresh){
  if(['live','break'].includes(m.status)){const buttons=[fanEffectButton('sound'),fanEffectButton('vibration')].filter(Boolean);if(buttons.length)panel.append(el('div','board-actions',null,...buttons));}
  return panel;
 }
+let rallyBanner=null;
 function playFanFeedback(c,matchId){
+ const match=data?.match;
+ const event=match?.events?.at(-1);
+ const title=event?.set===c.set&&event?.score===c.score?rallyHighlight(event):null;
+ if(title&&match.id===matchId&&!document.hidden&&tab==='overview'){
+  rallyBanner?.remove();
+  const winner=event.side==='ours'?teamName():match.opponent;
+  const banner=el('aside','fan-rally-banner',null,el('strong','',title),el('span','',winner+' · '+c.score));
+  banner.setAttribute('role','status');
+  document.body.append(banner);rallyBanner=banner;
+  setTimeout(()=>{banner.remove();if(rallyBanner===banner)rallyBanner=null;},3000);
+ }
+
  const panel=root.querySelector('.fan-commentary');
  if(!panel||panel.dataset.match!==matchId||document.hidden||tab!=='overview')return;
  const special=['ace','kill','tip','block','set','match'].includes(c.kind);

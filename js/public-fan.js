@@ -4,7 +4,7 @@ const name=v=>String(v??'').trim().replace(/\s+/gu,' ').toLocaleLowerCase('ru');
 const safeId=v=>typeof v==='string'&&/^[A-Za-z0-9_-]{1,100}$/.test(v);
 export function tournamentView(t,{status='all',team='',group='all'}={}){
  const chosen=g=> (status==='all'||g.status===status)&&(group==='all'||String(g.group)===group)&&(!team||[g.a,g.b].some(n=>name(n)===name(team)));
- const groups=[...new Set(t.rows.map(r=>r.group))].sort((a,b)=>a-b).map(group=>({group,rows:t.rows.filter(r=>r.group===group).slice().sort((a,b)=>a.place-b.place)}));
+ const groups=[...new Set(t.rows.map(r=>r.group))].sort((a,b)=>a-b).map(group=>({group,rows:t.rows.filter(r=>r.group===group).slice().sort((a,b)=>(a.place||Infinity)-(b.place||Infinity))}));
  const games=t.games.filter(chosen).slice().sort((a,b)=>Number(a.status==='finished')-Number(b.status==='finished')||(a.date||'9999-12-31').localeCompare(b.date||'9999-12-31')||(a.time||'99:99').localeCompare(b.time||'99:99')||a.round-b.round);
  return {groups,games,teams:[...new Set(t.rows.map(r=>r.name))].sort((a,b)=>a.localeCompare(b,'ru')),finished:t.games.filter(g=>g.status==='finished').length,total:t.games.length};
 }
