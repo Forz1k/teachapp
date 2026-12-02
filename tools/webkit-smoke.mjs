@@ -848,8 +848,8 @@ try{
  await page.keyboard.press('Escape');assert.equal(await coachTimeout.isVisible(),true);
  await page.keyboard.press('Tab');assert.equal(await endTimeout.evaluate(n=>n===document.activeElement),true);
  const beforeClock=await shown.locator('.court-time-panel [data-court-time]').first().textContent(),beforeTimeout=await coachTimeout.locator('[data-timeout-remaining]').textContent();
- await page.waitForTimeout(1100);assert.equal(await shown.locator('.court-time-panel [data-court-time]').first().textContent(),beforeClock);
- assert.notEqual(await coachTimeout.locator('[data-timeout-remaining]').textContent(),beforeTimeout);
+ await page.waitForFunction(previous=>{const shown=document.querySelector('.vp-timeout-screen [data-timeout-remaining]')?.textContent;return !!shown&&shown!==previous;},beforeTimeout,{timeout:6000});
+ assert.equal(await shown.locator('.court-time-panel [data-court-time]').first().textContent(),beforeClock);
  await endTimeout.click();await coachTimeout.waitFor({state:'detached'});
  assert.equal(await shown.locator('.vp-live').evaluate(n=>n.inert),false);
  assert.equal(await shown.getByRole('button',{name:'Тайм-аут Тест времени',exact:true}).evaluate(n=>n===document.activeElement),true);
