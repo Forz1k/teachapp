@@ -1216,8 +1216,24 @@ try{
  assert.equal(await fan.locator('.rally-score').textContent(),'9:6');
  const highlights=[{kind:'ace',label:'Эйс!'},{kind:'block',label:'Блок!'},{kind:'kill',cleanAttack:true,label:'Атака в чистое поле!'}];
  let highlightMatch={...pulseLive,score:{ours:9,theirs:6},events:[...pulseLive.events,{set:1,score:'9:6',side:'ours',kind:'point',actor:'ours'}]};
- for(const {label,...event} of highlights){const score=highlightMatch.score.ours+1;highlightMatch={...highlightMatch,score:{ours:score,theirs:6},events:[...highlightMatch.events,{set:1,score:score+':6',side:'ours',actor:'ours',...event}]};await fan.evaluate(x=>window.__fanPush(x),{...future,match:highlightMatch,updatedAt:Date.now()});await fan.locator('.fan-rally-banner').getByText(label,{exact:true}).waitFor();}
- console.log('WEBKIT RALLY HIGHLIGHTS PASS: ace, block, clean attack on new live scores');
+ const banner=fan.locator('.fan-rally-banner');
+ for(const {label,...event} of highlights){
+  const score=highlightMatch.score.ours+1;highlightMatch={...highlightMatch,score:{ours:score,theirs:6},events:[...highlightMatch.events,{set:1,score:score+':6',side:'ours',actor:'ours',...event}]};
+  await fan.evaluate(x=>window.__fanPush(x),{...future,match:highlightMatch,updatedAt:Date.now()});
+  await banner.getByText(label,{exact:true}).waitFor();assert.equal(await banner.count(),1);
+  assert.equal(await banner.locator('.rally-fx-score').textContent(),score+':6');
+  assert.equal(await banner.getAttribute('data-rally'),event.kind==='kill'?'attack':event.kind);
+  assert.equal(await banner.evaluate(n=>getComputedStyle(n).animationName),'rally-curtain');
+  assert.ok(await banner.evaluate(n=>{const r=n.getBoundingClientRect();return Math.abs(r.width-innerWidth)<2&&Math.abs(r.height-innerHeight)<2&&getComputedStyle(n).pointerEvents==='none';}));
+ }
+ await fan.emulateMedia({reducedMotion:'reduce'});
+ assert.equal(await banner.evaluate(n=>getComputedStyle(n).animationName),'none');
+ assert.ok(await banner.evaluate(n=>n.getBoundingClientRect().height<innerHeight/2));
+ await fan.emulateMedia({reducedMotion:'no-preference'});
+ await banner.waitFor({state:'detached',timeout:4500});
+ await fan.evaluate(x=>window.__fanPush(x),{...future,match:highlightMatch,updatedAt:Date.now()});
+ assert.equal(await banner.count(),0);
+ console.log('WEBKIT RALLY HIGHLIGHTS PASS: fullscreen ace, block, clean attack; compact with reduced motion, timeout and no duplicate');
  await fan.locator('#fan-motion').click();await fan.locator('#fan-motion').click();
  assert.equal(await fan.locator('html').getAttribute('data-motion'),'off');
  assert.equal(await indicatorAnimation(),'none');

@@ -313,18 +313,33 @@ function commentaryPanel(m,fresh){
  if(['live','break'].includes(m.status)){const buttons=[fanEffectButton('sound'),fanEffectButton('vibration')].filter(Boolean);if(buttons.length)panel.append(el('div','board-actions',null,...buttons));}
  return panel;
 }
-let rallyBanner=null;
+let rallyBanner=null,rallyTimer;
+function clearRallyBanner(){
+ clearTimeout(rallyTimer);rallyBanner?.remove();rallyBanner=null;
+}
+function showRallyBanner(event,title,winner,score,set){
+ clearRallyBanner();
+ const variant=event.kind==='kill'?'attack':event.kind;
+ const art=el('div','rally-fx-art',null,...Array.from({length:5},()=>el('i','rally-fx-stroke')));
+ art.setAttribute('aria-hidden','true');
+ const kicker=el('span','rally-fx-kicker','LIVE / РОЗЫГРЫШ');
+ kicker.setAttribute('aria-hidden','true');
+ const scoreline=el('span','rally-fx-scoreline',null,el('span','rally-fx-team',winner),el('strong','rally-fx-score',score));
+ const meta=el('span','rally-fx-set','ПАРТИЯ '+set);
+ meta.setAttribute('aria-hidden','true');
+ const caption=el('div','rally-fx-caption',null,kicker,el('strong','rally-fx-title',title),scoreline,meta);
+ const banner=el('aside','fan-rally-banner',null,art,caption);
+ banner.dataset.rally=variant;banner.setAttribute('role','status');
+ document.body.append(banner);rallyBanner=banner;
+ rallyTimer=setTimeout(clearRallyBanner,2400);
+}
 function playFanFeedback(c,matchId){
  const match=data?.match;
  const event=match?.events?.at(-1);
  const title=event?.set===c.set&&event?.score===c.score?rallyHighlight(event):null;
  if(title&&match.id===matchId&&!document.hidden&&tab==='overview'){
-  rallyBanner?.remove();
   const winner=event.side==='ours'?teamName():match.opponent;
-  const banner=el('aside','fan-rally-banner',null,el('strong','',title),el('span','',winner+' · '+c.score));
-  banner.setAttribute('role','status');
-  document.body.append(banner);rallyBanner=banner;
-  setTimeout(()=>{banner.remove();if(rallyBanner===banner)rallyBanner=null;},3000);
+  showRallyBanner(event,title,winner,c.score,c.set);
  }
 
  const panel=root.querySelector('.fan-commentary');
@@ -542,7 +557,7 @@ try{
  reconnectViewer=startStream;startStream();
  const offline=()=>{clearRetry();stream?.close();generation++;current=null;connected=false;awaitingSnapshot=true;problem='Нет интернета';draw();};
  window.addEventListener('offline',offline);window.addEventListener('online',startStream);
- const visible=()=>{if(!document.hidden){if(!connected||awaitingSnapshot)startStream();else draw();}};document.addEventListener('visibilitychange',visible);
- window.addEventListener('pagehide',()=>{closed=true;clearRetry();stream?.close();clearInterval(clock);if(fanAudio)void fanAudio.close().catch(()=>{});if(fanVibration&&vibrationSupported())try{window.navigator.vibrate(0);}catch{}window.removeEventListener('offline',offline);window.removeEventListener('online',startStream);document.removeEventListener('visibilitychange',visible);},{once:true});window.addEventListener('pageshow',e=>{if(e.persisted)location.reload();});
+ const visible=()=>{if(document.hidden){clearRallyBanner();return;}if(!connected||awaitingSnapshot)startStream();else draw();};document.addEventListener('visibilitychange',visible);
+ window.addEventListener('pagehide',()=>{closed=true;clearRallyBanner();clearRetry();stream?.close();clearInterval(clock);if(fanAudio)void fanAudio.close().catch(()=>{});if(fanVibration&&vibrationSupported())try{window.navigator.vibrate(0);}catch{}window.removeEventListener('offline',offline);window.removeEventListener('online',startStream);document.removeEventListener('visibilitychange',visible);},{once:true});window.addEventListener('pageshow',e=>{if(e.persisted)location.reload();});
  const clock=setInterval(()=>{if(!data)return;if(!document.hidden&&mediaVisible()&&!mediaBusy&&Date.now()-mediaLastRead>=60000)void loadMedia();if(!document.hidden)root.querySelector('.prediction-card')?.refreshPrediction?.();checkFanReminder();const state=selectedState(data),f=viewerFreshness(data,{connected,awaitingSnapshot}),stale=f.stale;if(state.mode!==lastMode||stale!==lastStale){draw();return;}const age=root.querySelector('.portal-age');if(age)age.textContent=ageText(f);if(state.mode==='upcoming'&&tab==='overview')root.querySelectorAll('.clock strong').forEach((n,i)=>{const value=String(countdown(state.remaining)[i]).padStart(2,'0');if(n.textContent===value)return;n.textContent=value;if(i<3&&!document.hidden)animateOnce(n,'score',{duration:200});});},1000);
 }catch{received=true;invalidLink=!archiveAddress;problem=invalidLink?'Откройте постоянную ссылку, которую отправил тренер.':'Не удалось подключиться. Проверьте интернет или обновите страницу.';if(invalidLink&&share)share.disabled=true;draw();}
