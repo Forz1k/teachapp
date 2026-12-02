@@ -131,7 +131,8 @@
                 "side": {
                   ".validate": "newData.val() === 'ours' || newData.val() === 'theirs'"
                 },
-                "actor": {
+                "cleanAttack": { ".validate": "newData.val() === true && newData.parent().child('kind').val() === 'kill'" },
+                  "actor": {
                   ".validate": "newData.val() === 'ours' || newData.val() === 'theirs'"
                 },
                 "kind": {
