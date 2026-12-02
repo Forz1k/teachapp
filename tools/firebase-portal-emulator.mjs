@@ -22,6 +22,17 @@ await check('PUT',page,{...s,match},coach.idToken,200);assert.equal((await check
 for(const bad of [{...event,kind:'ace'},{...event,cleanAttack:false},{...event,cleanAttack:'true'}])await check('PUT',page,{...s,match:{...match,events:[bad]}},coach.idToken,401);
 await check('PUT',page,{...s,match},other.idToken,401);
 console.log('PASS: clean attack only on kill, public read, unauthorized writes denied');
+const startedAt=Date.now(),timeout={side:'theirs',startedAt,deadline:startedAt+30000,remaining:1,ownStreak:1};
+const timed={...s,updatedAt:startedAt,match:{...match,timeout}};
+await check('PUT',page,timed,coach.idToken,200);
+assert.deepEqual((await check('GET',page,undefined,null,200)).match.timeout,timeout);
+for(const bad of [{side:'other'},{deadline:startedAt+50000},{remaining:5},{remaining:0.5},{ownStreak:2},{privateRoster:'private'}])
+ await check('PUT',page,{...timed,match:{...match,timeout:{...timeout,...bad}}},coach.idToken,401);
+await check('PUT',page,{...timed,match:{...match,status:'finished',timeout}},coach.idToken,401);
+await check('PUT',page,timed,other.idToken,401);
+await check('PUT',page,{...s,match},coach.idToken,200);
+assert.equal((await check('GET',page,undefined,null,200)).match.timeout,undefined);
+console.log('PASS: timeout start/end, exact timing, allowlist, published fields and ownership');
 await check('DELETE',page,undefined,coach.idToken,200);
 assert.equal(await check('GET',page,undefined,null,200),null);
 console.log('PASS: authenticated allowlisted owner, guest reads, unauthorized writes denied, schema, deletion');

@@ -246,7 +246,7 @@ td:nth-child(2) { font-weight: 750; }
 .fan-final strong { font-size: 1.55rem; }
 .fan-sparks { position: absolute; inset: 0; pointer-events: none; z-index: -1; }
 .fan-sparks i { position: absolute; left: 50%; top: 50%; width: 5px; height: 8px; background: var(--spark); opacity: 0; }
-.fan-fullscreen .top, .fan-fullscreen .portal-footer, .fan-fullscreen #portal > :not(.hero):not(.notice):not(.publication-time) { display: none; }
+.fan-fullscreen .top, .fan-fullscreen .portal-footer, .fan-fullscreen #portal > :not(.hero):not(.notice):not(.publication-time):not(.fan-timeout) { display: none; }
 .fan-fullscreen #portal { width: 100%; }
 .fan-fullscreen .hero { display: grid; align-content: center; min-height: 82vh; min-height: 82dvh; }
 .fan-fullscreen .match-cover { min-height: 0; padding-block: 1.1rem; }
@@ -534,3 +534,20 @@ body[data-rehearsal] .brand small::after{content:' · ТЕСТ'}
  @media(max-height:380px){html[data-motion='full'] .rally-fx-caption{gap:.45rem}}
 }
 
+
+/* Live timeout: a warm broadcast slate keeps the scoreboard visible. */
+.fan-timeout{--time-accent:#ffd29b;position:relative;display:grid;grid-template-columns:1fr auto;align-items:center;gap:1rem;overflow:hidden;isolation:isolate;margin:0 0 1rem;padding:clamp(.9rem,3vw,2rem) clamp(1rem,4vw,2.4rem);color:#fff3ec;background:linear-gradient(112deg,#41101f,#791936 60%,#421229);border:1px solid #ffc6be55;border-radius:var(--radius);box-shadow:0 .7rem 2rem #10050a2b}
+.fan-timeout::before{content:'';position:absolute;inset:0;pointer-events:none;z-index:-1;background:repeating-linear-gradient(128deg,transparent 0 9px,#fff1 10px 11px,transparent 12px 19px);mask-image:linear-gradient(95deg,transparent 10%,#000)}
+.fan-timeout[data-side='theirs']{--time-accent:#c7e9ff}
+.fan-timeout-copy{min-width:0}
+.fan-timeout-copy h2{margin:0;color:#fff4ed;font:italic 950 clamp(1.7rem,5vw,3.8rem)/1 var(--display);letter-spacing:-.04em;text-transform:uppercase}
+.fan-timeout-copy p{margin:.4em 0 0;overflow-wrap:anywhere;color:#fce0e6}
+.fan-timeout-kicker{display:block;color:var(--time-accent);font:800 .69rem/1.4 var(--display);letter-spacing:.2em;margin-bottom:.3rem}
+.fan-timeout-clock{color:var(--time-accent);font:900 clamp(2.2rem,10vw,6.6rem)/.95 var(--display);font-variant-numeric:tabular-nums;letter-spacing:-.065em;white-space:nowrap;text-shadow:0 .06em #33091b}
+.fan-timeout-progress{position:absolute;inset:auto 0 0;height:.28rem;background:var(--time-accent);transform-origin:left;transform:scaleX(var(--timeout-left,1));pointer-events:none}
+.fan-commentary-variant{font-style:italic;color:var(--ink)}
+@media(prefers-reduced-motion:no-preference){
+ html[data-motion='full'] .fan-timeout{animation:fan-timeout-reveal .42s cubic-bezier(.14,.72,.28,1) both}
+ html[data-motion='full'] .fan-timeout-progress,html[data-motion='subtle'] .fan-timeout-progress{transition:transform .65s linear}
+ @keyframes fan-timeout-reveal{from{opacity:0;transform:translateY(.8rem) scale(.98)}to{opacity:1;transform:none}}
+}

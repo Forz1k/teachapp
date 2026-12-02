@@ -116,6 +116,27 @@
                 ".validate": false
               }
             },
+            "timeout": {
+              ".validate": "newData.hasChildren(['side','startedAt','deadline','remaining','ownStreak']) && newData.parent().child('status').val() === 'live' && newData.child('startedAt').val() >= newData.parent().child('startedAt').val() && newData.child('deadline').val() === newData.child('startedAt').val() + 30000 && newData.child('ownStreak').val() <= newData.parent().child('score').child('ours').val()",
+              "side": {
+                ".validate": "newData.val() === 'ours' || newData.val() === 'theirs'"
+              },
+              "startedAt": {
+                ".validate": "newData.isNumber() && newData.val() >= 0 && newData.val() <= now + 60000 && newData.val() % 1 === 0"
+              },
+              "deadline": {
+                ".validate": "newData.isNumber() && newData.val() >= 30000 && newData.val() <= now + 90000 && newData.val() % 1 === 0"
+              },
+              "remaining": {
+                ".validate": "newData.isNumber() && newData.val() >= 0 && newData.val() <= 4 && newData.val() % 1 === 0"
+              },
+              "ownStreak": {
+                ".validate": "newData.isNumber() && newData.val() >= 0 && newData.val() <= 99 && newData.val() % 1 === 0"
+              },
+              "$other": {
+                ".validate": false
+              }
+            },
             "scheduledId": {
               ".validate": "newData.isString() && newData.val().matches(/^[A-Za-z0-9_-]{1,100}$/)"
             },

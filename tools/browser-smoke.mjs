@@ -153,7 +153,8 @@ try{
  await click('.vp-score-side.ours .vp-timeout-button');await ready('[data-timeout-remaining]');
  assert.ok(await evalJs('document.querySelector(".vp-points .vp-ours").disabled'));
  const heldClock=await evalJs('document.querySelector(".court-time-panel [data-court-time]").textContent');await sleep(1100);assert.equal(await evalJs('document.querySelector(".court-time-panel [data-court-time]").textContent'),heldClock);
- await clickText('.sheet button','Закончить тайм-аут');await wait(()=>evalJs('!document.querySelector("[data-timeout-remaining]")'),'timeout ended');
+ assert.ok(await evalJs('(()=>{const n=document.querySelector(".vp-timeout-screen"),r=n.getBoundingClientRect();return Math.abs(r.width-innerWidth)<2&&Math.abs(r.height-innerHeight)<2})()'));
+ await clickText('.vp-timeout-screen button','Закончить тайм-аут');await wait(()=>evalJs('!document.querySelector("[data-timeout-remaining]")'),'timeout ended');
  await wait(()=>evalJs('document.querySelector(".court-time-panel").textContent.includes("Пауза времени")'),'timeout resume');
  // Undo only the two timeout events so the subsequent replay fixture stays unchanged.
  await click('.vp-undo');await ready('[data-timeout-remaining]');await click('.vp-undo');await wait(()=>evalJs('!document.querySelector("[data-timeout-remaining]")'),'undo timeout');
