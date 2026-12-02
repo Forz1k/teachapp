@@ -11,7 +11,7 @@
 
   <br>
 
-  <img alt="Версия" src="https://img.shields.io/badge/version-10.0.6-5145CD">
+  <img alt="Версия" src="https://img.shields.io/badge/version-10.1.0-5145CD">
   <img alt="PWA" src="https://img.shields.io/badge/PWA-offline--first-2563EB">
   <img alt="JavaScript" src="https://img.shields.io/badge/JavaScript-ES_modules-F7DF1E?logo=javascript&logoColor=black">
   <a href="https://github.com/Forz1k/teachapp/actions/workflows/check.yml"><img alt="CI" src="https://github.com/Forz1k/teachapp/actions/workflows/check.yml/badge.svg"></a>
@@ -24,7 +24,7 @@
 
 ## О проекте
 
-> **TeachApp 10.0.6** объединяет обновлённый зрительский экран LIVE и тренерские инструменты цикла 9.1–9.9. Зрители следят за счётом, партиями и ходом розыгрышей по ссылке команды. Тренеру доступны локальный разбор матча в TeachAI, сравнение встреч и планирование тренировок.
+> **TeachApp 10.1.0** объединяет обновлённый зрительский экран LIVE и тренерские инструменты цикла 9.1–9.9. Зрители следят за счётом, партиями и ходом розыгрышей по ссылке команды. Тренеру доступны локальный разбор матча в TeachAI, сравнение встреч и планирование тренировок.
 >
 > Перед обновлением сохраните независимую защищённую копию каждого устройства, закройте другие вкладки и обновите все синхронизируемые устройства. Не очищайте данные сайта. IndexedDB v10, копии v22. LAB и v11 не активируются автоматически; новые экспериментальные переносы доступны только на loopback; production-миграции отключены, физическая приёмка и независимый аудит остаются открытыми.
 
