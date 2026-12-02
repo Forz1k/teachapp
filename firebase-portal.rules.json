@@ -270,7 +270,8 @@
             }
           },
           "tournament": {
-            ".validate": "newData.hasChildren(['name','system','format','rows','games'])",
+            "manual": {".validate": "newData.val() === true"},
+            ".validate": "newData.hasChildren(['name','system','format','rows']) && ((newData.child('manual').val() === true && newData.child('system').val() === 'groups' && !newData.hasChild('games')) || (!newData.hasChild('manual') && newData.hasChild('games')))",
             "name": {
               ".validate": "newData.isString() && newData.val().length >= 1 && newData.val().length <= 200"
             },

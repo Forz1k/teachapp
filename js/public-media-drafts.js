@@ -11,5 +11,5 @@ export function newNewsDraft(teamId,input,old=null){return validateNewsDraft({ki
 export function tournamentProjection(t){
  validateTournament(t);const label=id=>t.teams.find(x=>x.id===id)?.name||'Участник определится';
  const games=gamesOf(t).filter(g=>!g.bye);if(games.length>500)throw Error('Турнир слишком большой для публикации');
- return readPublicTournament({name:t.name,system:t.system,format:t.format,rows:standings(t).map(r=>({name:r.name,place:r.place,group:r.group||0,played:r.played,won:r.won,draw:r.draw,lost:r.lost,points:r.points})),games:games.map(g=>({round:g.round,group:g.group||0,a:label(g.a),b:label(g.b),date:g.date||'',time:g.time||'',venue:g.venue||'',status:g.result?'finished':g.ready?'scheduled':'waiting',...(g.result?{score:g.result.a+':'+g.result.b}:{})}))});
+ return readPublicTournament({name:t.name,system:t.system,format:t.format,...(t.manual?{manual:true}:{}),rows:standings(t).map(r=>({name:r.name,place:r.place,group:r.group||0,played:r.played,won:r.won,draw:r.draw,lost:r.lost,points:r.points})),games:games.map(g=>({round:g.round,group:g.group||0,a:label(g.a),b:label(g.b),date:g.date||'',time:g.time||'',venue:g.venue||'',status:g.result?'finished':g.ready?'scheduled':'waiting',...(g.result?{score:g.result.a+':'+g.result.b}:{})}))});
 }

@@ -11,7 +11,8 @@ export function newsProjection(r){
 }
 export function readPublicTournament(t){
  if(!t||!['league','knockout','groups'].includes(t.system)||!['volleyball','score'].includes(t.format))throw Error('Некорректный турнир');
- return {name:text(t.name,200,1),system:t.system,format:t.format,rows:arr(t.rows,32).map(r=>({name:text(r.name,200,1),place:integer(r.place,32),group:integer(r.group,2),played:integer(r.played,32),won:integer(r.won,32),draw:integer(r.draw,32),lost:integer(r.lost,32),points:integer(r.points,1000)})),games:arr(t.games,500).map(g=>{
+ if(Object.hasOwn(t,'manual')&&(t.manual!==true||t.system!=='groups'||arr(t.games,500).length))throw Error('Некорректная ручная таблица');
+ return {name:text(t.name,200,1),system:t.system,format:t.format,...(t.manual===true?{manual:true}:{}),rows:arr(t.rows,32).map(r=>({name:text(r.name,200,1),place:integer(r.place,32),group:integer(r.group,2),played:integer(r.played,32),won:integer(r.won,32),draw:integer(r.draw,32),lost:integer(r.lost,32),points:integer(r.points,1000)})),games:arr(t.games,500).map(g=>{
   if(!['finished','scheduled','waiting'].includes(g.status))throw Error('Некорректный статус игры');
   const time=text(g.time,5);if(time&&!/^([01]\d|2[0-3]):[0-5]\d$/.test(time))throw Error('Некорректное время');
   const score=g.status==='finished'?text(g.score,9,1):null;if(score&&!/^\d{1,3}:\d{1,3}$/.test(score))throw Error('Некорректный счёт');
@@ -43,9 +44,9 @@ export function readMediaWire(raw){
  if(raw.schema!==1)throw Error('Неизвестная версия медиацентра');
  if(Object.hasOwn(raw,'news'))for(const row of wireArray(raw.news,20))wireFields(row,['publicId','type','title','body','date']);
  if(Object.hasOwn(raw,'tournament')){
-  const t=raw.tournament;wireFields(t,['name','system','format','rows','games']);
+  const t=raw.tournament;wireFields(t,['name','system','format','rows',...(t.manual===true?[]:['games'])],['manual',...(t.manual===true?['games']:[])]);
   for(const row of wireArray(t.rows,32))wireFields(row,['name','place','group','played','won','draw','lost','points']);
-  for(const game of wireArray(t.games,500))wireFields(game,['round','group','a','b','date','time','venue','status',...(game?.status==='finished'?['score']:[])]);
+  for(const game of wireArray(t.games??[],500))wireFields(game,['round','group','a','b','date','time','venue','status',...(game?.status==='finished'?['score']:[])]);
  }
  return mediaProjection(raw);
 }
