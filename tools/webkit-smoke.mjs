@@ -1245,9 +1245,11 @@ try{
  await fan.evaluate(x=>window.__fanPush(x),{...future,match:highlightMatch,updatedAt:Date.now()});
  assert.equal(await banner.count(),0);
  console.log('WEBKIT RALLY HIGHLIGHTS PASS: fullscreen ace, block, clean attack; compact with reduced motion, timeout and no duplicate');
+ // The backdated timeout must still have started after the synthetic match.
+ const timeoutMatch={...highlightMatch,startedAt:Date.now()-60000};
  const beginPublicTimeout=async(age=0)=>{
   const startedAt=Date.now()-age,timeout={side:'theirs',startedAt,deadline:startedAt+30000,remaining:1,ownStreak:5};
-  await fan.evaluate(x=>window.__fanPush(x),{...future,match:{...highlightMatch,timeout},updatedAt:Date.now()});
+  await fan.evaluate(x=>window.__fanPush(x),{...future,match:{...timeoutMatch,timeout},updatedAt:Date.now()});
  };
  const viewerTimeout=fan.locator('.fan-timeout'),countdownTimeout=viewerTimeout.getByRole('timer');
  await beginPublicTimeout();await viewerTimeout.getByRole('heading',{name:'Тайм-аут',exact:true}).waitFor();
@@ -1256,7 +1258,7 @@ try{
  assert.equal(await viewerTimeout.evaluate(n=>getComputedStyle(n).animationName),'fan-timeout-reveal');
  await fan.waitForFunction(()=>/^0:(2[0-9])$/.test(document.querySelector('.fan-timeout-clock')?.textContent||''));
  assert.match(await countdownTimeout.textContent(),/^0:2[0-9]$/);
- await fan.evaluate(x=>window.__fanPush(x),{...future,match:highlightMatch,updatedAt:Date.now()});
+ await fan.evaluate(x=>window.__fanPush(x),{...future,match:timeoutMatch,updatedAt:Date.now()});
  await viewerTimeout.waitFor({state:'detached'});
  assert.equal(await fan.locator('.fan-commentary[data-kind=timeout]').count(),0);
  await fan.emulateMedia({reducedMotion:'reduce'});await beginPublicTimeout(27500);
