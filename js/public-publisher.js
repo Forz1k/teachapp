@@ -1,7 +1,7 @@
 import {mediaTarget,readMediaVersion,writePublicMedia,removePublicMedia,mediaProjection} from './public-media.js';
 import {archiveTarget,archiveKey,equalArchiveResult,queueArchiveResult,archiveProjection,resolveArchiveRoute,routedArchivePage,routedArchiveVersion,routedArchiveFind,routedArchiveWrite,requireWritableArchive,inspectArchiveV3Control,transitionArchiveV3,capturePublicMigrationBundle,preparePublicMigrationBundle,copyPublicMigrationBundle,activatePublicMigrationBundle} from './public-archive.js';
 /* Team portal state is separate from school/coach records. Opt-in publishing only. */
-import {primaryPortal,buildPortal,readPortal,projectMatch,archiveMatch,matchingSchedule,sortedSchedule,scheduleItem,firebaseOrigin,portalAddress,shareUrl,savedResult,sortedArchive,resultFixtures,checkHandoffMatch} from './public-portal.js';
+import {primaryPortal,buildPortal,readPortal,projectMatch,archiveMatch,matchingSchedule,sortedSchedule,scheduleItem,firebaseOrigin,portalAddress,shareUrl,savedResult,sortedArchive,resultFixtures,checkHandoffMatch,rehearsalSlug,rehearsalLink,rehearsalProjection,readRehearsalPortal} from './public-portal.js';
 import {firebaseSignIn,firebaseResume,firebasePublisher,samePortalContent} from './firebase-portal.js';
 import {portalSessionStorage} from './portal-session-storage.js';
 import {isEncryptedStorage} from './db.js';
@@ -391,6 +391,35 @@ export function saveFixture(id,item){
  const e=entry(id),d=e.data;ensurePublishingAllowed(e);const x=scheduleItem(item),next=d.schedule.filter(t=>t.id!==x.id);if(d.activeId&&d.match?.scheduledId===x.id)throw Error('Матч уже идёт');if(next.length>=20)throw Error('Не более 20 предстоящих матчей');d.schedule=sortedSchedule([...next,x]);save(e);if(d.enabled)enqueue(e);else notify(e);
 }
 export function removeFixture(id,fixtureId){const e=entry(id);ensurePublishingAllowed(e);if(e.data.match?.scheduledId===fixtureId&&['live','break'].includes(e.data.match.status))throw Error('Матч уже идёт');e.data.schedule=e.data.schedule.filter(x=>x.id!==fixtureId);save(e);if(e.data.enabled)enqueue(e);else notify(e);}
+// Independent, opt-in rehearsal publication; never touches normal portal state,
+// permanent archive, or notifications. The ordinary publisher still rejects tests.
+const rehearsalFlag=id=>'teachapp:rehearsal-public:'+rehearsalSlug(id);
+export function rehearsalPublicEnabled(id,storage=globalThis.localStorage){try{return storage.getItem(rehearsalFlag(id))==='1';}catch{return false;}}
+export function setRehearsalPublicEnabled(id,enabled,storage=globalThis.localStorage){
+ const key=rehearsalFlag(id);if(enabled){storage.setItem(key,'1');if(storage.getItem(key)!=='1')throw Error('Не удалось сохранить выбор тестового эфира');}else storage.removeItem(key);
+}
+export {rehearsalLink};
+export async function writeRehearsalSnapshot(client,match,{clear=false}={}){
+ const desired=rehearsalProjection(match);
+ const version=await client.readVersion();
+ if(version.data!==null&&!readRehearsalPortal(version.data,match.id))throw Error('На тестовом адресе обнаружены другие данные. Запись остановлена.');
+ if(clear)return version.data===null?version:client.remove(version.etag);
+ return client.write(desired,version.etag);
+}
+export async function syncRehearsalPublication(match,{clear=false,fetcher=globalThis.fetch}={}){
+ rehearsalProjection(match);const slug=rehearsalSlug(match.id);
+ if(!clear&&!rehearsalPublicEnabled(match.id))throw Error('Сначала включите тестовую трансляцию');
+ if(globalThis.navigator?.onLine===false)throw Error('Нет сети');
+ if(globalThis.document?.body?.classList.contains('privacy-covered'))throw Error('Разблокируйте приложение');
+ // Reuse a live owner session if one exists, otherwise borrow a scoped TID
+ // session without changing the saved production portal or its ETag.
+ const existing=[...states.values()].find(e=>e.data.owner===primaryPortal.owner&&e.data.origin===primaryPortal.origin&&e.data.slug===primaryPortal.slug&&e.session&&(!e.session.accountLinked||e.session.isActive()));
+ const session=existing?.session||await accountRuntime().borrowFirebase(primaryPortal.apiKey,primaryPortal.owner);
+ try{
+  if(session.uid!==primaryPortal.owner)throw Error('Войдите в аккаунт владельца сайта');
+  return await writeRehearsalSnapshot(firebasePublisher(primaryPortal.origin,slug,session,fetcher),match,{clear});
+ }finally{if(!existing)session.close();}
+}
 export function syncPortalMatch(match,{start=false,finish=false,discard=false}={}){
  if(match?.mode!=='dual'||match.teamId==='test-rehearsal')return false;const e=entry(match.teamId),d=e.data;if(isPaused(e)){if(start)ensurePublishingAllowed(e);return false;}if(!d.enabled)return false;
  const scheduled=matchingSchedule(d.schedule,match);

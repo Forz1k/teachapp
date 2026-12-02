@@ -478,3 +478,7 @@ td:nth-child(2) { font-weight: 750; }
 .fan-initiative .ours{background:var(--accent)}
 .fan-initiative .theirs{background:var(--muted)}
 body.fan-fullscreen .fan-commentary{display:none}
+
+/* Test routes retain the existing LIVE layout but never look like an official fixture. */
+.rehearsal-notice{border-inline-start:4px solid var(--accent)}
+body[data-rehearsal] .brand small::after{content:' · ТЕСТ'}
