@@ -32,6 +32,26 @@ try{
  page.on('pageerror',error=>errors.push(error.message));
  await page.goto(origin+'/index.html');
  await page.locator('.workspace-nav').waitFor();
+ // Manual in-progress tournament, isolated synthetic data and real mobile UI.
+ const tourContext=await browser.newContext({...devices['iPhone 13'],locale:'ru-RU',serviceWorkers:'block'});
+ try{
+  const tp=await tourContext.newPage();await tp.goto(origin+'/index.html');await tp.locator('.workspace-nav').waitFor();
+  await tp.evaluate(async()=>{await (await import('./js/screens/tournaments.js')).openTournaments();});
+  const sheet=tp.locator('.sheet.show');await sheet.getByRole('button',{name:'+ Создать соревнование',exact:true}).click();
+  await sheet.getByRole('button',{name:'Турнир уже начался',exact:true}).click();
+  await sheet.getByLabel('Название',{exact:true}).fill('Synthetic group table');
+  const groupA=sheet.locator('.coach-card').filter({has:tp.getByRole('heading',{name:'Группа А',exact:true})});
+  const groupB=sheet.locator('.coach-card').filter({has:tp.getByRole('heading',{name:'Группа Б',exact:true})});
+  await groupA.getByLabel('Команда 1',{exact:true}).fill('Synthetic A');await groupA.getByLabel('Очки',{exact:true}).fill('8');
+  await groupB.getByLabel('Команда 1',{exact:true}).fill('Synthetic B');await groupB.getByLabel('Очки',{exact:true}).fill('12');
+  await groupB.getByRole('button',{name:'+ Команда',exact:true}).click();await groupB.getByLabel('Команда 2',{exact:true}).fill('Synthetic C');await groupB.getByLabel('Очки',{exact:true}).nth(1).fill('15');
+  await sheet.getByRole('button',{name:'Создать турнир',exact:true}).click();await sheet.getByText('2. Synthetic B · 12 оч.',{exact:true}).waitFor();
+  const team=sheet.locator('.card-block.coach-stack').filter({hasText:'Synthetic B'});
+  await team.getByRole('button',{name:'+3',exact:true}).click();await sheet.getByText('1. Synthetic B · 15 оч.',{exact:true}).waitFor();
+  assert.ok(await tp.evaluate(()=>document.documentElement.scrollWidth-innerWidth<=3));
+  const result=await tp.evaluate(async()=>{const W=await import('./js/workbench.js'),T=await import('./js/tournaments.js');const t=(await W.listWork('tournament')).find(x=>x.manual);return {points:t.teams.find(x=>x.name==='Synthetic B').points,games:T.gamesOf(t).length};});
+  assert.deepEqual(result,{points:15,games:0});console.log('WEBKIT MANUAL TOURNAMENT PASS: groups, starting points, +3, equal places, persisted without fake games');
+ }finally{await tourContext.close();}
  // Reproduce Cloudflare Pages HTML redirects using a real HTTP server and
  // service worker (Playwright request routing cannot exercise SW fetch).
  const pagesServer=createServer(async(req,res)=>{
