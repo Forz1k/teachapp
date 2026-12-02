@@ -45,7 +45,7 @@ export function readMediaWire(raw){
  if(Object.hasOwn(raw,'news'))for(const row of wireArray(raw.news,20))wireFields(row,['publicId','type','title','body','date']);
  if(Object.hasOwn(raw,'tournament')){
   const t=raw.tournament;wireFields(t,['name','system','format','rows',...(t.manual===true?[]:['games'])],['manual',...(t.manual===true?['games']:[])]);
-  for(const row of wireArray(t.rows,32))wireFields(row,['name','place','group','played','won','draw','lost','points'],['own']);
+  const rows=wireArray(t.rows,32);for(const row of rows){wireFields(row,['name','place','group','played','won','draw','lost','points'],['own']);if(Object.hasOwn(row,'own')&&row.own!==true)throw Error('Некорректная отметка команды');}if(rows.filter(row=>row.own===true).length>1)throw Error('Выберите одну свою команду');
   for(const game of wireArray(t.games??[],500))wireFields(game,['round','group','a','b','date','time','venue','status',...(game?.status==='finished'?['score']:[])]);
  }
  return mediaProjection(raw);

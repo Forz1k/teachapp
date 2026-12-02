@@ -12,6 +12,7 @@ const mediaAdapter=(url,opts)=>{const u=new URL(url),local=new URL('http://127.0
 const mediaBefore=await readMediaVersion(mediaUrl,mediaAdapter,owner.idToken);assert.equal(mediaBefore.exists,true);
 const mediaNext=await writePublicMedia(mediaUrl,{...publicData,news:[{...news,title:'Verified update'}]},owner.idToken,mediaBefore.etag,mediaAdapter);
 assert.equal(mediaNext.value.news[0].title,'Verified update');
+const manualNext=await writePublicMedia(mediaUrl,{schema:1,news:[],tournament:{...manual.tournament,rows:[{...manual.tournament.rows[0],group:1,own:true}]}},owner.idToken,mediaNext.etag,mediaAdapter);assert.equal(manualNext.value.tournament.rows[0].own,true);assert.deepEqual(manualNext.value.tournament.games,[]);assert.deepEqual(manualNext.value.news,[]);await writePublicMedia(mediaUrl,{...publicData,news:[{...news,title:'Verified update'}]},owner.idToken,manualNext.etag,mediaAdapter);
 await assert.rejects(removePublicMedia(mediaUrl,owner.idToken,mediaBefore.etag,mediaAdapter),e=>e.status===412);
 await call('PATCH','',{[page]:null,[media]:publicData},owner.idToken,401);
 await call('DELETE',page,undefined,owner.idToken,200);await call('GET',media,undefined,null,401);

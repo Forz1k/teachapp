@@ -249,7 +249,7 @@ export function checkHandoffMatch(local,remote){
  const equal=(a,b)=>canonical(a)===canonical(b);
  if(keys.some(k=>!equal(projected[k],remote[k])))throw Error('Локальный черновик и опубликованный счёт различаются. Передача остановлена.');
  const suffix=projected.events.slice(-remote.events.length);
- if(remote.events.length&&(!equal(suffix.map(e=>{const {number,cleanAttack,...rest}=e;return rest;}),remote.events.map(e=>{const {number,...rest}=e;return rest;}))||remote.events.some((e,i)=>e.number!=null&&e.number!==suffix[i]?.number)))throw Error('Опубликованная история розыгрышей отличается от локального черновика.');
+ if(remote.events.length&&(!equal(suffix.map(e=>{const {number,cleanAttack,...rest}=e;return rest;}),remote.events.map(e=>{const {number,cleanAttack,...rest}=e;return rest;}))||remote.events.some((e,i)=>(e.number!=null&&e.number!==suffix[i]?.number)||(e.cleanAttack===true&&suffix[i]?.cleanAttack!==true))))throw Error('Опубликованная история розыгрышей отличается от локального черновика.');
  if(remote.stats.length&&!equal(projected.stats,remote.stats))throw Error('Опубликованная статистика отличается от локального черновика.');
  return {id:remote.id,opponent:remote.opponent,set:remote.set,score:{...remote.score},setsWon:{...remote.setsWon},events:remote.events.length,stats:remote.stats.length};
 }
@@ -273,3 +273,7 @@ export function rallyHighlight(event){
  if(event?.kind==='kill'&&event.cleanAttack===true)return 'Атака в чистое поле!';
  return null;
 }
+
+// Older RTDB rules may reject only the optional highlight flag. Keep the score, identities and CAS unchanged.
+export function withoutCleanAttack(portal){if(!portal?.match?.events?.some(e=>e.cleanAttack===true))return portal;return {...portal,match:{...portal.match,events:portal.match.events.map(({cleanAttack,...event})=>event)}};}
+export async function writeHighlightCompatible(client,desired,etag,beforeFallback=()=>{}){try{return await client.write(desired,etag);}catch(e){const legacy=withoutCleanAttack(desired);if(![401,403].includes(e.status)||legacy===desired)throw e;await beforeFallback(legacy);return client.write(legacy,etag);}}

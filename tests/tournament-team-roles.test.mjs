@@ -19,3 +19,6 @@ test('ручной турнир сохраняет очки вне зачёта 
  assert.equal(rows[0].own,true);
  assert.equal(rows[1].name,'Гости');
 });
+
+import {applyGame,gamesOf,groupStandings,resultOf,validateTournament} from '../js/tournaments.js';
+test('group qualification never includes exhibition entrants',()=>{let t=makeTournament({name:'Cup',system:'groups',format:'score',bestOf:1,target:25,decider:15,names:['A','B','C','D','E','F']});t.teams[0].exhibition=true;validateTournament(t);for(const g of gamesOf(t).filter(g=>g.group))t=applyGame(t,g.id,{result:resultOf(t,g,{a:3,b:0})});assert.ok(groupStandings(t)[0].seeds?.every(id=>id!==t.teams[0].id)||groupStandings(t)[0].tied);assert.equal(groupStandings(t)[0].rows.at(-1).place,0);});

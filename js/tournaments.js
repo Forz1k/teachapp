@@ -67,6 +67,7 @@ export function validateTournament(t){
  require(only(t,['id','kind','name','system','format','bestOf','target','decider','teams','games','revision','groupSeeds','qualifiers','tieBreak','manual'])&&txt(t.id)&&t.kind==='tournament'&&txt(t.name)&&Object.hasOwn(systems,t.system)&&Object.hasOwn(formats,t.format)&&[1,3,5].includes(t.bestOf)&&Number.isInteger(t.target)&&t.target>=2&&t.target<=99&&Number.isInteger(t.decider)&&t.decider>=2&&t.decider<=99&&integer(t.revision,1000000)&&Array.isArray(t.teams)&&t.teams.length>=2&&t.teams.length<=32,'Проверьте параметры турнира');
  require(t.teams.every(x=>only(x,t.manual?['id','name','group','points','own','exhibition']:['id','name','own','exhibition'])&&[x.own,x.exhibition].every(v=>v===undefined||v===true)&&txt(x.id)&&txt(x.name))&&t.teams.filter(x=>x.own).length<=1&&new Set(t.teams.map(x=>x.id)).size===t.teams.length&&new Set(t.teams.map(x=>x.name.toLowerCase())).size===t.teams.length,'Названия участников должны быть уникальны');
  require(!Object.hasOwn(t,'manual')||t.manual===true&&t.system==='groups'&&t.tieBreak==='manual'&&!Object.hasOwn(t,'groupSeeds')&&!Object.hasOwn(t,'qualifiers')&&t.teams.every(x=>[1,2].includes(x.group)&&integer(x.points,1000))&&[1,2].every(n=>t.teams.some(x=>x.group===n)),'Проверьте группы и очки (0–1000)');
+ require(t.system!=='knockout'||!t.teams.some(x=>x.exhibition),'В сетке на выбывание нет участия вне зачёта');
  require(!Object.hasOwn(t,'tieBreak')||Object.hasOwn(tieBreakModes,t.tieBreak),'Неизвестный порядок определения мест');
  require(t.manual?true:t.system==='groups'?[2,4].includes(qualificationCount(t))&&t.teams.length>=2*qualificationCount(t):!Object.hasOwn(t,'groupSeeds')&&!Object.hasOwn(t,'qualifiers'),'Для группового этапа нужно не меньше двух групп выбранного размера');
  if(t.groupSeeds!==undefined){require(t.system==='groups'&&only(t.groupSeeds,['1','2'])&&Object.values(t.groupSeeds).every(ids=>Array.isArray(ids)&&ids.length===qualificationCount(t)&&new Set(ids).size===qualificationCount(t)&&ids.every(id=>t.teams.some(x=>x.id===id))),'Проверьте подтверждённые места групп');}
@@ -128,7 +129,7 @@ export function groupStandings(t){
  if(t.system!=='groups')return [];
  if(t.manual)return [0,1].map(n=>({group:n+1,games:[],rows:rankRows(t,groupTeams(t,n),[]),complete:false,tied:false,seeds:null}));
  return [0,1].map(n=>{const games=groupGames(t,n),rows=rankRows(t,groupTeams(t,n),games),complete=games.every(g=>g.result!==null);
- const count=qualificationCount(t),eligible=rows.filter(r=>!r.exhibition),tied=eligible.length>=count&&eligible.some((r,i)=>i<count&&rows[i+1]?.place===r.place);
+ const count=qualificationCount(t),eligible=rows.filter(r=>!r.exhibition),tied=eligible.length>=count&&eligible.some((r,i)=>i<count&&eligible[i+1]?.place===r.place);
  const selected=t.groupSeeds?.[n+1];
  let seeds=null;
  if(complete&&selected){require(selected.every(id=>eligible.some(r=>r.id===id))&&selected.every((id,i)=>rows.find(x=>x.id===id)?.place===rows[i].place),'Подтверждённые места не соответствуют результатам группы');seeds=selected;}
@@ -204,6 +205,7 @@ export async function saveTeamRoles(id,revision,own,excluded){
  return db.transaction(['workRecords'],'readwrite',async s=>{
   const t=await s.workRecords.get(id);
   require(t?.kind==='tournament'&&t.revision===revision,'Турнир изменился. Откройте его заново');
+  require(typeof own==='string'&&(!own||t.teams.some(x=>x.id===own))&&Array.isArray(excluded)&&new Set(excluded).size===excluded.length&&excluded.every(id=>t.teams.some(x=>x.id===id))&&(t.system!=='knockout'||excluded.length===0),'Проверьте участников турнира');
   const changed=t.teams.some(team=>!!team.exhibition!==excluded.includes(team.id));
   if(changed){
    require(!gamesOf(t).some(g=>g.playoff&&g.result),'Уже записан результат плей-офф');

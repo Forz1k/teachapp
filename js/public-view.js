@@ -317,7 +317,7 @@ let rallyBanner=null;
 function playFanFeedback(c,matchId){
  const match=data?.match;
  const event=match?.events?.at(-1);
- const title=rallyHighlight(event);
+ const title=event?.set===c.set&&event?.score===c.score?rallyHighlight(event):null;
  if(title&&match.id===matchId&&!document.hidden&&tab==='overview'){
   rallyBanner?.remove();
   const winner=event.side==='ours'?teamName():match.opponent;
