@@ -341,6 +341,7 @@
                 "name": {
                   ".validate": "newData.isString() && newData.val().length >= 1 && newData.val().length <= 200"
                 },
+                "own": { ".validate": "newData.val() === true" },
                 "place": {
                   ".validate": "newData.isNumber() && newData.val() >= 0 && newData.val() <= 32 && newData.val() % 1 === 0"
                 },
