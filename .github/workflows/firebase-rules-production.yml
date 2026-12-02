@@ -1,0 +1,127 @@
+name: Firebase RTDB rules (manual)
+
+on:
+  workflow_dispatch:
+    inputs:
+      mode:
+        description: Plan reads rules only; apply requires two fingerprints from a plan
+        type: choice
+        options: [plan, apply]
+        default: plan
+        required: true
+      before_sha256:
+        description: Before fingerprint from the plan (apply only)
+        type: string
+      after_sha256:
+        description: Candidate fingerprint from the plan (apply only)
+        type: string
+
+permissions: {}
+concurrency:
+  group: teachapp-firebase-rtdb-production-rules
+  cancel-in-progress: false
+
+jobs:
+  verify:
+    if: github.repository_id == '1456225721' && github.ref == 'refs/heads/main' && github.event_name == 'workflow_dispatch'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    permissions:
+      contents: read
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4
+        with:
+          node-version: '24'
+      - run: node --test tests/firebase-rules-deploy.test.mjs
+      - name: Review the exact rule in this commit
+        run: |
+          {
+            echo '### Candidate: public match timeout rule'
+            echo 'Only the timeout subtree can be inserted. All other production rules are preserved.'
+            echo '```json'
+            node tools/firebase-rules-deploy.mjs preview
+            echo '```'
+          } >> "$GITHUB_STEP_SUMMARY"
+      - name: Validate apply inputs before requesting approval
+        if: inputs.mode == 'apply'
+        env:
+          BEFORE: ${{ inputs.before_sha256 }}
+          AFTER: ${{ inputs.after_sha256 }}
+        run: |
+          [[ "$BEFORE" =~ ^[0-9a-f]{64}$ && "$AFTER" =~ ^[0-9a-f]{64}$ ]] ||
+            { echo 'Run plan and copy both SHA-256 fingerprints first.'; exit 1; }
+
+  production:
+    needs: verify
+    if: github.repository_id == '1456225721' && github.ref == 'refs/heads/main' && github.event_name == 'workflow_dispatch'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    environment: firebase-production
+    permissions:
+      contents: read
+      id-token: write
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4
+        with:
+          node-version: '24'
+      - name: Get a short-lived Firebase token
+        id: auth
+        uses: google-github-actions/auth@7c6bc770dae815cd3e89ee6cdf493a5fab2cc093 # v3
+        with:
+          workload_identity_provider: ${{ vars.FIREBASE_WIF_PROVIDER }}
+          service_account: ${{ vars.FIREBASE_RULES_DEPLOYER }}
+          token_format: access_token
+          access_token_lifetime: 300s
+          access_token_scopes: https://www.googleapis.com/auth/firebase.database,https://www.googleapis.com/auth/userinfo.email
+          create_credentials_file: false
+          export_environment_variables: false
+      - name: Read current rules and prepare encrypted backup
+        id: plan
+        env:
+          FIREBASE_RULES_TOKEN: ${{ steps.auth.outputs.access_token }}
+          FIREBASE_RULES_BACKUP_PUBLIC_KEY: ${{ vars.FIREBASE_RULES_BACKUP_PUBLIC_KEY }}
+          MODE: ${{ inputs.mode }}
+        run: |
+          plan="$(node tools/firebase-rules-deploy.mjs plan "$RUNNER_TEMP/firebase-rules")"
+          before="$(jq -er '.before' <<< "$plan")"
+          after="$(jq -er '.after' <<< "$plan")"
+          {
+            echo "before=$before"
+            echo "after=$after"
+          } >> "$GITHUB_OUTPUT"
+          {
+            echo '### Firebase rules plan'
+            printf 'Mode: %s\n' "$MODE"
+            printf -- '- Before: `%s`\n' "$before"
+            printf -- '- Candidate: `%s`\n' "$after"
+            echo '- Only the timeout subtree is eligible for insertion. Identical fingerprints mean no change.'
+          } >> "$GITHUB_STEP_SUMMARY"
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
+        with:
+          name: firebase-rules-encrypted-${{ github.run_id }}-${{ github.run_attempt }}
+          path: ${{ runner.temp }}/firebase-rules/rules-backup.encrypted.json
+          if-no-files-found: error
+          retention-days: 7
+      - name: Match the reviewed plan
+        if: inputs.mode == 'apply'
+        env:
+          EXPECTED_BEFORE: ${{ inputs.before_sha256 }}
+          EXPECTED_AFTER: ${{ inputs.after_sha256 }}
+          ACTUAL_BEFORE: ${{ steps.plan.outputs.before }}
+          ACTUAL_AFTER: ${{ steps.plan.outputs.after }}
+        run: |
+          [[ "$EXPECTED_BEFORE" == "$ACTUAL_BEFORE" && "$EXPECTED_AFTER" == "$ACTUAL_AFTER" ]] ||
+            { echo 'The live or candidate rules changed. Run a fresh plan.'; exit 1; }
+      - name: Publish only the reviewed rule and verify readback
+        if: inputs.mode == 'apply'
+        env:
+          FIREBASE_RULES_TOKEN: ${{ steps.auth.outputs.access_token }}
+          EXPECTED_BEFORE: ${{ inputs.before_sha256 }}
+          EXPECTED_AFTER: ${{ inputs.after_sha256 }}
+        run: node tools/firebase-rules-deploy.mjs apply "$EXPECTED_BEFORE" "$EXPECTED_AFTER"
