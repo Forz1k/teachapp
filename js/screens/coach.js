@@ -395,6 +395,7 @@ export async function renderCoach(root,ctx={}){
         body.append(sectionIntro('Матчи',currentDraft?'Сохранённый LIVE · '+currentDraft.opponent:coachSections.matches[1],'trophy',team.archived?null:btn(currentDraft?'Продолжить матч':'Площадка и LIVE-матч',enterMatch,'primary')));
         recovery();
         body.append(disclosure('Подготовка и завершение матча','Досье, ручной результат и импорт',[
+          currentDraft?btn('Площадка и LIVE-матч',()=>openMatchCenter(team,refresh)):null,
           btn('Предматчевое досье',()=>openPreMatchDossier(team)),
           team.archived?null:btn('+ Результат матча',()=>matchForm(team,view,null,refresh)),
           team.archived?null:btn('Импорт PDF VolleyPoint',()=>openVolleyImport(team,view,refresh)),practice()
