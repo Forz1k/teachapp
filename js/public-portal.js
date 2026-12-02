@@ -26,19 +26,36 @@ export function portalAddress(origin,owner,slug){
  return firebaseOrigin(origin)+'/publicTeams/'+owner+'/'+slug+'.json';
 }
 export function isPrimaryPortal(origin,owner,slug){return firebaseOrigin(origin)===primaryPortal.origin&&owner===primaryPortal.owner&&slug===primaryPortal.slug;}
+// A rehearsal has its own public child key, never the main team key.
+const rehearsalPrefix=primaryPortal.slug+'-rehearsal-';
+const validRehearsalId=id=>typeof id==='string'&&/^test-[A-Za-z0-9_-]{1,48}$/.test(id);
+export function rehearsalSlug(id){if(!validRehearsalId(id))throw Error('Некорректный тестовый матч');return rehearsalPrefix+id;}
+export function rehearsalLink(base,id){return shareUrl(base,primaryPortal.origin,primaryPortal.owner,rehearsalSlug(id));}
+export function rehearsalProjection(match,now=Date.now()){
+ if(match?.teamId!=='test-rehearsal'||!validRehearsalId(match.id)||match.mode!=='dual')throw Error('Нужен встроенный тестовый матч');
+ // Never export uploaded logos, user-entered names or any private fields.
+ const {logos,...projected}=projectMatch(match,{events:true,numbers:true,stats:true});
+ return buildPortal('ТЕСТ · Синие',[],{...projected,id:match.id,opponent:'ТЕСТ · Красные'},[],now);
+}
+export function readRehearsalPortal(raw,id){
+ if(!validRehearsalId(id)||raw?.team!=='ТЕСТ · Синие'||raw?.match?.id!==id||raw.match.opponent!=='ТЕСТ · Красные'||raw.logos||raw.match.scheduledId||list(raw.archive).length||list(raw.schedule).length)return null;
+ const data=readPortal(raw);return data?.match?data:null;
+}
 export function viewerTarget(input){
  const u=new URL(input),q=u.searchParams,keys=['db','owner','team'],explicit=keys.some(k=>q.has(k));
  const origin=explicit?q.get('db'):primaryPortal.origin,owner=explicit?q.get('owner'):primaryPortal.owner,slug=explicit?q.get('team'):primaryPortal.slug;
  const address=portalAddress(origin,owner,slug),primary=isPrimaryPortal(origin,owner,slug);
+ const testId=firebaseOrigin(origin)===primaryPortal.origin&&owner===primaryPortal.owner&&slug.startsWith(rehearsalPrefix)?slug.slice(rehearsalPrefix.length):null;
+ if(testId!==null&&!validRehearsalId(testId))throw Error('Некорректная тестовая ссылка');
  const match=q.get('match'),archive=q.get('archive'),fixture=q.get('fixture');
  u.search='';u.hash='';u.username='';u.password='';
  if(!primary){u.searchParams.set('db',firebaseOrigin(origin));u.searchParams.set('owner',owner);u.searchParams.set('team',slug);}
  // A share link contains exactly one public target, never arbitrary query data.
- if(archive&&/^\d{16}_[A-Za-z0-9_-]{1,100}$/.test(archive))u.searchParams.set('archive',archive);
+ if(testId!==null){}else if(archive&&/^\d{16}_[A-Za-z0-9_-]{1,100}$/.test(archive))u.searchParams.set('archive',archive);
  else if(validId(match))u.searchParams.set('match',match);
  else if(validId(fixture))u.searchParams.set('fixture',fixture);
  if(u.pathname.endsWith('/index.html'))u.pathname=u.pathname.slice(0,-'index.html'.length);
- return {address,primary,share:u.href};
+ return {address,primary,share:u.href,...(testId!==null?{testId}:{})};
 }
 export function shareUrl(base,origin,owner,slug){
  portalAddress(origin,owner,slug);

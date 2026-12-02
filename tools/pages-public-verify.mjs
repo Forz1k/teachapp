@@ -11,7 +11,7 @@ const hash=raw=>createHash('sha256').update(raw).digest('hex');
 const safePath=p=>typeof p==='string'&&/^(?:index\.html|live\/index\.html|manifest\.webmanifest|sw\.js|vendor\/xlsx\.full\.min\.js|js\/(?:[a-z0-9_-]+\/)*[a-z0-9_-]+\.js|css\/[a-z0-9_-]+\.css|icons\/[a-z0-9_-]+\.(?:png|svg))$/.test(p);
 const exact=(o,keys)=>o&&typeof o==='object'&&!Array.isArray(o)&&Object.keys(o).sort().join('|')===keys.slice().sort().join('|');
 export function validatePublicManifest(m,sha){
- check(exact(m,['format','sha','version','files'])&&m.format===1&&/^[0-9a-f]{40}$/.test(sha)&&m.sha===sha&&typeof m.version==='string'&&/^(?:8\.0\.(?:0(?:-rc\.[1-9][0-9]*)?|1)|8\.1\.0(?:-rc\.(?:11|12|13))?|9\.0\.[01]|9\.1\.0|9\.2\.0|9\.3\.0|10\.0\.[01])$/.test(m.version)&&Array.isArray(m.files)&&m.files.length>8&&m.files.length<=1000,'Manifest identity invalid');
+ check(exact(m,['format','sha','version','files'])&&m.format===1&&/^[0-9a-f]{40}$/.test(sha)&&m.sha===sha&&typeof m.version==='string'&&/^(?:8\.0\.(?:0(?:-rc\.[1-9][0-9]*)?|1)|8\.1\.0(?:-rc\.(?:11|12|13))?|9\.0\.[01]|9\.1\.0|9\.2\.0|9\.3\.0|10\.0\.[012])$/.test(m.version)&&Array.isArray(m.files)&&m.files.length>8&&m.files.length<=1000,'Manifest identity invalid');
  check(m.files.every(f=>exact(f,['path','bytes','sha256'])&&(safePath(f.path)||f.path==='.nojekyll')&&Number.isSafeInteger(f.bytes)&&f.bytes>=0&&f.bytes<=8*1024*1024&&/^[0-9a-f]{64}$/.test(f.sha256)),'Manifest record invalid');
  const paths=m.files.map(f=>f.path);
  check(paths.length===new Set(paths).size&&['.nojekyll','index.html','live/index.html','sw.js','js/version.js','manifest.webmanifest'].every(p=>paths.includes(p)),'Manifest paths invalid');
