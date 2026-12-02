@@ -94,7 +94,7 @@ export function projectMatch(d,{events=true,numbers=false,stats=true,scheduledId
  const players={ours:d.ourPlayers,theirs:d.awayPlayers};
  const recent=events?s.timeline.filter(x=>x.type==='rally').slice(-MAX_EVENTS).map(x=>{
   const p=players[x.actor].find(p=>p.id===x.player);
-  return {set:x.set,score:clean(x.score,20),side:x.side,kind:x.kind,actor:x.actor,...(numbers&&p&&int(p.number,99)?{number:p.number}:{})};
+  return {set:x.set,score:clean(x.score,20),side:x.side,kind:x.kind,...(x.kind==='kill'&&x.ending==='clean'?{cleanAttack:true}:{}),actor:x.actor,...(numbers&&p&&int(p.number,99)?{number:p.number}:{})};
  }):[];
  // Publish positive contributions only. Never expose a player's defensive scouting or health data.
  const rows=stats&&numbers?sides.flatMap(side=>players[side].filter(p=>int(p.number,99)).map(p=>{
@@ -149,7 +149,7 @@ export function readPortal(raw){
   const logos={ours:raw.logos?.ours??null,theirs:raw.logos?.theirs??null};
   match={...common,...(validBoardLogos(logos)?{logos}:{}),status:m.status,set:m.set,score:score(m.score),serve:m.serve,colors:validBoardColors(m.colors)?m.colors:defaultBoardColors,
    ...(validId(m.scheduledId)?{scheduledId:m.scheduledId}:{}),
-   events:list(m.events).filter(x=>x&&int(x.set,5)&&typeof x.score==='string'&&/^\d{1,4}:\d{1,4}$/.test(x.score)&&sides.includes(x.side)&&sides.includes(x.actor)&&Object.hasOwn(reasons,x.kind)).slice(-MAX_EVENTS).map(x=>({set:x.set,score:x.score,side:x.side,actor:x.actor,kind:x.kind,...(int(x.number,99)?{number:x.number}:{})})),
+   events:list(m.events).filter(x=>x&&int(x.set,5)&&typeof x.score==='string'&&/^\d{1,4}:\d{1,4}$/.test(x.score)&&sides.includes(x.side)&&sides.includes(x.actor)&&Object.hasOwn(reasons,x.kind)).slice(-MAX_EVENTS).map(x=>({set:x.set,score:x.score,side:x.side,actor:x.actor,kind:x.kind,...(x.kind==='kill'&&x.cleanAttack===true?{cleanAttack:true}:{}),...(int(x.number,99)?{number:x.number}:{})})),
    stats:list(m.stats).filter(x=>x&&sides.includes(x.side)&&int(x.number,99)&&['points','attack','tip','ace','block'].every(k=>int(x[k]))).slice(0,100).map(x=>({side:x.side,number:x.number,points:x.points,attack:x.attack,tip:x.tip,ace:x.ace,block:x.block}))};
  }
  const schedule=[];for(const x of list(raw.schedule).slice(0,MAX_SCHEDULE)){try{schedule.push(scheduleItem(x));}catch{}}
@@ -249,7 +249,7 @@ export function checkHandoffMatch(local,remote){
  const equal=(a,b)=>canonical(a)===canonical(b);
  if(keys.some(k=>!equal(projected[k],remote[k])))throw Error('Локальный черновик и опубликованный счёт различаются. Передача остановлена.');
  const suffix=projected.events.slice(-remote.events.length);
- if(remote.events.length&&(!equal(suffix.map(e=>{const {number,...rest}=e;return rest;}),remote.events.map(e=>{const {number,...rest}=e;return rest;}))||remote.events.some((e,i)=>e.number!=null&&e.number!==suffix[i]?.number)))throw Error('Опубликованная история розыгрышей отличается от локального черновика.');
+ if(remote.events.length&&(!equal(suffix.map(e=>{const {number,cleanAttack,...rest}=e;return rest;}),remote.events.map(e=>{const {number,...rest}=e;return rest;}))||remote.events.some((e,i)=>e.number!=null&&e.number!==suffix[i]?.number)))throw Error('Опубликованная история розыгрышей отличается от локального черновика.');
  if(remote.stats.length&&!equal(projected.stats,remote.stats))throw Error('Опубликованная статистика отличается от локального черновика.');
  return {id:remote.id,opponent:remote.opponent,set:remote.set,score:{...remote.score},setsWon:{...remote.setsWon},events:remote.events.length,stats:remote.stats.length};
 }
@@ -265,4 +265,11 @@ export const publicStatMetrics={points:'Очки',attack:'Результатив
 export function publicStatRows(rows,side,metric='points'){
  if(!sides.includes(side)||!Object.hasOwn(publicStatMetrics,metric))throw Error('Выберите публичный показатель');
  return rows.filter(x=>x.side===side).slice().sort((a,b)=>b[metric]-a[metric]||b.points-a.points||a.number-b.number);
+}
+
+export function rallyHighlight(event){
+ if(event?.kind==='ace')return 'Эйс!';
+ if(event?.kind==='block')return 'Блок!';
+ if(event?.kind==='kill'&&event.cleanAttack===true)return 'Атака в чистое поле!';
+ return null;
 }

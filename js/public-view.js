@@ -1,7 +1,7 @@
 import {mediaTarget,fetchPublicMedia,newsTypes} from './public-media.js';
 import {resolveArchiveRoute,routedArchivePage,routedArchiveRecord,resultLink,fixtureCalendar,archiveSeasons,archiveSeason,archiveSeasonBounds,filterArchiveSeason,searchArchive,mergeLoadedArchive,publicResultCard,archiveMatchSummary,opponentHistory} from './public-archive.js';
 import {animateOnce,scoreChanges,enterGroup,normalizeMotion,motionModes,motionAllowed} from './motion.js';
-import {viewerTarget,viewerPageLink,fixtureLink,fixtureState,scheduleSections,readPortal,portalState,countdown,fanResults,resultOutcome,resultSummary,publicMatchMoments,viewerFreshness,publicStatMetrics,publicStatRows,liveCommentary,liveFeedback,readRehearsalPortal} from './public-portal.js';
+import {viewerTarget,viewerPageLink,fixtureLink,fixtureState,scheduleSections,readPortal,portalState,countdown,fanResults,resultOutcome,resultSummary,publicMatchMoments,viewerFreshness,publicStatMetrics,publicStatRows,liveCommentary,liveFeedback,rallyHighlight,readRehearsalPortal} from './public-portal.js';
 import {reasons,boardPalette} from './match-protocol.js';
 import {paintStudio,canvasPng} from './media-studio.js';
 import {tournamentView,filterNews,publishedMvpCandidates,readFanChoice,saveFanChoice,fixturePoster,fanPollConfig,requestFanPoll,fanNoticeEvents,fanNoticeReminder,rememberFanNotice} from './public-fan.js';
@@ -313,7 +313,20 @@ function commentaryPanel(m,fresh){
  if(['live','break'].includes(m.status)){const buttons=[fanEffectButton('sound'),fanEffectButton('vibration')].filter(Boolean);if(buttons.length)panel.append(el('div','board-actions',null,...buttons));}
  return panel;
 }
+let rallyBanner=null;
 function playFanFeedback(c,matchId){
+ const match=data?.match;
+ const event=match?.events?.at(-1);
+ const title=rallyHighlight(event);
+ if(title&&match.id===matchId&&!document.hidden&&tab==='overview'){
+  rallyBanner?.remove();
+  const winner=event.side==='ours'?teamName():match.opponent;
+  const banner=el('aside','fan-rally-banner',null,el('strong','',title),el('span','',winner+' · '+c.score));
+  banner.setAttribute('role','status');
+  document.body.append(banner);rallyBanner=banner;
+  setTimeout(()=>{banner.remove();if(rallyBanner===banner)rallyBanner=null;},3000);
+ }
+
  const panel=root.querySelector('.fan-commentary');
  if(!panel||panel.dataset.match!==matchId||document.hidden||tab!=='overview')return;
  const special=['ace','kill','tip','block','set','match'].includes(c.kind);
