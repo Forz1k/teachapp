@@ -466,3 +466,15 @@ td:nth-child(2) { font-weight: 750; }
 .prediction-fill.ours {background:#b42a50;}
 .prediction-challenge:empty {display:none;}
 @media (prefers-reduced-motion:reduce) {.prediction-fill {transition:none;}}
+
+/* Live commentary: compact scoreboard companion, no overlays or layout shifts. */
+.fan-commentary-moment{display:flex;align-items:center;gap:1rem;padding:.85rem;border:1px solid var(--line);border-inline-start:4px solid var(--accent);border-radius:12px;min-width:0}
+.fan-commentary-moment[data-side="theirs"]{border-inline-start-color:var(--muted)}
+.fan-commentary-score{font-size:clamp(1.45rem,5vw,2.4rem);font-variant-numeric:tabular-nums;white-space:nowrap}
+.fan-commentary-title{display:block;overflow-wrap:anywhere}
+.fan-commentary-moment p{margin:.2rem 0}
+.fan-initiative{display:flex;height:.55rem;border-radius:20px;overflow:hidden;background:var(--line)}
+.fan-initiative span{flex-basis:0}
+.fan-initiative .ours{background:var(--accent)}
+.fan-initiative .theirs{background:var(--muted)}
+body.fan-fullscreen .fan-commentary{display:none}
