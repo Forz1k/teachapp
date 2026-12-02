@@ -31,3 +31,19 @@ test('opt-in is scoped to one draft',()=>{
  const m=new Map(),storage={getItem:k=>m.get(k)??null,setItem:(k,v)=>m.set(k,v),removeItem:k=>m.delete(k)};
  assert.equal(rehearsalPublicEnabled(d.id,storage),false);setRehearsalPublicEnabled(d.id,true,storage);assert.equal(rehearsalPublicEnabled(d.id,storage),true);assert.equal(rehearsalPublicEnabled('test-other',storage),false);setRehearsalPublicEnabled(d.id,false,storage);assert.equal(m.size,0);
 });
+
+test('test viewer renders the same LIVE commentary, suppresses real portal features, clears on delete',async()=>{
+ const {JSDOM}=await import('jsdom');
+ const {detailEvent}=await import('../js/match-protocol.js');
+ const dom=new JSDOM('<a class="brand"><strong id="brand-team"></strong></a><header id="connection"></header><nav id="portal-nav"></nav><button id="fan-notices"></button><main id="portal"></main>',{url:rehearsalLink('https://example.com/teachapp/',d.id)});
+ const w=dom.window;Object.assign(globalThis,{document:w.document,window:w,location:w.location});let stream;
+ globalThis.EventSource=class{constructor(url){this.url=url;this.listeners={};stream=this;}addEventListener(type,fn){this.listeners[type]=fn;}close(){}emit(data){this.listeners.put({type:'put',data:JSON.stringify({path:'/',data})});}};
+ try{
+  await import('../js/public-view.js?rehearsal-test=1');stream.onopen();
+  stream.emit(rehearsalProjection(d));assert.equal(document.querySelector('#portal-nav').hidden,true);assert.match(document.querySelector('.status-pill').textContent,/ТЕСТ · LIVE/);
+  const next=detailEvent(d,{type:'rally',side:'ours',kind:'ace',player:'test-a-1'});stream.emit(rehearsalProjection(next));
+  assert.match(document.querySelector('.fan-commentary').textContent,/Эйс/);assert.equal(document.querySelector('.team-score').textContent,'1');assert.equal(document.querySelector('.prediction-card'),null);
+  assert.equal(document.querySelector('#fan-notices').hidden,true);assert.equal(document.querySelector('.brand').href,'https://example.com/teachapp/live/');
+  stream.emit(null);assert.match(document.querySelector('#portal').textContent,/ТЕСТ · Эфир не опубликован/);assert.equal(document.querySelector('.team-score'),null);
+ }finally{w.dispatchEvent(new w.Event('pagehide'));w.close();}
+});

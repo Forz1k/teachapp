@@ -408,17 +408,27 @@ export async function writeRehearsalSnapshot(client,match,{clear=false}={}){
 }
 export async function syncRehearsalPublication(match,{clear=false,fetcher=globalThis.fetch}={}){
  rehearsalProjection(match);const slug=rehearsalSlug(match.id);
- if(!clear&&!rehearsalPublicEnabled(match.id))throw Error('Сначала включите тестовую трансляцию');
- if(globalThis.navigator?.onLine===false)throw Error('Нет сети');
- if(globalThis.document?.body?.classList.contains('privacy-covered'))throw Error('Разблокируйте приложение');
- // Reuse a live owner session if one exists, otherwise borrow a scoped TID
- // session without changing the saved production portal or its ETag.
- const existing=[...states.values()].find(e=>e.data.owner===primaryPortal.owner&&e.data.origin===primaryPortal.origin&&e.data.slug===primaryPortal.slug&&e.session&&(!e.session.accountLinked||e.session.isActive()));
- const session=existing?.session||await accountRuntime().borrowFirebase(primaryPortal.apiKey,primaryPortal.owner);
- try{
-  if(session.uid!==primaryPortal.owner)throw Error('Войдите в аккаунт владельца сайта');
-  return await writeRehearsalSnapshot(firebasePublisher(primaryPortal.origin,slug,session,fetcher),match,{clear});
- }finally{if(!existing)session.close();}
+ const operation=async()=>{
+  if(!clear&&!rehearsalPublicEnabled(match.id))throw Error('Сначала включите тестовую трансляцию');
+  if(globalThis.navigator?.onLine===false)throw Error('Нет сети');
+  if(globalThis.document?.body?.classList.contains('privacy-covered'))throw Error('Разблокируйте приложение');
+  // Reuse a live owner session if one exists, otherwise borrow a scoped TID
+  // session without changing the saved production portal or its ETag.
+  const existing=[...states.values()].find(e=>e.data.owner===primaryPortal.owner&&e.data.origin===primaryPortal.origin&&e.data.slug===primaryPortal.slug&&e.session&&(!e.session.accountLinked||e.session.isActive()));
+  const session=existing?.session||await accountRuntime().borrowFirebase(primaryPortal.apiKey,primaryPortal.owner);
+  try{
+   if(session.uid!==primaryPortal.owner)throw Error('Войдите в аккаунт владельца сайта');
+   // Read the latest local revision inside the cross-tab lock. A stale
+   // rehearsal window must not roll the published score backwards.
+   const latest=clear?match:JSON.parse(localStorage.getItem('teachapp.live.rehearsal.v1')||'null');
+   if(!latest||latest.id!==match.id)throw Error('Тестовый черновик изменился или удалён');
+   const result=await writeRehearsalSnapshot(firebasePublisher(primaryPortal.origin,slug,session,fetcher),latest,{clear});
+   if(clear)setRehearsalPublicEnabled(match.id,false);
+   return result;
+  }finally{if(!existing)session.close();}
+ };
+ const locks=globalThis.navigator?.locks;
+ return locks?.request?locks.request('teachapp:rehearsal-publication:'+slug,operation):operation();
 }
 export function syncPortalMatch(match,{start=false,finish=false,discard=false}={}){
  if(match?.mode!=='dual'||match.teamId==='test-rehearsal')return false;const e=entry(match.teamId),d=e.data;if(isPaused(e)){if(start)ensurePublishingAllowed(e);return false;}if(!d.enabled)return false;
