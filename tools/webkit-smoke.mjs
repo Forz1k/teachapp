@@ -296,7 +296,7 @@ try{
  try{
   const uiOrigin='https://tid-app.example.invalid',apiOrigin='https://tid-api.example.invalid',cfg={origin:uiOrigin,apiOrigin,appPath:'/',workspace:'demo',tidSync:true,firebase:{projectId:'synthetic-project',apiKey:'synthetic_public_key'}};
   const idToken='synthetic.header.signature',member={id:'owner',role:'owner'},binding='a'.repeat(64),key='b'.repeat(64);
-  let revision=0,envelope=null,writes=0,issued=0;
+  let revision=0,envelope=null,writes=0,issued=0,stallPhone=null;
   for(const [ctx,id,token] of [[tidPC,'pc','c'.repeat(64)],[tidPhone,'phone','d'.repeat(64)]]){
    await ctx.route('**/*',async route=>{
     const request=route.request(),u=new URL(request.url()),headers={'Access-Control-Allow-Origin':uiOrigin,'Access-Control-Allow-Methods':'GET, POST, PUT, OPTIONS','Access-Control-Allow-Headers':'Authorization, Content-Type','Content-Type':'application/json'};
@@ -316,6 +316,10 @@ try{
      if(path==='devices')return reply(200,{devices:[{id,name:id,current:true,expiresAt:Date.now()+600000}]});
      if(path==='account-sync/key')return reply(200,{binding,key,revision});
      if(path==='account-sync/snapshot'){
+      if(id==='phone'&&request.method()==='GET'&&stallPhone){
+       const stall=stallPhone;stallPhone=null;stall.enter();await stall.release;
+       return reply(200,{revision,envelope}).catch(()=>{});
+      }
       if(request.method()==='PUT'){const body=request.postDataJSON();if(body.expectedRevision!==revision)return reply(409,{error:'revision'});envelope=body.envelope;revision++;writes++;}
       return reply(200,{revision,envelope});
      }
@@ -359,6 +363,32 @@ try{
   await pc.bringToFront();await pc.reload();await pc.locator('.workspace-nav').waitFor();
   assert.equal(await waitForRecord(pc,'tid-team-phone'),'TID phone');assert.equal(writes,2);assert.equal(issued,2);
   console.log('WEBKIT TID SYNC PASS: independent PC/iPhone stores, one login per device, no pairing codes, explicit first import, automatic reload pull and manual header push.');
+  // Exercise the real iPhone-layout UI with an unresponsive authenticated read.
+  // Never unlock the UI until abort has unwound the sync's protected transaction.
+  await phone.bringToFront();
+  await phone.waitForFunction(()=>document.querySelector('#app')?.inert===false);
+  let release,entered;
+  const started=new Promise(resolve=>{entered=resolve;}),releaseGate=new Promise(resolve=>{release=resolve;});
+  stallPhone={enter:entered,release:releaseGate};
+  try{
+   await phone.locator('.personal-sync-action').click();
+   await Promise.race([started,phone.waitForTimeout(6000).then(()=>{throw Error('Synthetic stalled sync did not start');})]);
+   assert.equal(await phone.locator('#app').evaluate(n=>n.inert),true);
+   await phone.evaluate(()=>{
+    let visibility='hidden';
+    Object.defineProperty(document,'visibilityState',{configurable:true,get:()=>visibility});
+    document.dispatchEvent(new Event('visibilitychange'));
+    visibility='visible';
+    document.dispatchEvent(new Event('visibilitychange'));
+    delete document.visibilityState;
+   });
+   await phone.waitForFunction(()=>document.querySelector('#app')?.inert===false,null,{timeout:3500});
+   await phone.locator('.workspace-nav [aria-label="Классы"]').click();
+   assert.equal(await phone.locator('.workspace-nav [aria-label="Классы"]').getAttribute('aria-current'),'page');
+   assert.equal(writes,2,'stalled read on backgrounding must not write or change revision');
+  }finally{release();stallPhone=null;}
+  console.log('WEBKIT TID RESUME PASS: foreground taps work while the interrupted network response is still withheld.');
+
  }finally{await tidPC.close();await tidPhone.close();}
 
 

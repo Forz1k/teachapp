@@ -188,3 +188,31 @@ test('Future backup format is surfaced as an update requirement without accelera
  const report=await runPersonalSync({getCode:()=>code,online:()=>true,clientFactory:()=>({}),runArea:async({area})=>{if(area==='school')throw Object.assign(Error('future format'),{code:'newer-backup-format'});return {area,status:'synced'};}});
  assert.equal(report.areas[0].status,'error');assert.equal(report.areas[0].reason,'newer-backup-format');assert.equal(syncRetryDelay(report,0),null);assert.equal(report.areas[1].status,'synced');
 });
+
+test('foreground cancellation discards a late TID response and forwards the attempt signal',async()=>{
+ const {syncAttemptRuntime}=await import('../js/auto-sync.js');
+ const controller=new AbortController();
+ let finish,received;
+ const source=new Promise(resolve=>{finish=resolve;});
+ const client=syncAttemptRuntime({request(path,method,body,options){received=[path,method,body,options.signal];return source;}},controller.signal);
+ const result=client.request('account-sync/snapshot','GET');
+ await Promise.resolve();
+ assert.deepEqual(received,['account-sync/snapshot','GET',undefined,controller.signal]);
+ controller.abort();
+ await assert.rejects(result,{name:'AbortError'});
+ finish({revision:4}); // no late response can feed the attempt after cancellation
+ await assert.rejects(client.request('account-sync/snapshot','PUT',{expectedRevision:4}),{name:'AbortError'});
+ assert.equal(received[1],'GET');
+});
+
+test('legacy foreground cancellation unwinds a hung transport without entering another area',async()=>{
+ const controller=new AbortController(),code=createPersonalCode(endpoint);
+ let finish,entered;const pending=new Promise(resolve=>{finish=resolve;}),started=new Promise(resolve=>{entered=resolve;});
+ const result=runPersonalSync({getCode:()=>code,signal:controller.signal,
+  clientFactory:(_endpoint,_area,_token,options)=>{assert.equal(options.signal,controller.signal);return {get:()=>{entered();return pending;}};},
+  runArea:async({client})=>client.get(),
+ });
+ await started;controller.abort();const status=await result;
+ assert.equal(status.phase,'interrupted');assert.deepEqual(status.areas.map(x=>x.status),['paused','paused']);
+ finish({revision:4});
+});
