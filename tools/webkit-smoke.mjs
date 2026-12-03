@@ -9,6 +9,7 @@ import {createPersonalCode,personalCredentials} from '../js/personal-sync.js';
 import {resolve,sep,extname} from 'node:path';
 import {webkit,devices} from 'playwright';
 import {checkMobileJournal} from './mobile-journal-smoke.mjs';
+import {checkMatchCentre102} from './match-centre-102-smoke.mjs';
 import {timingRows,timingPdf} from '../tests/fixtures/volleypoint-timing-fixture.mjs';
 
 const root=process.cwd();
@@ -36,6 +37,9 @@ try{
  // The same mobile journal route as the standalone trusted-touch browser check.
  const journalContext=await browser.newContext({...devices['iPhone 13'],locale:'ru-RU',serviceWorkers:'block',reducedMotion:'reduce'});
  try{await checkMobileJournal(journalContext,origin);}finally{await journalContext.close();}
+ const viewerContext=await browser.newContext({...devices['iPhone 13'],locale:'ru-RU',serviceWorkers:'block',reducedMotion:'reduce'});
+ try{await checkMatchCentre102(viewerContext,origin);}finally{await viewerContext.close();}
+
  // Manual in-progress tournament, isolated synthetic data and real mobile UI.
  const tourContext=await browser.newContext({...devices['iPhone 13'],locale:'ru-RU',serviceWorkers:'block'});
  try{
@@ -1224,7 +1228,7 @@ try{
  await fan.locator('[data-tab=tournaments]').click();assert.equal(await fan.locator('[data-tab=tournaments]').getAttribute('aria-current'),'page');await fan.locator('.tournament-public-table').waitFor();assert.equal(await fan.locator('.tournament-public-game').count(),1);await fan.locator('[aria-label="Статус игры"]').selectOption('scheduled');assert.equal(await fan.locator('.tournament-public-game').count(),0);assert.ok(await fan.evaluate(()=>document.documentElement.scrollWidth-innerWidth<=3),'tournament viewport overflow');await fan.setViewportSize({width:320,height:740});assert.ok(await fan.evaluate(()=>document.documentElement.scrollWidth-innerWidth<=3),'320px tournament nav overflow');await fan.setViewportSize({width:390,height:844});await fan.locator('[data-tab=news]').click();await fan.locator('.media-news').waitFor();assert.match(await fan.locator('.media-news').textContent(),/Турнир завтра/);assert.ok(await fan.evaluate(()=>window.__fanMediaReads>0),'synthetic public media read');console.log('WEBKIT FAN MEDIA PASS');await fan.locator('[data-tab=overview]').click();
  assert.equal(await fan.locator('.credit a').count(),0);assert.ok((await fan.locator('.credit').textContent()).includes('Дочерний проект TeachApp'));
  await fan.locator('[data-tab="schedule"]').click();await fan.locator('.fixture').waitFor();
- const fixtureHref=await fan.locator('.fixture a').getAttribute('href');assert.equal(new URL(fixtureHref).searchParams.get('fixture'),'fixture1');await fan.goto(fixtureHref);await fan.waitForFunction(()=>typeof window.__fanPush==='function');await fan.evaluate(x=>window.__fanPush(x),future);await fan.locator('.clock').waitFor();await fan.locator('.scoreboard-toggle').click();assert.equal(await fan.locator('.scoreboard-toggle').getAttribute('aria-pressed'),'true');await fan.locator('.scoreboard-toggle').click();await fan.goto(origin+'/live/index.html');await fan.waitForFunction(()=>typeof window.__fanPush==='function');await fan.evaluate(x=>window.__fanPush(x),future);await fan.locator('.clock').waitFor();
+ const fixtureHref=await fan.locator('.fixture a').getAttribute('href');assert.equal(new URL(fixtureHref).searchParams.get('fixture'),'fixture1');await fan.goto(fixtureHref);await fan.waitForFunction(()=>typeof window.__fanPush==='function');await fan.evaluate(x=>window.__fanPush(x),future);await fan.locator('.clock').waitFor();await fan.locator('.scoreboard-toggle').click();assert.equal(await fan.locator('.scoreboard-toggle').getAttribute('aria-pressed'),'true');await fan.locator('.match-scoreboard-exit').click();await fan.goto(origin+'/live/index.html');await fan.waitForFunction(()=>typeof window.__fanPush==='function');await fan.evaluate(x=>window.__fanPush(x),future);await fan.locator('.clock').waitFor();
  const live={id:'viewer-live',opponent:'Гости',startedAt:Date.now(),status:'live',set:1,score:{ours:8,theirs:6},setsWon:{ours:0,theirs:0},sets:[],serve:'ours',colors:{ours:'blue',theirs:'red'},events:[],stats:[{side:'ours',number:1,points:5,attack:4,tip:0,ace:1,block:0},{side:'ours',number:2,points:3,attack:0,tip:0,ace:3,block:0}]};
  await fan.evaluate(x=>window.__fanPush(x),{...future,match:live,updatedAt:Date.now()-95000});await fan.getByText('Счёт не обновляется',{exact:true}).waitFor();assert.equal(await fan.locator('.status-pill').textContent(),'ПОСЛЕДНИЙ СЧЁТ');
  await fan.getByRole('button',{name:'Обновить соединение',exact:true}).click();await fan.evaluate(()=>window.__fanOpen());await fan.evaluate(()=>window.__fanPatch('/match/score/ours',99));assert.equal(await fan.locator('[data-score-side=ours]').textContent(),'8');

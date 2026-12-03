@@ -1,5 +1,6 @@
 /* Public portal: explicit, bounded projection. Never serialize private match objects. */
 import {replayDetailed,reasons,defaultBoardColors,validBoardColors,validBoardLogos,matchLimits,timeoutDurationMs} from './match-protocol.js';
+import {COURT_CANDIDATE,projectPublicCourt,readPublicCourt} from './public-court-data.js';
 export const PORTAL_SCHEMA=1;
 export const primaryPortal=Object.freeze({
  origin:'https://teachapp-96626-default-rtdb.europe-west1.firebasedatabase.app',
@@ -31,11 +32,11 @@ const rehearsalPrefix=primaryPortal.slug+'-rehearsal-';
 const validRehearsalId=id=>typeof id==='string'&&/^test-[A-Za-z0-9_-]{1,48}$/.test(id);
 export function rehearsalSlug(id){if(!validRehearsalId(id))throw Error('Некорректный тестовый матч');return rehearsalPrefix+id;}
 export function rehearsalLink(base,id){return shareUrl(base,primaryPortal.origin,primaryPortal.owner,rehearsalSlug(id));}
-export function rehearsalProjection(match,now=Date.now()){
+export function rehearsalProjection(match,now=Date.now(),{courtCapability}={}){
  if(match?.teamId!=='test-rehearsal'||!validRehearsalId(match.id)||match.mode!=='dual')throw Error('Нужен встроенный тестовый матч');
  // Never export uploaded logos, user-entered names or any private fields.
- const {logos,...projected}=projectMatch(match,{events:true,numbers:true,stats:true});
- return buildPortal('ТЕСТ · Синие',[],{...projected,id:match.id,opponent:'ТЕСТ · Красные'},[],now);
+ const {logos,...projected}=projectMatch(match,{events:true,numbers:true,stats:true,courtCapability});
+ return buildPortal('ТЕСТ · Синие',[],{...projected,id:match.id,opponent:'ТЕСТ · Красные'},[],now,{courtCapability});
 }
 export function readRehearsalPortal(raw,id){
  if(!validRehearsalId(id)||raw?.team!=='ТЕСТ · Синие'||raw?.match?.id!==id||raw.match.opponent!=='ТЕСТ · Красные'||raw.logos||raw.match.scheduledId||list(raw.archive).length||list(raw.schedule).length)return null;
@@ -109,7 +110,7 @@ export function publicTimeoutRemaining(match,now=Date.now()){
  const t=match?.timeout;if(match?.status!=='live'||!t||t.deadline<=now)return null;
  return Math.min(timeoutDurationMs/1000,Math.ceil((t.deadline-now)/1000));
 }
-export function projectMatch(d,{events=true,numbers=false,stats=true,scheduledId=null}={}){
+export function projectMatch(d,{events=true,numbers=false,stats=true,scheduledId=null,courtCapability}={}){
  const s=replayDetailed(d),wins=s.sets.filter(x=>x.ours>x.theirs).length;
  const players={ours:d.ourPlayers,theirs:d.awayPlayers};
  const recent=events?s.timeline.filter(x=>x.type==='rally').slice(-MAX_EVENTS).map(x=>{
@@ -121,7 +122,8 @@ export function projectMatch(d,{events=true,numbers=false,stats=true,scheduledId
   const a=s.sides[side].stats[p.id]||{};return {side,number:p.number,points:a.points||0,attack:a.attackKills||0,tip:a.tipKills||0,ace:a.aces||0,block:a.blocks||0};
  }).filter(p=>p.points>0)).slice(0,100):[];
  const logos=validBoardLogos(d.boardLogos)?d.boardLogos:null,timeout=publicTimeoutOf(s,d);
- return {...(logos?{logos}:{}),id:'match_'+Date.parse(d.startedAt),opponent:clean(d.opponent),startedAt:Date.parse(d.startedAt),status:s.finished?'finished':s.setEnded?'break':'live',set:s.setEnded?s.sets.length:s.sets.length+1,score:{...s.score},setsWon:{ours:wins,theirs:s.sets.length-wins},sets:s.sets.map(x=>({...x})),serve:s.serve,colors:{...(d.boardColors||defaultBoardColors)},events:recent,stats:rows,...(timeout?{timeout}:{}),...(scheduledId&&validId(scheduledId)?{scheduledId}:{})};
+ const court=projectPublicCourt(d,s,{capability:courtCapability,numbers});
+ return {...(logos?{logos}:{}),...(court?{court}:{}),id:'match_'+Date.parse(d.startedAt),opponent:clean(d.opponent),startedAt:Date.parse(d.startedAt),status:s.finished?'finished':s.setEnded?'break':'live',set:s.setEnded?s.sets.length:s.sets.length+1,score:{...s.score},setsWon:{ours:wins,theirs:s.sets.length-wins},sets:s.sets.map(x=>({...x})),serve:s.serve,colors:{...(d.boardColors||defaultBoardColors)},events:recent,stats:rows,...(timeout?{timeout}:{}),...(scheduledId&&validId(scheduledId)?{scheduledId}:{})};
 }
 export function archiveMatch(m){return {id:m.id,opponent:m.opponent,startedAt:m.startedAt,setsWon:{...m.setsWon},sets:m.sets.map(x=>({...x}))};}
 export async function savedResult(m){
@@ -137,8 +139,10 @@ export async function savedResult(m){
 }
 export function sortedArchive(rows){return rows.slice().sort((a,b)=>b.startedAt-a.startedAt||a.id.localeCompare(b.id)).slice(0,MAX_ARCHIVE);}
 export function resultFixtures(schedule,m,activeId){return schedule.filter(x=>x.id!==activeId&&norm(x.opponent)===norm(m.opponent)&&localDay(x.startAt)===m.date);}
-export function buildPortal(team,schedule,match,archive,now=Date.now()){
- const {logos,...scoreboard}=match||{};
+export function buildPortal(team,schedule,match,archive,now=Date.now(),{courtCapability}={}){
+ const {logos,court,...scoreboard}=match||{};
+ const candidateCourt=courtCapability===COURT_CANDIDATE&&scoreboard.status==='live'?readPublicCourt(court):null;
+ if(candidateCourt)scoreboard.court=candidateCourt;
  return {...(logos?{logos}:{}),schema:PORTAL_SCHEMA,team:clean(team)||'Команда',updatedAt:now,schedule:sortedSchedule(schedule),...(match?{match:scoreboard}:{}),archive:sortedArchive(archive)};
 }
 export function portalState(data,now=Date.now()){
@@ -168,7 +172,8 @@ export function readPortal(raw){
  if(common&&['live','break','finished'].includes(m.status)&&int(m.set,5)&&m.set>0&&score(m.score)&&sides.includes(m.serve)){
   const logos={ours:raw.logos?.ours??null,theirs:raw.logos?.theirs??null};
   const timeout=readPublicTimeout(m.timeout,m,raw.updatedAt);
-  match={...common,...(timeout?{timeout}:{}),...(validBoardLogos(logos)?{logos}:{}),status:m.status,set:m.set,score:score(m.score),serve:m.serve,colors:validBoardColors(m.colors)?m.colors:defaultBoardColors,
+  const court=m.status==='live'?readPublicCourt(m.court):null;
+  match={...common,...(court?{court}:{}),...(timeout?{timeout}:{}),...(validBoardLogos(logos)?{logos}:{}),status:m.status,set:m.set,score:score(m.score),serve:m.serve,colors:validBoardColors(m.colors)?m.colors:defaultBoardColors,
    ...(validId(m.scheduledId)?{scheduledId:m.scheduledId}:{}),
    events:list(m.events).filter(x=>x&&int(x.set,5)&&typeof x.score==='string'&&/^\d{1,4}:\d{1,4}$/.test(x.score)&&sides.includes(x.side)&&sides.includes(x.actor)&&Object.hasOwn(reasons,x.kind)).slice(-MAX_EVENTS).map(x=>({set:x.set,score:x.score,side:x.side,actor:x.actor,kind:x.kind,...(x.kind==='kill'&&x.cleanAttack===true?{cleanAttack:true}:{}),...(int(x.number,99)?{number:x.number}:{})})),
    stats:list(m.stats).filter(x=>x&&sides.includes(x.side)&&int(x.number,99)&&['points','attack','tip','ace','block'].every(k=>int(x[k]))).slice(0,100).map(x=>({side:x.side,number:x.number,points:x.points,attack:x.attack,tip:x.tip,ace:x.ace,block:x.block}))};

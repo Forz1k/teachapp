@@ -33,7 +33,7 @@ const rallyLines={
   theirs:['Матч завершён в пользу соперника.','Финальный свисток: победа у соперника.','Соперник забирает матч.'],
  },
  tie:{
-  ours:['Наши догнали, теперь снова всё с нуля.','Вернулись в игру по счёту.','Теперь на табло равенство.'],
+  ours:['Наши сравняли. Счёт равный, розыгрыш за розыгрышем.','Сравняли счёт. Теперь важно забрать следующий мяч.','Теперь на табло равенство.'],
   theirs:['Соперник сравнял, впереди новый розыгрыш.','Счёт снова равный.','Пока никто не впереди.'],
  },
  lead:{
@@ -45,6 +45,22 @@ const rallyLines={
   theirs:['Соперник развил серию. Пора вернуть подачу.','У соперника удачный отрезок.','Нужно прервать серию соперника.'],
  },
 };
+
+const errorLines={
+ ours:['Соперник ошибается. Очко и подача у наших.','Очко за нами после ошибки соперника.','Эту возможность соперник не использовал.'],
+ theirs:['Ошибка стоит нам очка. Дальше новый розыгрыш.','Очко у соперника после нашей ошибки.','Соперник получает очко. Надо вернуть мяч.'],
+};
+const errorKinds=new Set(['serveError','attackError','receiveError','defenseError','setError','netError','otherError']);
+
+/** Context is derived from already verified public notes, never guessed from
+ * a hardcoded point target or an isolated score without a rally sequence. */
+function contextualVariant(kind,notes){
+ if(kind==='set'||kind==='match')return kind;
+ if(notes.includes('Смена лидера'))return 'lead';
+ if(notes.includes('Счёт сравнялся'))return 'tie';
+ if(notes.some(note=>typeof note==='string'&&note.startsWith('Серия:')))return 'streak';
+ return null;
+}
 
 const timeoutLines={
  ours:['Короткая пауза, чтобы собраться и вернуться в игру.','Берём паузу. Следующий розыгрыш может задать новый темп.','Время сверить план и вернуться на площадку.','Пауза для подсказок: скоро снова в игру.'],
@@ -67,10 +83,12 @@ function pick(lines,seed){
 }
 const isSide=side=>side==='ours'||side==='theirs';
 
-export function rallyCommentaryVariant({matchId,set,score,kind,side,cleanAttack}={}){
+export function rallyCommentaryVariant({matchId,set,score,kind,side,cleanAttack,notes=[],eventKind=kind,actor}={}){
  if(!isSide(side))return null;
- const variant=kind==='kill'&&cleanAttack===true?'clean':kind;
- const choices=Object.hasOwn(rallyLines,variant)?rallyLines[variant][side]:rallyLines.point[side];
+ const context=contextualVariant(kind,Array.isArray(notes)?notes:[]);
+ const verifiedError=errorKinds.has(eventKind)&&isSide(actor)&&actor!==side;
+ const variant=context||(kind==='kill'&&cleanAttack===true?'clean':verifiedError?'error':kind);
+ const choices=variant==='error'?errorLines[side]:Object.hasOwn(rallyLines,variant)?rallyLines[variant][side]:rallyLines.point[side];
  return pick(choices,[matchId,set,score,variant,side]);
 }
 

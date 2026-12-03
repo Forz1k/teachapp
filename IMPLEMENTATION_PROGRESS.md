@@ -582,3 +582,7 @@ RC7: сохранены новые LIVE-события, регламенты и 
 ## RC11 — LIVE write scope
 
 Start and finish validate affected team, indexed roster and draft/result in one transaction instead of scanning all coach stores. Full validation remains for backup/import/diagnostics; unrelated existing records are not rewritten. Concurrent/stale finish rejected; atomic result/draft transition, 1200-match regression and real WebKit benchmark. Physical acceptance and production migration remain pending; main RC9 unchanged.
+
+## 10.2.0 · Матч-центр зрителя
+
+Кандидат статического выпуска: график счёта и перевеса, отбор партий, повтор опубликованных розыгрышей, сравнение команд, ТВ-табло и контекстные эффекты. Добавлены браузерные сценарии с синтетическими снимками. [Границы данных и приёмка](docs/MATCH-CENTRE-10.2.md). Публичные базы и настройки Workers этой поставкой не меняются.

@@ -246,14 +246,6 @@ td:nth-child(2) { font-weight: 750; }
 .fan-final strong { font-size: 1.55rem; }
 .fan-sparks { position: absolute; inset: 0; pointer-events: none; z-index: -1; }
 .fan-sparks i { position: absolute; left: 50%; top: 50%; width: 5px; height: 8px; background: var(--spark); opacity: 0; }
-.fan-fullscreen .top, .fan-fullscreen .portal-footer, .fan-fullscreen #portal > :not(.hero):not(.notice):not(.publication-time):not(.fan-timeout) { display: none; }
-.fan-fullscreen #portal { width: 100%; }
-.fan-fullscreen .hero { display: grid; align-content: center; min-height: 82vh; min-height: 82dvh; }
-.fan-fullscreen .match-cover { min-height: 0; padding-block: 1.1rem; }
-.fan-fullscreen .cover-copy h1 { font-size: clamp(1.8rem, 4vw, 3.5rem); }
-.fan-fullscreen .board-body { padding-block: clamp(1rem, 3vh, 2rem); }
-.fan-fullscreen .team-score { font-size: clamp(4rem, 12vw, 11rem); }
-.fan-fullscreen .board-actions > :not(.scoreboard-toggle) { display: none; }
 
 @media (hover: hover) {
   .portal-nav button:hover, .icon-button:hover { background: var(--surface); color: var(--ink); }
@@ -264,7 +256,7 @@ td:nth-child(2) { font-weight: 750; }
 @media (prefers-reduced-motion: no-preference) {
   :root:not([data-motion="off"]) :is(.portal-nav button,.icon-button,.form-match,.archive-link,.result-link) { transition: background-color .18s, color .18s, border-color .18s; }
   :root[data-motion="full"] .status-pill.live::before { animation: on-air 2.4s ease-out infinite; }
-  :root[data-motion="full"] .fan-sparks i { animation: fan-spark .72s ease-out both; }
+  :root[data-motion="full"] .fan-sparks i { animation: fan-spark .88s ease-out var(--delay, 0ms) both; }
   :root[data-motion="full"] .fan-final-enter { animation: final-in .45s ease-out both; }
   :root[data-motion="full"] .cover-enter::before { animation: court-reveal .72s cubic-bezier(.18,.72,.2,1) both; }
   @keyframes court-reveal { from { transform: scale(1.035); } to { transform: scale(1); } }
@@ -430,8 +422,6 @@ td:nth-child(2) { font-weight: 750; }
 .broadcast .board-body { display: flex; align-items: center; flex-wrap: wrap; gap: .55rem 1rem; }
 .broadcast .sets { justify-content: start; }
 .broadcast .sets .current { background: var(--accent-bg); }
-.fan-fullscreen .broadcast-cover { padding-block: clamp(1.25rem, 5vh, 4rem); }
-.fan-fullscreen .broadcast-cover .team-score { font-size: clamp(5rem, 13vw, 12rem); }
 
 @media (max-width: 46rem) {
   .broadcast-cover { min-height: 0; gap: 1.15rem; }
@@ -484,7 +474,6 @@ td:nth-child(2) { font-weight: 750; }
 .fan-initiative span{flex-basis:0}
 .fan-initiative .ours{background:var(--accent)}
 .fan-initiative .theirs{background:var(--muted)}
-body.fan-fullscreen .fan-commentary{display:none}
 
 /* Test routes retain the existing LIVE layout but never look like an official fixture. */
 .rehearsal-notice{border-inline-start:4px solid var(--accent)}

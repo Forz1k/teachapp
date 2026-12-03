@@ -16,6 +16,9 @@ on:
       - 'js/public-media.js'
       - 'js/public-portal.js'
       - 'tools/firebase-portal-emulator.mjs'
+      - 'tools/firebase-court-candidate-emulator.mjs'
+      - 'tools/prepare-court-candidate.mjs'
+      - 'js/public-court-data.js'
       - 'tools/prepare-media-rules.mjs'
       - 'firebase-archive-dev.json'
       - 'tools/firebase-archive-emulator.mjs'
@@ -39,3 +42,9 @@ jobs:
           java-version: '21'
       - run: npx --yes firebase-tools@14.12.1 emulators:exec --project demo-teachapp --config firebase-archive-dev.json --only database,auth "node tools/firebase-archive-emulator.mjs"
       - run: npx --yes firebase-tools@14.12.1 emulators:exec --project demo-teachapp --config firebase.json --only database,auth "node tools/firebase-media-emulator.mjs"
+      - name: Confirm 10.2 court is not writable against existing rules
+        run: npx --yes firebase-tools@14.12.1 emulators:exec --project demo-teachapp --config firebase.json --only database,auth "node tools/firebase-court-candidate-emulator.mjs --legacy"
+      - name: Test the optional rotation schema on a loopback-only candidate
+        run: |
+          config="$(node tools/prepare-court-candidate.mjs "$(mktemp -d)")"
+          npx --yes firebase-tools@14.12.1 emulators:exec --project demo-teachapp --config "$config" --only database,auth "node tools/firebase-court-candidate-emulator.mjs"

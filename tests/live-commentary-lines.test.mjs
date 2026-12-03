@@ -41,3 +41,18 @@ test('same rally has same line; scores and kinds provide variety without changin
  assert.match(theirs,/соперник/i);assert.doesNotMatch(theirs,/победа за нами/i);
  assert.equal(rallyCommentaryVariant({...rally,side:'bad'}),null);
 });
+
+test('context uses confirmed lead/tie/streak and final markers without changing the action or inventing match point',()=>{
+ const rally={...base,score:'14:14',side:'ours',kind:'ace'};
+ const tie=rallyCommentaryVariant({...rally,notes:['Счёт сравнялся']});
+ assert.match(tie,/сравнял|равенство/i);
+ assert.notEqual(tie,rallyCommentaryVariant(rally));
+ assert.match(rallyCommentaryVariant({...rally,notes:['Смена лидера']}),/вперёд|лидерств|перевес/i);
+ assert.match(rallyCommentaryVariant({...rally,notes:['Серия: 5 очков подряд (видимая история)']}),/ритм|сери|темп|отрезок/i);
+ assert.match(rallyCommentaryVariant({...rally,notes:['Счёт сравнялся'],kind:'match'}),/побед|матч наш/i);
+});
+test('mentions an error only when the published actor differs from the point winner',()=>{
+ const rally={...base,score:'14:10',side:'ours',kind:'point',eventKind:'serveError'};
+ for(const actor of [undefined,'ours','bad'])assert.doesNotMatch(rallyCommentaryVariant({...rally,actor}),/соперник|ошиб/i);
+ assert.match(rallyCommentaryVariant({...rally,actor:'theirs'}),/соперник/i);
+});
