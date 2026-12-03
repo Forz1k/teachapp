@@ -10,12 +10,18 @@ export function tournamentView(t,{status='all',team='',group='all'}={}){
 }
 export function filterNews(news,type='all',query=''){const q=name(query);return news.filter(n=>(type==='all'||n.type===type)&&(!q||name(n.title+' '+n.body).includes(q)));}
 export function publishedMvpCandidates(match){return match?.status==='finished'?[...new Set((match.stats||[]).filter(r=>r.side==='ours'&&Number.isInteger(r.number)&&r.number>=0&&r.number<=99&&r.points>0).map(r=>r.number))].sort((a,b)=>a-b):[];}
+export const fanReactions=Object.freeze({cheer:'👏 Вперёд!',fire:'🔥 Горячий матч',heart:'❤️ Верю в команду'});
+export function isSweepWin(row){return row?.setsWon?.ours===3&&row.setsWon.theirs===0;}
+export function reactionMatch(match){return safeId(match?.id)&&['live','break'].includes(match.status);}
+export function validFanChoice(kind,value){
+ if(kind==='reaction')return typeof value==='string'&&Object.hasOwn(fanReactions,value);
+ return kind==='prediction'?['ours','theirs'].includes(value):kind==='mvp'&&Number.isInteger(value)&&value>=0&&value<=99;
+}
 const storageKey='teachapp:viewer-choices:v1';
-function readRows(storage){try{const rows=JSON.parse(storage.getItem(storageKey)||'[]');return Array.isArray(rows)?rows.filter(r=>typeof r?.scope==='string'&&safeId(r.id)&&['prediction','mvp'].includes(r.kind)&&validChoice(r.kind,r.value)).slice(0,60):[];}catch{return [];}}
-function validChoice(kind,value){return kind==='prediction'?['ours','theirs'].includes(value):kind==='mvp'&&Number.isInteger(value)&&value>=0&&value<=99;}
+function readRows(storage){try{const rows=JSON.parse(storage.getItem(storageKey)||'[]');return Array.isArray(rows)?rows.filter(r=>typeof r?.scope==='string'&&safeId(r.id)&&validFanChoice(r.kind,r.value)).slice(0,60):[];}catch{return [];}}
 export function readFanChoice(scope,id,kind,storage){return readRows(storage).find(r=>r.scope===scope&&r.id===id&&r.kind===kind)?.value??null;}
 export function saveFanChoice(scope,id,kind,value,storage){
- if(typeof scope!=='string'||scope.length>1000||!safeId(id)||!validChoice(kind,value))throw Error('Некорректный выбор');
+ if(typeof scope!=='string'||scope.length>1000||!safeId(id)||!validFanChoice(kind,value))throw Error('Некорректный выбор');
  const rows=readRows(storage).filter(r=>!(r.scope===scope&&r.id===id&&r.kind===kind));const row={scope,id,kind,value};
  const encoded=JSON.stringify([row,...rows].slice(0,60));storage.setItem(storageKey,encoded);if(storage.getItem(storageKey)!==encoded)throw Error('Не удалось сохранить выбор');return value;
 }
@@ -28,11 +34,11 @@ export function fixturePoster(team,fixture){
  * or archive credentials to the voting service. */
 export const fanPollConfig=null;
 export function checkedPoll(value,kind,options){
- if(!value||Object.keys(value).sort().join('|')!=='closesAt|counts|open|options|total'||!Array.isArray(value.options)||!Array.isArray(value.counts)||value.options.length!==options.length||value.counts.length!==options.length||new Set(value.options).size!==options.length||!value.options.every(v=>validChoice(kind,v)&&options.includes(v))||!value.counts.every(n=>Number.isSafeInteger(n)&&n>=0&&n<=500)||value.total!==value.counts.reduce((a,b)=>a+b,0)||value.total>500||!Number.isSafeInteger(value.closesAt)||typeof value.open!=='boolean')throw Error('Несовместимое голосование');
+ if(!value||Object.keys(value).sort().join('|')!=='closesAt|counts|open|options|total'||!Array.isArray(value.options)||!Array.isArray(value.counts)||value.options.length!==options.length||value.counts.length!==options.length||new Set(value.options).size!==options.length||!value.options.every(v=>validFanChoice(kind,v)&&options.includes(v))||!value.counts.every(n=>Number.isSafeInteger(n)&&n>=0&&n<=500)||value.total!==value.counts.reduce((a,b)=>a+b,0)||value.total>500||!Number.isSafeInteger(value.closesAt)||typeof value.open!=='boolean')throw Error('Несовместимое голосование');
  return value;
 }
 export async function requestFanPoll(kind,id,options,{origin,code,value,fetcher=fetch}={}){
- const u=new URL(origin);if(u.origin!==origin||u.protocol!=='https:'||u.port||!safeId(id)||!['prediction','mvp'].includes(kind))throw Error('Некорректный адрес голосования');
+ const u=new URL(origin);if(u.origin!==origin||u.protocol!=='https:'||u.port||!safeId(id)||!['prediction','mvp','reaction'].includes(kind))throw Error('Некорректный адрес голосования');
  const voting=code!==undefined;if(voting&&(!/^[a-f0-9]{64}$/.test(code)||!options.includes(value)))throw Error('Проверьте код и вариант');
  const controller=new AbortController(),timer=setTimeout(()=>controller.abort(),8000);
  try{

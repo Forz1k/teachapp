@@ -10,6 +10,7 @@ import {resolve,sep,extname} from 'node:path';
 import {webkit,devices} from 'playwright';
 import {checkMobileJournal} from './mobile-journal-smoke.mjs';
 import {checkMatchCentre102} from './match-centre-102-smoke.mjs';
+import {checkArenaMotion} from './arena-motion-smoke.mjs';
 import {timingRows,timingPdf} from '../tests/fixtures/volleypoint-timing-fixture.mjs';
 
 const root=process.cwd();
@@ -39,6 +40,8 @@ try{
  try{await checkMobileJournal(journalContext,origin);}finally{await journalContext.close();}
  const viewerContext=await browser.newContext({...devices['iPhone 13'],locale:'ru-RU',serviceWorkers:'block',reducedMotion:'reduce'});
  try{await checkMatchCentre102(viewerContext,origin);}finally{await viewerContext.close();}
+ const arenaContext=await browser.newContext({locale:'ru-RU',serviceWorkers:'block'});
+ try{await checkArenaMotion(arenaContext,origin);}finally{await arenaContext.close();}
 
  // Local player preview is opened via the actual coach portal, with no external requests.
  const profileContext=await browser.newContext({...devices['iPhone 13'],locale:'ru-RU',serviceWorkers:'block'});
@@ -1273,7 +1276,10 @@ try{
  assert.ok(await fan.evaluate(()=>document.documentElement.scrollWidth-innerWidth<=3),'public viewport overflow');
  // The redesigned brand is a static SVG. Verify actual motion on the live
  // status indicator, with a positive control before testing both opt-outs.
- assert.equal(await fan.locator('.brand svg.brand-mark').count(),1);
+ const crest=fan.locator('.brand img.brand-mark');
+ assert.equal(await crest.count(),1);
+ assert.match(await crest.getAttribute('src'),/fan-crest\.svg$/);
+ await crest.evaluate(img=>img.decode());
  assert.equal(await fan.locator('.brand strong').textContent(),'Гимназия №26');
  assert.equal(await fan.locator('footer a[href*="github.com"]').count(),0);
  assert.ok((await fan.locator('footer').textContent()).includes('Дочерний проект TeachApp'));

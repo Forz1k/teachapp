@@ -24,6 +24,12 @@ export async function checkMatchCentre102(context,origin){
  const feed=x=>page.evaluate(value=>window.__matchStream.feed(value),x);
  await feed(snapshot(live));
  await page.locator('.match-flow-chart').waitFor();
+ const reaction=page.locator('.fan-reaction-panel'),cheer=reaction.getByRole('button',{name:'👏 Вперёд!',exact:true}),
+       heart=reaction.getByRole('button',{name:'❤️ Верю в команду',exact:true});
+ await cheer.click();assert.equal(await cheer.getAttribute('aria-pressed'),'true');
+ await heart.click();assert.equal(await cheer.getAttribute('aria-pressed'),'false');assert.equal(await heart.getAttribute('aria-pressed'),'true');
+ assert.match(await reaction.innerText(),/только в этом браузере/);
+
  assert.equal(await page.locator('.fan-court-zone').count(),12);
  await page.locator('.fan-court-half[data-side=ours] .fan-court-zone[data-zone="1"]').click();
  assert.match(await page.locator('.fan-court-detail').textContent(),/P1.+№1.+подача/);
@@ -34,8 +40,17 @@ export async function checkMatchCentre102(context,origin){
  await page.locator('.rally-slider').press('ArrowLeft');
  assert.equal(await page.locator('.rally-score').textContent(),'1:1');
  const rotated={...live,court:{...live.court,left:'theirs',ours:[2,3,4,5,6,1]},serve:'theirs',score:{ours:6,theirs:6},events:[...rows,point(2,'6:6','theirs','ace')]};
+ await heart.focus();
  await feed(snapshot(rotated));
+ assert.equal(await heart.getAttribute('aria-pressed'),'true');
+ assert.equal(await heart.evaluate(n=>document.activeElement===n),true);
  assert.equal(await page.locator('.rally-score').textContent(),'1:1','new LIVE score must not move replay selection');
+ const reopened=await context.newPage();
+ try{
+  await reopened.goto(origin+'/live/index.html');await reopened.waitForFunction(()=>window.__matchStream);
+  await reopened.evaluate(value=>window.__matchStream.feed(value),snapshot(rotated));
+  assert.equal(await reopened.locator('.fan-reaction-panel').getByRole('button',{name:'❤️ Верю в команду',exact:true}).getAttribute('aria-pressed'),'true');
+ }finally{await reopened.close();}
  assert.equal(await page.locator('.fan-court-half').first().getAttribute('data-side'),'theirs');
  assert.match(await page.locator('.fan-court-detail').textContent(),/№2/);
  for(const width of [320,390,768,1280]){
@@ -57,6 +72,7 @@ export async function checkMatchCentre102(context,origin){
  await board.locator('.match-scoreboard-timeout:visible').waitFor();
  await page.evaluate(()=>window.__matchStream.onerror());
  assert.equal(await board.getAttribute('data-state'),'stale');
+ assert.equal(await reaction.count(),0);
  assert.equal(await board.locator('.match-scoreboard-timeout:visible').count(),0);
  assert.equal(await board.locator('.match-scoreboard-serve:visible').count(),0);
  await page.keyboard.press('Escape');
@@ -77,6 +93,7 @@ export async function checkMatchCentre102(context,origin){
  await page.locator('.rehearsal-notice').waitFor();
  assert.equal(await page.locator('#portal-nav').isVisible(),false);
  assert.equal(await page.locator('.result-card').count(),0);
+ assert.equal(await reaction.count(),0);
  assert.equal(await page.locator('.fan-court-zone').count(),12);
  await feed({schema:1,team:'ТЕСТ · Синие',updatedAt:Date.now()+1,match:{...final,id:trial.id,opponent:trial.opponent},schedule:[],archive:[]});
  await page.locator('.fan-final').waitFor();

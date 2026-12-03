@@ -2,7 +2,7 @@
  * spectator UI or a caller-provided match status. */
 import {publicationSource,publicationProjection,fetchPublication} from './fan-publication.mjs';
 import {readPortal} from '../js/public-portal.js';
-import {publishedMvpCandidates} from '../js/public-fan.js';
+import {publishedMvpCandidates,fanReactions,reactionMatch} from '../js/public-fan.js';
 export function pollPublicationSource(env){
  return publicationSource({FAN_NOTIFY_AUTOMATION:env.FAN_POLL_MODE,FAN_NOTIFY_SOURCE_URL:env.FAN_POLL_SOURCE_URL});
 }
@@ -23,6 +23,9 @@ export function pollEligibility(snapshot,kind,id,now){
   const fixture=snapshot.schedule.find(x=>x.id===id);
   if(!fixture||fixture.startAt<=now)return null;
   return {options:['ours','theirs'],startAt:fixture.startAt,deadline:fixture.startAt};
+ }
+ if(kind==='reaction'&&match?.id===id&&reactionMatch(match)&&now-snapshot.updatedAt<=90000){
+  return {options:Object.keys(fanReactions),startAt:match.startedAt,deadline:null};
  }
  if(kind==='mvp'&&match?.id===id&&match.status==='finished'&&match.candidates.length>=2&&match.candidates.length<=24){
   return {options:match.candidates.slice(),startAt:match.startedAt,deadline:null};

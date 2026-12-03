@@ -1,6 +1,7 @@
 /* Isolated, invitation-code polling. One code = one immutable ballot.
  * No accounts, names, browser fingerprints, IP addresses or raw codes stored. */
 import {pollPublicationSource,readPollPublication,pollEligibility,sameOptions,pollBinding,matchesPoll} from './fan-poll-publication.mjs';
+import {validFanChoice} from '../js/public-fan.js';
 const id=v=>typeof v==='string'&&/^[A-Za-z0-9_-]{1,100}$/.test(v);
 const token=v=>typeof v==='string'&&/^[a-f0-9]{64}$/.test(v);
 const exact=(v,keys)=>v&&typeof v==='object'&&!Array.isArray(v)&&Object.keys(v).sort().join('|')===keys.slice().sort().join('|');
@@ -9,9 +10,9 @@ const json=(status,v)=>new Response(JSON.stringify(v),{status,headers:{'Content-
 export const limits=Object.freeze({polls:64,ballots:500,days:7});
 const code=()=>Array.from(crypto.getRandomValues(new Uint8Array(32)),b=>b.toString(16).padStart(2,'0')).join('');
 export async function digest(v){return Array.from(new Uint8Array(await crypto.subtle.digest('SHA-256',new TextEncoder().encode(v))),b=>b.toString(16).padStart(2,'0')).join('');}
-const choice=(kind,v)=>kind==='prediction'?['ours','theirs'].includes(v):kind==='mvp'&&Number.isInteger(v)&&v>=0&&v<=99;
+const choice=validFanChoice;
 export function validatePoll(kind,body,now){
- assert(exact(body,['options','closesAt','ballots'])&&Array.isArray(body.options)&&body.options.length>=2&&body.options.length<=(kind==='prediction'?2:24)&&body.options.every(v=>choice(kind,v))&&new Set(body.options).size===body.options.length&&Number.isSafeInteger(body.closesAt)&&body.closesAt>now&&body.closesAt<=now+limits.days*86400000&&Number.isInteger(body.ballots)&&body.ballots>=1&&body.ballots<=limits.ballots,400,'poll');
+ assert(exact(body,['options','closesAt','ballots'])&&Array.isArray(body.options)&&body.options.length>=2&&body.options.length<=({prediction:2,reaction:3,mvp:24}[kind]??0)&&body.options.every(v=>choice(kind,v))&&new Set(body.options).size===body.options.length&&Number.isSafeInteger(body.closesAt)&&body.closesAt>now&&body.closesAt<=now+(kind==='reaction'?3*3600000:limits.days*86400000)&&Number.isInteger(body.ballots)&&body.ballots>=1&&body.ballots<=limits.ballots,400,'poll');
  return body;
 }
 const key=(kind,match)=>'poll:'+kind+':'+match;
@@ -46,7 +47,7 @@ async function boundedBody(request){
  const reader=request.body?.getReader();assert(reader,400,'body');let text='',size=0;const decoder=new TextDecoder('utf-8',{fatal:true});
  try{while(true){const {done,value}=await reader.read();if(done)break;size+=value.byteLength;if(size>4096){await reader.cancel();assert(false,413,'body');}text+=decoder.decode(value,{stream:true});}return JSON.parse(text+decoder.decode());}catch(e){if(e.status)throw e;assert(false,400,'body');}finally{reader.releaseLock();}
 }
-const route=path=>/^\/v1\/polls\/(prediction|mvp)\/([A-Za-z0-9_-]{1,100})(?:\/(create|vote|close))?$/.exec(path);
+const route=path=>/^\/v1\/polls\/(prediction|mvp|reaction)\/([A-Za-z0-9_-]{1,100})(?:\/(create|vote|close))?$/.exec(path);
 export class FanPolls{
  constructor(ctx,env,fetcher=(...args)=>fetch(...args),clock=Date.now){this.storage=ctx.storage;this.env=env;this.fetcher=fetcher;this.clock=clock;this.sequence=0;this.completed=0;}
  async observe(kind,match){
@@ -56,6 +57,8 @@ export class FanPolls{
   const now=this.clock();assert(seq>=this.completed,503,'superseded');this.completed=seq;
   assert(!snapshot||snapshot.updatedAt<=now+60000,503,'source-clock');
   // No await after this point until the caller applies the synchronous poll operation.
+  // A temporary LIVE heartbeat gap must pause reactions, not burn unused codes.
+  if(kind==='reaction'&&snapshot?.match?.id===match&&['live','break'].includes(snapshot.match.status))assert(now-snapshot.updatedAt<=90000,503,'score-stale');
   const prior=this.storage.kv.get('publication-watermark');
   assert(!prior||prior.source===sourceHash,503,'source-changed');
   assert(!snapshot||!prior||snapshot.updatedAt>=prior.updatedAt,503,'source-regression');
