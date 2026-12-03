@@ -71,3 +71,13 @@ test('Loading old data does not silently regrade; confirmed recalculation repair
   assert.equal(corrected.uniform,'warning');assert.equal(corrected.value,'5');assert.equal(corrected.weight,2);
   assert.equal((await db.get('workRecords',lessonHistoryKey(p.id,l.id))).events.at(-1).source,'uniform');
 });
+
+test('Same-day lessons use the visible journal order, including a legacy lesson without a number',async()=>{
+  await db.clearAll();await S.load();
+  const c=await S.addClass('7А'),p=await S.addStudent(c.id,'Тестовый ученик',1);
+  const a=await S.addLesson(c.id,'2026-12-01'),b=await S.addLesson(c.id,'2026-12-01',null,'',{slot:2});
+  await S.setMark(p.id,b.id,{uniform:true});
+  await S.setMark(p.id,a.id,{uniform:true});
+  assert.equal(S.state.marks.find(m=>m.lessonId===a.id).uniform,'warning');
+  assert.equal(S.state.marks.find(m=>m.lessonId===b.id).uniform,'penalty');
+});

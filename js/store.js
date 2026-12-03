@@ -528,17 +528,14 @@ async function writeMark(s, previous, next) {
 function uniformYear(date,year){
   return M.inRange(date,year.from,year.to)?year.from:'school:'+String(M.yearOf(date)-(M.monthOf(date)<9?1:0));
 }
-function compareUniformLessons(a,b){
-  return a.date.localeCompare(b.date)||(a.slot??Infinity)-(b.slot??Infinity)||
-    (a.time||'').localeCompare(b.time||'')||a.id.localeCompare(b.id);
-}
 // Only the selected pupil and affected school years. Never runs as a data migration or during load.
 async function reconcileUniform(s,studentId,lessons,dates,skipAuditLesson){
   const year=state.settings.year,years=new Set(dates.map(date=>uniformYear(date,year)));
-  const byId=new Map(lessons.filter(l=>years.has(uniformYear(l.date,year))).map(l=>[l.id,l]));
+  const ordered=M.sortLessons(lessons.filter(l=>years.has(uniformYear(l.date,year))));
+  const byId=new Map(ordered.map((lesson,index)=>[lesson.id,{date:lesson.date,index}]));
   const rows=(await s.marks.index('studentId').getAll(studentId))
     .filter(mark=>byId.has(mark.lessonId)&&baseMark(mark)?.uniform)
-    .sort((a,b)=>compareUniformLessons(byId.get(a.lessonId),byId.get(b.lessonId)));
+    .sort((a,b)=>byId.get(a.lessonId).index-byId.get(b.lessonId).index);
   const seen=new Set(),changes=[];
   for(const row of rows){
     const y=uniformYear(byId.get(row.lessonId).date,year),uniform=seen.has(y)?'penalty':'warning';
