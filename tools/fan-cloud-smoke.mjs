@@ -73,7 +73,17 @@ try{
  publication=live;assert.equal((await call(prediction+'/vote',{choice:'ours',code:codes[1]})).status,409);
  assert.equal((await call(prediction)).body.open,false);
  assert.equal((await call(mvp+'/create',{...body,options:[2,8]},owner)).status,409);
+ const support='/v1/polls/reaction/match',supportOptions=['cheer','fire','heart'];
+ const supportPoll=await call(support+'/create',{...body,options:supportOptions},owner);assert.equal(supportPoll.status,201);
+ const supportCodes=supportPoll.body.codes;
+ assert.equal((await call(support+'/vote',{choice:'heart',code:supportCodes[0]})).status,200);
+ assert.equal((await call(support+'/vote',{choice:'fire',code:supportCodes[0]})).status,409);
+ assert.deepEqual((await call(support)).body.counts,[0,0,1]);
+
  publication=finished;const m=await call(mvp+'/create',{...body,options:[2,8]},owner);assert.equal(m.status,201);
+ assert.equal((await call(support+'/vote',{choice:'fire',code:supportCodes[1]})).status,409);
+ assert.equal((await call(support)).body.open,false);
+
  assert.equal((await call(mvp+'/vote',{choice:8,code:m.body.codes[0]})).status,200);
  await stop();await startPoll(pollBindings);assert.equal((await call(mvp)).body.total,1);
  publication={...finished,updatedAt:t+3,match:{...finished.match,stats:[stat(2)]}};

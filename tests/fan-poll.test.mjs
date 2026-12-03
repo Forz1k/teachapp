@@ -96,3 +96,53 @@ test('Publication read race cannot overwrite a newer observation or reopen a bal
  assert.equal((await (await req()).json()).open,false);release();assert.equal((await pending).status,503);
  assert.equal(s.rows.get('poll:prediction:f').counts[0],0);
 });
+
+test('Shared reactions accept exactly one fixed choice per code only for a fresh public LIVE match',async()=>{
+ const s=storage(),env={FAN_POLL_MODE:'candidate',FAN_POLL_SOURCE_URL:'https://synthetic-demo.firebaseio.com/publicTeams/test/club.json'};
+ let clock=now;
+ const match={id:'match',opponent:'Guests',startedAt:now-120000,status:'live',set:1,score:{ours:0,theirs:0},setsWon:{ours:0,theirs:0},sets:[],serve:'ours'};
+ let raw={schema:1,team:'Synthetic',updatedAt:clock,schedule:[],archive:[]};
+ const d=new FanPolls({storage:s},env,async()=>Response.json(raw),()=>clock);
+ const path='https://internal.invalid/v1/polls/reaction/match';
+ const call=(action='',data=null)=>d.fetch(new Request(path+action,{method:data===null?'GET':'POST',headers:{'Content-Type':'application/json'},...(data===null?{}:{body:JSON.stringify(data)})}));
+ const options=['cheer','fire','heart'],batch={options,ballots:3,closesAt:now+180000};
+ assert.equal((await call('/create',batch)).status,409);
+ raw={...raw,match};
+ assert.equal((await call('/create',{...batch,options:['cheer','fire']})).status,409);
+ assert.equal((await call('/create',{...batch,closesAt:now+10800001})).status,400);
+ const response=await call('/create',batch);
+ assert.equal(response.status,201);
+ const {codes}=await response.json();
+ assert.equal((await call('/vote',{choice:'cheer',code:codes[0]})).status,200);
+ assert.equal((await call('/vote',{choice:'heart',code:codes[0]})).status,409);
+ clock+=91000;
+ assert.equal((await call('/vote',{choice:'heart',code:codes[1]})).status,503);
+ assert.equal(s.rows.get('poll:reaction:match').remaining.length,2);
+ raw={...raw,updatedAt:clock,match:{...match,status:'break'}};
+ assert.equal((await call('/vote',{choice:'heart',code:codes[1]})).status,200);
+ const state=await (await call()).json();
+ assert.deepEqual(checkedPoll(state,'reaction',options),{options,counts:[1,0,1],total:2,closesAt:now+180000,open:true});
+ raw={...raw,updatedAt:++clock,match:{...match,status:'finished',setsWon:{ours:2,theirs:0},sets:[{ours:25,theirs:20},{ours:25,theirs:21}]}};
+ assert.equal((await call('/vote',{choice:'fire',code:codes[2]})).status,409);
+ assert.equal(s.rows.get('poll:reaction:match').remaining.length,0);
+ raw={...raw,updatedAt:++clock,match};
+ assert.equal((await (await call()).json()).open,false);
+});
+
+test('Local reactions are a single replaceable selection, scoped to match and team',async()=>{
+ const {readFanChoice,saveFanChoice,reactionMatch}=await import('../js/public-fan.js');
+ const rows=new Map(),storage={getItem:k=>rows.get(k),setItem:(k,v)=>rows.set(k,v)};
+ assert.equal(reactionMatch({id:'m',status:'live'}),true);
+ assert.equal(reactionMatch({id:'m',status:'finished'}),false);
+ assert.equal(reactionMatch({id:'m query',status:'live'}),false);
+ assert.equal(readFanChoice('team','m','reaction',storage),null);
+ saveFanChoice('team','m','reaction','cheer',storage);
+ saveFanChoice('team','m','reaction','fire',storage);
+ saveFanChoice('team','m','prediction','ours',storage);
+ assert.equal(readFanChoice('team','m','reaction',storage),'fire');
+ assert.equal(readFanChoice('team','m','prediction',storage),'ours');
+ assert.equal(readFanChoice('team','m2','reaction',storage),null);
+ assert.equal(readFanChoice('another','m','reaction',storage),null);
+ assert.throws(()=>saveFanChoice('team','m','reaction','__proto__',storage));
+ assert.throws(()=>checkedPoll({options:['cheer','heart','fire'],counts:[1,0,4],total:4,closesAt:now+1000,open:true},'reaction',['cheer','fire','heart']));
+});
