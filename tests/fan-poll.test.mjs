@@ -146,3 +146,11 @@ test('Local reactions are a single replaceable selection, scoped to match and te
  assert.throws(()=>saveFanChoice('team','m','reaction','__proto__',storage));
  assert.throws(()=>checkedPoll({options:['cheer','heart','fire'],counts:[1,0,4],total:4,closesAt:now+1000,open:true},'reaction',['cheer','fire','heart']));
 });
+
+test('Burgundy fire is reserved for our exact 3:0, not other wins, losses or missing scores',async()=>{
+ const {isSweepWin}=await import('../js/public-fan.js');
+ assert.equal(isSweepWin({setsWon:{ours:3,theirs:0}}),true);
+ for(const setsWon of [undefined,{ours:0,theirs:3},{ours:3,theirs:1},{ours:2,theirs:0},{ours:'3',theirs:0}]){
+  assert.equal(isSweepWin({setsWon}),false);
+ }
+});

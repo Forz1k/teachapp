@@ -10,7 +10,8 @@ export function tournamentView(t,{status='all',team='',group='all'}={}){
 }
 export function filterNews(news,type='all',query=''){const q=name(query);return news.filter(n=>(type==='all'||n.type===type)&&(!q||name(n.title+' '+n.body).includes(q)));}
 export function publishedMvpCandidates(match){return match?.status==='finished'?[...new Set((match.stats||[]).filter(r=>r.side==='ours'&&Number.isInteger(r.number)&&r.number>=0&&r.number<=99&&r.points>0).map(r=>r.number))].sort((a,b)=>a-b):[];}
-export const fanReactions=Object.freeze({cheer:'👏 Поддерживаю',fire:'🔥 Горячий матч',heart:'❤️ Верю в команду'});
+export const fanReactions=Object.freeze({cheer:'👏 Вперёд!',fire:'🔥 Горячий матч',heart:'❤️ Верю в команду'});
+export function isSweepWin(row){return row?.setsWon?.ours===3&&row.setsWon.theirs===0;}
 export function reactionMatch(match){return safeId(match?.id)&&['live','break'].includes(match.status);}
 export function validFanChoice(kind,value){
  if(kind==='reaction')return typeof value==='string'&&Object.hasOwn(fanReactions,value);

@@ -24,7 +24,7 @@ export async function checkMatchCentre102(context,origin){
  const feed=x=>page.evaluate(value=>window.__matchStream.feed(value),x);
  await feed(snapshot(live));
  await page.locator('.match-flow-chart').waitFor();
- const reaction=page.locator('.fan-reaction-panel'),cheer=reaction.getByRole('button',{name:'👏 Поддерживаю',exact:true}),
+ const reaction=page.locator('.fan-reaction-panel'),cheer=reaction.getByRole('button',{name:'👏 Вперёд!',exact:true}),
        heart=reaction.getByRole('button',{name:'❤️ Верю в команду',exact:true});
  await cheer.click();assert.equal(await cheer.getAttribute('aria-pressed'),'true');
  await heart.click();assert.equal(await cheer.getAttribute('aria-pressed'),'false');assert.equal(await heart.getAttribute('aria-pressed'),'true');
