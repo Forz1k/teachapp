@@ -1,7 +1,7 @@
 // Local graphics studio. No asset upload or network request.
 import {viewerTarget} from './public-portal.js';
 export const templates=Object.freeze({matchday:'День матча',next:'Следующая встреча',lineup:'Стартовый состав',result:'Итоговый результат',win:'Победа',streak:'Серия побед',mvp:'Игрок матча',tournament:'Итоги турнира',poster:'Спортивная афиша',diploma:'Грамота',certificate:'Сертификат',achievement:'Достижение команды'});
-export const formats=Object.freeze({square:[1080,1080],story:[1080,1920],wide:[1920,1080]});
+export const formats=Object.freeze({square:[1080,1080],portrait:[1080,1350],story:[1080,1920],wide:[1920,1080]});
 export const studioLayouts=Object.freeze({classic:'Классика',arena:'Арена',editorial:'Редакционный'});
 export const studioLogoPositions=Object.freeze({right:'Справа',left:'Слева',none:'Скрыть'});
 export const studioFocus=Object.freeze({center:'Центр',top:'Верх',bottom:'Низ',left:'Слева',right:'Справа',custom:'Точная настройка'});
