@@ -160,9 +160,9 @@ test('тап по ячейке открывает шторку с кнопкам
   const sheet = doc.body.querySelector('.sheet');
   assert.ok(sheet, 'шторка создана');
   const buttons = [...sheet.querySelectorAll('.sheet-buttons button')];
-  // 5 оценок + ОСВ + Н + М + очистка = 9 кнопок
-  assert.equal(buttons.length, 9, '9 кнопок в шторке');
-  assert.deepEqual(buttons.map((b) => b.textContent), ['5', '4', '3', '2', '1', 'ОСВ', 'Н', 'Нагрузка', '✕']);
+  // 5 оценок + ОСВ + Н + Ф + нагрузка + очистка = 10 кнопок
+  assert.equal(buttons.length, 10, '10 кнопок в шторке');
+  assert.deepEqual(buttons.map((b) => b.textContent), ['5', '4', '3', '2', '1', 'ОСВ', 'Н', 'Ф', 'Нагрузка', '✕']);
 
   const five = buttons.find((b) => b.textContent === '5');
   five.click();

@@ -32,13 +32,8 @@ export function buildSummary({ classId, from, to, settings, includeExemptions=tr
       const m = markMap.get(`${lesson.id}|${st.id}`);
       if (!m) { cells.push(''); continue; }
       if (m.flag === 'Н') absent += 1;
-      if (!includeExemptions && M.hasOsv(m)) cells.push(m.flag==='Н'?'Н':m.value||'');
-      else if (m.flag === 'Н' && M.hasOsv(m)) cells.push('ОСВ + Н');
-      else if (m.value && m.flag === 'ОСВ') cells.push(`${m.value}+ОСВ`);
-      else if (m.value) cells.push(m.value);
-      else if (m.flag) cells.push(m.flag);
-      else cells.push('');
-      if (m.value) values.push(Number(m.value));
+      cells.push(M.lessonMarkText(m,{includeExemptions}));
+      for(const {value} of M.lessonGradeEntries(m))values.push(Number(value));
     }
 
     const avg = values.length ? (values.reduce((a, b) => a + b, 0) / values.length) : null;
@@ -81,15 +76,12 @@ export function buildFlat({ classId, from, to, includeMonthly = true,includeExem
     for (const lesson of lessons) {
       const m = markMap.get(`${lesson.id}|${st.id}`);
       if (!m) continue;
-      if (!m.value && !m.flag) continue;
-      if(!includeExemptions&&M.hasOsv(m)&&!m.value&&m.flag!=='Н')continue;
-      rows.push([
-        className,
-        st.fullName,
-        M.lessonLabel(lesson),
-        m.value || '',
-        !includeExemptions&&M.hasOsv(m)?(m.flag==='Н'?'Н':''):m.flag === 'Н' && M.hasOsv(m) ? 'ОСВ + Н' : m.flag || '',
-      ]);
+      const prefix=[className,st.fullName,M.lessonLabel(lesson)];
+      const flag=includeExemptions&&M.hasOsv(m)?(m.flag==='Н'?'ОСВ + Н':'ОСВ'):m.flag==='Н'?'Н':'';
+      const grades=M.lessonGradeEntries(m);
+      for(const g of grades)rows.push([...prefix,g.value,[g.uniform?'Ф':'',flag].filter(Boolean).join(' + ')]);
+      if(m.uniform==='warning')rows.push([...prefix,'',['Ф',flag].filter(Boolean).join(' + ')]);
+      else if(!grades.length&&flag)rows.push([...prefix,'',flag]);
     }
   }
 

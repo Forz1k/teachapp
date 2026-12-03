@@ -1,5 +1,5 @@
-/* Local grade history. Only value/weight, never reasons or health data. */
-import {uid} from './model.js';
+/* Local grade history. Lesson grades and the uniform marker; no health data. */
+import {uid,VALUES,MAX_LESSON_GRADES} from './model.js';
 import {validPeriod} from './health.js';
 const check=(ok,m)=>{if(!ok)throw Error(m);};
 const text=s=>typeof s==='string'&&s.length>0&&s.length<=200;
@@ -8,10 +8,12 @@ const sources=['manual','weight','norm','batch','final','undo'];
 export const historyLimit=200;
 export const lessonHistoryKey=(studentId,lessonId)=>'history:'+JSON.stringify(['lesson',studentId,lessonId]);
 export const finalHistoryKey=(studentId,from,to)=>'history:'+JSON.stringify(['final',studentId,from,to]);
-export const gradeState=mark=>{const value=['1','2','3','4','5'].includes(mark?.value)?mark.value:null;return {value,weight:value?mark.weight===2?2:1:null};};
+export const gradeState=mark=>{const value=['1','2','3','4','5'].includes(mark?.value)?mark.value:null;return {value,weight:value?mark.weight===2?2:1:null,...(mark?.extraGrades?.length?{extraGrades:mark.extraGrades}:{}),...(mark?.uniform?{uniform:mark.uniform}:{})};};
 export const finalState=mark=>({value:['1','2','3','4','5'].includes(mark?.value)?mark.value:null,weight:null});
-const same=(a,b)=>a.value===b.value&&a.weight===b.weight;
-const validState=(s,scope)=>only(s,['value','weight'])&&(s.value===null||['1','2','3','4','5'].includes(s.value))&&(scope==='final'||s.value===null?s.weight===null:[1,2].includes(s.weight));
+const same=(a,b)=>a.value===b.value&&a.weight===b.weight&&a.uniform===b.uniform&&JSON.stringify(a.extraGrades||[])===JSON.stringify(b.extraGrades||[]);
+const validState=(s,scope)=>only(s,scope==='lesson'?['value','weight','extraGrades','uniform']:['value','weight'])&&(s.value===null||['1','2','3','4','5'].includes(s.value))&&(scope==='final'||s.value===null?s.weight===null:[1,2].includes(s.weight))&&
+ (s.uniform===undefined||['warning','penalty'].includes(s.uniform))&&
+ (s.extraGrades===undefined||(s.value!==null&&Array.isArray(s.extraGrades)&&s.extraGrades.length>0&&s.extraGrades.length<MAX_LESSON_GRADES&&s.extraGrades.every(v=>VALUES.includes(v))));
 export function validateGradeHistory(r){
  check(only(r,['id','kind','scope','studentId','lessonId','from','to','periodName','events'])&&r.kind==='gradeHistory'&&text(r.id)&&text(r.studentId)&&['lesson','final'].includes(r.scope),'Повреждена история оценки');
  if(r.scope==='lesson')check(text(r.lessonId)&&r.id===lessonHistoryKey(r.studentId,r.lessonId)&&r.from===undefined&&r.to===undefined&&r.periodName===undefined,'Некорректная ссылка истории урока');

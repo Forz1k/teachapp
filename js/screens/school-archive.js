@@ -19,7 +19,7 @@ function viewArchive(record,back){
   body.append(el('div',{class:'dashboard-metrics'},[metric('Уроков',data.lessons.length,'calendar'),metric('Учеников',data.students.length,'classes')]));
   for(const {student,marks,norms,finals,participation} of data.students){
    const details=el('details',{class:'archive-student'},[el('summary',{text:student.fullName+' · отметок '+marks.length}),p('Итоговые оценки: '+(finals.map(x=>x.periodName+' — '+x.value).join('; ')||'нет')),p('Отсутствия: '+marks.filter(x=>x.flag==='Н').length+' · записей участия: '+participation.length)]);
-   for(const x of marks.sort((a,b)=>a.date.localeCompare(b.date)))details.append(p(M.fmtFull(x.date)+' · '+[x.value,x.flag,x.osv?'ОСВ':''].filter(Boolean).join(' ')));
+   for(const x of marks.sort((a,b)=>a.date.localeCompare(b.date)))details.append(p(M.fmtFull(x.date)+' · '+M.lessonMarkText(x)));
    for(const n of norms)details.append(p(M.fmtFull(n.date)+' · '+n.definition.name+' · '+(n.value??'не выполнено')+' '+n.definition.unit+' · оценка '+(n.grade??'—')));
    body.append(details);
   }

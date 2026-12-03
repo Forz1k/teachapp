@@ -132,7 +132,7 @@ export function showLessonSession(lessonId){
       for(const r of shown){
         const {st,mark,part,covered,warnings}=r;
         const row=el('article',{class:'card-block lesson-session-row'+(warnings.length?' session-row-warning':''),},[el('div',{class:'session-person'},[el('span',{class:'session-number',text:st.number??'—'}),el('strong',{text:st.fullName})]),
-          p((r.absent?'Отсутствует':r.present?'Присутствует':'Явка не отмечена')+' · '+(mark?.value?'Оценка '+mark.value:'Без оценки')+(covered?' · ОСВ':''))]);
+          p((r.absent?'Отсутствует':r.present?'Присутствует':'Явка не отмечена')+' · '+(M.lessonMarkText(mark)||(covered?'ОСВ':'Без оценки')))]);
         if(part)row.append(p(S.participationModes[part.mode]||'Участие записано'));
         for(const m of warnings)row.append(el('p',{class:'session-warning has-warning',text:(m.potential?'Возможное ограничение (уточните упражнение): ':'Ограничение: ')+(S.activities().find(a=>a.id===m.restriction.activityId)?.name||'нагрузка')+' · '+(H.types[m.restriction.type]||'проверить')+(m.restriction.instruction?' · '+m.restriction.instruction:'')}));
         if(mode==='participation'||mode==='attendance')row.append(btn('Участие / основание',()=>openParticipation(st.id,lessonId,undefined,reopen),'wide'));
@@ -142,6 +142,7 @@ export function showLessonSession(lessonId){
           row.append(field('Выбрать для массового действия',check));
           if(!eligible(r))row.append(p(S.lessonBatchReason(action,mark,part,covered,warnings.length>0)));
           if(mode==='grades'){
+            row.append(btn('Все оценки / Ф',()=>import('./journal.js').then(m=>m.openMarkSheet(st.id,lessonId,lesson.classId)),'wide'));
             const choice=select([['','Без оценки'],...['5','4','3','2','1'].map(v=>[v,v])],mark?.value||'');
             row.append(field('Индивидуальная оценка',choice),btn('Сохранить оценку',async()=>{
               if(!choice.value)return toast('Для снятия отметки используйте подробную карточку журнала');
@@ -151,7 +152,7 @@ export function showLessonSession(lessonId){
             },'wide'));
           }else if(!part&&!r.absent){
             row.append(btn('Отметить Н',async()=>{
-              if(!await ui.confirmDialog({title:'Отметить отсутствие?',text:mark?.value?'Существующая оценка будет снята. ОСВ при наличии сохраняется.':'Подтвердите отсутствие ученика.',ok:'Отметить Н'}))return;
+              if(!await ui.confirmDialog({title:'Отметить отсутствие?',text:mark?.value||mark?.uniform?'Оценки и отметка «Ф» за этот урок будут сняты. ОСВ при наличии сохраняется.':'Подтвердите отсутствие ученика.',ok:'Отметить Н'}))return;
               await run(()=>S.setMark(st.id,lessonId,{flag:'Н'}));
             },'wide'));
           }

@@ -2,7 +2,6 @@
 import * as M from './model.js';
 import {attendanceDetails} from './assessment.js';
 import {buildAttendanceIndex} from './attendance-index.js';
-const grade=m=>m?.flag!=='Н'&&['1','2','3','4','5'].includes(String(m?.value))?Number(m.value):null;
 const avg=(sum,count)=>count?Math.round(sum/count*100)/100:null;
 const monthKey=(year,month)=>year+'-'+String(month).padStart(2,'0');
 
@@ -24,10 +23,13 @@ export function calculateSchoolAnalytics({students:classStudents,allLessons,topi
   const rows=students.map(s=>{
     let sum=0,count=0;
     for(const l of dated){
-      const value=grade(marks.get(l.id+'|'+s.id));
-      if(value===null)continue;
-      sum+=value;count++;
-      if(l.month){l.month.sum+=value;l.month.count++;}
+      const mark=marks.get(l.id+'|'+s.id);
+      if(mark?.flag==='Н')continue;
+      for(const entry of M.lessonGradeEntries(mark)){
+        const value=Number(entry.value);
+        sum+=value;count++;
+        if(l.month){l.month.sum+=value;l.month.count++;}
+      }
     }
     const mean=avg(sum,count),final=finalByStudent.get(s.id);
     return {student:s,mean,count,suggested:mean===null?null:String(M.rawToMark(mean)),final:final?.value||null,att:forStudents([s])};

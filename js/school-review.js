@@ -52,7 +52,7 @@ function reviewClassPeriod(s,{classId,period,assignments,today},idx){
  const lessonIssues=assessed.map(({lesson:l,attendance:a})=>({lesson:l,unconfirmed:!l.held,unknown:a.unknown,inferred:!l.held&&a.held>0})).filter(r=>r.unconfirmed||r.unknown);
  const results=pupils.map(student=>{
   let numerator=0,denominator=0,count=0;
-  for(const l of confirmed){const m=idx.marks.get(key(l,student));if(m?.flag==='Н'||M.hasOsv(m)||!['1','2','3','4','5'].includes(String(m?.value)))continue;const w=m.weight===2?2:1;numerator+=Number(m.value)*w;denominator+=w;count++;}
+  for(const l of confirmed){const m=idx.marks.get(key(l,student));if(m?.flag==='Н'||M.hasOsv(m))continue;for(const {value,weight} of M.lessonGradeEntries(m)){numerator+=Number(value)*weight;denominator+=weight;count++;}}
   const mean=denominator?numerator/denominator:null;
   const att=attendanceDetails(attendanceLessons,[student],idx.marks,idx.parts,today);
   const final=idx.finals.get(JSON.stringify([student.id,period.from,period.to]))?.value??null;

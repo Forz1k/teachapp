@@ -3,7 +3,7 @@ import * as W from '../workbench.js';
 import {fmtFull} from '../model.js';
 import {el,openSheet,closeSheet,toast,confirmDialog} from '../ui.js';
 const sources={manual:'Ручная запись',weight:'Вес оценки',norm:'Перенос норматива',batch:'Массовый ввод',final:'Итоговая отметка',undo:'Отмена'};
-const format=s=>s.value===null?'—':s.value+(s.weight===2?' (вес 2)':'');
+const format=s=>[s.value===null?null:s.value+(s.weight===2?' (вес 2)':''),...(s.extraGrades||[]),s.uniform==='warning'?'Ф':s.uniform==='penalty'?'2 (Ф)':null].filter(Boolean).join(', ')||'—';
 const btn=(text,onclick,kind='')=>el('button',{class:'btn wide '+kind,type:'button',text,onclick});
 export async function openGradeHistory(studentId,filter={},back=closeSheet){
  async function draw(){try{

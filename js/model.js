@@ -146,6 +146,21 @@ export function monthState(year, month, now = todayIso()) {
 /* ---------- оценки: допустимые сочетания ---------- */
 
 export const VALUES = ['5', '4', '3', '2', '1'];
+export const MAX_LESSON_GRADES = 10;
+export const ordinaryLessonGrades = mark => [mark?.value,...(mark?.extraGrades||[])].filter(v=>VALUES.includes(v));
+export function lessonGradeEntries(mark){
+  const grades=ordinaryLessonGrades(mark).map((value,index)=>({value,weight:index===0&&mark.weight===2?2:1,uniform:false}));
+  if(mark?.uniform==='penalty')grades.push({value:'2',weight:1,uniform:true});
+  return grades;
+}
+export function lessonMarkText(mark,{includeExemptions=true}={}){
+  if(!mark)return '';
+  const grades=lessonGradeEntries(mark).map(g=>g.value+(g.uniform?' (Ф)':''));
+  if(mark.uniform==='warning')grades.push('Ф');
+  if(mark.flag==='Н')return includeExemptions&&hasOsv(mark)?'ОСВ + Н':'Н';
+  if(includeExemptions&&hasOsv(mark))return grades.length?grades.join(', ')+'+ОСВ':'ОСВ';
+  return grades.join(', ');
+}
 export const FLAGS = ['ОСВ', 'Н', 'М'];
 
 /**
@@ -399,16 +414,15 @@ export function computeMonthly({ lessons, marks, rules = {} }) {
 
   for (const lesson of lessons) {
     const m = byLesson.get(lesson.id);
-    if (!m || (!m.value && !m.flag)) continue;
+    if (!m || (!m.value && !m.flag && !m.uniform)) continue;
     filled += 1;
     if (hasOsv(m)) withOsv += 1;
     if (m.flag === 'Н') withAbsent += 1;
-    if (m.value) {
-      const v = Number(m.value);
+    for (const {value,weight} of lessonGradeEntries(m)) {
+      const v = Number(value);
       numbers.push(v);
-      const w = m.weight === 2 ? 2 : 1;
-      weightSum += v * w;
-      weightCount += w;
+      weightSum += v * weight;
+      weightCount += weight;
     }
   }
 
