@@ -53,3 +53,5 @@ test('9.1.0 exact public package verifies, refuses stale assets and RC version',
 test('9.2 stable manifest is recognized, unrelated versions refused',()=>{assert.equal(validatePublicManifest({...manifest,version:'9.2.0'},sha).length,manifest.files.length-1);});
 
 test('9.3 stable manifest is recognized, unrelated versions refused',()=>{assert.equal(validatePublicManifest({...manifest,version:'9.3.0'},sha).length,manifest.files.length-1);});
+
+test('current static release manifest passes the same identity gate before deployment',async()=>{const {readFile}=await import('node:fs/promises');const {version}=JSON.parse(await readFile(new URL('../package.json',import.meta.url),'utf8'));assert.ok(validatePublicManifest({...manifest,version},sha));});
