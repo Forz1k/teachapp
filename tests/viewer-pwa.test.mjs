@@ -82,3 +82,20 @@ test('the custom host offers the Pages installation if its worker route is unava
  assert.equal(button.hidden,true);
  assert.equal(status.child.href,'https://forz1k.github.io/teachapp/live/');
 });
+test('nested viewer waits for install click under the teacher worker',async()=>{
+ const {mountViewerInstall}=await import('../js/public-viewer-pwa.js');
+ const status={textContent:'',append(){}},button={};
+ const elem={querySelector:s=>s==='button'?button:status};
+ const location=new URL('https://host.test/teachapp/live/'),parent=new URL('../',location);
+ let registered=0;
+ const serviceWorker={
+  controller:{scriptURL:new URL('sw.js',parent).href},
+  getRegistration:async()=>({scope:parent.href}),
+  register:async(script,opts)=>{assert.equal(script,new URL('fan-sw.js',location).href);assert.equal(opts.scope,location.pathname);registered++;return {active:{}};},
+ };
+ const win={location,navigator:{serviceWorker,onLine:true,userAgent:'iPhone'},addEventListener(){}};
+ mountViewerInstall(win,{querySelector:()=>elem,createElement:()=>({})});
+ await new Promise(resolve=>setImmediate(resolve));assert.equal(registered,0);
+ win.navigator.onLine=false;await button.onclick();assert.equal(registered,0);assert.match(status.textContent,/Подключитесь/);
+ win.navigator.onLine=true;await button.onclick();assert.equal(registered,1);assert.match(status.textContent,/На экран Домой/);
+});

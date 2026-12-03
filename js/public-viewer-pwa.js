@@ -58,17 +58,14 @@ export function mountViewerInstall(win,doc){
  const customOrigin=win.location.origin==='https://live.myteachapp.ru';
  if(scope.pathname==='/'&&!customOrigin||scope.pathname!=='/'&&!scope.pathname.endsWith('/live/'))return;
  const standalone=()=>win.matchMedia?.('(display-mode: standalone)').matches||win.navigator.standalone===true;
- let prompt=null;
+ const service=win.navigator.serviceWorker,script=new URL('fan-sw.js',scope).href;
+ let prompt=null,pending=null,prepared=false;
+ const instructions=()=>/iPhone|iPad|iPod/.test(win.navigator.userAgent)||win.navigator.platform==='MacIntel'&&win.navigator.maxTouchPoints>1
+   ?'В Safari нажмите «Поделиться», затем «На экран Домой».'
+   :'В меню браузера выберите «Установить приложение» или «Добавить на главный экран».';
  entry.hidden=!!standalone();
  win.addEventListener('beforeinstallprompt',event=>{event.preventDefault();prompt=event;});
  win.addEventListener('appinstalled',()=>{entry.hidden=true;prompt=null;});
- button.onclick=async()=>{
-  if(standalone()){entry.hidden=true;return;}
-  if(prompt){const pending=prompt;prompt=null;try{await pending.prompt();return;}catch{}}
-  status.textContent=/iPhone|iPad|iPod/.test(win.navigator.userAgent)||win.navigator.platform==='MacIntel'&&win.navigator.maxTouchPoints>1
-   ?'В Safari нажмите «Поделиться», затем «На экран Домой».'
-   :'В меню браузера выберите «Установить приложение» или «Добавить на главный экран».';
- };
  const unavailable=()=>{
   status.textContent='Офлайн-режим здесь недоступен. ';
   if(customOrigin){
@@ -77,17 +74,46 @@ export function mountViewerInstall(win,doc){
    status.append(link);button.hidden=true;
   }else status.append('Откройте страницу ещё раз при стабильной связи.');
  };
- if(!win.navigator.serviceWorker){if(customOrigin)unavailable();return;}
- void win.navigator.serviceWorker.register('./fan-sw.js',{scope:scope.pathname,updateViaCache:'none'}).then(registration=>{
-  if(registration.active||registration.waiting)return;
-  // register() can resolve before installation succeeds (e.g. stale gateway
-  // assets or no available storage). A failed candidate is redundant.
-  const worker=registration.installing;
-  if(!worker){unavailable();return;}
-  const onState=()=>{
-   if(worker.state==='redundant'&&!registration.active&&!registration.waiting)unavailable();
-   if(['redundant','activated'].includes(worker.state))worker.removeEventListener('statechange',onState);
-  };
-  worker.addEventListener('statechange',onState);onState();
- }).catch(unavailable);
+ function prepare(){
+  if(prepared)return Promise.resolve(true);
+  if(pending)return pending;
+  pending=service.register(script,{scope:scope.pathname,updateViaCache:'none'}).then(registration=>{
+   if(registration.active)return true;
+   const worker=registration.installing||registration.waiting;
+   if(!worker)return false;
+   return new Promise(resolve=>{
+    const timeout=(win.setTimeout||setTimeout)(()=>finish(false),15000);
+    function finish(ok){(win.clearTimeout||clearTimeout)(timeout);worker.removeEventListener('statechange',changed);resolve(ok);}
+    function changed(){
+     if(registration.active||worker.state==='activated')finish(true);
+     else if(worker.state==='redundant')finish(false);
+    }
+    worker.addEventListener('statechange',changed);changed();
+   });
+  }).catch(()=>false).then(ok=>{pending=null;prepared=ok;if(!ok)unavailable();return ok;});
+  return pending;
+ }
+ button.onclick=async()=>{
+  if(standalone()){entry.hidden=true;return;}
+  if(prompt){const choice=prompt;prompt=null;try{await choice.prompt();return;}catch{}}
+  if(service&&!prepared){
+   if(win.navigator.onLine===false){status.textContent='Подключитесь к интернету, чтобы подготовить установку.';return;}
+   status.textContent='Готовим приложение к установке…';
+   if(!await prepare())return;
+   if(prompt){status.textContent='Готово. Нажмите «Установить матч-центр» ещё раз.';return;}
+  }
+  status.textContent=instructions();
+ };
+ if(!service){if(customOrigin)unavailable();return;}
+ // Do not install a nested worker while the teacher worker controls the
+ // viewer. iPhone WebKit can lose an in-flight offline navigation during
+ // that implicit handoff. Prepare the viewer only after a deliberate click.
+ function maybePrepare(registration){
+  const controlling=service.controller?.scriptURL;
+  const parentScope=registration?.scope&&registration.scope!==scope.href;
+  if((controlling&&controlling!==script)||parentScope||win.navigator.onLine===false)return;
+  void prepare();
+ }
+ if(service.getRegistration)void service.getRegistration(scope.href).then(maybePrepare,()=>maybePrepare());
+ else maybePrepare();
 }

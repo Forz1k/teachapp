@@ -1,6 +1,6 @@
 /* Separate viewer shell. Only known immutable-format public assets are cached.
  * Firebase, API calls and HTML for other origins/paths never enter this cache. */
-const VERSION = 'v10.7.0';
+const VERSION = 'v10.7.1';
 const scope=new URL(self.registration.scope);
 const custom=scope.origin==='https://live.myteachapp.ru'&&scope.pathname==='/';
 const enabled=custom||scope.pathname.endsWith('/live/');
