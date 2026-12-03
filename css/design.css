@@ -615,3 +615,8 @@ button:focus-visible,a:focus-visible,summary:focus-visible,[tabindex]:focus-visi
 .journal-grade-row{display:flex;flex-wrap:wrap;align-items:center;gap:6px;padding-block:4px}
 .journal-grade-row span{flex:1}
 .journal-pupil-card .badge-pair,.sheet .badge-pair{flex-wrap:wrap}
+
+/* Stall-safe synchronization notice: intentionally outside the temporarily locked workspace. */
+.foreground-sync-notice{position:fixed;z-index:8200;left:50%;bottom:calc(16px + env(safe-area-inset-bottom,0px));transform:translateX(-50%);display:flex;align-items:center;gap:12px;width:max-content;max-width:calc(100vw - 24px);padding:8px 10px 8px 14px;border:1px solid var(--sep);border-radius:16px;background:var(--card);color:var(--text);box-shadow:0 6px 24px #0004}
+.foreground-sync-notice .btn{min-height:44px}
+body.privacy-covered>.foreground-sync-notice{display:none!important}

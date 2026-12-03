@@ -52,8 +52,8 @@ export function createAccountRuntime({config=teachappIdConfig,location=globalThi
  // A rejected bearer must never leave a connected view or borrowed provider active.
  // Keep encrypted record for explicit restore/forget; 401 alone cannot prove
  // revocation rather than expiry. Never replay a write or issue a new device.
- async function checkedRequest(s,e,path,method='GET',body){
-  try{const value=await s.api.request(path,method,body);guard(e);return value;}
+ async function checkedRequest(s,e,path,method='GET',body,signal){
+  try{if(signal?.aborted)throw signal.reason;const value=await s.api.request(path,method,body,{signal});guard(e);return value;}
   catch(error){if(error.status===401&&e===epoch&&state===s)clear();throw error;}
  }
  return {
@@ -75,7 +75,14 @@ export function createAccountRuntime({config=teachappIdConfig,location=globalThi
     if(result.member?.role!=='owner')throw Error('Владелец не подтверждён');return {configured:true};});
   },
   async restore(){const e=epoch;if(!cfg||!active()||!state&&!remembered())return null;return serial(async()=>{await ensure(e);return visible();});},
-  async request(path,method='GET',body){const e=epoch;return serial(async()=>{const s=await ensure(e);return checkedRequest(s,e,path,method,body);});},
+  async request(path,method='GET',body,{signal}={}){
+   const e=epoch;
+   return serial(async()=>{
+    if(signal?.aborted)throw signal.reason;
+    const s=await ensure(e);
+    return checkedRequest(s,e,path,method,body,signal);
+   });
+  },
   /** Non-owning view. Closing a public portal must not sign out TeachApp ID. */
   async borrowFirebase(apiKey,uid){
    const e=epoch;

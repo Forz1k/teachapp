@@ -215,6 +215,7 @@ export async function runTidSync({runtime=accountRuntime(),initialize=false,auto
  let row;
  try{row=await configuredEngine({runtime,initialize,autoEnroll,permitted,resolution});}
  catch(error){
+  if(!permitted())return update({phase:'interrupted',areas:[],at:null});
   const reason=error?.status===404?'disabled':error?.status===401?'sign-in':error?.status===413?'packet-too-large':error?.status===409?'revision':'check';
   row=result('error',{reason});
  }

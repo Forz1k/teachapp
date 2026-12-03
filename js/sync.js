@@ -238,13 +238,14 @@ export async function readSyncResponse(res,limit,{requireStream=false,label='с�
  }
  return JSON.parse(text);
 }
-export function relayClient(endpoint,area,token,{fetcher=globalThis.fetch,timeoutMs=45000,protocolVersion=1}={}){
+export function relayClient(endpoint,area,token,{fetcher=globalThis.fetch,timeoutMs=45000,protocolVersion=1,signal}={}){
  endpoint=normalizeEndpoint(endpoint);
  check(validArea(area)&&typeof token==='string'&&/^[A-Za-z0-9_-]{32,256}$/.test(token),'Проверьте индивидуальный ключ доступа сервера');
  check(protocolVersion===1||protocolVersion===2,'Неподдерживаемая версия синхронизации');
  const url=endpoint+'/v'+protocolVersion+'/snapshot/'+area;
  async function request(method,body){
   const controller=new AbortController(),timeout=setTimeout(()=>controller.abort(),timeoutMs);
+  const abort=()=>controller.abort();if(signal?.aborted)abort();else signal?.addEventListener('abort',abort,{once:true});
   try{
    let res;
    try{res=await fetcher(url,{method,headers:{Authorization:'Bearer '+token,...(body?{'Content-Type':'application/json'}:{})},body:body?JSON.stringify(body):undefined,cache:'no-store',credentials:'omit',redirect:'error',referrerPolicy:'no-referrer',signal:controller.signal});}
@@ -263,7 +264,7 @@ export function relayClient(endpoint,area,token,{fetcher=globalThis.fetch,timeou
    catch(error){if(error?.name==='AbortError')throw Object.assign(Error('Временная ошибка чтения ответа сервера синхронизации'),{retryable:true});throw error;}
    check(plain(result)&&Number.isSafeInteger(result.revision)&&result.revision>=0&&(result.revision===0?result.envelope===null:isEncryptedBackup(result.envelope)),'Некорректный ответ сервера');
    return result;
-  }finally{clearTimeout(timeout);}
+  }finally{clearTimeout(timeout);signal?.removeEventListener('abort',abort);}
  }
  return {get:()=>request('GET'),put:(expectedRevision,envelope)=>request('PUT',{expectedRevision,envelope})};
 }

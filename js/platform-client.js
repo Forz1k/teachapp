@@ -19,18 +19,20 @@ function createClient(endpoint,workspace,secret,identity,{fetcher=globalThis.fet
  }else{if(!isLocalPlatformPage(location))throw Error('Тестовые кабинеты доступны только на localhost');origin=platformEndpoint(endpoint);}
  if(!id(workspace)||!(identity?typeof secret==='string'&&secret.length<=8192&&/^[A-Za-z0-9_-]+\.[A-Za-z0-9_-]+\.[A-Za-z0-9_-]+$/.test(secret):token(secret)))throw Error('Проверьте ID пространства и секретный код');
  let closed=false,key=secret;const pending=new Set();
- return {async request(path,method='GET',body){
+ return {async request(path,method='GET',body,{signal}={}){
   if(closed)throw Error('Сессия закрыта');
+  if(signal?.aborted)throw signal.reason;
   if(!/^[A-Za-z0-9_-]+(?:\/[A-Za-z0-9_-]+)*$/.test(path)||!['GET','POST','PUT'].includes(method))throw Error('Некорректный запрос');
   if(identity&&(method!=='POST'||!(candidate?['identity/session','identity/redeem','identity/bootstrap','identity/setup','identity/recover','identity/restore','identity/device','identity/device-renew']:['identity/session','identity/bind','identity/redeem']).includes(path)))throw Error('Только обмен подписанного токена');
   const isTid=path==='account-sync/snapshot'||path.startsWith('account-sync/v2/');
   const controller=new AbortController(),timer=setTimeout(()=>controller.abort(),isTid?45000:10000);
+  const abort=()=>controller.abort();signal?.addEventListener('abort',abort,{once:true});
   pending.add(controller);
   const checkActive=()=>{if(closed)throw Error('Сессия закрыта');if(controller.signal.aborted)throw Error('Время ожидания запроса истекло');};
   try{const r=await fetcher(origin+'/v1/workspaces/'+workspace+'/'+path,{method,headers:{Authorization:'Bearer '+key,...(body!==undefined?{'Content-Type':'application/json'}:{})},...(body!==undefined?{body:JSON.stringify(body)}:{}),signal:controller.signal,redirect:'error',credentials:'omit',cache:'no-store',referrerPolicy:'no-referrer'});
    checkActive();
    const value=isTid?await readTidResponse(r):await r.json();checkActive();if(!r.ok){const retry=Number(r.headers.get('Retry-After')||value?.retryAfter);if(r.status===429&&Number.isInteger(retry)&&retry>=1&&retry<=60)throw Object.assign(Error('Слишком много запросов. Повторите через '+retry+' с.'),{status:429,retryAfter:retry});throw Object.assign(Error('Сервер: '+(typeof value?.error==='string'?value.error:'ошибка')+' (HTTP '+r.status+')'),{status:r.status,code:typeof value?.error==='string'?value.error:undefined});}return value;
-  }catch(err){checkActive();throw err;}finally{clearTimeout(timer);pending.delete(controller);}
+  }catch(err){checkActive();throw err;}finally{clearTimeout(timer);signal?.removeEventListener('abort',abort);pending.delete(controller);}
  },close(){closed=true;key='';for(const controller of pending)controller.abort();pending.clear();}};
 }
 

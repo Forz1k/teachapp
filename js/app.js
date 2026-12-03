@@ -25,7 +25,7 @@ import {readNavigation,saveNavigation,coachRoutes,schoolRoutes} from './design.j
 import {animateOnce} from './motion.js';
 import {readSyncIdentity} from './device-trust.js';
 import {installPrivacyShield,screenLockEnabled} from './privacy-shield.js';
-import {openSyncSession,runPersonalSync,autoSyncStatus,syncRetryDelay} from './auto-sync.js';
+import {openSyncSession,runPersonalSync,autoSyncStatus,syncRetryDelay,syncAttemptRuntime} from './auto-sync.js';
 import {accountRuntime} from './account-runtime.js';
 import {runTidSync,tidSyncStatus,tidSyncLabel,tidNeedsFirstReview,TID_INTERVAL} from './tid-sync.js';
 import {openTeachAppId} from './screens/teachapp-id.js';
@@ -75,9 +75,21 @@ let storageRevoked=false;
 window.addEventListener(NATIVE_STORAGE_FENCED_EVENT,()=>{
  if(storageRevoked)return;storageRevoked=true;store.revokeNativeView();scrubPrivateDocument();location.reload();
 });
-window.addEventListener('teachapp:encrypted-locked',()=>{storageRevoked=true;clearAutoRetry(true);store.revokeNativeView();});
+window.addEventListener('teachapp:encrypted-locked',()=>{storageRevoked=true;clearAutoRetry(true);clearResumeSync();stopForegroundSync();store.revokeNativeView();});
 let syncSession=null,autoBusy=false,autoAttempt=0;
 let syncHint='',autoRetryTimer=null,autoRetryCount=0;
+let foregroundSync=null,resumeSyncTimer=null,autoSyncAfter=0;
+const RESUME_SYNC_GRACE=6000,AUTO_SYNC_BUDGET=10000,MANUAL_SYNC_BUDGET=30000;
+function stopForegroundSync(){foregroundSync?.abort();}
+function clearResumeSync(){if(resumeSyncTimer!==null)clearTimeout(resumeSyncTimer);resumeSyncTimer=null;}
+function deferResumeSync(){
+ clearResumeSync();
+ autoSyncAfter=Date.now()+RESUME_SYNC_GRACE;
+ resumeSyncTimer=setTimeout(()=>{
+  resumeSyncTimer=null;autoAttempt=0;void maybeAutoSync();
+ },RESUME_SYNC_GRACE);
+}
+
 function clearAutoRetry(reset=false){if(autoRetryTimer!==null)clearTimeout(autoRetryTimer);autoRetryTimer=null;if(reset)autoRetryCount=0;}
 function updateSyncIndicator(){
  const node=appRoot.querySelector('.personal-sync-action');if(!node)return;
@@ -90,6 +102,7 @@ function safeAutoRoute(){
 }
 async function maybeAutoSync(initial=false,manual=false,retry=false){
  const account=accountRuntime(),native=account.nativeSyncEnabled;
+ if(!manual&&!initial&&Date.now()<autoSyncAfter)return;
  if(storageRevoked||!encryptedStorageAllowed()||autoBusy||document.body.classList.contains('privacy-covered'))return;
  if(native&&!account.status()){if(manual)openTeachAppId();return;}
  if(!native&&!readSyncIdentity())return;
@@ -99,13 +112,22 @@ async function maybeAutoSync(initial=false,manual=false,retry=false){
  if(!initial&&(ui.isSheetOpen()||document.querySelector('.dialog-backdrop,.privacy-cover')||document.activeElement?.matches('input,textarea,select,[contenteditable=true]')||!manual&&(!native&&!safeAutoRoute()||!retry&&Date.now()-autoAttempt<TID_INTERVAL-5000)))return;
  clearAutoRetry(manual);autoBusy=true;autoAttempt=Date.now();syncHint='Синхронизация…';updateSyncIndicator();
  const oldTabbar=tabbarEl;
+ const attempt=new AbortController();foregroundSync=attempt;
+ const budget=manual?MANUAL_SYNC_BUDGET:AUTO_SYNC_BUDGET,deadline=Date.now()+budget;
+ const timer=setTimeout(()=>attempt.abort(),budget);
+ const stopButton=el('button',{type:'button',class:'btn',text:'Отменить обмен',onclick:()=>attempt.abort()});
+ const notice=el('div',{class:'foreground-sync-notice',role:'status'},[el('span',{text:'Синхронизация…'}),stopButton]);
+ // This emergency action is outside the inert UI; hiding it for privacy never
+ // re-enables controls under the privacy or encrypted storage lock.
+ document.body.append(notice);
  let firstReview=false;
  ui.setUnderlyingInert(appRoot,true);ui.setUnderlyingInert(oldTabbar,true);
  try{
-  const permitted=()=>!storageRevoked&&encryptedStorageAllowed()&&document.visibilityState!=='hidden'&&!document.body.classList.contains('privacy-covered');
-  const result=await syncSession.exclusive(()=>native?runTidSync({runtime:account,permitted}):runPersonalSync({permitted}));
+  const permitted=()=>!attempt.signal.aborted&&Date.now()<deadline&&!storageRevoked&&encryptedStorageAllowed()&&document.visibilityState!=='hidden'&&!document.body.classList.contains('privacy-covered');
+  const result=await syncSession.exclusive(()=>native?runTidSync({runtime:syncAttemptRuntime(account,attempt.signal),permitted}):runPersonalSync({permitted,signal:attempt.signal}));
   if(result?.areas.some(x=>x.changed))await store.load();
-  syncHint=result?'':'Другая вкладка открыта · обмен отложен';
+  syncHint=attempt.signal.aborted?'Синхронизация отложена · записи на устройстве':result?'':'Другая вкладка открыта · обмен отложен';
+  if(attempt.signal.aborted){if(manual&&document.visibilityState==='visible'&&!document.body.classList.contains('privacy-covered'))ui.toast('Обмен остановлен. Записи остались на устройстве.');return;}
    const delay=native?null:syncRetryDelay(result,autoRetryCount),code=native?null:readSyncIdentity();
    if(delay!==null&&code&&navigator.onLine!==false){
     autoRetryCount++;syncHint='Временная ошибка · повторная проверка через '+(delay/1000)+' с';
@@ -117,7 +139,7 @@ async function maybeAutoSync(initial=false,manual=false,retry=false){
   if(manual&&native){firstReview=tidNeedsFirstReview(result);if(!firstReview)ui.toast(result?tidSyncLabel(result):'Закройте другие вкладки TeachApp.');}
   else if(manual){const needsReview=result&&(result.phase!=='finished'||result.areas.some(x=>!['synced','setup'].includes(x.status))),hasSetup=result?.areas.some(x=>x.status==='setup');ui.toast(!result?'Закройте другие вкладки TeachApp.':needsReview?'Проверьте синхронизацию в настройках.':hasSetup?'Проверьте первичное подключение контуров в настройках.':'Синхронизация завершена.');}
  }catch{syncHint='Обмен не завершён';if(manual)ui.toast(syncHint);}
- finally{ui.setUnderlyingInert(appRoot,false);ui.setUnderlyingInert(oldTabbar,false);ui.setUnderlyingInert(tabbarEl,false);autoBusy=false;updateSyncIndicator();}
+ finally{clearTimeout(timer);if(foregroundSync===attempt)foregroundSync=null;notice.remove();ui.setUnderlyingInert(appRoot,false);ui.setUnderlyingInert(oldTabbar,false);ui.setUnderlyingInert(tabbarEl,false);autoBusy=false;updateSyncIndicator();}
  if(firstReview&&!storageRevoked&&accountVisible()&&!ui.isSheetOpen())openTeachAppId(undefined,{firstReview:true});
 }
 let journalUpdate = null;
@@ -371,7 +393,13 @@ async function boot() {
   window.addEventListener('online',()=>{const pending=restoreRememberedAccount();clearAutoRetry(true);autoAttempt=0;syncHint='';updateSyncIndicator();if(pending)void pending.then(()=>maybeAutoSync());else void maybeAutoSync();});
   window.addEventListener('offline',()=>{clearAutoRetry(true);syncHint='';updateSyncIndicator();});
   const refreshPeriod=()=>{if(store.refreshSchoolPeriod())store.notify();};
-  document.addEventListener('visibilitychange',()=>{if(document.visibilityState==='visible'){const pending=restoreRememberedAccount();refreshPeriod();autoAttempt=0;if(pending)void pending.then(()=>maybeAutoSync());else void maybeAutoSync();}});
+  document.addEventListener('visibilitychange',()=>{
+   if(document.visibilityState!=='visible'){clearResumeSync();stopForegroundSync();return;}
+   deferResumeSync();refreshPeriod();void restoreRememberedAccount();
+  });
+  document.addEventListener('freeze',()=>{clearResumeSync();stopForegroundSync();});
+  window.addEventListener('pagehide',()=>{clearResumeSync();stopForegroundSync();});
+  window.addEventListener('teachapp:privacy-visibility',()=>{if(document.body.classList.contains('privacy-covered'))stopForegroundSync();});
   window.addEventListener('focus',refreshPeriod);
   window.addEventListener('teachapp:privacy-visibility',restoreRememberedAccount);
   window.addEventListener('teachapp:account-changed',()=>{if(accountRuntime().status()){void restoreRememberedAccount();if(accountRuntime().nativeSyncEnabled)void maybeAutoSync();}});
