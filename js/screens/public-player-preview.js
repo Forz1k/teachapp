@@ -7,9 +7,9 @@ const option=(value,text)=>el('option',{value,text});
 const field=(text,node)=>el('label',{class:'field'},[el('span',{text}),node]);
 export function playerPreviewForm(team,roster,matches,back){
  const players=roster.filter(x=>x.teamId===team.id&&!x.archived&&x.number!=null).sort((a,b)=>a.number-b.number);
- const select=el('select',{},[option('','Выберите игрока'),...players.map((x,i)=>option(String(i),'№ '+x.number+' · '+x.name))]);
- const visibility=el('select',{},[option('hidden','Скрыт'),option('number','Только игровой номер'),option('stats','Номер и спортивная статистика')]);
- const confirmed=el('input',{type:'checkbox'}),season=el('select');
+ const select=el('select',{'aria-label':'Игрок (видно только тренеру)'},[option('','Выберите игрока'),...players.map((x,i)=>option(String(i),'№ '+x.number+' · '+x.name))]);
+ const visibility=el('select',{'aria-label':'Видимость для выбранного игрока'},[option('hidden','Скрыт'),option('number','Только игровой номер'),option('stats','Номер и спортивная статистика')]);
+ const confirmed=el('input',{type:'checkbox'}),season=el('select',{'aria-label':'Сезон'});
  const preview=el('section',{class:'card-block vb-stack','aria-label':'Что увидит зритель','aria-live':'polite'});
  const player=()=>select.value===''?null:players[Number(select.value)];
  const modes=new Map();
