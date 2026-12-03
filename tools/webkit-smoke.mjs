@@ -141,10 +141,15 @@ try{
   await pp.goto(pagesOrigin+'/live/');
   await pp.getByRole('button',{name:'Установить матч-центр',exact:true}).click();
   await pp.waitForFunction(async()=> (await navigator.serviceWorker.getRegistration(location.href))?.active?.scriptURL.endsWith('/live/fan-sw.js'));
+  // Installed launch creates its own client; the already open teacher-root
+  // client is intentionally not claimed by the newly activated worker.
+  const viewerLaunch=await pagesContext.newPage();
+  await viewerLaunch.goto(pagesOrigin+'/live/');
+  await viewerLaunch.waitForFunction(url=>navigator.serviceWorker.controller?.scriptURL===url,pagesOrigin+'/live/fan-sw.js');
   await pagesContext.setOffline(true);
-  const installed=await pp.goto(pagesOrigin+'/live/');
+  const installed=await viewerLaunch.reload();
   assert.equal(installed.status(),200);
-  assert.equal(await pp.evaluate(()=>navigator.serviceWorker.controller?.scriptURL),pagesOrigin+'/live/fan-sw.js');
+  assert.equal(await viewerLaunch.evaluate(()=>navigator.serviceWorker.controller?.scriptURL),pagesOrigin+'/live/fan-sw.js');
   console.log('WEBKIT PAGES REDIRECT PASS: actual redirected precache, both PWA scopes offline, explicit viewer installation, CSP preserved.');
  }finally{await pagesContext.close();await new Promise(resolve=>pagesServer.close(resolve));}
  // Real WebKit reload with synthetic REST responses, isolated from Firebase.
