@@ -96,6 +96,21 @@ try{
  await clickText('button','Инвентарь');await ready('.sheet.show');await wait(()=>evalJs('document.querySelector(".sheet.show")?.textContent.includes("Демо-мячи")'),'inventory card');await capture('390-inventory');await closeSheet();
  await nav('Классы');await ready('.class-entry');await capture('390-classes');
  await click('.class-entry .class-card');await ready('table.journal');await capture('390-journal');
+ // Use only generated records. Verify the width changes in the layout, not just a custom property.
+ const markFixture=await evalJs('(async()=>{const S=await import("./js/store.js"),cell=document.querySelector("td.cell"),pupil=cell.dataset.student,first=S.state.lessons.find(l=>l.id===cell.dataset.lesson);const second=await S.addLesson(first.classId,first.date,null,"",{slot:2});return {pupil,first:first.id,second:second.id}})()');
+ const markCell=id=>'td.cell[data-student="'+markFixture.pupil+'"][data-lesson="'+id+'"]';
+ const columnWidth=id=>evalJs('document.querySelector('+JSON.stringify(markCell(id))+').getBoundingClientRect().width');
+ await ready(markCell(markFixture.second));
+ const initialColumnWidth=await columnWidth(markFixture.first),otherColumnWidth=await columnWidth(markFixture.second);
+ await click(markCell(markFixture.first));await ready('.sheet [aria-label="Ф — забыл форму"]');await click('.sheet [aria-label="Ф — забыл форму"]');await ready(markCell(markFixture.first)+' .journal-uniform-warning');
+ await click(markCell(markFixture.first));await clickText('.sheet button','+ Оценка');await clickText('.sheet .sheet-buttons button','4');await wait(()=>evalJs('Array.from(document.querySelectorAll('+JSON.stringify(markCell(markFixture.first)+' .badge')+')).map(n=>n.textContent).join(",")==="5,4,Ф"'),'multiple journal grades');
+ await click(markCell(markFixture.second));await click('.sheet [aria-label="Ф — забыл форму"]');await ready(markCell(markFixture.second)+' .journal-uniform-penalty');
+ assert.equal(await evalJs('document.querySelector('+JSON.stringify(markCell(markFixture.second)+' .journal-uniform-penalty')+').textContent'),'2Ф');
+ assert.ok(await columnWidth(markFixture.first)>initialColumnWidth+25,'lesson column expands in the mobile layout');
+ assert.ok(Math.abs((await columnWidth(markFixture.second))-otherColumnWidth)<2,'unrelated lesson keeps its compact width');
+ await capture('390-journal-uniform-grades');
+ await evalJs(`(async()=>{const S=await import("./js/store.js"),f=${JSON.stringify(markFixture)};await S.setMark(f.pupil,f.first,{gradeEdit:{action:"remove",index:1,expected:"4"}});await S.setMark(f.pupil,f.first,{uniform:false});await S.deleteLesson(f.second);})()`);
+
  await clickText('button','Карточки');await ready('.journal-pupil-card');await capture('390-journal-cards');assert.ok(await evalJs('document.querySelector(".journal-pupil-card").textContent.includes("Демо Ученик 1")'));await clickText('.journal-card-nav button','Следующий →');assert.ok(await evalJs('document.querySelector(".journal-pupil-card").textContent.includes("Демо Ученик 2")'));await clickText('.journal-pupil-card button','Поставить или изменить отметку');await ready('.sheet.show');await closeSheet();await clickText('button','Таблица');await ready('table.journal');
  await click('.name-cell');await ready('.student-profile');await sleep(320);await capture('390-student');await clickText('.sheet button','История оценок');await wait(()=>evalJs('document.querySelector(".sheet.show")?.textContent.includes("Ручная запись")'),'grade history');await capture('390-grade-history');await closeSheet();
  await nav('Календарь');await clickText('button','Общий рабочий календарь');await ready('.sheet.show');

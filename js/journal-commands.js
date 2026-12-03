@@ -9,7 +9,7 @@ export function baseMark(mark) {
   if (mark.source !== 'auto-osv' && mark.source !== 'participation') return mark;
   const { previousFlag, previousSource, participationId, ...rest } = mark;
   const flag = previousFlag === 'ОСВ' && previousSource === 'auto-osv' ? null : previousFlag;
-  if (!mark.value && !flag && mark.flag !== 'Н') return null;
+  if (!mark.value && !mark.uniform && !flag && mark.flag !== 'Н') return null;
   return { ...rest, flag: flag || (mark.flag === 'Н' ? 'Н' : null), source: previousSource === 'auto-osv' ? 'manual' : previousSource || 'manual' };
 }
 
@@ -45,7 +45,7 @@ export function journalLessonSnapshot(lesson,topic=null){
 }
 export function journalReplacementReason(mark){
  if(!mark)return '';
- if(mark.source!=='manual'||!['1','2','3','4','5'].includes(mark.value)||mark.flag||mark.osv||mark.baseMark||mark.participationId)return 'Отметка связана с особым участием или нормативом';
+ if(mark.source!=='manual'||!['1','2','3','4','5'].includes(mark.value)||mark.flag||mark.osv||mark.baseMark||mark.participationId||mark.extraGrades?.length||mark.uniform)return 'Отметка связана с особым участием или нормативом';
  return '';
 }
 export async function writeJournalPaste(access,classId,entries,confirmed=false,{replace=false,requireLessonSnapshot=false}={}){

@@ -1,3 +1,4 @@
+import {VALUES,MAX_LESSON_GRADES} from './model.js';
 import { catalog, types, validPeriod } from './health.js';
 import { validateNorm, validateNormSnapshot, validNormGroup, validGradeLevel, gradeNorm } from './assessment.js';
 import { validateCoachData, coachStores } from './coach.js';
@@ -84,9 +85,11 @@ export function validateBackup(payload) {
   check('topics', r => text(r.name) && (!r.ktpId || index.ktp.has(r.ktpId)) && tags(r.activityIds));
   check('lessons', r => index.classes.has(r.classId) && date(r.date) && (!r.topicId || index.topics.has(r.topicId)) && tags(r.activityIds)&&validLessonSlot(r.slot)&&validLessonTime(r.time));
   const lessonSlots=new Set();for(const r of tables.lessons){if(r.slot==null)continue;const key=JSON.stringify([r.classId,r.date,r.slot]);if(lessonSlots.has(key))throw Error('Повтор номера урока в одном классе на дату');lessonSlots.add(key);}
-  check('marks', r => pair(r) && (!r.participationId || index.participation.get(r.participationId)?.studentId === r.studentId
+  const validLessonGrades=r=>(r.uniform===undefined||(['warning','penalty'].includes(r.uniform)&&r.flag!=='Н'))&&
+    (r.extraGrades===undefined||(VALUES.includes(r.value)&&r.flag!=='Н'&&Array.isArray(r.extraGrades)&&r.extraGrades.length>0&&r.extraGrades.length<MAX_LESSON_GRADES&&r.extraGrades.every(v=>VALUES.includes(v))));
+  check('marks', r => pair(r) && validLessonGrades(r) && (!r.participationId || index.participation.get(r.participationId)?.studentId === r.studentId
     && index.participation.get(r.participationId)?.lessonId === r.lessonId)
-    && (!r.baseMark || (r.baseMark.id === r.id && r.baseMark.studentId === r.studentId && r.baseMark.lessonId === r.lessonId)));
+    && (!r.baseMark || (validLessonGrades(r.baseMark) && r.baseMark.id === r.id && r.baseMark.studentId === r.studentId && r.baseMark.lessonId === r.lessonId)));
   check('monthly', r => pupil(r) && Number.isInteger(r.year) && Number.isInteger(r.month) && r.month >= 1 && r.month <= 12);
   check('exemptions', r => pupil(r) && period(r));
   check('schedule', r => classRef(r.classId) && Number.isInteger(r.weekday) && r.weekday >= 1 && r.weekday <= 7 && r.slot > 0);

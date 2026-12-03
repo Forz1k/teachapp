@@ -106,7 +106,7 @@ export function schoolYearComparison(current,archives,{gradeLevel=null,today=M.t
   const marks=data.marks||[],parts=data.participation||[],total={students:0,classes:classes.length,lessons:0,held:0,unknown:0,present:0,absent:0,unconfirmed:0,gradeCount:0,gradeWeight:0,gradeSum:0};
   const rows=[];
   for(const c of classes){const {students,lessons}=byClass.get(c.id),index=buildAttendanceIndex(lessons,lessons,marks,parts,cutoff),att=index.forStudents(students),pids=new Set(students.map(p=>p.id)),lids=new Set(lessons.filter(l=>l.date<=cutoff).map(l=>l.id));let gradeCount=0,gradeWeight=0,gradeSum=0;
-   for(const m of index.marks.values())if(pids.has(m.studentId)&&lids.has(m.lessonId)&&['1','2','3','4','5'].includes(m.value)){const w=m.weight===2?2:1;gradeCount++;gradeWeight+=w;gradeSum+=Number(m.value)*w;}
+   for(const m of index.marks.values())if(pids.has(m.studentId)&&lids.has(m.lessonId))for(const {value,weight} of M.lessonGradeEntries(m)){gradeCount++;gradeWeight+=weight;gradeSum+=Number(value)*weight;}
    const row={className:c.name,students:students.length,lessons:lessons.length,held:att.held,unknown:att.unknown,present:att.present,absent:att.absent,unconfirmed:att.unconfirmed,gradeCount,gradeWeight,gradeSum,mean:gradeWeight?gradeSum/gradeWeight:null,pct:att.pct};rows.push(row);
    for(const k of ['students','lessons','held','unknown','present','absent','unconfirmed','gradeCount','gradeWeight','gradeSum'])total[k]+=row[k];
   }

@@ -521,8 +521,8 @@ async function editMark(studentId, lessonId, edit,source='manual',undoEventId=nu
     const priorBase = baseMark(previous);
     const hist=undoEventId?await s.workRecords.get(lessonHistoryKey(studentId,lessonId)):null;
     if(undoEventId)checkUndo(hist,undoEventId,gradeState(priorBase));
-    const base = edit(priorBase, previous);
-    if(source==='undo'&&undoEventId&&base?.value){
+    const base = await edit(priorBase, previous, s, lesson, {part,exemptions});
+    if(source==='undo'&&undoEventId&&M.lessonGradeEntries(base).length){
       const [restrictions,custom,topic]=await Promise.all([s.activityRestrictions.index('studentId').getAll(studentId),s.activityCategories.getAll(),lesson.topicId?s.topics.get(lesson.topicId):Promise.resolve(null)]);
       const review=H.checkLessonRestrictions({lesson:effectiveLessonLoad(lesson,topic),students:[student],activities:[...H.catalog,...custom],restrictions});
       const matches=[...review.matches,...review.potentialMatches];
@@ -548,19 +548,56 @@ async function undoGradeHistory(studentId,lessonId,eventId,confirmed=false){
   return editMark(studentId,lessonId,(base,previous)=>{
     if(base?.flag||previous?.flag||previous?.osv)throw Error('Состояние участия изменено. Используйте обычный журнал');
     const v=event.before;
-    if(v.value===null)return null;
+    if(v.value===null&&!v.uniform)return null;
     const next={...base,id:previous?.id||M.uid('mk'),studentId,lessonId,value:v.value,flag:null,source:'manual'};
     if(v.weight===2)next.weight=2;else delete next.weight;
+    if(v.extraGrades?.length)next.extraGrades=v.extraGrades;else delete next.extraGrades;
+    if(v.uniform)next.uniform=v.uniform;else delete next.uniform;
     return next;
   },'undo',eventId);
 }
-function setMark(studentId,lessonId,{value = null,flag = null,weight,osv = false} = {}) {
-  return editMark(studentId,lessonId,(base,previous) => {
-    if (flag === 'ОСВ' && !value) value = base?.value ?? null;
-    const normalized = M.normalizeMark({value,flag});
-    if (!normalized) return null;
-    const next = { ...base, id:previous?.id || M.uid('mk'), studentId,lessonId,...normalized,source:'manual' };
+function setMark(studentId,lessonId,{value = null,flag = null,weight,osv = false,gradeEdit,uniform} = {}) {
+  return editMark(studentId,lessonId,async (base,previous,s,lesson,{part,exemptions}) => {
+    let grades=M.ordinaryLessonGrades(base),marker=base?.uniform;
+    if(uniform!==undefined){
+      if(uniform){
+        if(previous?.flag==='Н'||M.hasOsv(previous)||part?.full||exemptions.some(e=>M.exemptionCovers(e,lesson.date)))throw Error('«Ф» можно поставить присутствующему ученику без освобождения');
+        if(!marker){
+          const year=state.settings.year;
+          const academicYear=date=>M.inRange(date,year.from,year.to)?year.from:'school:'+String(M.yearOf(date)-(M.monthOf(date)<9?1:0));
+          const [allMarks,lessons]=await Promise.all([s.marks.index('studentId').getAll(studentId),s.lessons.index('classId').getAll(lesson.classId)]);
+          const sameYear=new Set(lessons.filter(l=>academicYear(l.date)===academicYear(lesson.date)).map(l=>l.id));
+          const repeat=allMarks.some(m=>m.lessonId!==lessonId&&sameYear.has(m.lessonId)&&baseMark(m)?.uniform);
+          marker=repeat?'penalty':'warning';
+        }
+      }else marker=undefined;
+      flag=base?.flag??null;
+    }else if(gradeEdit){
+      const {action,index}=gradeEdit;
+      if(action==='append'){
+        if(!M.VALUES.includes(String(value))||grades.length>=M.MAX_LESSON_GRADES)throw Error('Можно поставить до '+M.MAX_LESSON_GRADES+' обычных оценок за урок');
+        grades.push(String(value));flag=base?.flag==='ОСВ'?'ОСВ':null;
+      }else{
+        if(!Number.isInteger(index)||index<0||index>=grades.length||!['replace','remove'].includes(action))throw Error('Оценка уже изменена');
+        if(gradeEdit.expected!==undefined&&grades[index]!==gradeEdit.expected)throw Error('Оценка уже изменена');
+        if(action==='remove'){grades.splice(index,1);if(index===0)weight=1;}
+        else if(M.VALUES.includes(String(value)))grades[index]=String(value);
+        else throw Error('Некорректная оценка');
+        flag=base?.flag??null;
+      }
+    }else if(flag==='Н'){
+      grades=[];marker=undefined;
+    }else if(M.VALUES.includes(String(value))){
+      grades[0]=String(value);
+    }else if(flag!=='ОСВ'){
+      grades=[];marker=undefined;
+    }
+    const normalized = M.normalizeMark({value:grades[0]??null,flag});
+    if (!normalized&&!marker) return null;
+    const next = { ...base, id:previous?.id || M.uid('mk'), studentId,lessonId,...(normalized??{value:null,flag:null}),source:'manual' };
     delete next.osv;
+    if(marker)next.uniform=marker;else delete next.uniform;
+    if(grades.length>1)next.extraGrades=grades.slice(1);else delete next.extraGrades;
     if (flag === 'Н' && (osv || M.hasOsv(base))) next.osv = true;
     if (flag === 'ОСВ' && base?.flag === 'Н' && !next.value) { next.flag = 'Н'; next.osv = true; }
     if (!next.value || weight === 1) delete next.weight;

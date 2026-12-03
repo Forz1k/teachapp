@@ -20,21 +20,24 @@ const { el, icon } = ui;
 /** Цвет класса бейджа по значению. */
 const valueClass = (v) => `v${v}`;
 
-function badgeKey(mark){return JSON.stringify([mark?.value??null,mark?.flag??null,Boolean(M.hasOsv(mark)),Boolean(mark)]);}
+function badgeKey(mark){return JSON.stringify([M.lessonMarkText(mark),Boolean(M.hasOsv(mark)),Boolean(mark)]);}
+const badgesInLesson=mark=>Number(Boolean(mark?.value))+(mark?.extraGrades?.length||0)+Number(Boolean(mark?.uniform));
+const labelMark=mark=>M.lessonMarkText(mark)||'нет отметки';
 function badgeFor(mark) {
   if (!mark) return el('span', { class: 'cell-empty-dash', text: '·' });
   const wrap = el('span', { class: 'badge-pair' });
-
-  if (mark.value) {
-    wrap.append(el('span', { class: `badge ${valueClass(mark.value)}`, text: mark.value }));
-    if (mark.flag === 'ОСВ') wrap.append(el('span', { class: 'mini-osv', text: 'ОСВ' }));
-  } else if (mark.flag === 'ОСВ') {
-    wrap.append(el('span', { class: 'badge osv', text: 'ОСВ' }));
+  for(const g of M.lessonGradeEntries(mark)){
+    const badge=el('span',{class:`badge ${valueClass(g.value)}`,text:g.value});
+    wrap.append(g.uniform?el('span',{class:'journal-uniform-penalty', title:'Форма забыта повторно'},[badge,el('small',{text:'Ф'})]):badge);
+  }
+  if(mark.uniform==='warning')wrap.append(el('span',{class:'badge journal-uniform-warning',text:'Ф',title:'Форма забыта впервые, без оценки'}));
+  if (mark.flag === 'ОСВ') {
+    wrap.append(el('span',{class:wrap.childNodes.length?'mini-osv':'badge osv',text:'ОСВ'}));
   } else if (mark.flag === 'Н') {
-    wrap.append(el('span', { class: 'badge absent', text: M.hasOsv(mark) ? 'Н' : '—' }));
-    if (M.hasOsv(mark)) wrap.append(el('span',{class:'mini-osv',text:'ОСВ'}));
-  } else {
-    wrap.append(el('span', { class: 'cell-empty-dash', text: '·' }));
+    wrap.append(el('span',{class:'badge absent',text:M.hasOsv(mark)?'Н':'—'}));
+    if(M.hasOsv(mark))wrap.append(el('span',{class:'mini-osv',text:'ОСВ'}));
+  } else if(!wrap.childNodes.length){
+    wrap.append(el('span',{class:'cell-empty-dash',text:'·'}));
   }
   return wrap;
 }
@@ -119,7 +122,7 @@ export function renderJournal(root, ctx) {
    const nav=delta=>{const list=filtered();studentIndex=Math.max(0,Math.min(list.length-1,studentIndex+delta));draw();};
    function draw(currentMarks){const list=filtered();studentIndex=Math.max(0,Math.min(list.length-1,studentIndex));const st=list[studentIndex],l=lessons.find(x=>x.id===lessonSelect.value)||chosen;cards.replaceChildren();if(!st){cards.append(el('p',{class:'empty',text:'Ученики не найдены'}));return;}const marks=currentMarks??store.attendanceContext(periodLessons,classId).marks,mark=marks.get(l.id+'|'+st.id),head=el('article',{class:'card-block journal-pupil-card'},[el('p',{class:'profile-note',text:'Ученик '+(studentIndex+1)+' из '+list.length}),el('h2',{text:st.fullName}),el('p',{text:M.lessonLabel(l)+' · '+(topicsById.get(l.topicId)?.name||'Без темы')}),badgeFor(mark),warning(l,st.id),el('button',{type:'button',class:'btn primary wide',text:'Поставить или изменить отметку',onclick:()=>openMarkSheet(st.id,l.id,classId)}),el('button',{type:'button',class:'btn wide',text:'Карточка ученика',onclick:()=>openStudentSheet(st.id,classId)})]);
     const prev=el('button',{type:'button',class:'btn',text:'← Предыдущий',disabled:studentIndex===0,onclick:()=>nav(-1)}),next=el('button',{type:'button',class:'btn primary',text:'Следующий →',disabled:studentIndex===list.length-1,onclick:()=>nav(1)});
-    cards.append(head,el('div',{class:'journal-card-nav'},[prev,next]),el('div',{class:'journal-card-list'},list.map((p,i)=>el('button',{type:'button',class:'btn wide'+(i===studentIndex?' primary':''),text:p.fullName+' · '+(marks.get(l.id+'|'+p.id)?.value||marks.get(l.id+'|'+p.id)?.flag||'—'),onclick:()=>{studentIndex=i;draw();}}))));
+    cards.append(head,el('div',{class:'journal-card-nav'},[prev,next]),el('div',{class:'journal-card-list'},list.map((p,i)=>el('button',{type:'button',class:'btn wide'+(i===studentIndex?' primary':''),text:p.fullName+' · '+(M.lessonMarkText(marks.get(l.id+'|'+p.id))||'—'),onclick:()=>{studentIndex=i;draw();}}))));
    }
    lessonSelect.onchange=()=>{try{sessionStorage.setItem(storageKey,lessonSelect.value);}catch{}draw();};search.oninput=()=>{studentIndex=0;draw();};root.append(topbar,el('div',{class:'journal-card-select'},[lessonSelect]),cards);draw(markMap);return changedStudents=>{
     const date=M.todayIso(),index=store.attendanceContext(periodLessons,classId,date),next=journalAttendanceSnapshot(periodLessons,index.held,date);
@@ -153,22 +156,35 @@ export function renderJournal(root, ctx) {
 
   const table = el('table', { class: 'journal',style:'--journal-lessons:'+lessons.length });
   const thead = el('thead');
-  const headRow = el('tr');
+  const headRow = el('tr'),lessonHeaders=new Map();
+  function resizeColumns(marks){
+    let extra=0;
+    for(const lesson of lessons){
+      let slots=1;
+      for(const st of students)slots=Math.max(slots,badgesInLesson(marks.get(lesson.id+'|'+st.id)));
+      const width=(slots-1)*38;
+      extra+=width;
+      lessonHeaders.get(lesson.id).style.setProperty('--journal-column-extra',width+'px');
+    }
+    table.style.setProperty('--journal-all-extra',extra+'px');
+  }
 
   headRow.append(el('th', { class: 'col-num', text: '№' }));
   headRow.append(el('th', { class: 'col-name', text: 'Фамилия и имя' }));
 
   for (const lesson of lessons) {
     const topic = topicsById.get(lesson.topicId);
-    headRow.append(el('th', {
+    const head=el('th', {
       class: 'col-lesson'+(lesson.date===today?' journal-today':''),
       title: topic ? topic.name : 'Тема не указана',
     }, [
       el('button',{type:'button',class:'journal-lesson-head','aria-label':'Изменить урок '+M.lessonLabel(lesson),title:topic?.name||'Без темы',onclick:()=>import('./lesson.js').then(m=>m.openLessonSheet(lesson.id,classId))},[
         el('span',{class:'date',text:M.lessonLabel(lesson,true)}),el('span',{class:'dow',text:dowOf(lesson.date)}),el('span',{class:'topic',text:topic?.name||'Без темы'}),
       ]),
-    ]));
+    ]);
+    lessonHeaders.set(lesson.id,head);headRow.append(head);
   }
+  resizeColumns(markMap);
 
   headRow.append(el('th', { class: 'col-sum', text: 'Средн.' }));
   headRow.append(el('th', { class: 'col-sum', text: 'Посещ.' }));
@@ -178,7 +194,7 @@ export function renderJournal(root, ctx) {
 
   const tbody = el('tbody');
 
-  const rowByStudent = new Map(),cellBadges=new WeakMap();
+  const rowByStudent = new Map(),cellBadges=new WeakMap(),cellCounts=new WeakMap();
   const studentById=new Map(students.map(s=>[s.id,s]));
   const attTitle=a=>'Проведено: '+a.held+'; будущих: '+a.future+'; не подтверждено уроков: '+a.unconfirmed+'; не отмечено: '+a.unknown+'; Н: '+a.absent+'; ОСВ: '+a.exempt;
   for (const st of students) {
@@ -202,10 +218,10 @@ export function renderJournal(root, ctx) {
         class: `cell ${mark ? 'filled' : ''}${lesson.date===today?' journal-today':''}`,
         'data-student': st.id,
         'data-lesson': lesson.id,
-        tabindex:'-1','aria-label':st.fullName+' · '+M.lessonLabel(lesson)+' · '+(mark?.value||mark?.flag||'нет отметки'),
+        tabindex:'-1','aria-label':st.fullName+' · '+M.lessonLabel(lesson)+' · '+labelMark(mark),
       }, [el('div', { class: 'cell-inner' }, [badgeFor(mark)])]);
 
-      cellBadges.set(cell,badgeKey(mark));
+      cellBadges.set(cell,badgeKey(mark));cellCounts.set(cell,badgesInLesson(mark));
       tr_.append(cell);
     }
 
@@ -286,6 +302,7 @@ export function renderJournal(root, ctx) {
     const next=journalAttendanceSnapshot(periodLessons,currentAttendance.held,date),plan=journalRefreshPlan(attendanceSnapshot,next,students,changedStudents,filters.status);
     if(plan.rebuild)return false;
     attendanceSnapshot=next;
+    let needsResize=false;
     for (const id of plan.changed) {
       const row = rowByStudent.get(id);
       if (!row) continue;
@@ -294,15 +311,18 @@ export function renderJournal(root, ctx) {
         const mark = latest.get(lesson.id + '|' + id);
         const cell=cells[i],next=badgeKey(mark);
         if(cellBadges.get(cell)===next) return;
-        const old=cell.getAttribute('aria-label');
+        const old=cell.getAttribute('aria-label'),slots=badgesInLesson(mark);
+        if(Math.max(1,slots)!==Math.max(1,cellCounts.get(cell)))needsResize=true;
+        cellCounts.set(cell,slots);
         cellBadges.set(cell,next);cell.classList.toggle('filled',Boolean(mark));
         cell.firstChild.replaceChildren(badgeFor(mark));
-        cell.setAttribute('aria-label',studentById.get(id).fullName+' · '+M.lessonLabel(lesson)+' · '+(mark?.value||mark?.flag||'нет отметки'));
+        cell.setAttribute('aria-label',studentById.get(id).fullName+' · '+M.lessonLabel(lesson)+' · '+labelMark(mark));
         if(old!==cell.getAttribute('aria-label'))animateOnce(cell.firstChild,'pulse',{duration:180});
       });
       const avg = row.querySelector('.col-sum');
       const whole=periodMarks(periodLessons,latest,id);avg.textContent = whole===null?'—':M.fmtAvg(whole);
     }
+    if(needsResize){resizeColumns(latest);syncScroll();}
     for(const id of plan.rows){
       const attendance=rowByStudent.get(id).querySelectorAll('.col-sum')[1];
       const att=currentAttendance.forStudents([studentById.get(id)]);
@@ -342,10 +362,25 @@ export function openMarkSheet(studentId, lessonId, classId) {
     }));
   }
 
+  const grades=M.ordinaryLessonGrades(existing),modeLabel=el('p',{class:'sub',role:'status',text:grades.length?'Выберите оценку или добавьте ещё одну.':'Выберите оценку.'});
+  let gradeEdit=null;
+  const choose=(action,index)=>{gradeEdit={action,index,expected:grades[index]};modeLabel.textContent=action==='append'?'Выберите дополнительную оценку.':'Выберите новую оценку вместо '+grades[index]+'.';};
+  if(existing)sheet.append(badgeFor(existing));
+  if(grades.length){
+    sheet.append(el('div',{class:'journal-grade-tools'},[
+      grades.length<M.MAX_LESSON_GRADES?el('button',{type:'button',class:'btn primary',text:'+ Оценка',onclick:()=>choose('append')}):null,
+      el('details',{},[el('summary',{text:'Изменить или удалить оценку'}),...grades.map((v,index)=>el('div',{class:'journal-grade-row'},[
+        el('span',{text:(index+1)+'. Оценка '+v}),
+        el('button',{type:'button',class:'btn small',text:'Изменить','aria-label':'Изменить оценку '+(index+1),onclick:e=>{choose('replace',index);e.currentTarget.closest('details').open=false;}}),
+        el('button',{type:'button',class:'btn small',text:'Удалить','aria-label':'Удалить оценку '+(index+1),onclick:()=>applyAndClose({gradeEdit:{action:'remove',index,expected:v}})})
+      ]))])
+    ]));
+  }
+  sheet.append(modeLabel);
   sheet.append(el('div', { class: 'sheet-buttons' }, [
     ...[5, 4, 3, 2, 1].map((v) => el('button', {
       type: 'button', class: `v${v} ${existing?.value === String(v) ? 'on' : ''}`, text: String(v),
-      onclick: () => applyAndClose({ value: String(v), flag: null }),
+      onclick: () => applyAndClose({ value: String(v), flag: null, gradeEdit }),
     })),
     el('button', {
       type: 'button', class: `osv ${M.hasOsv(existing) && !existing?.value ? 'on' : ''}`, text: 'ОСВ',
@@ -355,6 +390,11 @@ export function openMarkSheet(studentId, lessonId, classId) {
       type: 'button', class: `absent ${existing?.flag === 'Н' ? 'on' : ''}`, text: 'Н',
       onclick: () => handleAbsent(student, lesson, exemption, existing),
     }),
+    el('button',{
+      type:'button',class:'journal-uniform-button'+(existing?.uniform?' on':''),text:'Ф',
+      'aria-label':'Ф — забыл форму',disabled:Boolean(existing?.uniform||existing?.flag==='Н'||M.hasOsv(existing)||exemption),
+      onclick:()=>applyAndClose({uniform:true})
+    }),
     el('button', {
       type: 'button', class: 'm small-label', text: 'Нагрузка',
       onclick: () => {
@@ -363,12 +403,17 @@ export function openMarkSheet(studentId, lessonId, classId) {
       },
     }),
     el('button', {
-      type: 'button', class: 'clear-cell', text: '✕',
-      onclick: () => applyAndClose({ value: null, flag: null }),
+      type: 'button', class: 'clear-cell', text: '✕','aria-label':'Очистить ячейку',
+      onclick: async () => {
+        if((grades.length>1||existing?.uniform)&&!await ui.confirmDialog({title:'Очистить ячейку?',text:'Удалятся все оценки и отметки этого ученика за урок.',ok:'Очистить',danger:true}))return;
+        await applyAndClose({value:null,flag:null});
+      },
     }),
   ]));
+  if(!existing?.uniform&&existing?.flag!=='Н'&&!M.hasOsv(existing)&&!exemption)sheet.append(el('p',{class:'sub',text:'Ф: первый случай в учебном году без оценки, повторный — 2.'}));
 
-  // Вес оценки — для режима B «средневзвешенное»
+  if(existing?.uniform)sheet.append(el('button',{type:'button',class:'btn small',text:'Убрать Ф',onclick:()=>applyAndClose({uniform:false})}));
+  // Вес первой оценки — для режима B «средневзвешенное»
   if (store.state.settings.rules.mode === 'B' && existing?.value) {
     const wRow = el('div', { class: 'preset-chips' }, [
       el('button', {
@@ -380,7 +425,7 @@ export function openMarkSheet(studentId, lessonId, classId) {
         onclick: async () => { if (!checkGrade(lesson,studentId)) return; await store.setMarkWeight(studentId, lessonId, 2); ui.closeSheet(); },
       }),
     ]);
-    sheet.append(el('div', { class: 'sub', style: 'margin-top:14px;margin-bottom:0', text: 'Вес оценки' }), wRow);
+    sheet.append(el('div', { class: 'sub', style: 'margin-top:14px;margin-bottom:0', text: grades.length>1?'Вес первой оценки':'Вес оценки' }), wRow);
   }
 
   const actions = el('div', { class: 'actions' }, [
@@ -398,12 +443,15 @@ export function openMarkSheet(studentId, lessonId, classId) {
 
   async function applyAndClose(vals) {
     if (vals.value && !checkGrade(lesson,studentId)) return;
-    const { mark, undo } = await store.setMark(studentId, lessonId, vals);
-    ui.closeSheet();
-    ui.haptic(10);
-    if (mark) {
-      ui.toast('Сохранено', ui.undoAction({undo}));
-    }
+    if(sheet.dataset.saving)return;
+    sheet.dataset.saving='1';
+    try{
+      const {mark,undo}=await store.setMark(studentId,lessonId,vals);
+      ui.closeSheet();
+      ui.haptic(10);
+      ui.toast(vals.uniform===true?(mark?.uniform==='penalty'?'Повтор: поставлена 2 с подписью «Ф»':'Ф сохранена, без оценки'):'Сохранено',ui.undoAction({undo}));
+    }catch(error){ui.toast(error.message);}
+    finally{delete sheet.dataset.saving;}
   }
 
   /** Обработка «Н» с учётом освобождения: требуется подтверждение. */
@@ -421,6 +469,7 @@ export function openMarkSheet(studentId, lessonId, classId) {
       ui.toast('Отмечено: ОСВ + Н', ui.undoAction({undo}));
       return;
     }
+    if((grades.length>1||cur?.uniform)&&!await ui.confirmDialog({title:'Отметить отсутствие?',text:'Оценки и отметка «Ф» этого ученика за урок будут сняты.',ok:'Поставить Н',danger:true}))return;
     await applyAndClose({ value: null, flag: 'Н' });
   }
 }
@@ -810,14 +859,14 @@ export function openQuickEntrySheet(classId, initialDate) {
       }
 
       const btns = el('div', { class: 'mark-buttons' });
-      const set = async (value, flag) => {
+      const set = async (value, flag, uniform) => {
         if (!lesson) lesson = await ensureLesson();
         if (value && !checkGrade(lesson,st.id)) return;
         if (flag === 'Н' && (M.hasOsv(mark) || ex) && !window.confirm('Отметить отсутствие вместе с ОСВ?')) return;
         for (const button of btns.querySelectorAll('button')) button.disabled = true;
         status.textContent = 'Сохранение…';
         try {
-          await store.setMark(st.id, lesson.id, { value, flag });
+          await store.setMark(st.id, lesson.id, {value,flag,uniform});
           ui.haptic(8);
           row.replaceWith(buildRow(st,store.markMap(classId)));
           filter();
@@ -837,6 +886,10 @@ export function openQuickEntrySheet(classId, initialDate) {
       btns.append(el('button', {
         type: 'button', class: `osv small-label ${M.hasOsv(mark) ? 'on' : ''}`, text: 'ОСВ',
         onclick: () => set(null, 'ОСВ'),
+      }));
+      btns.append(el('button',{
+        type:'button',class:'journal-uniform-button'+(mark?.uniform?' on':''),text:mark?.uniform==='penalty'?'2 · Ф':'Ф','aria-label':'Ф — забыл форму',
+        disabled:Boolean(mark?.uniform||mark?.flag==='Н'||M.hasOsv(mark)||ex),onclick:()=>set(null,null,true)
       }));
       btns.append(el('button', {
         type: 'button', class: 'm small-label', text: 'Нагрузка',
