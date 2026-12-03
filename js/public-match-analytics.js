@@ -130,7 +130,7 @@ const metrics=[['attack','Атаки навылет'],['tip','Скидки на�
 function eventDescription(row,names){
  if(!row)return '';
  const kind=row.cleanAttack?'Атака в чистое поле':row.kind==='point'?'Очко без детализации':reasons[row.kind];
- return kind+' · '+names[row.actor];
+ return row.actor===row.side?kind:kind+' · '+names[row.actor];
 }
 function chart(rows,current,mode,names){
  const width=400,height=148,left=36,right=12,top=10,bottom=28,rep=height-bottom,chartWidth=width-left-right;
@@ -194,14 +194,17 @@ export function publicMatchAnalyticsPanel(match,teamName,options={}){
  }
  panel.append(summaryTitle,summaries);
  if(data.sets.length>1)panel.append(el('p','match-flow-note','Очки по опубликованным партиям: '+scoreText(data.pointTotal)));
+ let forecastNote=null;
  if(match.status==='live'||match.status==='break'){
   const estimate=publicVictoryEstimate(match,options);
   const note=estimate?'Оценка победы '+names.ours+': около '+estimate.percent+'% (диапазон '+estimate.low+'–'+estimate.high+'%; '+estimate.matches+' матчей, '+estimate.sample+' розыгрышей). Оценка зависит от модели и не гарантирует результат.':MISSING_FORECAST;
-  panel.append(el('p','match-flow-note match-flow-forecast',note));
+  forecastNote=el('p','match-flow-note match-flow-forecast',note);
+  if(estimate){panel.append(forecastNote);forecastNote=null;}
  }
  const available=data.sets.filter(s=>s.rows.length);
  if(!available.length){
   panel.append(el('p','match-flow-note','Розыгрыши не опубликованы. График, повтор и детализация недоступны.'));
+  if(forecastNote)panel.append(forecastNote);
   return panel;
  }
 
@@ -243,7 +246,7 @@ export function publicMatchAnalyticsPanel(match,teamName,options={}){
   const row=set.rows[picked];
   picker.value=String(set.number);slider.max=String(set.rows.length-1);slider.value=String(picked);slider.disabled=set.rows.length<2;
   slider.setAttribute('aria-label','Выбрать розыгрыш партии '+set.number);
-  slider.setAttribute('aria-valuetext','Розыгрыш № '+row.index+' · '+scoreText(row.score)+' · '+eventDescription(row,names));
+  slider.setAttribute('aria-valuetext','Розыгрыш № '+row.index+' · '+scoreText(row.score)+' · Очко: '+names[row.side]+' · '+eventDescription(row,names));
   point.textContent=row.score.ours+':'+row.score.theirs;
   detail.dataset.side=row.side;
   description.textContent='Розыгрыш № '+row.index+' · Очко: '+names[row.side]+'. '+eventDescription(row,names)+'. '+(margin(row.score)?'Впереди '+names[margin(row.score)>0?'ours':'theirs']+' · '+Math.abs(margin(row.score))+'.':'Равный счёт.');
@@ -281,6 +284,7 @@ export function publicMatchAnalyticsPanel(match,teamName,options={}){
  previous.onclick=()=>{stop();move(-1);};next.onclick=()=>{stop();move(1);};
  latest.onclick=()=>{stop();set=available.at(-1);picked=set.rows.length-1;remember();paint({whole:true});slider.focus();};
  play.onclick=()=>{if(timer!==null){stop();return;}if(next.disabled){set=available[0];picked=0;remember();paint({whole:true});}timer=setTimeout(tick,1050);play.textContent='Приостановить';};
+ if(forecastNote)panel.append(forecastNote);
  paint({whole:true});
  return panel;
 }

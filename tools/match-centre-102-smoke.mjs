@@ -19,8 +19,8 @@ export async function checkMatchCentre102(context,origin){
  await page.waitForFunction(()=>window.__matchStream);
  const now=Date.now(),point=(set,score,side,kind='point',actor=side)=>({set,score,side,actor,kind});
  const rows=[point(1,'1:0','ours','ace'),point(1,'1:1','theirs','block'),point(1,'2:1','ours','serveError','theirs'),point(2,'5:5','theirs'),point(2,'6:5','ours','kill')];
- const live={id:'match_test_102',opponent:'Команда гостей',startedAt:now-60000,status:'live',set:2,sets:[{ours:2,theirs:1}],setsWon:{ours:1,theirs:0},score:{ours:6,theirs:5},serve:'ours',colors:{ours:'blue',theirs:'red'},events:rows,court:{version:1,left:'ours',ours:[1,2,3,4,5,6],theirs:[7,8,9,10,11,12]}};
- const snapshot=(match,updatedAt=Date.now())=>({schema:1,team:'Команда матча',updatedAt,match,schedule:[],archive:[]});
+ const live={id:'match_test_102',opponent:'Гости',startedAt:now-60000,status:'live',set:2,sets:[{ours:2,theirs:1}],setsWon:{ours:1,theirs:0},score:{ours:6,theirs:5},serve:'ours',colors:{ours:'blue',theirs:'red'},events:rows,court:{version:1,left:'ours',ours:[1,2,3,4,5,6],theirs:[7,8,9,10,11,12]}};
+ const snapshot=(match,updatedAt=Date.now())=>({schema:1,team:'Синтетическая волейбольная команда нашей школы',updatedAt,match,schedule:[],archive:[]});
  const feed=x=>page.evaluate(value=>window.__matchStream.feed(value),x);
  await feed(snapshot(live));
  await page.locator('.match-flow-chart').waitFor();
@@ -41,6 +41,8 @@ export async function checkMatchCentre102(context,origin){
  for(const width of [320,390,768,1280]){
   await page.setViewportSize({width,height:820});
   assert.ok(await page.evaluate(()=>document.documentElement.scrollWidth<=innerWidth+2),'viewer exceeds '+width+'px');
+  const y=await page.locator('.fan-court-grid').evaluateAll(nodes=>nodes.map(n=>n.getBoundingClientRect().top));
+  assert.ok(Math.abs(y[0]-y[1])<=1,'court halves misaligned at '+width+'px');
  }
  await page.setViewportSize({width:390,height:820});
  await page.locator('.scoreboard-toggle').click();

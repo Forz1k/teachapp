@@ -14,3 +14,8 @@
 .fan-court-note{font-size:.85rem}
 .fan-court-detail{font-weight:650}
 @media(min-width:900px){.fan-court-layout{max-width:740px}.fan-court-zone{min-height:53px}}
+/* Both halves share the same grid rows, even when a team name wraps. */
+@supports(grid-template-rows:subgrid){
+ .fan-court-layout{grid-template-rows:auto minmax(148px,1fr)}
+ .fan-court-half{grid-row:span 2;grid-template-rows:subgrid}
+}
