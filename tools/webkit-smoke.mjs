@@ -1276,7 +1276,10 @@ try{
  assert.ok(await fan.evaluate(()=>document.documentElement.scrollWidth-innerWidth<=3),'public viewport overflow');
  // The redesigned brand is a static SVG. Verify actual motion on the live
  // status indicator, with a positive control before testing both opt-outs.
- assert.equal(await fan.locator('.brand svg.brand-mark').count(),1);
+ const crest=fan.locator('.brand img.brand-mark');
+ assert.equal(await crest.count(),1);
+ assert.match(await crest.getAttribute('src'),/fan-crest\.svg$/);
+ await crest.evaluate(img=>img.decode());
  assert.equal(await fan.locator('.brand strong').textContent(),'Гимназия №26');
  assert.equal(await fan.locator('footer a[href*="github.com"]').count(),0);
  assert.ok((await fan.locator('footer').textContent()).includes('Дочерний проект TeachApp'));
