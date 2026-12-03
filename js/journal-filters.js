@@ -61,3 +61,11 @@ export function journalRefreshPlan(previous,next,students,changedStudents,status
  const rows=students.filter(s=>heldChanged||changed.has(s.id)).map(s=>s.id);
  return {rebuild,rows,changed};
 }
+
+// Treat ambiguous diagonals as a vertical gesture as soon as the finger moves
+// beyond tap slop. The chosen axis is then kept until the finger is lifted.
+export function journalSwipeAxis(dx,dy){
+ const x=Math.abs(dx),y=Math.abs(dy);
+ if(Math.max(x,y)<10)return null;
+ return x>=1.6*y?'x':'y';
+}

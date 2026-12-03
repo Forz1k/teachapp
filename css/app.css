@@ -95,7 +95,9 @@ html, body {
   -webkit-font-smoothing: antialiased;
   -webkit-tap-highlight-color: transparent;
   -webkit-text-size-adjust: 100%;
-  overscroll-behavior-y: none;
+  /* Only explicit inner scrollers, not the document, may move sideways. */
+  overflow-x: clip;
+  overscroll-behavior: none;
 }
 
 body {
@@ -639,7 +641,9 @@ table.journal {
   transform: translateY(102%);
   transition: transform .38s var(--ease-spring);
   max-height: 88vh;
+  overflow-x: hidden;
   overflow-y: auto;
+  overflow-wrap: anywhere;
   -webkit-overflow-scrolling: touch;
 }
 .sheet.show { transform: translateY(0); }
@@ -928,7 +932,8 @@ body:has(.sheet.show, .dialog-backdrop.show) .update-banner { visibility: hidden
 .quick-status { min-height: 18px; margin: 6px 0; }
 .quick-topic { font-weight: 600; margin-bottom: 8px; }
 .sheet input[type=search] { width: 100%; min-height: 44px; font-size: 16px; border-radius: 12px; padding: 8px 12px; background: var(--card-2); color: var(--text); border: 1px solid var(--sep); }
-.sheet input, .sheet select, .sheet textarea { font-size: 16px; }
+.sheet input, .sheet select, .sheet textarea { font-size: 16px; min-width: 0; max-width: 100%; }
+.sheet input[type="time"] { width: 100%; }
 .icon-btn { min-width: 44px; min-height: 44px; }
 button:focus-visible, input:focus-visible, select:focus-visible, textarea:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
 @media (max-width: 420px) { .mark-buttons { grid-template-columns: repeat(5,minmax(0,1fr)); } .mark-buttons button.small-label { font-size: 13px; } }

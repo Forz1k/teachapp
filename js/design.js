@@ -22,3 +22,15 @@ export function normalizeNavigation(v={}){
 }
 export function readNavigation(storage){try{return normalizeNavigation(JSON.parse((storage??globalThis.localStorage).getItem(routeKey)||'{}'));}catch{return normalizeNavigation();}}
 export function saveNavigation(v,storage){const next=normalizeNavigation(v);try{(storage??globalThis.localStorage).setItem(routeKey,JSON.stringify(next));}catch{}return next;}
+
+// Device-only pointer: no class name, school settings, sync, or backups.
+const lastSchoolClassKey='teachapp.design.last-school-class';
+export function readLastSchoolClass(classes,storage){
+ try{
+  const id=(storage??globalThis.localStorage).getItem(lastSchoolClassKey);
+  return classes.some(c=>c.id===id)?id:null;
+ }catch{return null;}
+}
+export function saveLastSchoolClass(id,storage){
+ try{(storage??globalThis.localStorage).setItem(lastSchoolClassKey,id);}catch{}
+}

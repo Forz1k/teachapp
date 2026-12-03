@@ -132,7 +132,7 @@ export function renderClasses(root, ctx = {}) {
 
     card.addEventListener('click', () => {
       ui.haptic(8);
-      store.state.currentClassId = cls.id;
+      store.selectClass(cls.id);
       ctx.onOpenJournal?.(cls.id);
     });
 

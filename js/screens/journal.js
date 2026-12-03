@@ -1,4 +1,4 @@
-import {filterJournalLessons,lessonFilterLabels,periodMarks,journalDensityLabels,readJournalDensity,saveJournalDensity,planJournalPaste,journalNavigation,journalRectangle,journalAttendanceSnapshot,journalRefreshPlan} from '../journal-filters.js';
+import {filterJournalLessons,lessonFilterLabels,periodMarks,journalDensityLabels,readJournalDensity,saveJournalDensity,planJournalPaste,journalNavigation,journalRectangle,journalAttendanceSnapshot,journalRefreshPlan,journalSwipeAxis} from '../journal-filters.js';
 import {animateOnce} from '../motion.js';
 import { openHealth, warning, checkGrade } from './health.js';
 /* screens/journal.js — сетка журнала класса: ученики × даты уроков.
@@ -26,6 +26,7 @@ const labelMark=mark=>M.lessonMarkText(mark)||'нет отметки';
 function badgeFor(mark) {
   if (!mark) return el('span', { class: 'cell-empty-dash', text: '·' });
   const wrap = el('span', { class: 'badge-pair' });
+
   for(const g of M.lessonGradeEntries(mark)){
     const badge=el('span',{class:`badge ${valueClass(g.value)}`,text:g.value});
     wrap.append(g.uniform?el('span',{class:'journal-uniform-penalty', title:'Форма забыта повторно'},[badge,el('small',{text:'Ф'})]):badge);
@@ -133,6 +134,24 @@ export function renderJournal(root, ctx) {
 
   /* ---- сетка ---- */
   const wrap = el('div', { class: 'grid-wrap journal-grid',tabindex:'0','data-density':readJournalDensity(),'aria-label':'Таблица журнала. Прокрутите для просмотра дат.' });
+  let swipe;
+  wrap.addEventListener('touchstart',event=>{
+    swipe=null;
+    if(event.touches.length!==1||wrap.scrollWidth<=wrap.clientWidth||!event.target.closest('table.journal'))return;
+    const touch=event.touches[0];
+    swipe={id:touch.identifier,x:touch.clientX,y:touch.clientY,left:wrap.scrollLeft,axis:null};
+  },{passive:true});
+  wrap.addEventListener('touchmove',event=>{
+    if(!swipe||event.touches.length!==1){swipe=null;return;}
+    const touch=event.touches[0];
+    if(swipe.id!==touch.identifier){swipe=null;return;}
+    const dx=touch.clientX-swipe.x,dy=touch.clientY-swipe.y;
+    swipe.axis??=journalSwipeAxis(dx,dy);
+    if(swipe.axis!=='x'||!event.cancelable)return;
+    event.preventDefault();
+    wrap.scrollLeft=swipe.left-dx;
+  },{passive:false});
+  for(const name of ['touchend','touchcancel'])wrap.addEventListener(name,()=>{swipe=null;},{passive:true});
 
   if (!lessons.length) {
     wrap.append(el('div', { class: 'empty' }, [

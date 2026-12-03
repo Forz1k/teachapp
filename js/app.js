@@ -283,7 +283,7 @@ async function openSearch(area){
  openWorkspaceSearch(area,data,r=>{
   if(area==='coach'){openCoachSearchResult(data,r,render);return;}
   if(r.kind==='student'){openStudentSheet(r.id,r.classId);return;}
-  ui.closeSheet();if(r.kind==='class'){store.state.currentClassId=r.id;store.state.classSubtab='journal';setTab('journal');}else setTab(r.kind==='norm'?'norms':'schedule');
+  ui.closeSheet();if(r.kind==='class'){store.selectClass(r.id);store.state.classSubtab='journal';setTab('journal');}else setTab(r.kind==='norm'?'norms':'schedule');
  });}catch(e){ui.toast(e.message);}
 }
 function openMore(){
@@ -327,7 +327,7 @@ function openClassPicker() {
       el('span',{class:'class-picker-check','aria-hidden':'true'},selected?[icon('check')]:[]),
     ]);
     row.addEventListener('click', () => {
-      store.state.currentClassId = c.id;
+      store.selectClass(c.id);
       ui.closeSheet();
       store.notify();
     });

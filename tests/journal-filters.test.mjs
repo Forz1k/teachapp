@@ -28,3 +28,21 @@ test('Journal incremental attendance refresh scopes ordinary edits and invalidat
  marks.pop();const removed=snapshot();assert.deepEqual(journalRefreshPlan(first.s,removed.s,students,['p0']).rows,students.map(s=>s.id));
  assert.equal(journalRefreshPlan(removed.s,snapshot('2026-11-26').s,students,['p0']).rebuild,true);
 });
+
+import {journalSwipeAxis} from '../js/journal-filters.js';
+import {readLastSchoolClass,saveLastSchoolClass} from '../js/design.js';
+test('Journal swipe leaves taps and ambiguous diagonals alone, and recognizes a deliberate swipe either way',()=>{
+ assert.equal(journalSwipeAxis(9,-9),null);
+ for(const [x,y] of [[15,19],[-14,-10],[30,-31],[2,-10],[10,10]])assert.equal(journalSwipeAxis(x,y),'y');
+ for(const [x,y] of [[18,3],[-32,-11],[-10,0]])assert.equal(journalSwipeAxis(x,y),'x');
+});
+test('Last school class is an optional device-only preference checked against available classes',()=>{
+ const map=new Map(),storage={getItem:k=>map.get(k)??null,setItem:(k,v)=>map.set(k,v)},classes=[{id:'a',name:'6-2'},{id:'b',name:'7-5'}];
+ assert.equal(readLastSchoolClass(classes,storage),null);
+ saveLastSchoolClass('b',storage);
+ assert.deepEqual([...map.values()],['b']);
+ assert.equal(readLastSchoolClass(classes,storage),'b');
+ assert.equal(readLastSchoolClass(classes.slice(0,1),storage),null);
+ assert.equal(readLastSchoolClass(classes,{getItem(){throw Error('blocked');}}),null);
+ assert.doesNotThrow(()=>saveLastSchoolClass('a',{setItem(){throw Error('blocked');}}));
+});
