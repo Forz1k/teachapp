@@ -4,7 +4,7 @@ import {validPeriod} from './health.js';
 const check=(ok,m)=>{if(!ok)throw Error(m);};
 const text=s=>typeof s==='string'&&s.length>0&&s.length<=200;
 const only=(r,keys)=>r&&typeof r==='object'&&!Array.isArray(r)&&Object.keys(r).every(k=>keys.includes(k));
-const sources=['manual','weight','norm','batch','final','undo'];
+const sources=['manual','weight','norm','batch','final','undo','uniform'];
 export const historyLimit=200;
 export const lessonHistoryKey=(studentId,lessonId)=>'history:'+JSON.stringify(['lesson',studentId,lessonId]);
 export const finalHistoryKey=(studentId,from,to)=>'history:'+JSON.stringify(['final',studentId,from,to]);
@@ -19,7 +19,7 @@ export function validateGradeHistory(r){
  if(r.scope==='lesson')check(text(r.lessonId)&&r.id===lessonHistoryKey(r.studentId,r.lessonId)&&r.from===undefined&&r.to===undefined&&r.periodName===undefined,'Некорректная ссылка истории урока');
  else check(validPeriod(r.from,r.to)&&!!r.to&&text(r.periodName)&&r.lessonId===undefined&&r.id===finalHistoryKey(r.studentId,r.from,r.to),'Некорректный период истории');
  check(Array.isArray(r.events)&&r.events.length>0&&r.events.length<=historyLimit&&new Set(r.events.map(e=>e.id)).size===r.events.length,'Повреждена последовательность истории');
- for(const e of r.events)check(only(e,['id','at','before','after','source','undoOf'])&&text(e.id)&&typeof e.at==='string'&&Number.isFinite(Date.parse(e.at))&&validState(e.before,r.scope)&&validState(e.after,r.scope)&&!same(e.before,e.after)&&sources.includes(e.source)&&(e.undoOf===undefined||text(e.undoOf)),'Повреждена запись истории');
+ for(const e of r.events)check(only(e,['id','at','before','after','source','undoOf'])&&text(e.id)&&typeof e.at==='string'&&Number.isFinite(Date.parse(e.at))&&validState(e.before,r.scope)&&validState(e.after,r.scope)&&!same(e.before,e.after)&&sources.includes(e.source)&&(e.source!=='uniform'||r.scope==='lesson')&&(e.undoOf===undefined||text(e.undoOf)),'Повреждена запись истории');
  return r;
 }
 export async function appendGradeHistory(store,target,before,after,source='manual',undoOf){
