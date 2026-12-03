@@ -540,3 +540,5 @@ body[data-rehearsal] .brand small::after{content:' · ТЕСТ'}
  html[data-motion='full'] .fan-timeout-progress,html[data-motion='subtle'] .fan-timeout-progress{transition:transform .65s linear}
  @keyframes fan-timeout-reveal{from{opacity:0;transform:translateY(.8rem) scale(.98)}to{opacity:1;transform:none}}
 }
+
+.season-months{display:grid;gap:.65rem;list-style:none;padding:0}.season-months li{display:grid;grid-template-columns:minmax(8em,1fr) auto;align-items:center;gap:.3rem 1rem}.season-months meter{grid-column:1/-1;width:100%;height:.65rem;accent-color:#b4254a}

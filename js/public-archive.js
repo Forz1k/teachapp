@@ -439,3 +439,25 @@ export async function activatePublicMigrationBundle(address,bundle,opts={}){
  if(!plan.complete)throw Error('Архивы не совпадают полностью; активация запрещена');
  return transitionArchiveV3(address,'activate',{...opts,backup:bundle.archive});
 }
+
+/** One row per season from the loaded archive. A later page may extend its coverage. */
+export function seasonRecords(rows){
+ const seasons=new Map();
+ for(const row of mergeLoadedResults([],rows)){
+  let match;try{match=archiveProjection(row);}catch{continue;}
+  const year=archiveSeason(match.startedAt);
+  if(!seasons.has(year))seasons.set(year,{year,played:0,wins:0,losses:0,draws:0,setsWon:0,setsPlayed:0,bestSet:null,months:new Map()});
+  const season=seasons.get(year), outcome=resultOutcome(match);
+  season.played++;season[{win:'wins',loss:'losses',draw:'draws'}[outcome]]++;
+  season.setsWon+=match.setsWon.ours;season.setsPlayed+=match.sets.length;
+  for(const set of match.sets){
+   const lead=set.ours-set.theirs;
+   if(lead>0 && (!season.bestSet || lead>season.bestSet.lead))
+    season.bestSet={lead,ours:set.ours,theirs:set.theirs,opponent:match.opponent};
+  }
+  const month=new Date(match.startedAt).toISOString().slice(0,7);
+  const bucket=season.months.get(month)||{month,played:0,wins:0};
+  bucket.played++;if(outcome==='win')bucket.wins++;season.months.set(month,bucket);
+ }
+ return [...seasons.values()].sort((a,b)=>b.year-a.year).map(s=>({...s,months:[...s.months.values()].sort((a,b)=>a.month.localeCompare(b.month))}));
+}
