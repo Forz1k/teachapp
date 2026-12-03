@@ -1,0 +1,46 @@
+/* Match progression uses a lossy public window, never implying unpublished
+ * points. Distinct dash styles keep team series recognizable without colour. */
+.match-flow-panel { min-width: 0; gap: .75rem; }
+.match-flow-panel h3 { margin: .25rem 0 0; font-size: 1.02rem; }
+.match-flow-note { margin: 0; color: var(--muted); font-size: .9rem; }
+.match-flow-forecast { border-inline-start: 2px solid var(--line); padding-inline-start: .7rem; }
+.match-flow-sets { display: grid; grid-template-columns: repeat(auto-fit,minmax(min(100%,8.6rem),1fr)); gap: .45rem; list-style: none; padding: 0; margin: 0; }
+.match-flow-set-result { display: grid; gap: .08rem; min-width: 0; padding: .5rem .65rem; border: 1px solid var(--line); border-radius: .6rem; background: var(--surface); overflow-wrap: anywhere; }
+.match-flow-set-result > span, .match-flow-set-result > small { color: var(--muted); }
+.match-flow-set-result > strong { font-variant-numeric: tabular-nums; font-size: 1.22rem; line-height: 1.16; }
+.match-flow-actions { display: flex; flex-wrap: wrap; align-items: center; gap: .42rem; min-width: 0; }
+.match-flow-panel :is(button,select) { min-height: 44px; max-width: 100%; }
+.match-flow-panel button[aria-pressed=true] { border-color: var(--accent); color: var(--accent); background: var(--accent-bg); }
+.match-flow-panel button:disabled { opacity: .58; }
+.match-flow-graph { container-type: inline-size; min-width: 0; }
+.match-flow-chart { display: block; width: 100%; max-height: 19rem; border: 1px solid var(--line); border-radius: .65rem; background: var(--surface); }
+.match-flow-chart .flow-grid { stroke: var(--line); }
+.match-flow-chart .flow-zero { stroke: var(--muted); stroke-opacity: .6; }
+.match-flow-chart .flow-cursor { stroke: var(--muted); stroke-opacity: .68; stroke-dasharray: 1.5 2; }
+.match-flow-chart .flow-text { font: 10px var(--display); fill: var(--muted); }
+.match-flow-chart .flow-ours { color: var(--home); }
+.match-flow-chart .flow-theirs { color: var(--away); }
+.match-flow-chart .flow-lead { color: var(--accent); }
+.match-flow-chart .flow-line { stroke: currentColor; fill: none; stroke-width: 2.4; stroke-linecap: round; stroke-linejoin: round; }
+.match-flow-chart .flow-line.flow-theirs { stroke-dasharray: 4 2.6; }
+.match-flow-chart .flow-dot { fill: currentColor; stroke: var(--surface); stroke-width: .8; }
+.match-flow-legend { display: flex; flex-wrap: wrap; gap: .25rem 1rem; color: var(--muted); min-width: 0; font-size: .9rem; overflow-wrap: anywhere; }
+.match-flow-legend span::before { content: ''; vertical-align: middle; display: inline-block; width: .9rem; border-top: 3px solid var(--home); margin-inline-end: .36rem; }
+.match-flow-legend .away-team::before { border-color: var(--away); border-top-style: dashed; }
+.match-flow-selected { display: grid; grid-template-columns: auto minmax(0,1fr); align-items: center; gap: .4rem .8rem; }
+.match-flow-selected .match-flow-score { white-space: nowrap; font-size: clamp(1.7rem,5vw,3rem); color: var(--home); }
+.match-flow-selected[data-side=theirs] .match-flow-score { color: var(--away); }
+.match-flow-description { overflow-wrap: anywhere; color: var(--muted); }
+.match-flow-panel .match-flow-slider { margin: 0; }
+.match-flow-stats table { table-layout: fixed; }
+.match-flow-stats :is(th,td) { white-space: normal; overflow-wrap: anywhere; padding-inline: clamp(.25rem,.8vw,.5rem); }
+.match-flow-stats th:first-child { width: 46%; }
+.match-flow-stats tr > :nth-child(2) { color: var(--home); }
+.match-flow-stats tr > :nth-child(3) { color: var(--away); }
+.match-flow-stats .match-flow-note { margin-top: .55rem; }
+.match-flow-panel :is(button,select):focus-visible { outline-offset: 2px; }
+@media (max-width: 350px) {
+  .match-flow-selected { grid-template-columns: minmax(0,1fr); }
+}
+.match-flow-combined { border-top: 1px solid var(--line); padding-top: .5rem; }
+.match-flow-combined > summary { cursor: pointer; min-height: 44px; align-content: center; color: var(--accent); overflow-wrap: anywhere; }
