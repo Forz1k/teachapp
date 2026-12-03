@@ -125,13 +125,32 @@ try{
    const response=await pp.goto(pagesOrigin+path);assert.equal(response.status(),200);
    assert.equal(response.headers()['content-security-policy'],"connect-src 'self'; frame-ancestors 'none'");
    if(!path.startsWith('/live/'))await pp.locator('.workspace-nav').waitFor();
+   else{
+    // Visiting the viewer under the teacher worker must not implicitly start
+    // a narrower worker before the existing offline transition is complete.
+    await pp.locator('#fan-install').waitFor();
+    assert.equal(await pp.evaluate(async()=> (await navigator.serviceWorker.getRegistration(location.href)).scope),pagesOrigin+'/');
+   }
   }
   await pagesContext.setOffline(true);
   for(const path of ['/','/index.html#journal','/live/','/']){
    const response=await pp.goto(pagesOrigin+path);assert.equal(response.status(),200);
    if(!path.startsWith('/live/'))await pp.locator('.workspace-nav').waitFor();
   }
-  console.log('WEBKIT PAGES REDIRECT PASS: actual redirected precache, canonical/alias navigation online and offline, CSP preserved.');
+  await pagesContext.setOffline(false);
+  await pp.goto(pagesOrigin+'/live/');
+  await pp.getByRole('button',{name:'Установить матч-центр',exact:true}).click();
+  await pp.waitForFunction(async()=> (await navigator.serviceWorker.getRegistration(location.href))?.active?.scriptURL.endsWith('/live/fan-sw.js'));
+  // Installed launch creates its own client; the already open teacher-root
+  // client is intentionally not claimed by the newly activated worker.
+  const viewerLaunch=await pagesContext.newPage();
+  await viewerLaunch.goto(pagesOrigin+'/live/');
+  await viewerLaunch.waitForFunction(url=>navigator.serviceWorker.controller?.scriptURL===url,pagesOrigin+'/live/fan-sw.js');
+  await pagesContext.setOffline(true);
+  const installed=await viewerLaunch.reload();
+  assert.equal(installed.status(),200);
+  assert.equal(await viewerLaunch.evaluate(()=>navigator.serviceWorker.controller?.scriptURL),pagesOrigin+'/live/fan-sw.js');
+  console.log('WEBKIT PAGES REDIRECT PASS: actual redirected precache, both PWA scopes offline, explicit viewer installation, CSP preserved.');
  }finally{await pagesContext.close();await new Promise(resolve=>pagesServer.close(resolve));}
  // Real WebKit reload with synthetic REST responses, isolated from Firebase.
  const authContext=await browser.newContext({...devices['iPhone 13'],serviceWorkers:'block'});
