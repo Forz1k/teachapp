@@ -23,6 +23,8 @@ WORKFLOWS = ("TeachApp", "TeachApp WebKit", "TeachApp Cloudflare",
 ARTIFACTS = ("teachapp-static-review", "teachapp-static-manifest", "teachapp-ui-smoke")
 REQUIRED = {"index.html", "live/index.html", "manifest.webmanifest", "sw.js",
             "js/app.js", "js/public-view.js", "js/version.js", "vendor/xlsx.full.min.js"}
+VIEWER_FILES = {"fan-sw.js", "live/fan-sw.js", "fan-viewer.webmanifest",
+                "live/fan-viewer.webmanifest"}
 
 
 def require(ok, message):
@@ -77,7 +79,7 @@ def safe_name(name):
 
 
 def static_name(name):
-    return name in REQUIRED or name == ".nojekyll" or re.fullmatch(
+    return name in REQUIRED or name in VIEWER_FILES or name == ".nojekyll" or re.fullmatch(
         r"(?:js/(?:[a-z0-9_-]+/)*[a-z0-9_-]+\.js|css/[a-z0-9_-]+\.css|icons/[a-z0-9_-]+\.(?:png|svg))", name) is not None
 
 
@@ -205,7 +207,7 @@ def verify_archives(review, sha, paths, expected_pr=116):
     manifest = strict_json(manifest_files["teachapp-static-manifest.json"])
     require(exact(manifest, ("format", "sha", "version", "files")) and manifest["format"] == 1 and
             manifest["sha"] == package_sha and isinstance(manifest["version"], str) and
-            re.fullmatch(r"(?:8\.0\.(?:0(?:-rc\.[1-9][0-9]*)?|1)|8\.1\.0(?:-rc\.[1-9][0-9]*)?|8\.2\.0-rc\.[1-9][0-9]*|8\.3\.0-rc\.[1-9][0-9]*|9\.0\.(?:0(?:-rc\.[1-9][0-9]*)?|1)|9\.1\.0(?:-rc\.[1-9][0-9]*)?|9\.2\.0|9\.3\.0|9\.4\.0|9\.9\.0|10\.0\.[0123456]|10\.1\.[01234]|10\.[23456]\.0)", manifest["version"]) and
+            re.fullmatch(r"(?:8\.0\.(?:0(?:-rc\.[1-9][0-9]*)?|1)|8\.1\.0(?:-rc\.[1-9][0-9]*)?|8\.2\.0-rc\.[1-9][0-9]*|8\.3\.0-rc\.[1-9][0-9]*|9\.0\.(?:0(?:-rc\.[1-9][0-9]*)?|1)|9\.1\.0(?:-rc\.[1-9][0-9]*)?|9\.2\.0|9\.3\.0|9\.4\.0|9\.9\.0|10\.0\.[0123456]|10\.1\.[01234]|10\.[234567]\.0)", manifest["version"]) and
             type(manifest["files"]) is list and 0 < len(manifest["files"]) <= 1000,
             "Manifest SHA or format mismatch")
     package = inspect_zip(raw["teachapp-static-review"], total_limit=MAX_STATIC,
@@ -223,6 +225,9 @@ def verify_archives(review, sha, paths, expected_pr=116):
         paths_in_manifest.append(row["path"])
     require(paths_in_manifest == sorted(package), "Missing, duplicate or extra static file")
     version = manifest["version"]
+    if version == "10.7.0":
+        require(VIEWER_FILES <= set(package) and b"const VERSION = 'v10.7.0';" in
+                package["fan-sw.js"].splitlines(), "Incomplete or stale viewer package")
     if account:
         require(re.fullmatch(r"8\.1\.0-rc\.[1-9][0-9]*", version) and
                 re.search(rb"^\s*export const teachappIdConfig\s*=\s*null;\s*$",

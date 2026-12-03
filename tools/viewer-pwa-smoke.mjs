@@ -10,6 +10,9 @@ const server=createServer(async (req,res)=>{
  try{
   const path=new URL(req.url,'http://localhost').pathname;
   if(!path.startsWith(prefix))throw Error();
+  if(path===prefix+'live/index.html'){
+   res.writeHead(308,{Location:prefix+'live/'+new URL(req.url,'http://localhost').search}).end();return;
+  }
   const file=resolve(root,decodeURIComponent(path.slice(prefix.length))+(path.endsWith('/')?'index.html':''));
   if(!file.startsWith(root+sep))throw Error();
   const bytes=await readFile(file);res.writeHead(200,{'Content-Type':types[extname(file)]||'application/octet-stream'}).end(bytes);
@@ -58,6 +61,7 @@ try{
  await saved.waitFor();await page.getByText('25:19',{exact:true}).waitFor();
  if(process.env.VIEWER_OFFLINE_PROOF)await page.screenshot({path:process.env.VIEWER_OFFLINE_PROOF,fullPage:true});
  await page.reload({waitUntil:'domcontentloaded'});await saved.waitFor();
+ await page.goto(url+'index.html?fixture=fresh',{waitUntil:'domcontentloaded'});await saved.waitFor();
  assert.equal(await page.locator('[data-score-side]').count(),0);
  assert.equal(await page.locator('#fan-notice').isVisible(),false);
  await context.setOffline(false);await page.evaluate(()=>window.dispatchEvent(new Event('online')));await wait();

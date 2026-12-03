@@ -5,7 +5,9 @@ const scope=new URL(self.registration.scope);
 const custom=scope.origin==='https://live.myteachapp.ru'&&scope.pathname==='/';
 const enabled=custom||scope.pathname.endsWith('/live/');
 const assetsBase=custom?scope:new URL('../',scope);
-const shell=custom?scope.href:new URL('index.html',scope).href;
+/* Pages redirects index.html to the canonical directory URL. Cache only the
+ * direct HTML response; a redirected response cannot serve a manual nav. */
+const shell=scope.href;
 const prefix='teachapp-viewer:'+scope.href+':';
 const cacheName=prefix+VERSION;
 const shellFiles=[
@@ -27,14 +29,19 @@ if(enabled){
  })()));
  self.addEventListener('activate',event=>event.waitUntil((async()=>{
   await Promise.all((await caches.keys()).filter(name=>name.startsWith(prefix)&&name!==cacheName).map(name=>caches.delete(name)));
-  await self.clients.claim();
+  // Existing teacher-root clients keep their controller until next navigation.
  })()));
  self.addEventListener('fetch',event=>{
   const request=event.request,u=new URL(request.url);
   if(request.method!=='GET'||u.origin!==scope.origin)return;
   if(request.mode==='navigate'&&(u.pathname===scope.pathname||u.pathname===new URL('index.html',scope).pathname)){
    const supported=[...u.searchParams.keys()].every(k=>['archive','match','fixture'].includes(k));
-   if(supported)event.respondWith(caches.open(cacheName).then(cache=>cache.match(shell)).catch(()=>null).then(found=>found||fetch(request)));
+   if(supported)event.respondWith((async()=>{
+    const found=await caches.open(cacheName).then(cache=>cache.match(shell)).catch(()=>null);
+    if(found?.ok&&!found.redirected&&/^text\/html(?:;|$)/i.test(found.headers.get('Content-Type')||''))
+     return new Response(found.body,{status:found.status,statusText:found.statusText,headers:found.headers});
+    return fetch(request);
+   })());
    return;
   }
   if(assets.has(u.href))event.respondWith(caches.open(cacheName).then(cache=>cache.match(u.href)).catch(()=>null).then(found=>found||fetch(request)));
