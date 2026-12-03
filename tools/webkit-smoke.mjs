@@ -40,6 +40,37 @@ try{
  const viewerContext=await browser.newContext({...devices['iPhone 13'],locale:'ru-RU',serviceWorkers:'block',reducedMotion:'reduce'});
  try{await checkMatchCentre102(viewerContext,origin);}finally{await viewerContext.close();}
 
+ // Local player preview is opened via the actual coach portal, with no external requests.
+ const profileContext=await browser.newContext({...devices['iPhone 13'],locale:'ru-RU',serviceWorkers:'block'});
+ try{
+  const pp=await profileContext.newPage(),outbound=[];
+  await pp.route(url=>url.origin!==origin,route=>{outbound.push(route.request().url());return route.abort();});
+  await pp.goto(origin+'/index.html');await pp.locator('.workspace-nav').waitFor();
+  await pp.evaluate(async()=>{
+   const Coach=await import('./js/coach.js'),Portal=await import('./js/screens/public-portal.js');
+   const team=await Coach.saveTeam({name:'Synthetic Example'});
+   await Coach.savePlayer({teamId:team.id,name:'Private Synthetic A',number:12,position:'setter',restrictions:[]});
+   await Coach.savePlayer({teamId:team.id,name:'Private Synthetic B',number:8,position:'libero',restrictions:[]});
+   Portal.openPublicPortal(team);
+  });
+  const sheet=pp.locator('.sheet.show');
+  await sheet.getByRole('button',{name:'Предпросмотр профилей',exact:true}).click();
+  const view=sheet.getByRole('region',{name:'Что увидит зритель',exact:true});
+  await view.getByText('Карточка скрыта.',{exact:true}).waitFor();
+  const picker=sheet.getByLabel('Игрок (видно только тренеру)',{exact:true});
+  await picker.selectOption({label:'№ 12 · Private Synthetic A'});
+  await sheet.getByLabel('Видимость для выбранного игрока',{exact:true}).selectOption('number');
+  await sheet.getByRole('checkbox').check();
+  await view.getByRole('heading',{name:'Игрок № 12',exact:true}).waitFor();
+  assert.doesNotMatch(await view.innerText(),/Private/);
+  await picker.selectOption({label:'№ 8 · Private Synthetic B'});
+  await view.getByText('Карточка скрыта.',{exact:true}).waitFor();
+  await sheet.getByRole('button',{name:'Назад',exact:true}).click();
+  await sheet.getByRole('button',{name:'Предпросмотр профилей',exact:true}).waitFor();
+  assert.deepEqual(outbound,[]);
+  console.log('WEBKIT PROFILE PREVIEW PASS: selected team, explicit visibility, no private text or network');
+ }finally{await profileContext.close();}
+
  // Manual in-progress tournament, isolated synthetic data and real mobile UI.
  const tourContext=await browser.newContext({...devices['iPhone 13'],locale:'ru-RU',serviceWorkers:'block'});
  try{
