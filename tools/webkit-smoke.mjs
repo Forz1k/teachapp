@@ -1322,7 +1322,7 @@ try{
  await fan.evaluate(x=>window.__fanPush(x),{...future,schedule:[],archive});
  await fan.locator('.record-streak').waitFor();assert.match(await fan.locator('.record-streak').textContent(),/2 подряд/);
  assert.equal(await fan.locator('.record-streak .flame').evaluate(n=>getComputedStyle(n).animationName),'none');
- await fan.locator('[data-tab=results]').click();await fan.locator('[data-filter=loss]').click();assert.equal(await fan.locator('.result-card').count(),1);
+ await fan.locator('[data-tab=results]').click();await fan.getByRole('heading',{name:'Центр сезона',exact:true}).waitFor();assert.ok(await fan.getByRole('table',{name:'Сравнение загруженных сезонов'}).isVisible());await fan.locator('[data-filter=loss]').click();assert.equal(await fan.locator('.result-card').count(),1);
  await fan.locator('[data-filter=win]').click();assert.equal(await fan.locator('.result-card .trophy').count(),2);
  await fan.locator('.archive-search').fill('Тест 1');assert.equal(await fan.locator('.result-card').count(),1);await fan.getByRole('button',{name:'Очистить поиск',exact:true}).click();assert.equal(await fan.locator('.result-card').count(),2);
  assert.ok(await fan.evaluate(()=>document.documentElement.scrollWidth-innerWidth<=3),'public result cards overflow');

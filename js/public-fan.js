@@ -62,3 +62,17 @@ export function rememberFanNotice(seen,event){
  if(!event||seen.has(event.key))return false;
  seen.add(event.key);if(seen.size>100)seen.delete(seen.values().next().value);return true;
 }
+
+export function playoffOutlook(t,teamName){
+ if(t?.system!=='groups')return '';
+ const own=t.rows.find(r=>r.own)||t.rows.find(r=>name(r.name)===name(teamName));
+ if(!own)return '';
+ if(!own.place)return 'Команда выступает вне зачёта.';
+ if(t.manual)return 'Для расчёта выхода из группы нужны оставшиеся встречи и число проходных мест.';
+ const knockout=t.games.filter(g=>g.group===0);
+ if(knockout.some(g=>[g.a,g.b].includes(own.name)))return 'Команда включена в опубликованную сетку плей-офф.';
+ const games=t.games.filter(g=>g.group===own.group&&[g.a,g.b].includes(own.name));
+ const left=games.filter(g=>g.status!=='finished').length;
+ if(!left||!knockout.length||t.format!=='volleyball')return '';
+ return 'До конца группы: '+left+' матчей. При победе за три очка в каждом у команды будет '+(own.points+3*left)+' очк. Итоговое место зависит от остальных встреч.';
+}
