@@ -63,8 +63,14 @@ export function mountViewerInstall(win,doc){
    ?'В Safari нажмите «Поделиться», затем «На экран Домой».'
    :'В меню браузера выберите «Установить приложение» или «Добавить на главный экран».';
  };
- if(!win.navigator.serviceWorker)return;
- void win.navigator.serviceWorker.register('./fan-sw.js',{scope:scope.pathname,updateViaCache:'none'}).catch(()=>{
-  status.textContent='Не удалось подготовить офлайн-режим. Откройте страницу ещё раз при стабильной связи.';
- });
+ const unavailable=()=>{
+  status.textContent='Офлайн-режим здесь недоступен. ';
+  if(customOrigin){
+   const link=doc.createElement('a');link.href='https://forz1k.github.io/teachapp/live/';
+   link.textContent='Открыть версию для установки';
+   status.append(link);button.hidden=true;
+  }else status.append('Откройте страницу ещё раз при стабильной связи.');
+ };
+ if(!win.navigator.serviceWorker){if(customOrigin)unavailable();return;}
+ void win.navigator.serviceWorker.register('./fan-sw.js',{scope:scope.pathname,updateViaCache:'none'}).catch(unavailable);
 }

@@ -62,3 +62,13 @@ test('both viewer manifests resolve to the separate shell and ship a team icon',
   for(const icon of m.icons)assert.ok(readFileSync(new URL(icon.src,new URL(path,'file://'+process.cwd()+'/'))).length>1000);
  }
 });
+test('the custom host offers the Pages installation if its worker route is unavailable',async()=>{
+ const {mountViewerInstall}=await import('../js/public-viewer-pwa.js');
+ const status={textContent:'',append(node){this.child=node;}},button={};
+ const elem={querySelector:s=>s==='button'?button:status};
+ const win={location:new URL('https://live.myteachapp.ru/'),navigator:{serviceWorker:{register:async()=>{throw Error('missing route');}}},addEventListener(){}};
+ mountViewerInstall(win,{querySelector:()=>elem,createElement:()=>({})});
+ await Promise.resolve();
+ assert.equal(button.hidden,true);
+ assert.equal(status.child.href,'https://forz1k.github.io/teachapp/live/');
+});
