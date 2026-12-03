@@ -38,3 +38,8 @@ disable.onclick=()=>run(async()=>{
  if(credential){const result=await request('/v1/unsubscribe','POST',{},credential);if(result.enabled!==false)throw Error('Серверное состояние не подтверждено');localStorage.removeItem(tokenKey);}await inspect();
 });
 if(origin&&'serviceWorker' in navigator){enable.disabled=disable.disabled=false;run(inspect);}
+
+if(origin&&config?.calendarEnabled===true){
+ const link=document.getElementById('calendar-preview');
+ if(link){link.href=origin+'/v1/calendar.ics';link.hidden=false;}
+}

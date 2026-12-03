@@ -9,6 +9,7 @@
   <meta name="description" content="Волейбол Гимназии №26. Прямой счёт, расписание встреч и результаты по партиям.">
   <title>Гимназия №26 — волейбольный матч-центр</title>
   <link id="fan-favicon" rel="icon" href="../icons/fan-crest.svg" type="image/svg+xml">
+  <link rel="apple-touch-icon" href="../icons/fan-pwa-192.png">
   <meta property="og:type" content="website">
   <meta property="og:title" content="Волейбольный матч-центр">
   <meta property="og:description" content="Прямой счёт, расписание и результаты команды.">
@@ -52,7 +53,15 @@
     <div><strong id="footer-team">Гимназия №26</strong><p>Волейбол · Матчи и результаты</p></div>
     <div class="credit">
       <button class="fan-motion" id="fan-motion" type="button">Анимации</button>
-      <button class="fan-motion" id="fan-notices" type="button" aria-pressed="false" title="Уведомления о матчах, пока страница открыта">Уведомления: выкл.</button>
+      <details class="fan-settings" id="fan-notices">
+        <summary>Уведомления</summary>
+        <fieldset><legend>Пока матч-центр открыт</legend><div id="fan-notice-options"></div></fieldset>
+        <p>Оповещения приходят на открытой странице. Для напоминания без сайта добавьте встречу в календарь.</p>
+      </details>
+      <div class="fan-install" id="fan-install" hidden>
+        <button class="fan-motion" type="button">Установить матч-центр</button>
+        <p role="status"></p>
+      </div>
       <span>Дочерний проект <strong>TeachApp</strong></span>
     </div>
   </footer>

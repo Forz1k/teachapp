@@ -681,3 +681,12 @@ body::before, .match-scoreboard::before {
 @media (min-width:1450px) {
   .result-list { grid-template-columns:repeat(2,minmax(0,1fr)); gap:1rem; }
 }
+
+/* Audience-only app controls, grouped below content rather than in the live header. */
+.fan-settings { font-size: .88rem; max-width: 22rem; }
+.fan-settings summary { cursor: pointer; padding: .5rem 0; }
+.fan-settings fieldset { margin: .25rem 0; padding: .55rem .75rem; border: 1px solid currentColor; border-radius: .55rem; }
+.fan-settings label { display: flex; align-items: center; gap: .55rem; min-height: 36px; cursor: pointer; }
+.fan-settings input { accent-color: #9c3152; }
+.fan-settings p, .fan-install p, .fan-calendar p { margin: .35rem 0; font-size: .85rem; }
+.fan-install p:empty { display: none; }

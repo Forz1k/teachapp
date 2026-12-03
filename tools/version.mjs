@@ -8,6 +8,7 @@ const worker = read('sw.js');
 const declaration = /^const VERSION = 'v[^']+';/m;
 if (!declaration.test(worker)) throw new Error('Не найдена версия Service Worker');
 const files = {
+  'fan-sw.js': read('fan-sw.js').replace(declaration, `const VERSION = 'v${version}';`),
   'sw.js': worker.replace(declaration, `const VERSION = 'v${version}';`),
   'js/version.js': `export const APP_VERSION = '${version}';\n`,
 };

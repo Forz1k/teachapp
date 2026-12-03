@@ -9,7 +9,7 @@ const releaseVersion=JSON.parse(readFileSync(new URL('../package.json',import.me
 const origin='https://forz1k.github.io',scope='/teachapp/';
 const check=(ok,msg)=>{if(!ok)throw Error(msg);};
 const hash=raw=>createHash('sha256').update(raw).digest('hex');
-const safePath=p=>typeof p==='string'&&/^(?:index\.html|live\/index\.html|manifest\.webmanifest|sw\.js|vendor\/xlsx\.full\.min\.js|js\/(?:[a-z0-9_-]+\/)*[a-z0-9_-]+\.js|css\/[a-z0-9_-]+\.css|icons\/[a-z0-9_-]+\.(?:png|svg))$/.test(p);
+const safePath=p=>typeof p==='string'&&/^(?:index\.html|live\/index\.html|(?:live\/)?fan-(?:sw\.js|viewer\.webmanifest)|manifest\.webmanifest|sw\.js|vendor\/xlsx\.full\.min\.js|js\/(?:[a-z0-9_-]+\/)*[a-z0-9_-]+\.js|css\/[a-z0-9_-]+\.css|icons\/[a-z0-9_-]+\.(?:png|svg))$/.test(p);
 const exact=(o,keys)=>o&&typeof o==='object'&&!Array.isArray(o)&&Object.keys(o).sort().join('|')===keys.slice().sort().join('|');
 export function validatePublicManifest(m,sha){
  check(exact(m,['format','sha','version','files'])&&m.format===1&&/^[0-9a-f]{40}$/.test(sha)&&m.sha===sha&&typeof m.version==='string'&&(m.version===releaseVersion||/^(?:8\.0\.(?:0(?:-rc\.[1-9][0-9]*)?|1)|8\.1\.0(?:-rc\.(?:11|12|13))?|9\.0\.[01]|9\.1\.0|9\.2\.0|9\.3\.0|10\.0\.[0123456]|10\.1\.[01234]|10\.2\.0)$/.test(m.version))&&Array.isArray(m.files)&&m.files.length>8&&m.files.length<=1000,'Manifest identity invalid');

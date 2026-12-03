@@ -1,4 +1,4 @@
-const VERSION = 'v10.6.0';
+const VERSION = 'v10.7.0';
 const PREFIX = `teachapp:${self.registration.scope}:`;
 const CACHE = PREFIX + VERSION;
 
@@ -6,6 +6,7 @@ const CACHE = PREFIX + VERSION;
 const PRECACHE = [
   './',
   './index.html',
+  './fan-sw.js','./live/fan-sw.js','./fan-viewer.webmanifest','./live/fan-viewer.webmanifest','./icons/fan-pwa-192.png','./icons/fan-pwa-512.png','./js/public-viewer-pwa.js',
   './live/index.html','./icons/fan-brand.svg','./icons/fan-crest.svg','./css/public-portal.css','./js/public-view.js','./js/live-commentary-lines.js','./js/public-fan.js','./js/public-prediction.js','./js/public-portal.js','./js/public-archive.js','./js/public-media.js','./js/public-media-drafts.js','./js/public-player-preview.js','./js/screens/public-player-preview.js','./js/screens/public-media.js','./js/firebase-portal.js','./js/portal-session-storage.js','./js/public-publisher.js','./js/screens/public-portal.js',
   './css/public-match-analytics.css','./css/public-match-court.css','./css/public-match-scoreboard.css',
   './js/public-match-analytics.js','./js/public-court-data.js','./js/public-match-court.js','./js/public-match-scoreboard.js',

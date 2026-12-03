@@ -3,6 +3,7 @@
 import {providerConfiguration,sealProviderSubscription,openProviderSubscription} from './platform-provider-state.mjs';
 import {deliverProviderPush} from './platform-push-provider.mjs';
 import {publicationSource,fetchPublication,publicationCursor,publicationEventId} from './fan-publication.mjs';
+import {candidateCalendar} from './fan-calendar.mjs';
 const token=v=>typeof v==='string'&&/^[a-f0-9]{64}$/.test(v);
 const id=v=>typeof v==='string'&&/^[A-Za-z0-9_-]{1,64}$/.test(v);
 const exact=(v,keys)=>v&&typeof v==='object'&&!Array.isArray(v)&&Object.keys(v).sort().join('|')===keys.slice().sort().join('|');
@@ -108,6 +109,7 @@ export class FanNotices{
 }
 const methods={'/v1/config':'GET','/v1/status':'GET','/v1/subscribe':'POST','/v1/unsubscribe':'POST','/v1/announce':'POST','/v1/sync':'POST'};
 export default {async fetch(request,env){
+ if(new URL(request.url).pathname==='/v1/calendar.ics')return candidateCalendar(request,env);
  const c=scopeConfig(env);if(!c||!env.NOTICES||!env.EDGE_LIMIT)return json(404,{error:'disabled'});
  if(request.headers.get('Origin')!==c.origin)return json(403,{error:'origin'});
  const cors=response=>{const h=new Headers(response.headers);h.set('Access-Control-Allow-Origin',c.origin);h.set('Vary','Origin');return new Response(response.body,{status:response.status,headers:h});};
