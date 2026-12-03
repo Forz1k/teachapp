@@ -1,6 +1,7 @@
 import {fanResults,readPortal} from './public-portal.js';
 
-const snapshotKey='teachapp:viewer-public-summary:v1';
+export const viewerSummaryKey='teachapp:viewer-public-summary:v1';
+const snapshotKey=viewerSummaryKey;
 export const summaryLifetime=6*60*60*1000;
 const plainScore=({ours,theirs})=>({ours,theirs});
 export function projectViewerSummary(data,savedAt){
@@ -28,7 +29,12 @@ export function writeViewerSummary(storage,data,now=Date.now()){
  try{
   if(!data){clearViewerSummary(storage);return;}
   if(data.updatedAt>now+60000)return;
-  storage.setItem(snapshotKey,JSON.stringify(projectViewerSummary(data,now)));
+  const previous=readViewerSummary(storage,now);
+  // A stale reconnect in another tab must not roll the offline score back.
+  if(previous&&previous.data.updatedAt>data.updatedAt)return;
+  const candidate=projectViewerSummary(data,now);
+  if(previous&&JSON.stringify(previous.data)===JSON.stringify(candidate.data))return;
+  storage.setItem(snapshotKey,JSON.stringify(candidate));
  }catch{}
 }
 const checkedKinds=['start','reminder','set','result','schedule'];
@@ -72,5 +78,16 @@ export function mountViewerInstall(win,doc){
   }else status.append('Откройте страницу ещё раз при стабильной связи.');
  };
  if(!win.navigator.serviceWorker){if(customOrigin)unavailable();return;}
- void win.navigator.serviceWorker.register('./fan-sw.js',{scope:scope.pathname,updateViaCache:'none'}).catch(unavailable);
+ void win.navigator.serviceWorker.register('./fan-sw.js',{scope:scope.pathname,updateViaCache:'none'}).then(registration=>{
+  if(registration.active||registration.waiting)return;
+  // register() can resolve before installation succeeds (e.g. stale gateway
+  // assets or no available storage). A failed candidate is redundant.
+  const worker=registration.installing;
+  if(!worker){unavailable();return;}
+  const onState=()=>{
+   if(worker.state==='redundant'&&!registration.active&&!registration.waiting)unavailable();
+   if(['redundant','activated'].includes(worker.state))worker.removeEventListener('statechange',onState);
+  };
+  worker.addEventListener('statechange',onState);onState();
+ }).catch(unavailable);
 }

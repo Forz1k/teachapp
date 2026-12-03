@@ -65,6 +65,7 @@ try{
  assert.equal(await page.locator('[data-score-side]').count(),0);
  assert.equal(await page.locator('#fan-notice').isVisible(),false);
  await context.setOffline(false);await page.evaluate(()=>window.dispatchEvent(new Event('online')));await wait();
+ await saved.waitFor(); // Opening a socket alone does not confirm the saved score.
  await feed(setEnd);await saved.waitFor({state:'hidden'});
  assert.equal(await page.locator('#fan-notice').isVisible(),false,'reconnect does not replay a set');
  await feed(null);await page.getByText('Страница пока не опубликована',{exact:true}).waitFor();

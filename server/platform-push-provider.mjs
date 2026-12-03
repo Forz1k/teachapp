@@ -41,7 +41,7 @@ export function parseProviderSubscription(value,policy){
 }
 export async function deliverProviderPush({subscription,policy,keyPair,contact,noticeExpiresAt,sendBefore,readClock=Date.now,stillCurrent,fetcher,timeoutMs=10000,kind='workspace-update'}){
  const sub=parseProviderSubscription(subscription,policy);
- if(!['workspace-update','fan-update'].includes(kind)||!sub||typeof stillCurrent!=='function'||typeof fetcher!=='function'||typeof contact!=='string'||!/^mailto:[A-Za-z0-9._%+-]+@[A-Za-z0-9.-]+\.[A-Za-z]{2,}$/.test(contact)||!Number.isSafeInteger(noticeExpiresAt)||!Number.isSafeInteger(sendBefore)||!Number.isSafeInteger(timeoutMs)||timeoutMs<100||timeoutMs>15000)return invalid();
+ if(!['workspace-update','fan-update','fan-start','fan-reminder','fan-set','fan-result','fan-schedule'].includes(kind)||!sub||typeof stillCurrent!=='function'||typeof fetcher!=='function'||typeof contact!=='string'||!/^mailto:[A-Za-z0-9._%+-]+@[A-Za-z0-9.-]+\.[A-Za-z]{2,}$/.test(contact)||!Number.isSafeInteger(noticeExpiresAt)||!Number.isSafeInteger(sendBefore)||!Number.isSafeInteger(timeoutMs)||timeoutMs<100||timeoutMs>15000)return invalid();
  const expiry=Math.min(noticeExpiresAt,sub.expiresAt??noticeExpiresAt);
  let observed=-1;
  const clock=()=>{try{const v=readClock();if(!Number.isSafeInteger(v)||v<0||v<observed)return null;observed=v;return v;}catch{return null;}};

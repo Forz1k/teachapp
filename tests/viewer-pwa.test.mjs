@@ -23,6 +23,16 @@ test('offline projection keeps only team names, fixtures and summary scores; rev
  assert.equal(readViewerSummary(s,now+1),null);
  assert.doesNotThrow(()=>writeViewerSummary(null,readPortal(raw)));
 });
+test('a replayed or older stream snapshot does not extend or roll back the cache',()=>{
+ const s=storage(),original=readPortal(raw);
+ writeViewerSummary(s,original,now);
+ writeViewerSummary(s,original,now+1000);
+ assert.equal(readViewerSummary(s,now+1000).savedAt,now);
+ writeViewerSummary(s,readPortal({...raw,updatedAt:now-1,match:{...raw.match,score:score(1,0)}}),now+1000);
+ assert.equal(readViewerSummary(s,now+1000).data.match.score.ours,20);
+ writeViewerSummary(s,readPortal({...raw,updatedAt:now+1000,match:{...raw.match,score:score(21,19)}}),now+1000);
+ assert.equal(readViewerSummary(s,now+1000).data.match.score.ours,21);
+});
 test('a set signal requires exactly one settled set and no reversal, and is separate from the final',()=>{
  const before=readPortal(raw),changed=(ours,theirs,status='break',updatedAt=now+1000)=>readPortal({...raw,updatedAt,match:{...raw.match,status,setsWon:score(ours,theirs)}});
  assert.deepEqual(fanNoticeEvents(before,changed(1,0),now+1000).map(x=>x.key),['set:m1:1']);
@@ -68,7 +78,7 @@ test('the custom host offers the Pages installation if its worker route is unava
  const elem={querySelector:s=>s==='button'?button:status};
  const win={location:new URL('https://live.myteachapp.ru/'),navigator:{serviceWorker:{register:async()=>{throw Error('missing route');}}},addEventListener(){}};
  mountViewerInstall(win,{querySelector:()=>elem,createElement:()=>({})});
- await Promise.resolve();
+ await new Promise(resolve=>setImmediate(resolve));
  assert.equal(button.hidden,true);
  assert.equal(status.child.href,'https://forz1k.github.io/teachapp/live/');
 });

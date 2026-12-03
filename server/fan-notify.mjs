@@ -9,7 +9,10 @@ const id=v=>typeof v==='string'&&/^[A-Za-z0-9_-]{1,64}$/.test(v);
 const exact=(v,keys)=>v&&typeof v==='object'&&!Array.isArray(v)&&Object.keys(v).sort().join('|')===keys.slice().sort().join('|');
 const assert=(ok,status,error)=>{if(!ok)throw Object.assign(Error(error),{status});};
 const json=(status,v)=>new Response(JSON.stringify(v),{status,headers:{'Content-Type':'application/json; charset=utf-8','Cache-Control':'no-store','X-Content-Type-Options':'nosniff'}});
-export const fanNotifyLimits=Object.freeze({devices:24,days:7,announcements:128,perDay:3});
+export const fanNotifyLimits=Object.freeze({devices:24,days:7,announcements:128,perDay:12});
+const kinds=['start','reminder','set','result','schedule'];
+const validKinds=x=>Array.isArray(x)&&x.length<=kinds.length&&x.every(k=>kinds.includes(k))&&new Set(x).size===x.length;
+const enabledKinds=row=>validKinds(row?.kinds)?row.kinds:[];
 export async function digestFanToken(v){return Array.from(new Uint8Array(await crypto.subtle.digest('SHA-256',new TextEncoder().encode(v))),b=>b.toString(16).padStart(2,'0')).join('');}
 const bearer=r=>r.headers.get('Authorization')?.match(/^Bearer ([a-f0-9]{64})$/)?.[1];
 async function matches(v,h){if(!token(v)||!token(h))return false;const a=await digestFanToken(v);let diff=0;for(let i=0;i<64;i++)diff|=a.charCodeAt(i)^h.charCodeAt(i);return diff===0;}
@@ -33,11 +36,11 @@ function remove(s,h){s.kv.delete(deviceKey(h));s.kv.put('devices',index(s).filte
 function prune(s,now){for(const h of index(s))if(!active(s.kv.get(deviceKey(h)),now))remove(s,h);}
 const same=(a,b)=>a?.sealed?.iv===b?.sealed?.iv&&a?.revision===b?.revision;
 function reserve(s,body,now){
- assert(exact(body,['id','kind'])&&id(body.id)&&['start','result','schedule'].includes(body.kind),400,'notice');
+ assert(exact(body,['id','kind'])&&id(body.id)&&kinds.includes(body.kind),400,'notice');
   const key=body.kind+':'+body.id,day=new Date(now).toISOString().slice(0,10),state=s.kv.get('announcements')??{keys:[],day,count:0};
   assert(!state.keys.includes(key),409,'already-announced');assert(state.keys.length<fanNotifyLimits.announcements,409,'capacity');
   const count=state.day===day?state.count:0;assert(count<fanNotifyLimits.perDay,429,'daily-limit');
-  prune(s,now);const targets=index(s).map(h=>({h,row:s.kv.get(deviceKey(h))}));s.kv.put('announcements',{keys:[...state.keys,key],day,count:count+1});return targets;
+  prune(s,now);const targets=index(s).map(h=>({h,row:s.kv.get(deviceKey(h))})).filter(({row})=>enabledKinds(row).includes(body.kind));s.kv.put('announcements',{keys:[...state.keys,key],day,count:count+1});return targets;
 }
 export function reserveFanAnnouncement(s,body,now){return s.transactionSync(()=>reserve(s,body,now));}
 export class FanNotices{
@@ -48,23 +51,28 @@ export class FanNotices{
    const u=new URL(request.url),s=this.storage,h=request.headers.get('X-Device-Key'),now=this.clock();
    if(request.method==='GET'&&u.pathname==='/v1/config')return json(200,{applicationServerKey:p.publicKey,days:fanNotifyLimits.days});
    if(request.method==='GET'&&u.pathname==='/v1/status'){
-    assert(token(h),401,'device');const row=s.kv.get(deviceKey(h));return json(200,{enabled:active(row,now),expiresAt:active(row,now)?row.expiresAt:null});
+    assert(token(h),401,'device');const row=s.kv.get(deviceKey(h));return json(200,{enabled:active(row,now),expiresAt:active(row,now)?row.expiresAt:null,kinds:active(row,now)?enabledKinds(row):[]});
    }
    assert(request.method==='POST',405,'method');const body=await bodyOf(request);
    if(u.pathname==='/v1/subscribe'){
-    assert(token(h)&&exact(body,['subscription']),400,'subscription');
+    assert(token(h)&&exact(body,['subscription','kinds'])&&validKinds(body.kinds)&&body.kinds.length>0,400,'subscription');
     const old=s.kv.get(deviceKey(h)),revision=(old?.revision??0)+1;
     let sealed;try{sealed=await sealProviderSubscription(p,body.subscription,config.scope,h,revision,now);}catch{assert(false,400,'subscription');}
     const expiresAt=Math.min(now+fanNotifyLimits.days*86400000,sealed.expiresAt??Infinity);
-    s.transactionSync(()=>{prune(s,now);const current=s.kv.get(deviceKey(h));assert(!old&&!current||same(old,current)||old&&!current&&!active(old,now),409,'revision');assert(current||index(s).length<fanNotifyLimits.devices,409,'capacity');s.kv.put(deviceKey(h),{sealed,revision,expiresAt});if(!current)s.kv.put('devices',[...index(s),h]);});
-    return json(200,{enabled:true,expiresAt});
+    s.transactionSync(()=>{prune(s,now);const current=s.kv.get(deviceKey(h));assert(!old&&!current||same(old,current)||old&&!current&&!active(old,now),409,'revision');assert(current||index(s).length<fanNotifyLimits.devices,409,'capacity');s.kv.put(deviceKey(h),{sealed,revision,expiresAt,kinds:body.kinds});if(!current)s.kv.put('devices',[...index(s),h]);});
+    return json(200,{enabled:true,expiresAt,kinds:body.kinds});
+   }
+   if(u.pathname==='/v1/preferences'){
+    assert(token(h)&&exact(body,['kinds'])&&validKinds(body.kinds),400,'preferences');
+    const row=s.transactionSync(()=>{const current=s.kv.get(deviceKey(h));assert(active(current,now),409,'inactive');const updated={...current,kinds:body.kinds};s.kv.put(deviceKey(h),updated);return updated;});
+    return json(200,{enabled:true,expiresAt:row.expiresAt,kinds:row.kinds});
    }
    if(u.pathname==='/v1/unsubscribe'){
     assert(token(h)&&exact(body,[]),400,'subscription');s.transactionSync(()=>remove(s,h));return json(200,{enabled:false,expiresAt:null});
    }
    if(u.pathname==='/v1/announce'){
     assert(this.env.FAN_NOTIFY_AUTOMATION!=='candidate',409,'automatic-mode');
-    return json(200,await this.sendTargets(reserveFanAnnouncement(s,body,now),p,config,now));
+    return json(200,await this.sendTargets(reserveFanAnnouncement(s,body,now),p,config,now,body.kind));
    }
    if(u.pathname==='/v1/sync'){
     assert(exact(body,[]),400,'body');
@@ -74,12 +82,12 @@ export class FanNotices{
    return json(404,{error:'route'});
   }catch(e){return json(e.status||503,{error:e.status?e.message:'unavailable'});}
  }
- async sendTargets(targets,p,config,now){
+ async sendTargets(targets,p,config,now,kind){
   const s=this.storage,summary={attempted:targets.length,accepted:0,unconfirmed:0,removed:0};
     for(let i=0;i<targets.length;i+=4)await Promise.all(targets.slice(i,i+4).map(async({h,row})=>{
-     const current=async()=>{const v=s.kv.get(deviceKey(h));return same(v,row)&&active(v,this.clock());};
+     const current=async()=>{const v=s.kv.get(deviceKey(h));return same(v,row)&&active(v,this.clock())&&enabledKinds(v).includes(kind);};
      let outcome='unknown';
-     try{if(await current()){const subscription=await openProviderSubscription(p,row.sealed,config.scope,h,row.revision);const result=await this.deliver({subscription,policy:p.policy,keyPair:p.keyPair,contact:p.contact,kind:'fan-update',noticeExpiresAt:Math.min(now+15*60000,row.expiresAt),sendBefore:now+45000,readClock:this.clock,stillCurrent:current,fetcher:(...args)=>fetch(...args),timeoutMs:5000});outcome=result.outcome;}}catch{}
+     try{if(await current()){const subscription=await openProviderSubscription(p,row.sealed,config.scope,h,row.revision);const result=await this.deliver({subscription,policy:p.policy,keyPair:p.keyPair,contact:p.contact,kind:'fan-'+kind,noticeExpiresAt:Math.min(now+15*60000,row.expiresAt),sendBefore:now+45000,readClock:this.clock,stillCurrent:current,fetcher:(...args)=>fetch(...args),timeoutMs:5000});outcome=result.outcome;}}catch{}
      if(outcome==='accepted')summary.accepted++;
      else if(outcome==='subscription-gone'){s.transactionSync(()=>{if(same(s.kv.get(deviceKey(h)),row)){remove(s,h);summary.removed++;}});}
      else summary.unconfirmed++;
@@ -98,16 +106,16 @@ export class FanNotices{
    const current=s.kv.get('publication');
    if(plan.ignore||JSON.stringify(current)!==JSON.stringify(baseline))return {skipped:true,batches:[],suppressed:0};
    prune(s,now);const batches=[];let suppressed=0;
-   for(const body of notices){try{batches.push(reserve(s,body,now));}catch(e){if(![409,429].includes(e.status))throw e;suppressed++;}}
+   for(const body of notices){try{batches.push({kind:body.kind,targets:reserve(s,body,now)});}catch(e){if(![409,429].includes(e.status))throw e;suppressed++;}}
    s.kv.put('publication',plan.cursor);
    return {skipped:false,batches,suppressed};
   });
   const result={state:reserved.skipped?'superseded':failed?'source-unavailable':snapshot?'observed':'unpublished',announcements:reserved.batches.length,suppressed:reserved.suppressed,attempted:0,accepted:0,unconfirmed:0,removed:0};
-  for(const targets of reserved.batches){const report=await this.sendTargets(targets,p,config,now);for(const k of ['attempted','accepted','unconfirmed','removed'])result[k]+=report[k];}
+  for(const {kind,targets} of reserved.batches){const report=await this.sendTargets(targets,p,config,now,kind);for(const k of ['attempted','accepted','unconfirmed','removed'])result[k]+=report[k];}
   return result;
  }
 }
-const methods={'/v1/config':'GET','/v1/status':'GET','/v1/subscribe':'POST','/v1/unsubscribe':'POST','/v1/announce':'POST','/v1/sync':'POST'};
+const methods={'/v1/config':'GET','/v1/status':'GET','/v1/subscribe':'POST','/v1/preferences':'POST','/v1/unsubscribe':'POST','/v1/announce':'POST','/v1/sync':'POST'};
 export default {async fetch(request,env){
  if(new URL(request.url).pathname==='/v1/calendar.ics')return candidateCalendar(request,env);
  const c=scopeConfig(env);if(!c||!env.NOTICES||!env.EDGE_LIMIT)return json(404,{error:'disabled'});
@@ -121,7 +129,7 @@ export default {async fetch(request,env){
   const raw=bearer(request);let h=null,body=method==='POST'?await bodyOf(request):null;
   if(['/v1/announce','/v1/sync'].includes(u.pathname))assert(await matches(raw,env.FAN_NOTIFY_OWNER_HASH),401,'owner');
   else if(u.pathname!=='/v1/config'){assert(token(raw),401,'device');h=await digestFanToken(raw);}
-  if(u.pathname==='/v1/subscribe'){assert(exact(body,['join','subscription'])&&await matches(body.join,env.FAN_NOTIFY_JOIN_HASH),403,'join');body={subscription:body.subscription};}
+  if(u.pathname==='/v1/subscribe'){assert(exact(body,['join','subscription','kinds'])&&await matches(body.join,env.FAN_NOTIFY_JOIN_HASH),403,'join');body={subscription:body.subscription,kinds:body.kinds};}
   const stub=env.NOTICES.get(env.NOTICES.idFromName(c.scope)),headers={...(h?{'X-Device-Key':h}:{}),...(method==='POST'?{'Content-Type':'application/json'}:{})};
   return cors(await stub.fetch('https://internal.invalid'+u.pathname,{method,headers,...(method==='POST'?{body:JSON.stringify(body)}:{})}));
  }catch(e){return cors(json(e.status||503,{error:e.status?e.message:'unavailable'}));}

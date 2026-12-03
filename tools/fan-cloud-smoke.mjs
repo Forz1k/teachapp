@@ -34,7 +34,7 @@ async function outbound(req){
  }
  if(req.url===endpoint&&req.method==='POST'){
   const bytes=new Uint8Array(await req.arrayBuffer());
-  assert.equal(req.headers.get('Content-Encoding'),'aes128gcm');assert.equal(req.headers.get('Topic'),'teachapp-fan-update');assert.match(req.headers.get('Authorization'),/^vapid t=/);
+  assert.equal(req.headers.get('Content-Encoding'),'aes128gcm');assert.equal(req.headers.get('Topic'),'teachapp-fan-start');assert.match(req.headers.get('Authorization'),/^vapid t=/);
   assert.ok(bytes.length>86);assert.ok(!Buffer.from(bytes).includes(Buffer.from('Synthetic guests')));deliveries.push(bytes.length);return new Response(null,{status:201});
  }
  unexpected++;return new Response(null,{status:403});
@@ -89,14 +89,22 @@ try{
  publication={...finished,updatedAt:t+3,match:{...finished.match,stats:[stat(2)]}};
  assert.equal((await call(mvp+'/vote',{choice:2,code:m.body.codes[1]})).status,409);
  await stop();console.log('FAN POLL WORKERD PASS: authoritative source, concurrency, restart and irreversible closure');
- publication=initial;await startNotify({...noticeBindings,FAN_NOTIFY_MODE:'off'});assert.equal((await call('/v1/config')).status,404);await stop();await startNotify(noticeBindings);
- assert.equal((await call('/v1/subscribe',{join:random(),subscription},device)).status,403);
- assert.equal((await call('/v1/subscribe',{join:joinCode,subscription},device)).status,200);
+ publication=initial;await startNotify({...noticeBindings,FAN_NOTIFY_MODE:'off'});assert.equal((await call('/v1/config')).status,404);
+ assert.equal((await mf.dispatchFetch(api+'/v1/calendar.ics')).status,404);
+ await stop();await startNotify({...noticeBindings,FAN_CALENDAR_MODE:'candidate'});
+ const calendar=await mf.dispatchFetch(api+'/v1/calendar.ics');
+ assert.equal(calendar.status,200);assert.match(calendar.headers.get('Content-Type'),/^text\/calendar/);
+ assert.match(await calendar.text(),/BEGIN:VEVENT/);
+ const unchanged=await mf.dispatchFetch(api+'/v1/calendar.ics',{headers:{'If-None-Match':calendar.headers.get('ETag')}});
+ assert.equal(unchanged.status,304);
+ assert.equal((await call('/v1/subscribe',{join:random(),subscription,kinds:['start','result']},device)).status,403);
+ assert.equal((await call('/v1/subscribe',{join:joinCode,subscription,kinds:['start','result']},device)).status,200);
  assert.equal((await call('/v1/status',undefined,device)).body.enabled,true);
  assert.equal((await call('/v1/sync',{},device)).status,401);
  assert.equal((await call('/v1/sync',{},owner)).body.announcements,0);
  publication=live;const first=await call('/v1/sync',{},owner);assert.equal(first.status,200);assert.equal(first.body.accepted,1,'Synthetic provider must accept start signal');assert.equal(deliveries.length,1);
- await stop();await startNotify(noticeBindings);assert.equal((await call('/v1/status',undefined,device)).body.enabled,true);
+ await stop();await startNotify(noticeBindings);assert.deepEqual((await call('/v1/status',undefined,device)).body.kinds,['start','result']);
+ assert.equal((await call('/v1/preferences',{kinds:['start']},device)).status,200);
  assert.equal((await call('/v1/sync',{},owner)).body.announcements,0);
  assert.equal((await call('/v1/unsubscribe',{},device)).status,200);
  publication=finished;const result=await call('/v1/sync',{},owner);assert.equal(result.body.announcements,1);assert.equal(result.body.attempted,0);assert.equal(deliveries.length,1);

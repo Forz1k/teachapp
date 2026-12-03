@@ -1,0 +1,21 @@
+<!doctype html>
+<html lang="ru">
+<head>
+ <meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+ <meta name="referrer" content="no-referrer"><meta name="robots" content="noindex,nofollow">
+ <title>TeachApp · Тест подписки на расписание</title>
+ <link rel="stylesheet" href="../platform-dev/platform.css">
+</head>
+<body><main>
+ <h1>Подписка на расписание</h1>
+ <p>Закрытый тестовый контур. Календарь содержит только синтетические встречи.</p>
+ <p id="calendar-status" role="status" aria-live="polite">Подписка на этом контуре отключена.</p>
+ <section class="card fields" id="calendar-subscription" hidden>
+  <a id="open-calendar">Открыть в календаре</a>
+  <label for="calendar-url">Адрес календаря</label>
+  <input id="calendar-url" type="url" readonly spellcheck="false">
+  <button type="button" id="copy-calendar">Скопировать адрес</button>
+  <p>Если календарь не открылся, добавьте скопированный адрес как «Подписка на календарь», а не как импорт файла. Скорость обновления и напоминания зависят от календаря.</p>
+ </section>
+ <p><a href="./">Назад к тесту уведомлений</a></p>
+</main><script type="module" src="./calendar-preview.js"></script></body></html>
