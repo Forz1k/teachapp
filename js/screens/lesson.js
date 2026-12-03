@@ -61,6 +61,7 @@ export function openLessonSheet(lessonId, classId) {
   const noteInput = el('textarea', { placeholder: 'заметка к уроку (необязательно)' });
   noteInput.value = lesson.note || '';
 
+  const hasUniform=store.state.marks.some(m=>m.lessonId===lessonId&&m.uniform);
   const sheet = el('div', {}, [
     el('h2', { text: 'Урок' }),
     el('div', { class: 'sub', text: M.lessonLabel(lesson) }),
@@ -69,6 +70,7 @@ export function openLessonSheet(lessonId, classId) {
     el('label', { class: 'field' }, [el('span', { text: 'Тема по КТП' }), topicSelect]),
     el('label', { class: 'field' }, [el('span', { text: 'Заметка' }), noteInput]),
     el('label',{class:'field'},[el('span',{text:'Проведение урока подтверждено'}),held]),
+    hasUniform?el('p',{class:'sub',text:'При изменении даты, номера или времени урока отметки «Ф» пересчитаются по новому порядку уроков.'}):null,
     el('div', { class: 'actions' }, [
       el('button', {
         class: 'btn primary wide', type: 'button', text: 'Сохранить',
@@ -92,7 +94,7 @@ export function openLessonSheet(lessonId, classId) {
           const marksCount = store.state.marks.filter((m) => m.lessonId === lessonId).length;
           const ok = await ui.confirmDialog({
             title: 'Удалить урок?',
-            text: 'Отметки: '+marksCount+'; участие: '+store.state.participation.filter(p=>p.lessonId===lessonId).length+'; нормативы: '+store.state.normResults.filter(r=>r.lessonId===lessonId).length+'. Эти записи и история оценок будут удалены. Остальные темы не изменятся. Это необратимо.',
+            text: 'Отметки: '+marksCount+'; участие: '+store.state.participation.filter(p=>p.lessonId===lessonId).length+'; нормативы: '+store.state.normResults.filter(r=>r.lessonId===lessonId).length+'. Эти записи и история оценок будут удалены. Остальные темы не изменятся. Это необратимо.'+(hasUniform?' Отметки «Ф» этих учеников пересчитаются по оставшимся урокам.':''),
             ok: 'Удалить', danger: true,
           });
           if (!ok) return;

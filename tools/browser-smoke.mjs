@@ -109,6 +109,10 @@ try{
  assert.ok(await columnWidth(markFixture.first)>initialColumnWidth+25,'lesson column expands in the mobile layout');
  assert.ok(Math.abs((await columnWidth(markFixture.second))-otherColumnWidth)<2,'unrelated lesson keeps its compact width');
  await capture('390-journal-uniform-grades');
+ await click(markCell(markFixture.first));await clickText('.sheet button','Убрать Ф');
+ await ready(markCell(markFixture.second)+' .journal-uniform-warning');
+ assert.equal(await exists(markCell(markFixture.second)+' .journal-uniform-penalty'),false);
+ assert.deepEqual(await evalJs('Array.from(document.querySelectorAll('+JSON.stringify(markCell(markFixture.first)+' .badge')+')).map(n=>n.textContent)'),['5','4']);
  await evalJs(`(async()=>{const S=await import("./js/store.js"),f=${JSON.stringify(markFixture)};await S.setMark(f.pupil,f.first,{gradeEdit:{action:"remove",index:1,expected:"4"}});await S.setMark(f.pupil,f.first,{uniform:false});await S.deleteLesson(f.second);})()`);
 
  await clickText('button','Карточки');await ready('.journal-pupil-card');await capture('390-journal-cards');assert.ok(await evalJs('document.querySelector(".journal-pupil-card").textContent.includes("Демо Ученик 1")'));await clickText('.journal-card-nav button','Следующий →');assert.ok(await evalJs('document.querySelector(".journal-pupil-card").textContent.includes("Демо Ученик 2")'));await clickText('.journal-pupil-card button','Поставить или изменить отметку');await ready('.sheet.show');await closeSheet();await clickText('button','Таблица');await ready('table.journal');

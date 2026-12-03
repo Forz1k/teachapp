@@ -434,7 +434,7 @@ async function addLesson(classId, dateIso, topicId = null, note = '', {slot=null
 }
 
 async function updateLesson(id, patch) {
-  const result = await db.transaction(['lessons','students','participation','exemptions','marks','normResults'],'readwrite',async s => {
+  const result = await db.transaction(['lessons','students','participation','exemptions','marks','normResults','workRecords'],'readwrite',async s => {
     const previous = await s.lessons.get(id);
     if (!previous) return null;
     const lesson = {...previous,...patch};
@@ -463,6 +463,13 @@ async function updateLesson(id, patch) {
         changes.push({id:mark?.id || next.id,next});
       }
     }
+    if(previous.date!==lesson.date||previous.slot!==lesson.slot||previous.time!==lesson.time){
+      const uniform=(await s.marks.index('lessonId').getAll(id)).filter(m=>baseMark(m)?.uniform);
+      if(uniform.length){
+        const lessons=await s.lessons.index('classId').getAll(lesson.classId);
+        for(const m of uniform)changes.push(...await reconcileUniform(s,m.studentId,lessons,[previous.date,lesson.date]));
+      }
+    }
     return { lesson,changes,records,normRecords };
   });
   if (!result) return;
@@ -475,19 +482,25 @@ async function updateLesson(id, patch) {
 }
 /** Удаление урока вместе с его отметками. Требует подтверждения в UI. */
 async function deleteLesson(id) {
-  const marks = state.marks.filter((m) => m.lessonId === id);
   const records = state.participation.filter(p => p.lessonId === id);
   const results=state.normResults.filter(r=>r.lessonId===id);
-  await db.transaction(['lessons', 'marks', 'participation','normResults','workRecords'], 'readwrite', async (s) => {
+  const changes = await db.transaction(['lessons', 'marks', 'participation','normResults','workRecords'], 'readwrite', async (s) => {
+    const [lesson,marks]=await Promise.all([s.lessons.get(id),s.marks.index('lessonId').getAll(id)]);
     const history=await s.workRecords.index('kind').getAll('gradeHistory');for(const r of history)if(r.lessonId===id)await s.workRecords.delete(r.id);
     for (const p of records) s.participation.delete(p.id);
     for (const r of results) s.normResults.delete(r.id);
     for (const m of marks) s.marks.delete(m.id);
-    s.lessons.delete(id);
+    await s.lessons.delete(id);
+    const deleted=marks.map(m=>({id:m.id,next:null}));
+    const uniform=marks.filter(m=>baseMark(m)?.uniform);
+    if(lesson&&uniform.length){
+      const lessons=await s.lessons.index('classId').getAll(lesson.classId);
+      for(const m of uniform)deleted.push(...await reconcileUniform(s,m.studentId,lessons,[lesson.date]));
+    }
+    return deleted;
   });
   state.lessons = state.lessons.filter((l) => l.id !== id);
-  const ids = new Set(marks.map((m) => m.id));
-  state.marks = state.marks.filter((m) => !ids.has(m.id));
+  cacheMarks(changes);
   state.participation = state.participation.filter(p => !records.includes(p));
   state.normResults=state.normResults.filter(r=>!results.includes(r));
   notify();
@@ -503,8 +516,8 @@ async function deleteLesson(id) {
 // Ручная запись до наложения автоматического ОСВ. Старые ручные ОСВ
 // без сведений об источнике сохраняются, пока учитель сам их не изменит.
 function cacheMarks(changes) {
-  const ids = new Set(changes.map(c => c.id));
-  state.marks = state.marks.filter(m => !ids.has(m.id)).concat(changes.filter(c => c.next).map(c => c.next));
+  const latest = new Map(changes.map(c => [c.id,c.next]));
+  state.marks = state.marks.filter(m => !latest.has(m.id)).concat([...latest.values()].filter(Boolean));
 }
 
 async function writeMark(s, previous, next) {
@@ -512,7 +525,37 @@ async function writeMark(s, previous, next) {
   else if (previous) await s.marks.delete(previous.id);
 }
 
-async function editMark(studentId, lessonId, edit,source='manual',undoEventId=null) {
+function uniformYear(date,year){
+  return M.inRange(date,year.from,year.to)?year.from:'school:'+String(M.yearOf(date)-(M.monthOf(date)<9?1:0));
+}
+function compareUniformLessons(a,b){
+  return a.date.localeCompare(b.date)||(a.slot??Infinity)-(b.slot??Infinity)||
+    (a.time||'').localeCompare(b.time||'')||a.id.localeCompare(b.id);
+}
+// Only the selected pupil and affected school years. Never runs as a data migration or during load.
+async function reconcileUniform(s,studentId,lessons,dates,skipAuditLesson){
+  const year=state.settings.year,years=new Set(dates.map(date=>uniformYear(date,year)));
+  const byId=new Map(lessons.filter(l=>years.has(uniformYear(l.date,year))).map(l=>[l.id,l]));
+  const rows=(await s.marks.index('studentId').getAll(studentId))
+    .filter(mark=>byId.has(mark.lessonId)&&baseMark(mark)?.uniform)
+    .sort((a,b)=>compareUniformLessons(byId.get(a.lessonId),byId.get(b.lessonId)));
+  const seen=new Set(),changes=[];
+  for(const row of rows){
+    const y=uniformYear(byId.get(row.lessonId).date,year),uniform=seen.has(y)?'penalty':'warning';
+    seen.add(y);
+    const oldBase=baseMark(row);
+    if(oldBase.uniform===uniform)continue;
+    const updatedBase={...oldBase,uniform},next={...row,uniform};
+    if(row.baseMark)next.baseMark=updatedBase;
+    await s.marks.put(next);
+    if(row.lessonId!==skipAuditLesson)await appendGradeHistory(s.workRecords,
+      {scope:'lesson',studentId,lessonId:row.lessonId},gradeState(oldBase),gradeState(updatedBase),'uniform');
+    changes.push({id:row.id,next});
+  }
+  return changes;
+}
+
+async function editMark(studentId, lessonId, edit,source='manual',undoEventId=null,recheckUniform=false) {
   const result = await db.transaction(['students','lessons','marks','participation','exemptions','workRecords','topics','activityRestrictions','activityCategories'], 'readwrite', async s => {
     const [student,lesson, previous, part, exemptions] = await Promise.all([s.students.get(studentId),s.lessons.get(lessonId),
       s.marks.index('lessonId_studentId').get([lessonId,studentId]),
@@ -528,12 +571,17 @@ async function editMark(studentId, lessonId, edit,source='manual',undoEventId=nu
       const matches=[...review.matches,...review.potentialMatches];
       if(M.hasOsv(previous)||previous?.flag==='Н'||part?.mode==='paused'||part?.full||exemptions.some(e=>M.exemptionCovers(e,lesson.date))||matches.length)throw Error('Проверьте участие и ограничения в обычном журнале');
     }
-    const next = withCoverage(base,previous,lesson,studentId,exemptions,part);
+    let next = withCoverage(base,previous,lesson,studentId,exemptions,part);
     await writeMark(s,previous,next);
-    const audit=await appendGradeHistory(s.workRecords,{scope:'lesson',studentId,lessonId},gradeState(priorBase),gradeState(base),source,undoEventId||undefined);
-    return { previous, priorBase, base, next,audit };
+    const changes=(recheckUniform||Boolean(priorBase?.uniform)!==Boolean(base?.uniform))
+      ?await reconcileUniform(s,studentId,await s.lessons.index('classId').getAll(lesson.classId),[lesson.date],lessonId):[];
+    const corrected=changes.find(c=>c.next.lessonId===lessonId);
+    if(corrected)next=corrected.next;
+    const savedBase=baseMark(next);
+    const audit=await appendGradeHistory(s.workRecords,{scope:'lesson',studentId,lessonId},gradeState(priorBase),gradeState(savedBase),source,undoEventId||undefined);
+    return { previous, priorBase, base:savedBase, next,audit,changes };
   });
-  cacheMarks([{id:result.previous?.id || result.next?.id,next:result.next}]);
+  cacheMarks([{id:result.previous?.id || result.next?.id,next:result.next},...result.changes]);
   notify(studentId);
   return { mark:result.next, undo:() => editMark(studentId,lessonId,current => {
     if (JSON.stringify(current) !== JSON.stringify(result.base)) throw new Error('Оценка уже изменена');
@@ -545,6 +593,7 @@ async function undoGradeHistory(studentId,lessonId,eventId,confirmed=false){
   const hist=await db.get('workRecords',lessonHistoryKey(studentId,lessonId));
   const event=hist?.events.at(-1);
   if(!event||event.id!==eventId)throw Error('Оценка уже изменена');
+  if(event.source==='uniform')throw Error('Это пересчёт последовательности отметок «Ф». Исправьте их в журнале.');
   return editMark(studentId,lessonId,(base,previous)=>{
     if(base?.flag||previous?.flag||previous?.osv)throw Error('Состояние участия изменено. Используйте обычный журнал');
     const v=event.before;
@@ -556,20 +605,14 @@ async function undoGradeHistory(studentId,lessonId,eventId,confirmed=false){
     return next;
   },'undo',eventId);
 }
-function setMark(studentId,lessonId,{value = null,flag = null,weight,osv = false,gradeEdit,uniform} = {}) {
-  return editMark(studentId,lessonId,async (base,previous,s,lesson,{part,exemptions}) => {
+function setMark(studentId,lessonId,{value = null,flag = null,weight,osv = false,gradeEdit,uniform,recheckUniform=false} = {}) {
+  if(recheckUniform)return editMark(studentId,lessonId,base=>base,'uniform',null,true);
+  return editMark(studentId,lessonId,(base,previous,s,lesson,{part,exemptions}) => {
     let grades=M.ordinaryLessonGrades(base),marker=base?.uniform;
     if(uniform!==undefined){
       if(uniform){
         if(previous?.flag==='Н'||M.hasOsv(previous)||part?.full||exemptions.some(e=>M.exemptionCovers(e,lesson.date)))throw Error('«Ф» можно поставить присутствующему ученику без освобождения');
-        if(!marker){
-          const year=state.settings.year;
-          const academicYear=date=>M.inRange(date,year.from,year.to)?year.from:'school:'+String(M.yearOf(date)-(M.monthOf(date)<9?1:0));
-          const [allMarks,lessons]=await Promise.all([s.marks.index('studentId').getAll(studentId),s.lessons.index('classId').getAll(lesson.classId)]);
-          const sameYear=new Set(lessons.filter(l=>academicYear(l.date)===academicYear(lesson.date)).map(l=>l.id));
-          const repeat=allMarks.some(m=>m.lessonId!==lessonId&&sameYear.has(m.lessonId)&&baseMark(m)?.uniform);
-          marker=repeat?'penalty':'warning';
-        }
+        marker=marker||'warning';
       }else marker=undefined;
       flag=base?.flag??null;
     }else if(gradeEdit){

@@ -412,7 +412,13 @@ export function openMarkSheet(studentId, lessonId, classId) {
   ]));
   if(!existing?.uniform&&existing?.flag!=='Н'&&!M.hasOsv(existing)&&!exemption)sheet.append(el('p',{class:'sub',text:'Ф: первый случай в учебном году без оценки, повторный — 2.'}));
 
-  if(existing?.uniform)sheet.append(el('button',{type:'button',class:'btn small',text:'Убрать Ф',onclick:()=>applyAndClose({uniform:false})}));
+  if(existing?.uniform)sheet.append(el('div',{class:'actions'},[
+    el('button',{type:'button',class:'btn small',text:'Убрать Ф',onclick:()=>applyAndClose({uniform:false})}),
+    el('button',{type:'button',class:'btn small',text:'Пересчитать Ф',onclick:async()=>{
+      if(!await ui.confirmDialog({title:'Пересчитать отметки «Ф»?',text:'Только для этого ученика за учебный год: самый ранний урок остаётся без двойки. Обычные оценки не изменятся.',ok:'Пересчитать'}))return;
+      await applyAndClose({recheckUniform:true});
+    }})
+  ]));
   // Вес первой оценки — для режима B «средневзвешенное»
   if (store.state.settings.rules.mode === 'B' && existing?.value) {
     const wRow = el('div', { class: 'preset-chips' }, [
@@ -449,6 +455,7 @@ export function openMarkSheet(studentId, lessonId, classId) {
       const {mark,undo}=await store.setMark(studentId,lessonId,vals);
       ui.closeSheet();
       ui.haptic(10);
+      if(vals.recheckUniform){ui.toast('Отметки «Ф» проверены');return;}
       ui.toast(vals.uniform===true?(mark?.uniform==='penalty'?'Повтор: поставлена 2 с подписью «Ф»':'Ф сохранена, без оценки'):'Сохранено',ui.undoAction({undo}));
     }catch(error){ui.toast(error.message);}
     finally{delete sheet.dataset.saving;}
