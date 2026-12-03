@@ -55,6 +55,12 @@ export function fanNoticeEvents(previous,next,now=Date.now()){
  const events=[],before=previous.match,after=next.match,active=m=>m&&['live','break'].includes(m.status);
  if(active(after)&&(!before||before.id!==after.id||!active(before)&&before.status!=='finished'))events.push({key:'start:'+after.id,text:'Матч начался · '+after.opponent});
  if(before&&active(before)&&after?.id===before.id&&after.status==='finished')events.push({key:'result:'+after.id,text:'Матч завершён · '+after.opponent+' · '+after.setsWon.ours+':'+after.setsWon.theirs});
+ if(active(before)&&after?.id===before.id&&after.setsWon&&before.setsWon){
+  const a=after.setsWon,b=before.setsWon;
+  const delta=a.ours+a.theirs-b.ours-b.theirs;
+  if(delta===1&&a.ours>=b.ours&&a.theirs>=b.theirs)
+   events.push({key:'set:'+after.id+':'+(a.ours+a.theirs),text:'Партия '+(a.ours+a.theirs)+' завершена · по партиям '+a.ours+':'+a.theirs});
+ }
  const old=new Map((previous.schedule||[]).map(x=>[x.id,x])),current=new Map((next.schedule||[]).map(x=>[x.id,x]));
  for(const [id,x] of current){const prior=old.get(id);if(prior&&prior.startAt!==x.startAt&&x.startAt>now)events.push({key:'reschedule:'+id+':'+x.startAt,text:'Изменилось время встречи · '+x.opponent});}
  for(const [id,x] of old)if(x.startAt>now&&!current.has(id)&&after?.scheduledId!==id)events.push({key:'removed:'+id+':'+x.startAt,text:'Встреча снята с опубликованного расписания · '+x.opponent});

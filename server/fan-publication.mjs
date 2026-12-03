@@ -24,8 +24,9 @@ export function publicationProjection(raw){
  if(input.length!==parsed.schedule.length||input.some(x=>!id(x?.id)||!time(x.startAt))||new Set(input.map(x=>x.id)).size!==input.length)throw Error('schedule');
  const m=parsed.match;
  if(m&&(!time(m.startedAt)||m.startedAt>parsed.updatedAt+60000))throw Error('match');
- if(m?.status==='finished'&&(!m.sets.length||m.sets.some(s=>s.ours===s.theirs)||m.sets.filter(s=>s.ours>s.theirs).length!==m.setsWon.ours||m.sets.filter(s=>s.ours<s.theirs).length!==m.setsWon.theirs||m.setsWon.ours===m.setsWon.theirs))throw Error('result');
- return {updatedAt:parsed.updatedAt,match:m?{id:m.id,status:m.status,startedAt:m.startedAt,scheduledId:m.scheduledId??null}:null,schedule:parsed.schedule.map(x=>({id:x.id,startAt:x.startAt})).sort((a,b)=>a.id.localeCompare(b.id))};
+ const confirmedSets=m&&!m.sets.some(s=>s.ours===s.theirs)&&m.sets.filter(s=>s.ours>s.theirs).length===m.setsWon.ours&&m.sets.filter(s=>s.ours<s.theirs).length===m.setsWon.theirs;
+ if(m?.status==='finished'&&(!m.sets.length||!confirmedSets||m.setsWon.ours===m.setsWon.theirs))throw Error('result');
+ return {updatedAt:parsed.updatedAt,match:m?{id:m.id,status:m.status,startedAt:m.startedAt,scheduledId:m.scheduledId??null,setsComplete:confirmedSets?m.sets.length:null}:null,schedule:parsed.schedule.map(x=>({id:x.id,startAt:x.startAt})).sort((a,b)=>a.id.localeCompare(b.id))};
 }
 export async function fetchPublication(source,fetcher=fetch,project=publicationProjection){
  const controller=new AbortController(),timer=setTimeout(()=>controller.abort(),5000);
@@ -42,6 +43,7 @@ export function publicationChanges(before,after,now){
  const events=[],old=before.match,m=after.match,active=x=>x&&['live','break'].includes(x.status);
  if(active(m)&&m.status==='live'&&now-m.startedAt<=300000&&now-after.updatedAt<=90000&&(!old||old.id!==m.id)&&now>=m.startedAt-60000)events.push({kind:'start',identity:m.id});
  if(active(old)&&m?.id===old.id&&m.status==='finished')events.push({kind:'result',identity:m.id});
+ if(active(old)&&m?.id===old.id&&Number.isInteger(old.setsComplete)&&m.setsComplete===old.setsComplete+1)events.push({kind:'set',identity:m.id+':'+m.setsComplete});
  const prior=new Map(before.schedule.map(x=>[x.id,x.startAt])),current=new Map(after.schedule.map(x=>[x.id,x.startAt])),changes=[];
  for(const x of after.schedule)if(x.id!==m?.scheduledId&&x.startAt>now&&prior.get(x.id)!==x.startAt)changes.push(['set',x.id,x.startAt]);
  for(const x of before.schedule)if(x.id!==m?.scheduledId&&x.startAt>now&&!current.has(x.id))changes.push(['remove',x.id,x.startAt]);
@@ -56,6 +58,15 @@ export function publicationCursor(old,{source,observedAt,snapshot},now){
  if(old&&old.observedAt>=observedAt)return {ignore:true,events:[]};
  const fresh=snapshot&&snapshot.updatedAt<=now+60000;
  if(fresh&&old?.source===source&&old.snapshot&&snapshot.updatedAt<old.snapshot.updatedAt)return {ignore:true,events:[]};
- const events=fresh&&old?.source===source&&old.snapshot&&observedAt-old.observedAt<=180000?publicationChanges(old.snapshot,snapshot,now):[];
+ const continuous=fresh&&old?.source===source&&old.snapshot&&observedAt-old.observedAt<=180000;
+ const events=continuous?publicationChanges(old.snapshot,snapshot,now):[];
+ if(continuous){
+  const prior=new Map(old.snapshot.schedule.map(x=>[x.id,x.startAt]));
+  for(const x of snapshot.schedule){
+   const remindAt=x.startAt-30*60000;
+   if(x.id!==snapshot.match?.scheduledId&&x.id!==old.snapshot.match?.scheduledId&&prior.get(x.id)===x.startAt&&old.observedAt<remindAt&&remindAt<=observedAt&&x.startAt>now)
+    events.push({kind:'reminder',identity:x.id+':'+x.startAt});
+  }
+ }
  return {ignore:false,cursor:{source,observedAt,snapshot:fresh?snapshot:null},events};
 }

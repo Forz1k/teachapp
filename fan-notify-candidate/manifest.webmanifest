@@ -1,0 +1,1 @@
+{"name":"Матч-центр · тест уведомлений","short_name":"Тест Push","id":"./","start_url":"./index.html","scope":"./","display":"standalone","lang":"ru","icons":[{"src":"../icons/fan-pwa-192.png","sizes":"192x192","type":"image/png"},{"src":"../icons/fan-pwa-512.png","sizes":"512x512","type":"image/png"}]}

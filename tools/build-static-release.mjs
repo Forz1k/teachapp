@@ -4,7 +4,7 @@ import {readFileSync,writeFileSync,mkdirSync,lstatSync,realpathSync,copyFileSync
 import {resolve,relative,dirname,sep,posix} from 'node:path';
 import {pathToFileURL} from 'node:url';
 const check=(ok,msg)=>{if(!ok)throw Error(msg);};
-const allowed=p=>['index.html','live/index.html','manifest.webmanifest','sw.js','vendor/xlsx.full.min.js'].includes(p)||/^(?:js\/(?:[a-z0-9_-]+\/)*[a-z0-9_-]+\.js|css\/[a-z0-9_-]+\.css|icons\/[a-z0-9_-]+\.(?:png|svg))$/.test(p);
+const allowed=p=>['fan-sw.js','live/fan-sw.js','fan-viewer.webmanifest','live/fan-viewer.webmanifest','index.html','live/index.html','manifest.webmanifest','sw.js','vendor/xlsx.full.min.js'].includes(p)||/^(?:js\/(?:[a-z0-9_-]+\/)*[a-z0-9_-]+\.js|css\/[a-z0-9_-]+\.css|icons\/[a-z0-9_-]+\.(?:png|svg))$/.test(p);
 const required=['index.html','live/index.html','manifest.webmanifest','sw.js','js/app.js','js/public-view.js','vendor/xlsx.full.min.js'];
 export function staticReleaseFiles(worker){
  const m=typeof worker==='string'&&worker.match(/const PRECACHE = \[([\s\S]*?)\];/);
@@ -46,8 +46,14 @@ export function buildStaticRelease(root,output){
    for(const match of src.matchAll(/<(?:script|link|img)\b[^>]*?\b(?:src|href)=["']([^"']+)["']/gi))dependency(p,match[1]);
   }
  }
- const manifest=JSON.parse(readFileSync(sources.get('manifest.webmanifest'),'utf8'));
- for(const value of [manifest.start_url,...manifest.icons.map(i=>i.src),...(manifest.shortcuts??[]).map(s=>s.url)])dependency('manifest.webmanifest',value);
+ for(const file of ['manifest.webmanifest','fan-viewer.webmanifest','live/fan-viewer.webmanifest']){
+  // Older rollback baselines do not have a dedicated viewer manifest.
+  if(!sources.has(file))continue;
+  const manifest=JSON.parse(readFileSync(sources.get(file),'utf8'));
+  if(file==='manifest.webmanifest')dependency(file,manifest.start_url);
+  else check(manifest.start_url==='./'&&manifest.scope==='./'&&manifest.id==='./','Viewer scope must be relative');
+  for(const value of [...manifest.icons.map(i=>i.src),...(manifest.shortcuts??[]).map(s=>s.url)])dependency(file,value);
+ }
  mkdirSync(output,{recursive:false});
  try{
   for(const p of files){const dest=resolve(output,p);mkdirSync(dirname(dest),{recursive:true});copyFileSync(sources.get(p),dest);}

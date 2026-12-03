@@ -1,0 +1,25 @@
+{
+  "id": "./",
+  "start_url": "./",
+  "scope": "./",
+  "display": "standalone",
+  "name": "Гимназия №26 · Волейбол",
+  "short_name": "Гимназия №26",
+  "lang": "ru",
+  "theme_color": "#171517",
+  "background_color": "#171517",
+  "icons": [
+    {
+      "src": "./icons/fan-pwa-192.png",
+      "sizes": "192x192",
+      "type": "image/png",
+      "purpose": "any"
+    },
+    {
+      "src": "./icons/fan-pwa-512.png",
+      "sizes": "512x512",
+      "type": "image/png",
+      "purpose": "any"
+    }
+  ]
+}

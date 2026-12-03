@@ -39,3 +39,23 @@ test('Cursor prevents gaps, first-run announcements, source changes and stale co
  assert.equal(publicationCursor(old,{source:'s',observedAt:now-60000,snapshot:b},now).ignore,true);
  assert.equal(publicationCursor(old,{source:'s',observedAt:now,snapshot:{...a,updatedAt:a.updatedAt-1}},now).ignore,true);
 });
+test('Reminder needs consecutive observations crossing the threshold for an unchanged fixture',()=>{
+ const published=publicationProjection({...base,updatedAt:now-86400000,schedule:[{...fixture,startAt:now+30*60000}]});
+ const prior={source:'same',observedAt:now-60000,snapshot:published};
+ const next={source:'same',observedAt:now,snapshot:published};
+ const plan=publicationCursor(prior,next,now);
+ assert.deepEqual(plan.events,[{kind:'reminder',identity:'f:'+(now+30*60000)}]);
+ assert.deepEqual(publicationCursor(plan.cursor,{...next,observedAt:now+60000},now+60000).events,[]);
+ assert.deepEqual(publicationCursor(prior,{...next,observedAt:now+180000},now+180000).events,[]);
+ assert.deepEqual(publicationCursor(prior,{...next,snapshot:{...published,schedule:[]}},now).events,[]);
+});
+test('Exactly one published set completion, no catch-up notification for skipped sets',()=>{
+ const a=publicationProjection({...base,updatedAt:now,match});
+ const set1={ours:25,theirs:13},set2={ours:25,theirs:21};
+ const b=publicationProjection({...base,updatedAt:now+1000,match:{...match,set:2,setsWon:{ours:1,theirs:0},sets:[set1]}});
+ const c=publicationProjection({...base,updatedAt:now+2000,match:{...match,status:'finished',set:2,setsWon:{ours:2,theirs:0},sets:[set1,set2]}});
+ assert.deepEqual(publicationChanges(a,b,now+1000),[{kind:'set',identity:'m:1'}]);
+ assert.deepEqual(publicationChanges(b,c,now+2000),[{kind:'result',identity:'m'},{kind:'set',identity:'m:2'}]);
+ assert.deepEqual(publicationChanges(a,c,now+2000),[{kind:'result',identity:'m'}]);
+ assert.doesNotMatch(JSON.stringify(b),/PRIVATE|points|score|stats|number/);
+});
