@@ -13,12 +13,13 @@ import {appendGradeHistory,gradeState,finalState,lessonHistoryKey,finalHistoryKe
 import * as A from './assessment.js';
 import {planNormImport} from './norm-import.js';
 import {recordKtpVersion,orderKtpTopics} from './ktp-history.js';
+import {readLastSchoolClass,saveLastSchoolClass} from './design.js';
 
 export const schoolViewStores=Object.freeze(['meta','classes','students','lessons','topics','ktp','schedule','scheduleOverrides','marks','exemptions','studentHealthProfiles','activityRestrictions','activityCategories','monthly','participation','norms','normResults','finalGrades']);
 export {journalMarkSnapshot,journalReplacementReason,lessonBatchReason} from './journal-commands.js';
 
 /** One state/cache per fixed backend. No global switch and no implicit fallback. */
-function buildSchoolStore(db,{allowFullBackup=false,schoolSettingsOnly=false}={}){
+function buildSchoolStore(db,{allowFullBackup=false,schoolSettingsOnly=false,rememberClass=false}={}){
 const settingsDefaults=()=>schoolSettingsOnly?M.schoolSettingsProjection(M.defaultSettings()):M.defaultSettings();
 /** Кэш в памяти. Грузим один раз при старте — база маленькая (сотни записей). */
 const emptyState = () => ({
@@ -119,12 +120,8 @@ function applySnapshot({ meta: settingsArr, classes, students, lessons, topics, 
   state.finalGrades=finalGrades || [];
   state.lastBackupAt = state.settings.lastBackupAt || null;
 
-  if (!state.classes.length) state.currentClassId = null;
-  if (!state.currentClassId && state.classes.length) {
-    state.currentClassId = state.classes[0].id;
-  }
-  if (state.classes.length && !state.classes.some((c) => c.id === state.currentClassId)) {
-    state.currentClassId = state.classes[0].id;
+  if (!state.classes.some(c => c.id === state.currentClassId)) {
+    state.currentClassId = (rememberClass ? readLastSchoolClass(state.classes) : null) ?? state.classes[0]?.id ?? null;
   }
   refreshSchoolPeriod();
   state.ready = true;
@@ -138,6 +135,14 @@ function rightOrderTrimesters(settings) {
   }
   settings.trimesters.sort((a, b) => a.from.localeCompare(b.from));
   settings.trimesters.forEach((t, i) => { t.index = i + 1; });
+}
+
+/** Update the selection immediately so closing the app cannot lose it. */
+function selectClass(id) {
+  if (revoked || !state.classes.some(c => c.id === id)) return false;
+  state.currentClassId = id;
+  if (rememberClass) saveLastSchoolClass(id);
+  return true;
 }
 
 /* ---------- выборки (селекторы) ---------- */
@@ -1421,7 +1426,7 @@ function revoke(){
  const old=state;state=emptyState();Object.assign(old,emptyState());
 }
 return {get state(){return state;},revoke,
-  subscribe,notify,load,studentsOfClass,lessonsOfClass,lessonsInRange,trimester,
+  subscribe,notify,load,selectClass,studentsOfClass,lessonsOfClass,lessonsInRange,trimester,
   currentTrimester,actualSchoolPeriod,refreshSchoolPeriod,selectSchoolPeriod,markMap,exemptionsOfStudent,activeExemption,
   currentlyExempt,monthlyFor,lessonsOfMonth,saveSettings,saveSchoolHolidays,savePeriods,setTrimesterRange,
   setYear,setRules,addClass,renameClass,deleteClass,addStudent,updateStudent,
@@ -1438,11 +1443,11 @@ return {get state(){return state;},revoke,
 };
 }
 
-const native=buildSchoolStore(nativeDb,{allowFullBackup:true});
+const native=buildSchoolStore(nativeDb,{allowFullBackup:true,rememberClass:true});
 // Terminal for this document only. A reload starts with a new store instance.
 export const revokeNativeView=()=>native.revoke();
 export const {state,
-  subscribe,notify,load,studentsOfClass,lessonsOfClass,lessonsInRange,trimester,
+  subscribe,notify,load,selectClass,studentsOfClass,lessonsOfClass,lessonsInRange,trimester,
   currentTrimester,actualSchoolPeriod,refreshSchoolPeriod,selectSchoolPeriod,markMap,exemptionsOfStudent,activeExemption,
   currentlyExempt,monthlyFor,lessonsOfMonth,saveSettings,saveSchoolHolidays,savePeriods,setTrimesterRange,
   setYear,setRules,addClass,renameClass,deleteClass,addStudent,updateStudent,

@@ -449,6 +449,8 @@ button:focus-visible,a:focus-visible,summary:focus-visible,[tabindex]:focus-visi
 .class-picker-check{display:grid;place-items:center;flex:0 0 24px;width:24px;height:24px;color:var(--accent-ink)}
 .class-picker-check svg{display:block;width:18px;height:18px;max-width:18px;max-height:18px}
 .journal-topbar .topbar-row{flex-wrap:wrap;gap:8px}
+/* On phones the tall toolbar must scroll away instead of covering pupil rows. */
+@media(max-width:700px){.journal-topbar{position:relative}}
 .journal-manage.btn{min-height:40px;padding:6px 10px}
 .journal-lesson-head{display:flex;flex-direction:column;align-items:center;gap:2px;width:100%;min-height:64px;padding:5px 3px;text-align:center;color:inherit}
 .journal thead th .topic{font-size:11px;height:auto;min-height:26px;line-height:1.2;-webkit-line-clamp:2}
@@ -479,6 +481,9 @@ button:focus-visible,a:focus-visible,summary:focus-visible,[tabindex]:focus-visi
 .journal-grid .journal-lesson-head{min-height:62px;padding:4px 1px;gap:1px}
 .journal-grid .journal thead th .topic{font-size:10px;line-height:1.15;min-height:24px;max-height:35px;-webkit-line-clamp:3;overflow-wrap:anywhere}
 .journal-grid .journal .name-cell{font-size:13px}
+/* The browser handles vertical scrolling and zoom; touch code handles intentional date swipes. */
+.journal-grid{touch-action:pan-y;touch-action:pan-y pinch-zoom;overscroll-behavior-x:none}
+
 .journal-scroll-controls{display:flex;align-items:center;gap:7px;margin:2px 8px 0;min-width:0}
 .journal-scroll-controls .icon-btn{flex:0 0 32px;width:32px;height:32px}
 .journal-scroll-controls input[type="range"]{flex:1;min-width:0;width:0;height:24px;padding:0;border:0;background:transparent;accent-color:var(--accent);cursor:ew-resize}

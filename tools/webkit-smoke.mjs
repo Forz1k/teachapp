@@ -8,6 +8,7 @@ import {createRelay} from '../server/sync-relay.mjs';
 import {createPersonalCode,personalCredentials} from '../js/personal-sync.js';
 import {resolve,sep,extname} from 'node:path';
 import {webkit,devices} from 'playwright';
+import {checkMobileJournal} from './mobile-journal-smoke.mjs';
 import {timingRows,timingPdf} from '../tests/fixtures/volleypoint-timing-fixture.mjs';
 
 const root=process.cwd();
@@ -32,6 +33,9 @@ try{
  page.on('pageerror',error=>errors.push(error.message));
  await page.goto(origin+'/index.html');
  await page.locator('.workspace-nav').waitFor();
+ // The same mobile journal route as the standalone trusted-touch browser check.
+ const journalContext=await browser.newContext({...devices['iPhone 13'],locale:'ru-RU',serviceWorkers:'block',reducedMotion:'reduce'});
+ try{await checkMobileJournal(journalContext,origin);}finally{await journalContext.close();}
  // Manual in-progress tournament, isolated synthetic data and real mobile UI.
  const tourContext=await browser.newContext({...devices['iPhone 13'],locale:'ru-RU',serviceWorkers:'block'});
  try{
