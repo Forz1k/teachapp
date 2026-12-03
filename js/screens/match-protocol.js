@@ -7,6 +7,8 @@ import * as C from '../coach.js';
 import {rehearsalStore,rememberLive,clearLiveResume} from '../volleyball.js';
 import * as V from '../match-protocol.js';
 import {matchTactics,rotationPerformance,recordedConnections,substitutionWindows,setterAnalysis,orderedLineups,rallyStreaks,tacticalIntelligence} from '../match-tactics.js';
+import {postMatchMaterials} from '../public-media-drafts.js';
+import {openMediaCenter} from './public-media.js';
 import * as Portal from '../public-publisher.js';
 import {makeDraftTransfer} from '../match-transfer.js';
 import {todayIso,uid} from '../model.js';
@@ -817,11 +819,14 @@ import {openMatchTactics} from './match-tactics.js';
 export function openMatchReport(m,back,rehearsal=false){
  try{
   const report=buildMatchReport(m);
+  const source=rehearsal ? null : Portal.portalInfo(m.teamId).data;
+  const team={id:m.teamId,name:source?.team || m.detail?.teamName || 'Наша команда'};
+  const items=source ? postMatchMaterials(m,team.name,source.schedule,Date.now(),{publishNumbers:source.settings.numbers && source.settings.stats}) : [];
   openSheet(el('div',{class:'vp-stack'},[btn('Печать / сохранить PDF',()=>{
    document.getElementById('teachapp-print-report')?.remove();
    const node=el('div',{id:'teachapp-print-report'},[buildMatchReport(m)]);document.body.append(node);
    const cleanup=()=>node.remove();window.addEventListener('afterprint',cleanup,{once:true});
    try{window.print();}catch{cleanup();toast('Печать недоступна');}
-  },'primary wide'),rehearsal?p('ТЕСТ · Этот протокол не сохраняется в истории и не участвует в аналитике.'):btn('Тактический разбор',()=>openMatchTactics(m,()=>openMatchReport(m,back)),'wide'),report,btn('Назад',back||ui.closeSheet,'wide')]));
+  },'primary wide'),rehearsal?p('ТЕСТ · Этот протокол не сохраняется в истории и не участвует в аналитике.'):btn('Тактический разбор',()=>openMatchTactics(m,()=>openMatchReport(m,back)),'wide'),items.length?btn('Материалы матча · '+items.length,()=>openMediaCenter(team,()=>openMatchReport(m,back),{match:m,items}),'wide'):null,report,btn('Назад',back||ui.closeSheet,'wide')]));
  }catch(e){toast(e.message);}
 }

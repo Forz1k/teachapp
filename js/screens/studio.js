@@ -80,6 +80,14 @@ export function openStudio(seed={},back=closeSheet){
  const backButton=btn('Назад',()=>{dispose();back();});
  const update=()=>{if(closed)return;for(const n of controls)n.disabled=busy;for(const n of [styleSave,styleReset,presetApply,presetSave,presetDelete,styleExport,regenerate,copy,textDownload])n.disabled=busy;png.disabled=batch.disabled=busy||pending>0;refreshKit();};
  body.append(el('h2',{text:'TeachApp Studio'}),p('Изображения и текст создаются локально. Используйте только разрешённые к распространению сведения и фотографии.'),field('Шаблон',template),field('Формат',format),field('Дизайн',layout),field('Перемещать слои на холсте',moveLayers),canvas,field('Заголовок (пусто — название шаблона)',title),field('Команда / получатель',team),field('Соперник',opponent),field('Счёт / достижение',score),field('Описание',details),el('h3',{text:'Фирменное оформление'}),field('Подпись',footer),field('Акцент',accent),field('Фон',background),styleSave,styleReset,p('Сохраняются только параметры оформления для этой команды на данном устройстве. Фотографии, эмблемы, имена и текст публикации не сохраняются в настройках.'),advancedStyle,field('Эмблема',logo),field('Фотография фона',photo),field('Положение фотографии',focus),positionControls,field('Положение эмблемы',logoPosition),field('Непрозрачность фотографии',photoOpacity),field('Масштаб фотографии',photoZoom),zoomLabel,layerEditor,png,el('h3',{text:'Текст публикации'}),p('Текст составляется из полей макета. После ручного редактирования обновляется только по вашей команде.'));
+ if(navigator.canShare && navigator.share){
+  const example=new File([], 'match.png',{type:'image/png'});
+  if(navigator.canShare({files:[example]}))body.append(btn('Поделиться изображением',()=>run('Подготовка изображения…',async()=>{
+   const file=new File([await canvasPng(canvas)],'match.png',{type:'image/png'});
+   if(closed || !body.isConnected)return;
+   try{await navigator.share({files:[file],text:publication.value});}catch(error){if(error.name!=='AbortError')throw error;}
+  })));
+ }
  if(seed.link)body.append(field('Добавить ссылку зрительской страницы (проверьте публикацию)',includeLink));
  body.append(publication,regenerate,copy,textDownload,el('h3',{text:'Пакетный экспорт'}),...selected.map(([k,n])=>field(formats[k].join(' × '),n)),field('Добавить текст публикации в архив',includeText),batch,el('h3',{text:'Комплект матча'}),p('Афиша без счёта и итоговая карточка с введённым счётом. Используются текущие команды, оформление и выбранные форматы. Дополнительные слои не включаются в комплект, чтобы не переносить счёт или личные данные в афишу. Для афиши введите сведения отдельно; тексты для комплекта создаются из этих полей, а не из ручной правки текста выше.'),field('Дата, время и место встречи',eventDetails),kitSummary,kit,status,backButton);
  openSheet(body,{onClose:dispose,fullHeight:true});draw();update();
