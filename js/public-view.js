@@ -532,11 +532,11 @@ function showOfflineSummary(){
  if(nav)nav.hidden=true;
  const announcer=document.getElementById('score-announcement');if(announcer)announcer.textContent='';
  const status=el('div','notice',null,el('strong','','Сохранённые данные · не LIVE'),p('Снимок от '+date(savedAt)+'. Текущий счёт и изменения расписания недоступны.'),reconnectButton());
- const score=cached.match&&card(head('Последний сохранённый счёт'),p(teamName()+' — '+cached.match.opponent),el('strong','',cached.match.score.ours+':'+cached.match.score.theirs),p('Партия '+cached.match.set+' · не обновляется'),scoreboard.button({team:teamName(),match:cached.match,fresh:false}));
+ const score=cached.match&&card(head('Последний сохранённый счёт'),el('span','status-pill','ПОСЛЕДНИЙ СЧЁТ'),p(teamName()+' — '+cached.match.opponent),el('strong','',cached.match.score.ours+':'+cached.match.score.theirs),p('Партия '+cached.match.set+' · не обновляется'),scoreboard.button({team:teamName(),match:cached.match,fresh:false}));
  const fixtures=cached.schedule.filter(x=>x.startAt>Date.now()&&x.id!==cached.match?.scheduledId);
  const schedule=card(head('Сохранённое расписание'),...(fixtures.length?fixtures.map(x=>p(x.opponent+' · '+date(x.startAt))):[p('Предстоящих встреч в снимке нет.')]));
  const results=card(head('Сохранённые результаты'),...(cached.archive.length?cached.archive.slice(0,8).map(x=>p(x.opponent+' · '+x.setsWon.ours+':'+x.setsWon.theirs+' · '+date(x.startedAt))):[p('Сохранённых результатов нет.')]));
- connection.textContent='Последние данные';connection.dataset.state='offline';
+ if(connection.textContent!=='Нет актуальной связи')connection.textContent='Нет актуальной связи';connection.dataset.state='offline';
  root.replaceChildren(...[status,score,schedule,results].filter(Boolean));scoreboard.sync(root);watchFlames();
 }
 function draw({celebrate=null}={}){
