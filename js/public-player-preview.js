@@ -1,5 +1,6 @@
 /* Coach-only preview. Never wired into a publisher, a share link or spectator storage. */
 export const profileMetrics = Object.freeze({points:'Очки',attackKills:'Результативные атаки',aces:'Эйсы',blocks:'Блоки'});
+const positions=new Set(['setter','outside','opposite','middle','libero','universal']);
 const eligibleNumber=n=>Number.isInteger(n)&&n>=0&&n<=99;
 const count=n=>Number.isInteger(n)&&n>=0&&n<=9999;
 function seasonOf(date){
@@ -24,12 +25,13 @@ export function playerPreviewSeasons(team,player,matches=[]){
  return [...new Set(profileRows(team,player,matches).map(r=>r.season))].sort((a,b)=>b-a);
 }
 export function playerProfilePreview({team,player,roster=[],matches=[],visibility='hidden',confirmed=false,season=null}={}){
- if(confirmed!==true||!['number','stats'].includes(visibility)||!team?.id||team.id==='test-rehearsal'||
+ if(confirmed!==true||!['number','stats','profile'].includes(visibility)||!team?.id||team.id==='test-rehearsal'||
   team.archived!==false||!player?.id||player.teamId!==team.id||player.archived!==false||!eligibleNumber(player.number))return null;
  const sameNumber=roster.filter(p=>p?.teamId===team.id&&p.archived===false&&p.number===player.number);
  if(sameNumber.length!==1||sameNumber[0].id!==player.id)return null;
  const out={number:player.number};
- if(visibility!=='stats')return out;
+ if(visibility==='profile'&&positions.has(player.position))out.position=player.position;
+ if(visibility==='number')return out;
  const rows=profileRows(team,player,matches),selected=season??rows.reduce((max,r)=>Math.max(max,r.season),-Infinity);
  const chosen=rows.filter(r=>r.season===selected);
  if(!chosen.length)return out;
@@ -43,4 +45,36 @@ export function playerProfilePreview({team,player,roster=[],matches=[],visibilit
  const best=points.reduce((max,n)=>Math.max(max,n),0);
  if(best>0)out.bestMatchPoints=best;
  return out;
+}
+
+// A device-side permission record is not a public field or proof of consent.
+// Number changes require review; all permissions expire instead of renewing.
+const decisionLifetime=180*86400000;
+export const profileVisibility=Object.freeze({hidden:'Скрыт',number:'Только игровой номер',stats:'Номер и спортивная статистика',profile:'Номер, амплуа и спортивная статистика'});
+const recordId=(team,player)=>'player-preview-consent:'+JSON.stringify([team.id,player.id]);
+function activePlayer(team,player){
+ return Boolean(team?.id&&team.id!=='test-rehearsal'&&team.archived===false&&player?.id&&player.teamId===team.id&&player.archived===false&&eligibleNumber(player.number));
+}
+export function reviewPlayerPreview(record,team,player,now=Date.now()){
+ if(!activePlayer(team,player)||!record||record.id!==recordId(team,player)||record.number!==player.number||
+  !['number','stats','profile'].includes(record.visibility)||!Number.isSafeInteger(record.reviewedAt)||
+  record.reviewedAt<=0||record.reviewedAt>now||record.expiresAt!==record.reviewedAt+decisionLifetime||record.expiresAt<=now)return null;
+ return {visibility:record.visibility,expiresAt:record.expiresAt};
+}
+export function playerPreviewPreferences(store){
+ return {
+  async read(team,player,now=Date.now()){
+   return activePlayer(team,player)?reviewPlayerPreview(await store.get('meta',recordId(team,player)),team,player,now):null;
+  },
+  async save(team,player,visibility,confirmed,now=Date.now()){
+   if(!activePlayer(team,player)||!['number','stats','profile'].includes(visibility)||confirmed!==true||!Number.isSafeInteger(now)||now<=0)throw Error('Подтвердите выбранные поля и проверьте номер игрока.');
+   const record={id:recordId(team,player),number:player.number,visibility,reviewedAt:now,expiresAt:now+decisionLifetime};
+   await store.put('meta',record);
+   return reviewPlayerPreview(record,team,player,now);
+  },
+  async revoke(team,player){
+   if(!team?.id||!player?.id||player.teamId!==team.id)throw Error('Не удалось определить игрока.');
+   await store.del('meta',recordId(team,player));
+  }
+ };
 }
