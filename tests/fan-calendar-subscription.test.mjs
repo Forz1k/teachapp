@@ -31,6 +31,24 @@ test('polling the same subscription changes the time, retains opaque UID, and re
  assert.equal((await read(null,{headers:{'If-None-Match':tag}})).status,410);
 });
 
+test('rescheduling across local midnight keeps the event UID and emits UTC, not the server zone',async()=>{
+ const date=Date.parse('2026-12-05T00:15:00+05:00');
+ const first=await read(snapshot([{...fixture,startAt:date}]));
+ assert.equal(first.status,200);
+ const body=await first.text(),uid=field(body,'UID');
+ assert.equal(field(body,'DTSTART'),'DTSTART:20261204T191500Z');
+ assert.match(body,/TRIGGER:-PT30M/);
+ assert.doesNotMatch(body,/TZID=|VTIMEZONE/);
+
+ const newDate=Date.parse('2026-12-05T13:00:00+05:00');
+ const moved=await read(snapshot([{...fixture,startAt:newDate}],now+1000),{headers:{'If-None-Match':first.headers.get('etag')}});
+ assert.equal(moved.status,200);
+ const movedBody=await moved.text();
+ assert.equal(field(movedBody,'DTSTART'),'DTSTART:20261205T080000Z');
+ assert.equal(field(movedBody,'UID'),uid);
+ assert.equal(movedBody.split('\r\n').filter(line=>line==='BEGIN:VEVENT').length,1);
+});
+
 test('calendar distinguishes invalid/upstream data from an authoritative empty schedule',async()=>{
  for(const value of [snapshot([fixture,fixture]),snapshot([fixture,null]),snapshot({'bad-key':fixture}),snapshot([{...fixture,startAt:8640000000000000}]),snapshot([fixture],now+61000)]){
   assert.equal((await read(value)).status,503);
