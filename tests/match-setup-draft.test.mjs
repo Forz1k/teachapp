@@ -50,6 +50,22 @@ test('Routed setup stores incomplete form, same-fixture result survives reopen a
  const c=await writeMatchSetup(team,fixture,{expected:b.revision,fields:input,tossAction:{type:'draw'}});
  assert.deepEqual(c.toss,same.toss);
 });
+test('A legacy toss draft can continue to saved lineups only after the external result is known',async()=>{
+ const team='setup-final-step';
+ const tossPage=fields(['own-1']),lineups={...tossPage,step:4,awayLineup:['12','7']};
+ await assert.rejects(writeMatchSetup(team,fixture,{expected:null,fields:lineups}),/черновик/);
+ let saved=await writeMatchSetup(team,fixture,{expected:null,fields:tossPage,tossAction:{type:'mode',mode:'manual'}});
+ assert.equal((await readMatchSetup(team,fixture)).step,3);
+ saved=await writeMatchSetup(team,fixture,{expected:saved.revision,fields:tossPage,tossAction:{type:'field',side:'left'}});
+ await assert.rejects(writeMatchSetup(team,fixture,{expected:saved.revision,fields:lineups}),/черновик/);
+ saved=await writeMatchSetup(team,fixture,{expected:saved.revision,fields:tossPage,tossAction:{type:'serve',side:'theirs'}});
+ await writeMatchSetup(team,fixture,{expected:saved.revision,fields:lineups});
+ const reopened=await readMatchSetup(team,fixture);
+ assert.equal(reopened.step,4);
+ assert.equal(reopened.toss.firstServe,'theirs');
+ assert.deepEqual(reopened.lineup,['own-1']);
+ assert.deepEqual(reopened.awayLineup,['12','7']);
+});
 test('Start validates both choices, consumes exactly one saved preparation and does not lose it on a failed launch',async()=>{
  await db.clearAll();
  const team=await C.saveTeam({name:'Демо команда'}),players=[];
