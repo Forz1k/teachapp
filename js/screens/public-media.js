@@ -4,6 +4,8 @@ import {newsTypes,planMediaNews,planMediaTournament,newsDraftStatus,createMediaB
 import {newNewsDraft,tournamentProjection,postMatchMaterials} from '../public-media-drafts.js';
 import {el,openSheet,toast,confirmDialog} from '../ui.js';
 import {openStudio} from './studio.js';
+import {buildMatchStory} from '../match-story.js';
+import {openMatchStory} from './match-story.js';
 import {loadCoachTeamScope} from '../coach.js';
 import {todayIso} from '../model.js';
 const p=text=>el('p',{text}),btn=(text,onclick,disabled=false)=>el('button',{type:'button',class:'btn wide',text,onclick,disabled}),card=(title,...children)=>el('section',{class:'card-block'},[el('h3',{text:title}),...children]),field=(label,control)=>el('label',{class:'field'},[el('span',{text:label}),control]);
@@ -42,10 +44,13 @@ export async function openMediaCenter(team,back,finished=null){
   const show=()=>openSheet(sheet,{fullHeight:true});
   function render(){
    const source=P.portalInfo(id).data;
-   const items=initial?.items || postMatchMaterials(records[Number(select.value)],source.team||team.name,source.schedule,Date.now(),{publishNumbers:source.settings?.numbers===true && source.settings.stats===true});
+   const record=records[Number(select.value)];
+   const story=buildMatchStory(record,source.team||team.name);
+   const items=initial?.items || postMatchMaterials(record,source.team||team.name,source.schedule,Date.now(),{publishNumbers:source.settings?.numbers===true && source.settings.stats===true});
    list.replaceChildren(...items.map(item=>card(item.title,p([item.team,item.opponent].join(' — ')),p(item.details),
     btn('Оформить изображение',()=>openStudio({...item,scope:id},show)),
     btn('Подготовить публикацию',()=>edit(null,{...item,body:[item.team+' — '+item.opponent,item.details].join('\n')})))));
+   if(story)list.prepend(card('Матч за 60 секунд',p('Интерактивная история по сохранённому результату. Просмотр и экспорт кадров без публикации.'),btn('Открыть историю матча',()=>openMatchStory(story,id,show))));
    if(!items.length)list.append(p('Материалы появятся после сохранения результата с подтверждённым счётом партий.'));
   }
   select.onchange=render;render();show();
