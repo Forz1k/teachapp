@@ -1,13 +1,13 @@
 import {mediaTarget,readMediaVersion,writePublicMedia,removePublicMedia,mediaProjection} from './public-media.js';
 import {archiveTarget,archiveKey,equalArchiveResult,queueArchiveResult,archiveProjection,resolveArchiveRoute,routedArchivePage,routedArchiveVersion,routedArchiveFind,routedArchiveWrite,requireWritableArchive,inspectArchiveV3Control,transitionArchiveV3,capturePublicMigrationBundle,preparePublicMigrationBundle,copyPublicMigrationBundle,activatePublicMigrationBundle} from './public-archive.js';
 /* Team portal state is separate from school/coach records. Opt-in publishing only. */
-import {primaryPortal,buildPortal,readPortal,projectMatch,archiveMatch,matchingSchedule,sortedSchedule,scheduleItem,firebaseOrigin,portalAddress,shareUrl,savedResult,sortedArchive,resultFixtures,checkHandoffMatch,rehearsalSlug,rehearsalLink,rehearsalProjection,readRehearsalPortal,writeHighlightCompatible} from './public-portal.js';
+import {primaryPortal,buildPortal,readPortal,projectMatch,archiveMatch,matchingSchedule,sortedSchedule,scheduleItem,firebaseOrigin,portalAddress,shareUrl,savedResult,sortedArchive,resultFixtures,checkHandoffMatch,rehearsalSlug,rehearsalLink,rehearsalProjection,readRehearsalPortal,writeHighlightCompatible,PREMATCH_CANDIDATE,preMatchTtl,readPreMatch,samePreMatch} from './public-portal.js';
 import {firebaseSignIn,firebaseResume,firebasePublisher,samePortalContent} from './firebase-portal.js';
 import {portalSessionStorage} from './portal-session-storage.js';
 import {isEncryptedStorage} from './db.js';
 import {accountRuntime} from './account-runtime.js';
 const PREFIX='teachapp:public-portal:',states=new Map();
-const initial=()=>({origin:'',apiKey:'',owner:'',slug:'',team:'',schedule:[],archive:[],match:null,activeId:null,enabled:false,rememberLogin:false,accountLinked:false,publisherPaused:false,pendingDelete:false,queued:false,confirmedEtag:null,confirmedAt:null,pendingWrite:null,archivePending:[],settings:{events:true,numbers:false,stats:true,auto:true,permanent:false}});
+const initial=()=>({origin:'',apiKey:'',owner:'',slug:'',team:'',schedule:[],archive:[],match:null,preMatch:null,activeId:null,enabled:false,rememberLogin:false,accountLinked:false,publisherPaused:false,pendingDelete:false,queued:false,confirmedEtag:null,confirmedAt:null,pendingWrite:null,archivePending:[],settings:{events:true,numbers:false,stats:true,auto:true,permanent:false}});
 const clone=x=>structuredClone(x);
 const key=id=>PREFIX+id,pauseKey=id=>'teachapp:portal-paused:'+id,fenceKey=id=>'teachapp:portal-fence:'+id;
 const readFence=id=>{try{return localStorage.getItem(fenceKey(id))||'';}catch{return null;}};
@@ -20,6 +20,7 @@ function save(e){try{localStorage.setItem(key(e.id),JSON.stringify(e.data));retu
 function entry(id){
  if(states.has(id))return states.get(id);
  let data=initial();try{const raw=JSON.parse(localStorage.getItem(key(id))||'null');if(raw&&typeof raw==='object')data={...data,...raw,settings:{...data.settings,...raw.settings}};}catch{}
+ data.preMatch=readPreMatch(data.preMatch);
  // Migrate previously cached public snapshots before the next upload.
  if(data.match)data.match.id='match_'+data.match.startedAt;
  data.archive=data.archive.map(row=>({...row,id:row.id?.startsWith('result_')?row.id:'match_'+row.startedAt}));
@@ -141,7 +142,7 @@ export function defaultPageCode(id){
  return primaryPortal.slug;
 }
 export function portalLink(id,base=location.href){const d=entry(id).data;return d.owner&&d.slug&&d.origin?shareUrl(base,d.origin,d.owner,d.slug):'';}
-function snapshot(e){const d=e.data;return buildPortal(d.team,d.schedule,d.match,d.archive);}
+function snapshot(e){const d=e.data;return buildPortal(d.team,d.schedule,d.match,d.archive,Date.now(),{preMatch:d.preMatch,preMatchCapability:PREMATCH_CANDIDATE});}
 function ensurePublishingAllowed(e){if(isPaused(e))throw Error('Отправка с этого устройства приостановлена. Сначала явно продолжите управление или примите завершённую серверную версию.');}
 function enqueue(e){
  if(isPaused(e))return;
@@ -171,11 +172,26 @@ async function flush(e){
      e.data.pendingWrite={expected:e.data.confirmedEtag,data:desired};
      if(!save(e))throw Error('Не удалось сохранить контрольную точку публикации');
      if(isPaused(e))return;
-     const result=desired===null?await client.remove(e.data.confirmedEtag):await writeHighlightCompatible(client,desired,e.data.confirmedEtag,legacy=>{if(e.epoch!==epoch||isPaused(e))throw Error('Отправка остановлена');e.data.pendingWrite={expected:e.data.confirmedEtag,data:legacy};if(!save(e))throw Error('Не удалось сохранить контрольную точку публикации');});
+     const checkpoint=body=>{if(e.epoch!==epoch||isPaused(e))throw Error('Отправка остановлена');e.data.pendingWrite={expected:e.data.confirmedEtag,data:body};if(!save(e))throw Error('Не удалось сохранить контрольную точку публикации');};
+     let result,preMatchRejected=false;
+     if(desired===null)result=await client.remove(e.data.confirmedEtag);
+     else try{result=await writeHighlightCompatible(client,desired,e.data.confirmedEtag,checkpoint);}
+     catch(error){
+      if(![401,403].includes(error.status)||!desired.preMatch||e.epoch!==epoch||isPaused(e))throw error;
+      // The optional rules may not yet be installed or may have been rolled back.
+      // Keep using the same ETag, so this cannot overwrite another coach's work.
+      const {preMatch:rejected,...legacy}=desired;
+      checkpoint(legacy);
+      result=await writeHighlightCompatible(client,legacy,e.data.confirmedEtag,checkpoint);
+      if(e.epoch!==epoch)return;
+      const current=e.data.preMatch;
+      if(samePreMatch(current,rejected)&&current.state===rejected.state&&current.expiresAt===rejected.expiresAt)e.data.preMatch=null;
+      preMatchRejected=true;
+     }
      if(e.epoch!==epoch)return;isPaused(e);e.data.confirmedEtag=result.etag;e.data.confirmedAt=result.data?.updatedAt??null;e.data.pendingWrite=null;
      if(desired===null)e.data.pendingDelete=false;
      e.data.queued=e.dirty;
-     if(save(e))status(e,desired===null?'Страница снята с публикации':'Опубликовано · '+new Date(e.data.confirmedAt??Date.now()).toLocaleTimeString('ru-RU'));else{e.dirty=true;e.data.queued=true;notify(e);break;}
+     if(save(e))status(e,preMatchRejected?'Статус подготовки не опубликован · основной сайт обновлён':desired===null?'Страница снята с публикации':'Опубликовано · '+new Date(e.data.confirmedAt??Date.now()).toLocaleTimeString('ru-RU'));else{e.dirty=true;e.data.queued=true;notify(e);break;}
     }
     else{e.data.queued=false;save(e);status(e,'Не опубликовано');}
    }catch(error){if(e.epoch!==epoch)return;e.dirty=true;if(isPaused(e)){status(e,'Отправка остановлена на этом устройстве');break;}if(error.status===412){e.conflict=true;status(e,'Конфликт публикации · изменения на другом устройстве. Проверьте серверную версию.');break;}if([401,403].includes(error.status)){e.accessDenied=true;status(e,'Доступ к публикации отклонён · проверьте вход и права');break;}status(e,'Нет связи · изменения ожидают отправки');if(globalThis.navigator?.onLine!==false)e.timer=setTimeout(()=>{e.timer=null;void flush(e);},15000);break;}
@@ -198,7 +214,7 @@ async function attachPortalSession(e,{origin,apiKey,slug='',team},session,epoch,
   const first=!d.slug;
   if(first&&remote){
    // Existing published content wins over an unbound local draft.
-   d.team=remote.team;d.schedule=remote.schedule;d.archive=remote.archive;d.match=remote.match;d.publisherPaused=!!remote.match&&['live','break'].includes(remote.match.status);if(d.publisherPaused)persistPause(e,true);d.enabled=d.publisherPaused;d.activeId=d.publisherPaused?remote.match.id:null;
+   d.team=remote.team;d.schedule=remote.schedule;d.archive=remote.archive;d.match=remote.match;d.preMatch=remote.preMatch??null;d.publisherPaused=!!remote.match&&['live','break'].includes(remote.match.status);if(d.publisherPaused)persistPause(e,true);d.enabled=d.publisherPaused;d.activeId=d.publisherPaused?remote.match.id:null;
   }
   const expected=d.confirmedEtag;
   const safe=first||expected===version.etag||samePortalContent(version.data,d.pendingDelete||!d.enabled?null:snapshot(e))||!!d.pendingWrite&&samePortalContent(version.data,d.pendingWrite.data);
@@ -363,7 +379,7 @@ export async function acceptRemotePortal(id){
  const remote=readPortal(version.data),d=e.data;
  if(e.timer)clearTimeout(e.timer);e.timer=null;
  if(e.archiveSending)throw Error('Завершите отправку архива');
- Object.assign(d,{archivePending:[],confirmedEtag:version.etag,confirmedAt:version.data?.updatedAt??null,pendingWrite:null,queued:false,enabled:!!remote,pendingDelete:false,schedule:remote?.schedule||[],archive:remote?.archive||[],match:remote?.match||null,activeId:remote?.match&&['live','break'].includes(remote.match.status)?remote.match.id:null,publisherPaused:!!remote?.match&&['live','break'].includes(remote.match.status)});
+ Object.assign(d,{archivePending:[],confirmedEtag:version.etag,confirmedAt:version.data?.updatedAt??null,pendingWrite:null,queued:false,enabled:!!remote,pendingDelete:false,schedule:remote?.schedule||[],archive:remote?.archive||[],match:remote?.match||null,preMatch:remote?.preMatch??null,activeId:remote?.match&&['live','break'].includes(remote.match.status)?remote.match.id:null,publisherPaused:!!remote?.match&&['live','break'].includes(remote.match.status)});
  if(remote)d.team=remote.team;
  d.settings.auto=false;e.conflict=false;e.dirty=false;if(!save(e))throw Error('Не удалось сохранить серверную версию');persistPause(e,d.publisherPaused);
  status(e,d.publisherPaused?'Принята серверная версия · отправка счёта приостановлена':'Принята серверная версия · автоматический запуск выключен');return portalInfo(id);
@@ -395,7 +411,7 @@ export async function continuePortalHandoff(id,local,expected,{confirmed=false}=
  const version=await client.readVersion();if(e.publisher!==client||e.epoch!==epoch||e.running||version.etag!==expected)throw Error('Опубликованная версия изменилась. Повторите предпросмотр.');
  const remote=readPortal(version.data);checkHandoffMatch(local,remote?.match);
  const before=clone(d),numbered=remote.match.events.some(x=>x.number!=null)||remote.match.stats.length>0;
- Object.assign(d,{team:remote.team,schedule:remote.schedule,archive:remote.archive,match:remote.match,activeId:local.id,enabled:true,pendingDelete:false,pendingWrite:null,queued:false,confirmedEtag:version.etag,confirmedAt:version.data?.updatedAt??null,publisherPaused:false});
+ Object.assign(d,{team:remote.team,schedule:remote.schedule,archive:remote.archive,match:remote.match,preMatch:null,activeId:local.id,enabled:true,pendingDelete:false,pendingWrite:null,queued:false,confirmedEtag:version.etag,confirmedAt:version.data?.updatedAt??null,publisherPaused:false});
  // Never broaden public data permissions on takeover. Explicit opt-in can be
  // restored in settings; no newly disclosed numbers or statistics on resume.
  d.settings={...d.settings,auto:false,events:d.settings.events&&remote.match.events.length>0,numbers:d.settings.numbers&&numbered,stats:d.settings.stats&&d.settings.numbers&&numbered&&remote.match.stats.length>0};
@@ -405,7 +421,7 @@ export async function continuePortalHandoff(id,local,expected,{confirmed=false}=
 }
 export function setPortalEnabled(id,enabled,team){
  const e=entry(id),d=e.data;ensurePublishingAllowed(e);if(e.conflict)throw Error('Сначала разрешите конфликт публикации.');if(e.archiveSending)throw Error('Завершите операцию архива или медиацентра');if(enabled&&!e.publisher)throw Error('Сначала подключите Firebase');
- d.enabled=!!enabled;d.team=String(team||d.team).trim().slice(0,100);d.pendingDelete=!enabled; if(!enabled){d.activeId=null;d.match=null;d.archivePending=[];}
+ d.enabled=!!enabled;d.team=String(team||d.team).trim().slice(0,100);d.pendingDelete=!enabled; if(!enabled){d.activeId=null;d.match=null;d.preMatch=null;d.archivePending=[];}
  save(e);enqueue(e);return portalInfo(id);
 }
 export function setPortalSettings(id,patch){
@@ -414,10 +430,30 @@ export function setPortalSettings(id,patch){
  if(d.match){if(!d.settings.events)d.match.events=[];if(!d.settings.numbers){d.match.events=d.match.events.map(({number,...x})=>x);d.match.stats=[];}if(!d.settings.stats)d.match.stats=[];}
  save(e);if(d.enabled)enqueue(e);else notify(e);
 }
-export function saveFixture(id,item){
- const e=entry(id),d=e.data;ensurePublishingAllowed(e);const x=scheduleItem(item),next=d.schedule.filter(t=>t.id!==x.id);if(d.activeId&&d.match?.scheduledId===x.id)throw Error('Матч уже идёт');if(next.length>=20)throw Error('Не более 20 предстоящих матчей');d.schedule=sortedSchedule([...next,x]);save(e);if(d.enabled)enqueue(e);else notify(e);
+// This narrow opt-in is withheld until the matching RTDB rule is verified.
+export function setPortalPreMatch(id,value,{capability}={}){
+ if(capability!==PREMATCH_CANDIDATE||!id||id==='test-rehearsal')return false;
+ const e=entry(id),d=e.data,prep=readPreMatch(value),now=Date.now();
+ if(!prep||prep.expiresAt<=now||prep.expiresAt>now+preMatchTtl)throw Error('Проверьте этап подготовки матча');
+ if(isPaused(e)||e.conflict||e.accessDenied||!d.enabled||d.pendingDelete||['live','break'].includes(d.match?.status))return false;
+ if(prep.scheduledId&&!d.schedule.some(f=>samePreMatch(prep,{opponent:f.opponent,scheduledId:f.id})))return false;
+ const previous=d.preMatch;
+ if(previous&&previous.expiresAt>now){
+  if(!samePreMatch(previous,prep)||previous.state==='ready'&&prep.state==='toss')return false;
+  if(previous.state===prep.state&&previous.expiresAt===prep.expiresAt)return true;
+ }
+ d.preMatch=prep;if(!save(e)){d.preMatch=previous;return false;}enqueue(e);return true;
 }
-export function removeFixture(id,fixtureId){const e=entry(id);ensurePublishingAllowed(e);if(e.data.match?.scheduledId===fixtureId&&['live','break'].includes(e.data.match.status))throw Error('Матч уже идёт');e.data.schedule=e.data.schedule.filter(x=>x.id!==fixtureId);save(e);if(e.data.enabled)enqueue(e);else notify(e);}
+export function clearPortalPreMatch(id,identity,{capability}={}){
+ if(capability!==PREMATCH_CANDIDATE||!id||id==='test-rehearsal')return false;
+ const e=entry(id),d=e.data;
+ if(isPaused(e)||e.conflict||e.accessDenied||!d.enabled||d.pendingDelete||!samePreMatch(d.preMatch,identity))return false;
+ const previous=d.preMatch;d.preMatch=null;if(!save(e)){d.preMatch=previous;return false;}enqueue(e);return true;
+}
+export function saveFixture(id,item){
+ const e=entry(id),d=e.data;ensurePublishingAllowed(e);const x=scheduleItem(item),next=d.schedule.filter(t=>t.id!==x.id);if(d.activeId&&d.match?.scheduledId===x.id)throw Error('Матч уже идёт');if(next.length>=20)throw Error('Не более 20 предстоящих матчей');d.schedule=sortedSchedule([...next,x]);if(d.preMatch?.scheduledId===x.id&&!samePreMatch(d.preMatch,{opponent:x.opponent,scheduledId:x.id}))d.preMatch=null;save(e);if(d.enabled)enqueue(e);else notify(e);
+}
+export function removeFixture(id,fixtureId){const e=entry(id);ensurePublishingAllowed(e);if(e.data.match?.scheduledId===fixtureId&&['live','break'].includes(e.data.match.status))throw Error('Матч уже идёт');e.data.schedule=e.data.schedule.filter(x=>x.id!==fixtureId);if(e.data.preMatch?.scheduledId===fixtureId)e.data.preMatch=null;save(e);if(e.data.enabled)enqueue(e);else notify(e);}
 // Independent, opt-in rehearsal publication; never touches normal portal state,
 // permanent archive, or notifications. The ordinary publisher still rejects tests.
 const rehearsalFlag=id=>'teachapp:rehearsal-public:'+rehearsalSlug(id);
@@ -457,24 +493,31 @@ export async function syncRehearsalPublication(match,{clear=false,fetcher=global
  const locks=globalThis.navigator?.locks;
  return locks?.request?locks.request('teachapp:rehearsal-publication:'+slug,operation):operation();
 }
-export function syncPortalMatch(match,{start=false,finish=false,discard=false}={}){
+export function syncPortalMatch(match,{start=false,finish=false,discard=false,preMatch}={}){
  if(match?.mode!=='dual'||match.teamId==='test-rehearsal')return false;const e=entry(match.teamId),d=e.data;if(isPaused(e)){if(start)ensurePublishingAllowed(e);return false;}if(!d.enabled)return false;
- const scheduled=matchingSchedule(d.schedule,match);
+ const matching=matchingSchedule(d.schedule,match);
+ const scheduled=preMatch?.scheduledId?d.schedule.find(f=>samePreMatch(preMatch,{opponent:f.opponent,scheduledId:f.id})):matching;
  const publicId='match_'+Date.parse(match.startedAt);
  const continuing=d.activeId===match.id||d.activeId===publicId&&d.match?.id===publicId;
  if(continuing)d.activeId=match.id;
  if(!continuing&&!start&&d.match?.id===publicId&&d.match.status==='finished')return false;
  if(!continuing){
   if(discard||finish)return false;
-  if(d.activeId&&d.match){if(start)throw Error('Сначала завершите или отключите текущую трансляцию');return false;}
+  if(start&&preMatch&&!samePreMatch(preMatch,{opponent:match.opponent,...(preMatch.scheduledId&&scheduled?{scheduledId:scheduled.id}:{})}))throw Error('Проверьте выбранный матч в расписании.');
+  if(d.activeId&&d.match||['live','break'].includes(d.match?.status)){if(start)throw Error('Сначала завершите или отключите текущую трансляцию');return false;}
+  if(d.preMatch?.expiresAt>Date.now()){
+   const identity={opponent:match.opponent,...(scheduled?{scheduledId:scheduled.id}:{})};
+   if(!start)return false; // preparation is not a scoring broadcast
+   if(!samePreMatch(d.preMatch,identity)||preMatch&&!samePreMatch(preMatch,identity))throw Error('Подготовлен другой матч. Сначала отмените его подготовку.');
+  }
   if(!start&&(!d.settings.auto||!scheduled))return false;
-  d.activeId=match.id;
  }
  if(discard){d.match=null;d.activeId=null;}
  else {
   const scheduledId=continuing&&d.match?d.match.scheduledId:scheduled?.id;
-  d.match=projectMatch(match,{...d.settings,scheduledId});
-  if(scheduled?.logos)d.match.logos={ours:d.match.logos?.ours||scheduled.logos.ours,theirs:d.match.logos?.theirs||scheduled.logos.theirs};
+  const next=projectMatch(match,{...d.settings,scheduledId});
+  if(scheduled?.logos)next.logos={ours:next.logos?.ours||scheduled.logos.ours,theirs:next.logos?.theirs||scheduled.logos.theirs};
+  d.match=next;d.activeId=match.id;d.preMatch=null; // single conditional PUT with live score
   if(finish){if(d.match.status!=='finished')throw Error('Матч ещё не завершён');const completed=archiveMatch(d.match);if(d.settings.permanent)d.archivePending=queueArchiveResult(d.archivePending,completed);d.archive=sortedArchive([completed,...d.archive.filter(x=>x.id!==d.match.id)]);d.schedule=d.schedule.filter(x=>x.id!==scheduledId);d.activeId=null;}
  }
  save(e);enqueue(e);return true;
@@ -499,7 +542,7 @@ export async function publishSavedResult(id,match,{fixtureId=null}={}){
  if(fixtureId&&!resultFixtures(d.schedule,match,['live','break'].includes(d.match?.status)?d.match?.scheduledId:null).some(x=>x.id===fixtureId))throw Error('Выбранная встреча недоступна или уже идёт');
  const next=sortedArchive([result,...d.archive.filter(x=>x.id!==result.id)]);
  if(!next.some(x=>x.id===result.id))throw Error('В публичном архиве доступны только 20 последних матчей');
- if(d.settings.permanent)d.archivePending=queueArchiveResult(d.archivePending,result);d.archive=next;if(fixtureId)d.schedule=d.schedule.filter(x=>x.id!==fixtureId);
+ if(d.settings.permanent)d.archivePending=queueArchiveResult(d.archivePending,result);d.archive=next;if(fixtureId){d.schedule=d.schedule.filter(x=>x.id!==fixtureId);if(d.preMatch?.scheduledId===fixtureId)d.preMatch=null;}
  save(e);enqueue(e);return result;
 }
 export function unpublishResult(id,resultId){

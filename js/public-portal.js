@@ -9,6 +9,9 @@ export const primaryPortal=Object.freeze({
  slug:'b7d0cf3a3e88b316d6766f5929f5696e'
 });
 export const MAX_SCHEDULE=20,MAX_ARCHIVE=20,MAX_EVENTS=30;
+// Write only when the exact optional RTDB schema was explicitly enabled.
+export const PREMATCH_CANDIDATE=Object.freeze({});
+export const preMatchTtl=2*60*60*1000;
 const sides=['ours','theirs'];
 const clean=(v,max=100)=>typeof v==='string'?v.trim().slice(0,max):'';
 const validId=v=>typeof v==='string'&&/^[A-Za-z0-9_-]{1,100}$/.test(v);
@@ -69,12 +72,32 @@ export function fixtureLink(href,id){
  if(!validId(id))throw Error('Некорректная ссылка на встречу');
  const u=new URL(viewerPageLink(href));u.searchParams.set('fixture',id);return u.href;
 }
+// Strict allowlist: this is a public announcement, never a setup draft.
+export function readPreMatch(value){
+ if(!value||typeof value!=='object'||Array.isArray(value)||!['toss','ready'].includes(value.state)||
+    typeof value.opponent!=='string'||value.opponent.length>100||value.opponent.trim()!==value.opponent||!value.opponent||
+    !Number.isSafeInteger(value.expiresAt)||!dateMs(value.expiresAt)||value.expiresAt===0||
+    !['state','opponent','expiresAt'].every(k=>Object.hasOwn(value,k))||
+    Object.keys(value).some(k=>!['state','opponent','expiresAt','scheduledId'].includes(k))||
+    Object.hasOwn(value,'scheduledId')&&!validId(value.scheduledId))return null;
+ return {state:value.state,opponent:value.opponent,expiresAt:value.expiresAt,...(value.scheduledId?{scheduledId:value.scheduledId}:{})};
+}
+export function samePreMatch(left,right){
+ return !!left&&!!right&&!!norm(left.opponent)&&norm(left.opponent)===norm(right.opponent)&&(left.scheduledId??null)===(right.scheduledId??null);
+}
+function availablePreMatch(data,now){
+ const p=readPreMatch(data?.preMatch);
+ if(!p||p.expiresAt<=now||p.expiresAt>now+preMatchTtl||['live','break'].includes(data?.match?.status))return null;
+ if(p.scheduledId&&!data.schedule.some(x=>x.id===p.scheduledId&&norm(x.opponent)===norm(p.opponent)))return null;
+ return p;
+}
 /** Exact public scheduledId only. Never guess a match from names or dates. */
-export function fixtureState(data,id,now=Date.now()){
+export function fixtureState(data,id,now=Date.now(),{allowPreMatch=true}={}){
  if(!data)return {mode:'empty'};
  if(!validId(id))return {mode:'unavailable'};
  if(data.match?.scheduledId===id)return {mode:data.match.status,match:data.match};
- const next=data.schedule.find(x=>x.id===id);
+ const next=data.schedule.find(x=>x.id===id),preMatch=allowPreMatch?availablePreMatch(data,now):null;
+ if(preMatch?.scheduledId===id)return {mode:preMatch.state,preMatch};
  return next?{mode:next.startAt>now?'upcoming':'waiting',next,remaining:Math.max(0,next.startAt-now)}:{mode:'unavailable'};
 }
 export function scheduleSections(data,now=Date.now()){
@@ -139,16 +162,19 @@ export async function savedResult(m){
 }
 export function sortedArchive(rows){return rows.slice().sort((a,b)=>b.startedAt-a.startedAt||a.id.localeCompare(b.id)).slice(0,MAX_ARCHIVE);}
 export function resultFixtures(schedule,m,activeId){return schedule.filter(x=>x.id!==activeId&&norm(x.opponent)===norm(m.opponent)&&localDay(x.startAt)===m.date);}
-export function buildPortal(team,schedule,match,archive,now=Date.now(),{courtCapability}={}){
+export function buildPortal(team,schedule,match,archive,now=Date.now(),{courtCapability,preMatch,preMatchCapability}={}){
  const {logos,court,...scoreboard}=match||{};
  const candidateCourt=courtCapability===COURT_CANDIDATE&&scoreboard.status==='live'?readPublicCourt(court):null;
  if(candidateCourt)scoreboard.court=candidateCourt;
- return {...(logos?{logos}:{}),schema:PORTAL_SCHEMA,team:clean(team)||'Команда',updatedAt:now,schedule:sortedSchedule(schedule),...(match?{match:scoreboard}:{}),archive:sortedArchive(archive)};
+ const publicSchedule=sortedSchedule(schedule);
+ const prep=preMatchCapability===PREMATCH_CANDIDATE?availablePreMatch({preMatch,schedule:publicSchedule,match},now):null;
+ return {...(logos?{logos}:{}),schema:PORTAL_SCHEMA,team:clean(team)||'Команда',updatedAt:now,schedule:publicSchedule,...(prep?{preMatch:prep}:{}),...(match?{match:scoreboard}:{}),archive:sortedArchive(archive)};
 }
-export function portalState(data,now=Date.now()){
+export function portalState(data,now=Date.now(),{allowPreMatch=true}={}){
  if(!data)return {mode:'empty'};
  const m=data.match;
  if(m&&['live','break'].includes(m.status))return {mode:m.status,match:m};
+ const preMatch=allowPreMatch?availablePreMatch(data,now):null;if(preMatch)return {mode:preMatch.state,preMatch};
  // A published result today wins over an obsolete waiting fixture. Manual
  // results encode a calendar date at UTC noon; detailed matches use local time.
  const today=localDay(now),results=fanResults(data);
@@ -179,7 +205,10 @@ export function readPortal(raw){
    stats:list(m.stats).filter(x=>x&&sides.includes(x.side)&&int(x.number,99)&&['points','attack','tip','ace','block'].every(k=>int(x[k]))).slice(0,100).map(x=>({side:x.side,number:x.number,points:x.points,attack:x.attack,tip:x.tip,ace:x.ace,block:x.block}))};
  }
  const schedule=[];for(const x of list(raw.schedule).slice(0,MAX_SCHEDULE)){try{schedule.push(scheduleItem(x));}catch{}}
- return {schema:PORTAL_SCHEMA,team:clean(raw.team),updatedAt:raw.updatedAt,schedule:sortedSchedule(schedule),match,archive:list(raw.archive).map(archived).filter(Boolean).slice(0,MAX_ARCHIVE)};
+ // Validate structure now; expiration is evaluated against the current clock
+ // by state selectors, not by CAS comparison of immutable stored bytes.
+ const preMatch=readPreMatch(raw.preMatch);
+ return {schema:PORTAL_SCHEMA,team:clean(raw.team),updatedAt:raw.updatedAt,schedule:sortedSchedule(schedule),match,archive:list(raw.archive).map(archived).filter(Boolean).slice(0,MAX_ARCHIVE),...(preMatch?{preMatch}:{})};
 }
 
 /** Results are derived solely from the published archive and completed current match. */

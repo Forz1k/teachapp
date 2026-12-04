@@ -4,14 +4,23 @@ import * as C from '../coach.js';
 import * as V from '../volleyball.js';
 import {openDetailedSetup,openDetailedMatch,openRehearsal} from './match-protocol.js';
 import {openPublicPortal} from './public-portal.js';
-import {portalInfo,checkLiveReadiness} from '../public-publisher.js';
-import {localDay} from '../public-portal.js';
-import {todayIso} from '../model.js';
+import {portalInfo,checkLiveReadiness,setPortalPreMatch} from '../public-publisher.js';
+import {localDay,PREMATCH_CANDIDATE,preMatchTtl} from '../public-portal.js';
+import {todayIso,addDays} from '../model.js';
 import * as ui from '../ui.js';
 import {lineupPicker} from './lineup-picker.js';
 const {el,openSheet,toast}=ui;
 const btn=(text,onclick,kind='')=>el('button',{type:'button',class:'btn '+kind,text,onclick});
 const p=text=>el('p',{text});
+// This is an activation gate, not evidence that the publisher may use new fields.
+const publishedPreMatchCapability=null;
+function publishPreparation(fixture,{teamId,fixtureId,opponent,phase}){
+ if(publishedPreMatchCapability!==PREMATCH_CANDIDATE||!['toss','ready'].includes(phase))return false;
+ if(fixture&&localDay(fixture.startAt)!==todayIso())return false;
+ const now=Date.now();
+ return setPortalPreMatch(teamId,{state:phase,opponent,expiresAt:now+preMatchTtl,...(fixtureId?{scheduledId:fixtureId}:{})},{capability:publishedPreMatchCapability});
+}
+
 const field=(text,input)=>el('label',{class:'field'},[el('span',{text}),input]);
 function select(rows,value){const node=el('select',{},rows.map(([value,text])=>el('option',{value:String(value),text})));if(value!=null)node.value=String(value);return node;}
 const name=(players,id)=>{const p=players.find(x=>x.id===id);return p?(p.number==null?'':'№'+p.number+' · ')+p.name:'—';};
@@ -46,10 +55,14 @@ export async function openMatchCenter(team,refresh,options={}){
  const prepare=(preset=null,fixture=null)=>openFromCenter('setup',fresh=>{
   const current=preset?fresh.coachLineups.find(x=>x.id===preset.id):null;
   if(preset&&!current)throw Error('Расстановка удалена. Откройте список заново.');
-  openDetailedSetup(fresh.coachTeams[0],fresh.coachPlayers.filter(p=>!p.archived),back,refresh,current,{matches:fresh.coachMatches,presets:fresh.coachLineups,fixture});
+  openDetailedSetup(fresh.coachTeams[0],fresh.coachPlayers.filter(p=>!p.archived),back,refresh,current,{matches:fresh.coachMatches,presets:fresh.coachLineups,fixture,onPreMatch:stage=>publishPreparation(fixture,stage)});
  });
- const portal=portalInfo(team.id).data,fixtures=portal.schedule.filter(x=>localDay(x.startAt)===todayIso()&&x.id!==portal.match?.scheduledId&&!data.coachLive.some(d=>d.teamId===team.id&&d.date===todayIso()&&d.opponent.trim().toLocaleLowerCase('ru')===x.opponent.trim().toLocaleLowerCase('ru')));
- if(fixtures.length)body.append(el('section',{class:'card-block vb-stack'},[el('h3',{text:'Сегодня по расписанию'}),...fixtures.map(f=>el('div',{class:'vb-stack'},[p(new Intl.DateTimeFormat('ru-RU',{timeStyle:'short'}).format(f.startAt)+' · '+f.opponent),btn('Подготовить матч · '+f.opponent,()=>prepare(null,f),'primary wide')]))]));
+ const portal=portalInfo(team.id).data,today=todayIso(),through=addDays(today,7);
+ const fixtures=portal.schedule.filter(x=>{
+  const day=localDay(x.startAt);
+  return day>=today&&day<=through&&x.id!==portal.match?.scheduledId&&!data.coachLive.some(d=>d.teamId===team.id&&d.date===day&&d.opponent.trim().toLocaleLowerCase('ru')===x.opponent.trim().toLocaleLowerCase('ru'));
+ }).sort((a,b)=>a.startAt-b.startAt).slice(0,5);
+ if(fixtures.length)body.append(el('section',{class:'card-block vb-stack'},[el('h3',{text:'Ближайшие матчи по расписанию'}),...fixtures.map(f=>el('div',{class:'vb-stack'},[p(new Intl.DateTimeFormat('ru-RU',{dateStyle:'medium',timeStyle:'short'}).format(f.startAt)+' · '+f.opponent),btn('Подготовить матч · '+f.opponent,()=>prepare(null,f),'primary wide')]))]));
  body.append(check,btn('Тестовый LIVE-матч',openRehearsal,'wide'),btn('Предматчевое досье',()=>openPreMatchDossier(team,back),'wide'),btn('+ Новый подробный матч',()=>prepare(),'primary wide'),btn('Прежний режим матча',()=>setup(team,active,null,refresh),'wide'),btn('Помощник состава',()=>openFromCenter('dossier',fresh=>openLineupAssistant(fresh.coachTeams[0],C.teamView(fresh,team.id),back)),'wide'),btn('Тактическая доска',()=>openTacticBoards(team),'wide'),btn('Публичная страница команды',()=>openPublicPortal(team,back),'wide'),btn('Импорт защищённого черновика',()=>openDraftImport(team,back),'wide'));
  body.append(el('h3',{text:'Шаблоны стартовой расстановки'}),p('Сохраните отдельно шестёрку для подачи и для приёма. Выбирайте их при подготовке каждой партии.'),btn('+ Шаблон на подачу',()=>setup(team,active,{preset:true,purpose:'serve'},refresh),'wide'),btn('+ Шаблон на приём',()=>setup(team,active,{preset:true,purpose:'receive'},refresh),'wide'),btn('+ Сохранить расстановку',()=>setup(team,active,{preset:true,purpose:'any'},refresh),'wide'));
  for(const x of data.coachLineups.filter(x=>x.teamId===team.id))body.append(el('div',{class:'card-block vb-stack'},[p(x.name+' · '+V.schemes[x.scheme]+' · '+({serve:'Подача',receive:'Приём',any:'Универсальная'}[x.purpose]||'Универсальная')),court(players,x.lineup,x.libero,null,null,null),

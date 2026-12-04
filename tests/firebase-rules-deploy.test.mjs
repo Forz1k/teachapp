@@ -61,3 +61,25 @@ test('manual-main gate refuses wrong context before contacting Firebase',()=>{
  const result=spawnSync(process.execPath,['tools/firebase-rules-deploy.mjs','plan','should-not-exist'],{env,encoding:'utf8'});
  assert.notEqual(result.status,0);assert.match(result.stderr,/manual main workflow/);
 });
+
+test('pre-match workflow plans only the scoped rule and preserves every other rule',async()=>{
+ const {preparePreMatchRules}=await import('../tools/prepare-prematch-candidate.mjs');
+ const {applyReviewedRules}=await import('../tools/firebase-rules-deploy.mjs');
+ const base=JSON.parse(await readFile(new URL('../firebase-portal.rules.json',import.meta.url),'utf8'));
+ const reviewed=preparePreMatchRules(base).document;
+ const leaf=x=>x.rules.publicTeams.$uid.$slug;
+ const stripped=structuredClone(reviewed);
+ delete leaf(stripped).preMatch;leaf(stripped)['.validate']=leaf(base)['.validate'];
+ assert.deepEqual(stripped,base);
+ assert.equal(preparePreMatchRules(reviewed).changed,false);
+ const broken=structuredClone(reviewed);leaf(broken).preMatch['.validate']='true';
+ assert.throws(()=>preparePreMatchRules(broken));
+ const s=server(base),b=digest(base),a=digest(reviewed);
+ await assert.rejects(applyReviewedRules({operation:'prematch',token:'test-token',expectedBefore:b,expectedAfter:b,request:s.request}),/Candidate rules changed/);
+ assert.deepEqual(s.calls,['GET']);
+ assert.deepEqual(await applyReviewedRules({operation:'prematch',token:'test-token',expectedBefore:b,expectedAfter:a,request:s.request}),{changed:true,sha256:a});
+ assert.deepEqual(s.calls,['GET','GET','PUT','GET']);
+ assert.deepEqual(s.read(),reviewed);
+ assert.deepEqual(await applyReviewedRules({operation:'prematch',token:'test-token',expectedBefore:a,expectedAfter:a,request:s.request}),{changed:false,sha256:a});
+ assert.deepEqual(s.calls,['GET','GET','PUT','GET','GET']);
+});

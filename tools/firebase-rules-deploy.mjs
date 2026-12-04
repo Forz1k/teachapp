@@ -57,9 +57,15 @@ export function unsealRules(backup,pem){
  check(digest(doc)===backup.sha256,'Backup fingerprint mismatch.');
  matchRules(doc);return doc;
 }
-export async function makePlan({template,token,publicKey,output,request=fetch}){
+async function prepareReviewedRules(current,template,operation){
+ if(operation==='timeout')return prepareTimeoutRules(current,template);
+ check(operation==='prematch','Unknown rules operation.');
+ const {preparePreMatchRules}=await import('./prepare-prematch-candidate.mjs');
+ return preparePreMatchRules(current);
+}
+export async function makePlan({template,token,publicKey,output,request=fetch,operation='timeout'}){
  const send=rulesConnection(token,request);
- const current=await send('GET'),{changed,document}=prepareTimeoutRules(current,template);
+ const current=await send('GET'),{changed,document}=await prepareReviewedRules(current,template,operation);
  const before=digest(current),after=digest(document);
  // Store only authenticated ciphertext in public GitHub artifacts.
  const sealed=sealRules(current,publicKey);
@@ -80,11 +86,12 @@ function rulesConnection(token,request){
   }
  };
 }
-export async function applyTimeout({template,token,expectedBefore,expectedAfter,request=fetch}){
+export async function applyTimeout(args){return applyReviewedRules({...args,operation:'timeout'});}
+export async function applyReviewedRules({template,token,expectedBefore,expectedAfter,request=fetch,operation='timeout'}){
  check([expectedBefore,expectedAfter].every(s=>typeof s==='string'&&/^[a-f0-9]{64}$/.test(s)),'Missing reviewed rule fingerprints.');
  const send=rulesConnection(token,request),current=await send('GET');
  check(digest(current)===expectedBefore,'Production rules changed since the plan; stop and make a new plan.');
- const {changed,document}=prepareTimeoutRules(current,template);
+ const {changed,document}=await prepareReviewedRules(current,template,operation);
  check(digest(document)===expectedAfter,'Candidate rules changed since the plan; stop.');
  if(!changed)return {changed:false,sha256:expectedAfter};
  await send('PUT',document);
@@ -99,12 +106,18 @@ async function main(){
   const doc=unsealRules(JSON.parse(await readFile(backup,'utf8')),await readFile(key,'utf8'));
   await writeFile(output,JSON.stringify(doc,null,2)+'\n',{flag:'wx',mode:0o600});return;
  }
- if(command==='preview'&&!args.length){const rules=JSON.parse(await readFile('firebase-portal.rules.json','utf8'));console.log(JSON.stringify(timeoutRule(rules),null,2));return;}
+ const operation=process.env.FIREBASE_RULES_OPERATION||'timeout';
+ check(['timeout','prematch'].includes(operation),'Unknown rules operation.');
+ if(command==='preview'&&!args.length){
+  const rules=JSON.parse(await readFile('firebase-portal.rules.json','utf8'));
+  const subtree=operation==='timeout'?timeoutRule(rules):(await prepareReviewedRules(rules,rules,operation)).document.rules.publicTeams.$uid.$slug.preMatch;
+  console.log(JSON.stringify(subtree,null,2));return;
+ }
  check(process.env.GITHUB_ACTIONS==='true'&&process.env.GITHUB_REPOSITORY==='Forz1k/teachapp'&&process.env.GITHUB_REF==='refs/heads/main'&&process.env.GITHUB_EVENT_NAME==='workflow_dispatch','Production command is limited to the manual main workflow.');
  const template=JSON.parse(await readFile('firebase-portal.rules.json','utf8'));
  const token=process.env.FIREBASE_RULES_TOKEN;
- if(command==='plan'&&args.length===1){const result=await makePlan({template,token,publicKey:process.env.FIREBASE_RULES_BACKUP_PUBLIC_KEY,output:resolve(args[0])});console.log(JSON.stringify(result));return;}
- if(command==='apply'&&args.length===2){console.log(JSON.stringify(await applyTimeout({template,token,expectedBefore:args[0],expectedAfter:args[1]})));return;}
+ if(command==='plan'&&args.length===1){const result=await makePlan({template,token,publicKey:process.env.FIREBASE_RULES_BACKUP_PUBLIC_KEY,output:resolve(args[0]),operation});console.log(JSON.stringify(result));return;}
+ if(command==='apply'&&args.length===2){console.log(JSON.stringify(await applyReviewedRules({template,token,expectedBefore:args[0],expectedAfter:args[1],operation})));return;}
  throw Error('Expected preview, plan OUTPUT, or apply BEFORE_SHA256 AFTER_SHA256.');
 }
 if(process.argv[1]&&pathToFileURL(process.argv[1]).href===import.meta.url)main().catch(e=>{console.error(e.message);process.exitCode=1;});

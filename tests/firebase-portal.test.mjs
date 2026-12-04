@@ -255,3 +255,68 @@ test('LIVE 8.3 final result queued offline survives editor closure and foregroun
  assert.deepEqual(await P.recoverQueuedPortals([id]),[]);assert.equal(calls.filter(x=>x.method==='PUT').length,before+1);
  await P.disconnectPortal(id);
 });
+
+test('preparation gates initial score and becomes LIVE in a single verified owner write',async()=>{
+ const {PREMATCH_CANDIDATE,readPortal,portalState}=await import('../js/public-portal.js');
+ const map=new Map();globalThis.localStorage={getItem:k=>map.get(k)||null,setItem:(k,v)=>map.set(k,v)};
+ const id='prematch-cas',opponent='Соперник',start=Date.now(),day=localDay(start);
+ const fixtures=[{id:'precise',opponent,startAt:start},{id:'duplicate',opponent,startAt:start+10000}];
+ const phase={state:'toss',opponent,scheduledId:'precise',expiresAt:start+120000},cap={capability:PREMATCH_CANDIDATE};
+ const identity={opponent,scheduledId:'precise'};
+ server=null;
+ try{
+  for(const f of fixtures)P.saveFixture(id,f);
+  await P.connectPortal(id,{origin,apiKey,email:'demo@example.org',password:'synthetic',slug:'prematch',team:'Наши'},fake);
+  P.setPortalEnabled(id,true,'Наши');await wait(()=>!P.portalInfo(id).running&&server?.team==='Наши');
+  assert.equal(P.setPortalPreMatch(id,phase),false,'legacy mode does not write');
+  assert.equal(P.setPortalPreMatch(id,phase,cap),true);
+  await wait(()=>!P.portalInfo(id).running&&server?.preMatch?.state==='toss');
+  assert.equal(portalState(readPortal(server)).mode,'toss');assert.equal(server.match,undefined);
+  assert.throws(()=>P.setPortalPreMatch(id,{...phase,lineup:['private']},cap),/этап/);
+  assert.equal(P.clearPortalPreMatch(id,{...identity,scheduledId:'duplicate'},cap),false);
+  assert.equal(P.setPortalPreMatch(id,{...phase,state:'ready'},cap),true);
+  await wait(()=>!P.portalInfo(id).running&&server?.preMatch?.state==='ready');
+  assert.equal(P.setPortalPreMatch(id,phase,cap),false,'no rollback to toss through reopening');
+  const players=Array.from({length:6},(_,i)=>({id:'p'+i,number:i,name:'PRIVATE '+i}));
+  const d={id:'match-test',teamId:id,date:day,mode:'dual',teamName:'Наши',opponent,competition:'',venue:'',startedAt:new Date(start).toISOString(),ourPlayers:players,awayPlayers:[],roster:players.map(p=>p.id),lineup:players.map(p=>p.id),awayLineup:[],libero:null,scheme:'5-1',bestOf:3,target:15,decider:15,firstServe:'ours',events:[]};
+  const puts=()=>calls.filter(x=>x.method==='PUT').length;
+  const before=puts();assert.equal(P.syncPortalMatch(d,{preMatch:identity}),false);
+  assert.throws(()=>P.syncPortalMatch(d,{start:true,preMatch:{...identity,scheduledId:'duplicate'}}),/другой матч/);
+  assert.equal(puts(),before);
+  assert.equal(P.syncPortalMatch(d,{start:true,preMatch:identity}),true);
+  await wait(()=>!P.portalInfo(id).running&&server?.match?.status==='live');
+  assert.equal(puts(),before+1);
+  assert.equal(server.preMatch,undefined);assert.equal(server.match.scheduledId,'precise');
+  assert.equal(P.setPortalPreMatch(id,phase,cap),false,'running match is not replaced');
+ }finally{P.disconnectPortal(id);}
+});
+
+test('older rules decline the gated optional stage without breaking live publication',async()=>{
+ const {PREMATCH_CANDIDATE}=await import('../js/public-portal.js');
+ const id='prematch-legacy',start=Date.now(),opponent='Гости',map=new Map(),reject=[];
+ globalThis.localStorage={getItem:k=>map.get(k)||null,setItem:(k,v)=>map.set(k,v)};
+ const legacy=(url,options={})=>{
+  if(options.method==='PUT'&&JSON.parse(options.body)?.preMatch){
+   reject.push(options.headers['If-Match']);return json({error:'Permission denied'},401);
+  }
+  return fake(url,options);
+ };
+ server=null;
+ try{
+  await P.connectPortal(id,{origin,apiKey,email:'demo@example.org',password:'synthetic',slug:'legacy',team:'Наши'},legacy);
+  P.setPortalEnabled(id,true,'Наши');await wait(()=>!P.portalInfo(id).running&&server?.team==='Наши');
+  const before=etag();
+  assert.equal(P.setPortalPreMatch(id,{state:'toss',opponent,expiresAt:start+120000},{capability:PREMATCH_CANDIDATE}),true);
+  await wait(()=>!P.portalInfo(id).running);
+  assert.ok(reject.length>0&&reject.every(x=>x===before));
+  assert.equal(P.portalInfo(id).accessDenied,false);
+  assert.equal(P.portalInfo(id).data.preMatch,null);
+  assert.equal(server.preMatch,undefined);
+  assert.match(P.portalInfo(id).status,/не опубликован/);
+  const players=Array.from({length:6},(_,i)=>({id:'s'+i,number:i,name:'Test '+i}));
+  const d={id:'legacy-start',teamId:id,date:localDay(start),mode:'dual',teamName:'Наши',opponent,competition:'',venue:'',startedAt:new Date(start).toISOString(),ourPlayers:players,awayPlayers:[],roster:players.map(p=>p.id),lineup:players.map(p=>p.id),awayLineup:[],libero:null,scheme:'5-1',bestOf:3,target:15,decider:15,firstServe:'ours',events:[]};
+  assert.equal(P.syncPortalMatch(d,{start:true,preMatch:{opponent}}),true);
+  await wait(()=>!P.portalInfo(id).running&&server?.match?.status==='live');
+  assert.equal(server.preMatch,undefined);
+ }finally{P.disconnectPortal(id);}
+});

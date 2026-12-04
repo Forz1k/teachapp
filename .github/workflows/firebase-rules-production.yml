@@ -9,6 +9,12 @@ on:
         options: [plan, apply]
         default: plan
         required: true
+      operation:
+        description: Exact reviewed RTDB subtree to insert
+        type: choice
+        options: [timeout, prematch]
+        default: timeout
+        required: true
       before_sha256:
         description: Before fingerprint from the plan (apply only)
         type: string
@@ -37,10 +43,13 @@ jobs:
           node-version: '24'
       - run: node --test tests/firebase-rules-deploy.test.mjs
       - name: Review the exact rule in this commit
+        env:
+          FIREBASE_RULES_OPERATION: ${{ inputs.operation }}
         run: |
           {
-            echo '### Candidate: public match timeout rule'
-            echo 'Only the timeout subtree can be inserted. All other production rules are preserved.'
+            echo '### Candidate: reviewed public match rule'
+            printf 'Operation: %s\n' "$FIREBASE_RULES_OPERATION"
+            echo 'Only the selected subtree can be inserted. All other production rules are preserved.'
             echo '```json'
             node tools/firebase-rules-deploy.mjs preview
             echo '```'
@@ -87,6 +96,7 @@ jobs:
           FIREBASE_RULES_TOKEN: ${{ steps.auth.outputs.access_token }}
           FIREBASE_RULES_BACKUP_PUBLIC_KEY: ${{ vars.FIREBASE_RULES_BACKUP_PUBLIC_KEY }}
           MODE: ${{ inputs.mode }}
+          FIREBASE_RULES_OPERATION: ${{ inputs.operation }}
         run: |
           plan="$(node tools/firebase-rules-deploy.mjs plan "$RUNNER_TEMP/firebase-rules")"
           before="$(jq -er '.before' <<< "$plan")"
@@ -100,7 +110,8 @@ jobs:
             printf 'Mode: %s\n' "$MODE"
             printf -- '- Before: `%s`\n' "$before"
             printf -- '- Candidate: `%s`\n' "$after"
-            echo '- Only the timeout subtree is eligible for insertion. Identical fingerprints mean no change.'
+            printf -- '- Operation: %s\n' "$FIREBASE_RULES_OPERATION"
+            echo '- Only the selected subtree is eligible; identical fingerprints mean no change.'
           } >> "$GITHUB_STEP_SUMMARY"
       - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
         with:
@@ -122,6 +133,7 @@ jobs:
         if: inputs.mode == 'apply'
         env:
           FIREBASE_RULES_TOKEN: ${{ steps.auth.outputs.access_token }}
+          FIREBASE_RULES_OPERATION: ${{ inputs.operation }}
           EXPECTED_BEFORE: ${{ inputs.before_sha256 }}
           EXPECTED_AFTER: ${{ inputs.after_sha256 }}
         run: node tools/firebase-rules-deploy.mjs apply "$EXPECTED_BEFORE" "$EXPECTED_AFTER"

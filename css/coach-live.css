@@ -65,3 +65,12 @@
 @media (max-width: 360px) {
   .coach-live-capture .vp-position-slot { padding-inline: 5px; }
 }
+
+
+/* Match preparation stays separate from the live console. */
+.vp-setup-wizard .vp-setup-step{margin:0;color:var(--accent-ink);font-weight:750}
+.vp-setup-wizard .vp-setup-status{margin:0;min-height:1.4em}
+.vp-setup-wizard .vp-setup-controls{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(150px,100%),1fr));gap:7px}
+.vp-setup-wizard .vp-setup-controls .primary{grid-column:1/-1}
+.vp-setup-wizard .vp-setup-toss-button{display:grid;place-items:center;min-height:clamp(170px,50svh,440px);font-size:clamp(20px,5vw,36px);line-height:1.15;text-align:center;border-radius:20px;white-space:normal}
+.vp-setup-wizard .vp-setup-toss-choices{display:grid;gap:8px}

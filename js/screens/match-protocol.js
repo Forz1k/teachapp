@@ -13,6 +13,8 @@ import {openPublicPortal} from './public-portal.js';
 import * as Portal from '../public-publisher.js';
 import {makeDraftTransfer} from '../match-transfer.js';
 import {todayIso,uid} from '../model.js';
+import {readMatchSetup,writeMatchSetup,clearMatchSetup,setupToss,readyMatchSetup} from '../match-setup-draft.js';
+import {loadSavedOpponentRoster} from '../coach-opponents.js';
 import * as ui from '../ui.js';
 import {lineupPicker} from './lineup-picker.js';
 const {el,openSheet,toast}=ui;
@@ -30,17 +32,17 @@ const sides=['ours','theirs'];
 function playerLabel(p){return (p.number==null?'':'№'+p.number+' · ')+p.name;}
 function six(players,initial=[],options={}){return lineupPicker(players,initial,options);}
 function teamEmblem(d,side){const src=d.boardLogos?.[side];return src?el('img',{class:'vp-team-emblem',src,alt:'Эмблема '+sideName(d,side)}):null;}
-function colorFields(initial=V.defaultBoardColors,initialLogos={ours:null,theirs:null}){
+function colorFields(initial=V.defaultBoardColors,initialLogos={ours:null,theirs:null},onChange){
  const rows=Object.entries(V.boardPalette).map(([id,c])=>[id,c.label]);
  const ours=select(rows,initial.ours),theirs=select(rows,initial.theirs);
  const logos={...initialLogos},preview=el('div',{class:'vp-color-preview'}),logoRows=[];
  function draw(){preview.replaceChildren(...[ours,theirs].map((n,i)=>{const c=V.boardPalette[n.value];return el('span',{style:'background:'+c.end},[logos[sides[i]]?el('img',{class:'vp-team-emblem',src:logos[sides[i]],alt:'Эмблема'}):null,el('span',{text:i?'Соперник':'Наши'})]);}));}
  for(const side of sides){
   const file=el('input',{type:'file',accept:'image/png,image/jpeg,image/webp'});let revision=0;
-  file.onchange=async()=>{const current=++revision;try{const data=await V.prepareLogo(file.files[0]);if(current===revision){logos[side]=data;draw();}}catch(e){if(current===revision)toast(e.message);}finally{file.value='';}};
-  logoRows.push(field(side==='ours'?'Эмблема нашей команды':'Эмблема соперника',file),btn('Убрать эмблему '+(side==='ours'?'нашей команды':'соперника'),()=>{revision++;logos[side]=null;draw();},'wide'));
+  file.onchange=async()=>{const current=++revision;try{const data=await V.prepareLogo(file.files[0]);if(current===revision){logos[side]=data;draw();onChange?.();}}catch(e){if(current===revision)toast(e.message);}finally{file.value='';}};
+  logoRows.push(field(side==='ours'?'Эмблема нашей команды':'Эмблема соперника',file),btn('Убрать эмблему '+(side==='ours'?'нашей команды':'соперника'),()=>{revision++;logos[side]=null;draw();onChange?.();},'wide'));
  }
- ours.addEventListener('change',draw);theirs.addEventListener('change',draw);draw();
+ const changed=()=>{draw();onChange?.();};ours.addEventListener('change',changed);theirs.addEventListener('change',changed);draw();
  return {node:el('div',{class:'vp-stack'},[preview,field('Цвет нашей команды',ours),field('Цвет соперника',theirs),...logoRows]),get:()=>({ours:ours.value,theirs:theirs.value}),getLogos:()=>({...logos})};
 }
 // Wake lock is opt-in, scoped to this mounted match and released on navigation.
@@ -65,79 +67,229 @@ function parseAway(text){
  if(new Set(result.map(p=>p.number)).size!==result.length)throw Error('Номера соперника не должны повторяться');
  return result;
 }
-export function openDetailedSetup(team,players,back,refresh,preset=null,{matches=[],presets=[],fixture=null}={}){
- const date=input(todayIso(),'date',{max:todayIso()}),opp=input(fixture?.opponent||'','text',{placeholder:'Название соперника'}),comp=input('','text',{placeholder:'Турнир'}),venue=input('','text',{placeholder:'Спортивный зал'});
+export async function openDetailedSetup(team,players,back,refresh,preset=null,{matches=[],presets=[],fixture=null,onPreMatch=null}={}){
+ const fixtureId=fixture?.id??null;
+ let stored;try{stored=await readMatchSetup(team.id,fixtureId);}catch(e){toast(e.message);return;}
+ const placedDate=Number.isFinite(fixture?.startAt)?new Date(fixture.startAt):null;
+ const localDate=placedDate?[placedDate.getFullYear(),String(placedDate.getMonth()+1).padStart(2,'0'),String(placedDate.getDate()).padStart(2,'0')].join('-'):todayIso();
+ const date=input(localDate,'date'),opp=input(fixture?.opponent||'','text',{placeholder:'Название соперника',maxlength:200,...(fixture?{readOnly:true}:{})}),comp=input('','text',{placeholder:'Турнир',maxlength:200}),venue=input('','text',{placeholder:'Спортивный зал',maxlength:200});
  const best=select([[1,'Одна партия'],[3,'До двух выигранных партий (2:0 / 2:1)'],[5,'До трёх выигранных партий (3:0 / 3:1 / 3:2)']],5),target=input('25','number',{min:1,max:99,step:1}),decider=input('15','number',{min:1,max:99,step:1});
- const serve=select([['ours',team.name],['theirs','Соперник']],preset?.purpose==='receive'?'theirs':'ours'),ourSide=select([['left','Слева'],['right','Справа']],'left'),scheme=select([['5-1','5–1'],['4-2','4–2'],['free','Свободная']],preset?.scheme||'5-1');
+ const scheme=select([['5-1','5–1'],['4-2','4–2'],['free','Свободная']],preset?.scheme||'5-1');
  const substitutions=select([['simple','Упрощённые'],['paired','Парные (возврат стартового игрока)']],'simple');
  const subLimit=el('input',{type:'number',min:0,max:20,step:1,value:6}),timeoutLimit=el('input',{type:'number',min:0,max:5,step:1,value:2});
- const colors=colorFields(V.defaultBoardColors,fixture?.logos||{ours:null,theirs:null});
+ const colors=colorFields(stored?.colors,stored?.logos||fixture?.logos||{ours:null,theirs:null},()=>void persist());
  const ruleName=input(defaultRegulation.name,'text',{maxlength:100}),winBy=select([[2,'2 очка'],[1,'1 очко'],[3,'3 очка']],2),cap=input('','number',{min:1,max:999,step:1,placeholder:'Без потолка'}),interval=select([['manual','Решение тренера / судьи'],['oneRally','Один завершённый розыгрыш между записанными сменами']],'manual'),ends=select([['manual','Без напоминаний'],['betweenSets','После партии'],['betweenSetsDecider','После партии и в решающей']],'manual'),switchAt=input('8','number',{min:1,max:98,step:1}),rulePick=select([['','Выберите сохранённый регламент']],'');
  const currentRules=()=>({bestOf:Number(best.value),target:Number(target.value),decider:Number(decider.value),substitutionMode:substitutions.value,limits:{substitutions:Number(subLimit.value),timeouts:Number(timeoutLimit.value)},regulation:{name:ruleName.value.trim(),winBy:Number(winBy.value),pointCap:cap.value.trim()===''?null:Number(cap.value),liberoInterval:interval.value,ends:ends.value,deciderSwitchAt:Number(switchAt.value)}});
  const applyRules=r=>{best.value=String(r.bestOf);target.value=String(r.target);decider.value=String(r.decider);substitutions.value=r.substitutionMode;subLimit.value=String(r.limits.substitutions);timeoutLimit.value=String(r.limits.timeouts);ruleName.value=r.regulation.name;winBy.value=String(r.regulation.winBy);cap.value=r.regulation.pointCap??'';interval.value=r.regulation.liberoInterval;ends.value=r.regulation.ends;switchAt.value=String(r.regulation.deciderSwitchAt);};
+ const savedInputs={date,opponent:opp,competition:comp,venue,best,target,decider,scheme,substitutions,subLimit,timeoutLimit,ruleName,winBy,cap,interval,ends,switchAt};
+ if(stored)for(const [k,n] of Object.entries(savedInputs))if(!(fixture&&k==='opponent'))n.value=stored.values[k];
  let rules=[];const refreshRules=async()=>{rules=(await listWork('matchRegulation')).sort((a,b)=>a.regulation.name.localeCompare(b.regulation.name,'ru'));rulePick.replaceChildren(el('option',{value:'',text:'Выберите сохранённый регламент'}),...rules.map(r=>el('option',{value:r.id,text:r.regulation.name})));};
- void refreshRules().catch(e=>toast(e.message));const ruleFields=el('details',{class:'vp-match-more'},[el('summary',{text:'Пользовательский регламент'}),p('Настройки применяются только к этому матчу и сохраняются в его истории. Это не официальный регламент федерации.'),field('Шаблон',rulePick),btn('Применить регламент',()=>{const r=rules.find(x=>x.id===rulePick.value);if(r)applyRules(r);},'wide'),field('Название регламента',ruleName),field('Разница для победы',winBy),field('Потолок очков (пусто — без потолка)',cap),field('Интервал смены либеро',interval),field('Напоминания смены сторон',ends),field('Очко смены сторон в решающей партии',switchAt),btn('Сохранить как новый регламент',async()=>{try{const r=await saveMatchRegulation(currentRules());await refreshRules();rulePick.value=r.id;toast('Регламент сохранён');}catch(e){toast(e.message);}},'wide'),btn('Удалить выбранный регламент',async()=>{const r=rules.find(x=>x.id===rulePick.value);if(!r)return;if(!await ui.confirmDialog({title:'Удалить шаблон?',text:'Уже начатые матчи сохранят свой регламент.',ok:'Удалить',danger:true}))return;try{await deleteWork(r.id,r.kind);await refreshRules();}catch(e){toast(e.message);}},'wide')]);
+ void refreshRules().catch(e=>toast(e.message));const ruleFields=el('details',{class:'vp-match-more'},[el('summary',{text:'Пользовательский регламент'}),p('Настройки применяются только к этому матчу и сохраняются в его истории. Это не официальный регламент федерации.'),field('Шаблон',rulePick),btn('Применить регламент',()=>{const r=rules.find(x=>x.id===rulePick.value);if(r){applyRules(r);void persist();}},'wide'),field('Название регламента',ruleName),field('Разница для победы',winBy),field('Потолок очков (пусто — без потолка)',cap),field('Интервал смены либеро',interval),field('Напоминания смены сторон',ends),field('Очко смены сторон в решающей партии',switchAt),btn('Сохранить как новый регламент',async()=>{try{const r=await saveMatchRegulation(currentRules());await refreshRules();rulePick.value=r.id;toast('Регламент сохранён');}catch(e){toast(e.message);}},'wide'),btn('Удалить выбранный регламент',async()=>{const r=rules.find(x=>x.id===rulePick.value);if(!r)return;if(!await ui.confirmDialog({title:'Удалить шаблон?',text:'Уже начатые матчи сохранят свой регламент.',ok:'Удалить',danger:true}))return;try{await deleteWork(r.id,r.kind);await refreshRules();}catch(e){toast(e.message);}},'wide')]);
  const previousMatches=matches.filter(m=>m.teamId===team.id&&m.detail?.mode==='dual').sort((a,b)=>b.date.localeCompare(a.date)||b.detail.startedAt.localeCompare(a.detail.startedAt));
  const previous=previousMatches[0]?.detail;
  const templates=presets.filter(x=>x.teamId===team.id);
  const history=V.opponentHistory(matches,team.id);
- const awayInput=el('textarea',{placeholder:'7 Иванова\n8 Петрова\n9\n10\n11\n12',rows:5});const awayArea=el('div',{class:'vp-stack'}),ownArea=el('div',{class:'vp-stack'});
- let awayPlayers=[],awayFields=six([]),parsedText='',ownFields,eligible=[],libero,libero2;
- const checked=new Set(players.map(p=>p.id));
+ const awayInput=el('textarea',{placeholder:'7 Иванова\n8 Петрова\n9\n10\n11\n12',rows:5,maxlength:6500});awayInput.value=stored?.awayRaw??'';const awayArea=el('div',{class:'vp-stack'}),ownArea=el('div',{class:'vp-stack'});
+ let awayPlayers=[],awayFields=six([]),parsedText=null,ownFields,eligible=[],libero,libero2;
+ let awayNumbers=stored?.awayLineup??[],step=stored?.step??0,toss=stored?.toss??setupToss();
+ const checked=new Set(stored?.checked??players.map(p=>p.id));
  const template=select([['','Выберите шаблон']],'');
- const role=()=>serve.value==='ours'?'serve':'receive',roleName=x=>({serve:'Подача',receive:'Приём',any:'Универсальная'}[x]||'Универсальная');
- const fillTemplates=()=>{const prev=template.value;template.replaceChildren(el('option',{value:'',text:'Выберите шаблон'}),...templates.filter(t=>!t.purpose||t.purpose==='any'||t.purpose===role()).map(t=>el('option',{value:t.id,text:t.name+' · '+roleName(t.purpose)})));if([...template.options].some(o=>o.value===prev))template.value=prev;};
- serve.onchange=fillTemplates;fillTemplates();
- const loadOwn=(line,lib,second=null)=>{libero.value=eligible.some(p=>p.id===lib)?lib:'';libero2.value=eligible.some(p=>p.id===second)?second:'';ownFields.setExcluded([libero.value,libero2.value].filter(Boolean));ownFields.set(line);};
- const shortcuts=el('div',{class:'vp-stack'},[field('Шаблон стартовой расстановки (по первой подаче)',template),btn('Применить шаблон',()=>{const t=templates.find(x=>x.id===template.value);if(!t)return toast('Выберите шаблон для текущей стороны подачи');if([...t.lineup,...[t.libero,t.libero2].filter(Boolean)].some(id=>!eligible.some(p=>p.id===id)))return toast('В шаблоне есть игроки вне текущей заявки');scheme.value=t.scheme;loadOwn(t.lineup,t.libero,t.libero2);},'wide'),btn('Сохранить текущую шестёрку как шаблон',async()=>{try{const line=ownFields.get(),lib=libero.value||null,second=libero2.value||null;if(new Set(line).size!==6||line.some(id=>!eligible.some(p=>p.id===id))||line.includes(lib)||line.includes(second)||second&&!lib)throw Error('Проверьте стартовую шестёрку и либеро');const purpose=role(),title=await ui.promptDialog({title:'Новый шаблон · '+roleName(purpose),text:'Название расстановки для '+(purpose==='serve'?'подачи':'приёма'),ok:'Сохранить'});if(!title?.trim())return;const t=await C.saveLineup({teamId:team.id,name:title.trim(),scheme:scheme.value,roster:eligible.map(p=>p.id),lineup:line,libero:lib,libero2:second,purpose});templates.push(t);fillTemplates();template.value=t.id;toast('Шаблон сохранён');}catch(e){toast(e.message);}},'wide'),previous?btn('Старт последнего матча',()=>{scheme.value=previous.scheme;loadOwn(previous.lineup,previous.libero,previous.libero2);},'wide'):null]);
+ const purposePick=select([['','Все шаблоны'],['serve','На подачу'],['receive','На приём']],'');
+ const role=()=>purposePick.value||(preset?.purpose==='receive'?'receive':'serve'),roleName=x=>({serve:'Подача',receive:'Приём',any:'Универсальная'}[x]||'Универсальная');
+ const fillTemplates=()=>{const prev=template.value;template.replaceChildren(el('option',{value:'',text:'Выберите шаблон'}),...templates.filter(t=>!purposePick.value||!t.purpose||t.purpose==='any'||t.purpose===purposePick.value).map(t=>el('option',{value:t.id,text:t.name+' · '+roleName(t.purpose)})));if([...template.options].some(o=>o.value===prev))template.value=prev;};
+ purposePick.onchange=fillTemplates;fillTemplates();
+ const loadOwn=(line,lib,second=null)=>{libero.value=eligible.some(p=>p.id===lib)?lib:'';libero2.value=eligible.some(p=>p.id===second)?second:'';ownFields.setExcluded([libero.value,libero2.value].filter(Boolean));ownFields.set(line);void persist();};
+ const shortcuts=el('div',{class:'vp-stack'},[field('Назначение шаблона',purposePick),field('Шаблон стартовой расстановки',template),btn('Применить шаблон',()=>{const t=templates.find(x=>x.id===template.value);if(!t)return toast('Выберите шаблон стартовой расстановки');if([...t.lineup,...[t.libero,t.libero2].filter(Boolean)].some(id=>!eligible.some(p=>p.id===id)))return toast('В шаблоне есть игроки вне текущей заявки');scheme.value=t.scheme;loadOwn(t.lineup,t.libero,t.libero2);},'wide'),btn('Сохранить текущую шестёрку как шаблон',async()=>{try{const line=ownFields.get(),lib=libero.value||null,second=libero2.value||null;if(new Set(line).size!==6||line.some(id=>!eligible.some(p=>p.id===id))||line.includes(lib)||line.includes(second)||second&&!lib)throw Error('Проверьте стартовую шестёрку и либеро');const purpose=role(),title=await ui.promptDialog({title:'Новый шаблон · '+roleName(purpose),text:'Название расстановки для '+(purpose==='serve'?'подачи':'приёма'),ok:'Сохранить'});if(!title?.trim())return;const t=await C.saveLineup({teamId:team.id,name:title.trim(),scheme:scheme.value,roster:eligible.map(p=>p.id),lineup:line,libero:lib,libero2:second,purpose});templates.push(t);fillTemplates();template.value=t.id;toast('Шаблон сохранён');}catch(e){toast(e.message);}},'wide'),previous?btn('Старт последнего матча',()=>{scheme.value=previous.scheme;loadOwn(previous.lineup,previous.libero,previous.libero2);},'wide'):null]);
  const opponentPick=select([['','Выберите соперника'],...history.map(m=>[m.id,m.opponent+' · '+m.date])],'');
- const loadOpponent=()=>{const m=history.find(x=>x.id===opponentPick.value);if(!m)return;opp.value=m.opponent;awayInput.value=m.detail.awayPlayers.map(p=>p.number+' '+p.name).join('\n');parse();const numbers=new Map(m.detail.awayPlayers.map(p=>[p.id,p.number]));awayFields.set(m.detail.awayLineup.map(id=>awayPlayers.find(p=>p.number===numbers.get(id))?.id));};
+ const loadOpponent=async()=>{
+  const m=history.find(x=>x.id===opponentPick.value),before=awayInput.value;
+  if(!m)return;
+  if(fixture&&m.opponent.trim().toLocaleLowerCase('ru')!==opp.value.trim().toLocaleLowerCase('ru'))return toast('Выберите матч с этим соперником');
+  if(before.trim()&&!await ui.confirmDialog({title:'Заменить текущий состав соперника?',text:'Состав из истории заменит список для этого матча.',ok:'Заменить'}))return;
+  if(awayInput.value!==before||!panel.isConnected)return;
+  if(!fixture)opp.value=m.opponent;
+  awayInput.value=m.detail.awayPlayers.map(p=>p.number+' '+p.name).join('\n');awayNumbers=m.detail.awayLineup.map(id=>String(m.detail.awayPlayers.find(p=>p.id===id)?.number??''));parse();void persist();
+ };
+ const reusableField=btn('Загрузить из карточки соперника',async()=>{
+  const requested=opp.value.trim(),before=awayInput.value;
+  if(!requested)return toast('Укажите название соперника на первом шаге');
+  try{
+   const players=await loadSavedOpponentRoster(team.id,requested);
+   if(!players?.length)return toast('В карточке этого соперника нет состава');
+   if(awayInput.value!==before||opp.value.trim()!==requested||!panel.isConnected)return;
+   if(before.trim()&&!await ui.confirmDialog({title:'Заменить текущий состав соперника?',text:'Состав из карточки заменит список для этого матча.',ok:'Заменить'}))return;
+   if(awayInput.value!==before||opp.value.trim()!==requested||!panel.isConnected)return;
+   awayInput.value=rawOpponent(players);awayNumbers=[];parse();void persist();
+  }catch(e){toast(e.message);}
+ },'wide');
+ const rawOpponent=rs=>rs.map(x=>String(x.number)+(x.name?' '+x.name:'')).join('\n');
  function refreshOwn(){
-  const previous=ownFields?.get()||preset?.lineup||[],previousLib=libero?.value??preset?.libero??'',previousLib2=libero2?.value??preset?.libero2??'';
+  const previous=ownFields?.get()||stored?.lineup||preset?.lineup||[],previousLib=libero?.value??stored?.libero??preset?.libero??'',previousLib2=libero2?.value??stored?.libero2??preset?.libero2??'';
   const warnings=C.trainingWarnings({date:date.value,roster:players.map(p=>p.id),exercises:[{name:'Волейбол',activityId:'volley'},{name:'Прыжки',activityId:'jump'},{name:'Соревнование',activityId:'competition'}]},players);
   const restricted=new Set(warnings.map(x=>x.player.id));
   eligible=players.filter(p=>!p.archived&&!restricted.has(p.id)&&checked.has(p.id));
   libero=select([['','Без либеро'],...eligible.map(p=>[p.id,playerLabel(p)])],eligible.some(p=>p.id===previousLib)?previousLib:'');
   libero2=select([['','Без второго либеро'],...eligible.map(p=>[p.id,playerLabel(p)])],eligible.some(p=>p.id===previousLib2)?previousLib2:'');
-  ownFields=six(eligible,previous,{excluded:[libero.value,libero2.value].filter(Boolean)});
+  ownFields=six(eligible,previous,{excluded:[libero.value,libero2.value].filter(Boolean),onChange:()=>void persist()});
   const updateLibero=()=>{if(libero2.value===libero.value)libero2.value='';ownFields.setExcluded([libero.value,libero2.value].filter(Boolean));};libero.onchange=libero2.onchange=updateLibero;
   const rows=players.map(p=>{
    const check=el('input',{type:'checkbox'});check.checked=checked.has(p.id)&&!restricted.has(p.id);check.disabled=restricted.has(p.id);
-   check.onchange=()=>{if(check.checked)checked.add(p.id);else checked.delete(p.id);refreshOwn();};
+   check.onchange=()=>{if(check.checked)checked.add(p.id);else checked.delete(p.id);refreshOwn();void persist();};
    return field(playerLabel(p)+(restricted.has(p.id)?' · ограничение нагрузки':''),check);
   });
   ownArea.replaceChildren(p('Выберите фактический состав. Совпадения с внесёнными ограничениями исключены; отсутствие совпадений не является допуском.'),el('details',{},[el('summary',{text:'Заявка · '+eligible.length}),...rows]),shortcuts,ownFields.node,field('Либеро нашей команды (не входит в стартовую шестёрку)',libero),field('Второй либеро (необязательно)',libero2),p('Поддерживается один либеро на площадке. Это упрощённый регламент: интервалы между заменами либеро и исключительные судейские решения контролирует тренер.'));
  }
  function parse(){
   awayPlayers=parseAway(awayInput.value);parsedText=awayInput.value;
-  awayFields=six(awayPlayers,[],{side:'theirs'});
+  const byNumber=new Map(awayPlayers.map(x=>[String(x.number),x.id]));
+  awayFields=six(awayPlayers,awayNumbers.map(n=>byNumber.get(n)),{side:'theirs',onChange:slots=>{
+   awayNumbers=slots.map(id=>String(awayPlayers.find(p=>p.id===id)?.number??''));void persist();
+  }});
   awayArea.replaceChildren(awayPlayers.length?awayFields.node:p('Соперник без состава: счёт и причины очков доступны, авторы и расстановка неизвестны.'));
  }
- date.onchange=refreshOwn;refreshOwn();parse();
- const save=btn('Начать матч',async()=>{
-  save.disabled=true;
+ function lastSide(){
+  if(!toss.mode)return p('Начните жеребьёвку, когда обе команды готовы. Если она прошла без TeachApp, введите результат вручную.');
+  if(toss.mode==='manual')return el('div',{class:'vp-stack'},[p('Укажите итог жеребьёвки'),pickField('Наша сторона',toss.ourSide),pickServe()]);
+  const winner=toss.winner==='ours'?team.name:(opp.value.trim()||'Соперник');
+  if(!toss.winner)return el('button',{type:'button',class:'btn primary vp-setup-toss-button',text:'Провести жеребьёвку','data-match-setup-draw':'',onclick:()=>void changeToss({type:'draw'})});
+  return el('div',{class:'vp-stack'},[el('h3',{text:'Выбирает команда «'+winner+'»'}),p('Капитан выбирает первую подачу или сторону площадки. Второе решение принимает другой капитан.'),
+   !toss.choice?el('div',{class:'vp-setup-toss-choices'},[btn('Первую подачу',()=>void changeToss({type:'choice',choice:'serve'}),'wide'),btn('Сторону площадки',()=>void changeToss({type:'choice',choice:'field'}),'wide')]):null,
+   toss.choice==='serve'?pickField('Наша сторона площадки',toss.ourSide):null,
+   toss.choice==='field'?pickField('Сторона команды «'+winner+'»',toss.winner==='theirs'?(toss.ourSide==='left'?'right':toss.ourSide==='right'?'left':null):toss.ourSide):null,
+   toss.choice==='field'?pickServe():null]);
+ }
+ function pickField(label,current){
+  const n=select([['','Выберите сторону'],['left','Слева'],['right','Справа']],current??'');
+  n.onchange=()=>{if(n.value)void changeToss({type:'field',side:n.value});};return field(label,n);
+ }
+ function pickServe(){
+  const n=select([['','Выберите команду'],['ours',team.name],['theirs',opp.value.trim()||'Соперник']],toss.firstServe??'');
+  n.onchange=()=>{if(n.value)void changeToss({type:'serve',side:n.value});};return field('Первая подача',n);
+ }
+ const draftStatus=el('p',{class:'sub vp-setup-status',role:'status',text:stored?'Черновик сохранён на устройстве':'Изменения сохраняются на устройстве'});
+ const stageLabel=el('p',{class:'vp-setup-step',role:'status'}),heading=el('h2',{text:'Подготовка матча'}),tossArea=el('div',{class:'vp-stack'});
+ const controls=el('div',{class:'vp-setup-controls'}),panel=el('div',{class:'vp-stack vp-setup vp-setup-wizard'},[heading,stageLabel,draftStatus]);
+ let writing=Promise.resolve(),revision=stored?.revision??null,transitioning=false,starting=false;
+ function setupFields(){
+  return {step,values:Object.fromEntries(Object.entries(savedInputs).map(([k,n])=>[k,n.value])),checked:[...checked],lineup:ownFields.get(),libero:libero.value,libero2:libero2.value,awayRaw:awayInput.value,awayLineup:awayNumbers,colors:colors.get(),logos:colors.getLogos()};
+ }
+ function persist(tossAction){
+  const fields=setupFields();
+  draftStatus.textContent='Сохраняем подготовку…';
+  const save=writing.catch(()=>{}).then(async()=>{
+   const r=await writeMatchSetup(team.id,fixtureId,{expected:revision,fields,tossAction});
+   revision=r.revision;toss=r.toss;draftStatus.textContent='Сохранено на устройстве';if(step===0&&!toss.winner&&!discard.isConnected)controls.append(discard);return true;
+  });
+  writing=save;
+  return save.catch(e=>{draftStatus.textContent='Не сохранено · '+e.message;return false;});
+ }
+ function publicPhase(phase){
+  if(typeof onPreMatch!=='function')return;
+  try{Promise.resolve(onPreMatch({teamId:team.id,fixtureId,opponent:opp.value.trim(),phase})).catch(()=>{});}catch{}
+ }
+ async function changeToss(action){
+  if(transitioning||starting)return;
+  transitioning=true;
+  const wasReady=readyMatchSetup(toss),hadWinner=!!toss.winner,previousMode=toss.mode;
   try{
-   if(parsedText!==awayInput.value)parse();
-   const line=ownFields.get(),away=awayPlayers.length?awayFields.get():[];
-   if(new Set(line).size!==6||line.some(id=>!eligible.some(p=>p.id===id))||line.includes(libero.value)||line.includes(libero2.value)||libero2.value&&(!libero.value||libero2.value===libero.value))throw Error('Проверьте шесть стартовых игроков и либеро');
-   if(awayPlayers.length&&(new Set(away).size!==6||away.some(id=>!awayPlayers.some(p=>p.id===id))))throw Error('Проверьте расстановку соперника');
-   if(!opp.value.trim())throw Error('Укажите соперника');
-   if(!V.validBoardColors(colors.get()))throw Error('Выберите два разных цвета команд');
-   const rules=currentRules();if(!validMatchFormat(rules)||!V.validMatchLimits(rules.limits))throw Error('Проверьте формат и пользовательский регламент');
+   if(!await persist(action))return;
+   if(!wasReady&&readyMatchSetup(toss))publicPhase('ready');
+   else if(action.type==='draw'&&!hadWinner&&toss.winner&&previousMode==='app')publicPhase('toss');
+   drawStep();
+  }finally{transitioning=false;}
+ }
+ function ensureRules(){
+  if(!opp.value.trim())throw Error('Укажите соперника');
+  if(!date.value)throw Error('Укажите дату матча');
+  if(!V.validBoardColors(colors.get()))throw Error('Выберите два разных цвета команд');
+  const r=currentRules();if(![target,decider,subLimit,timeoutLimit,switchAt].every(x=>x.value.trim()!=='')||!validMatchFormat(r)||!V.validMatchLimits(r.limits))throw Error('Проверьте формат и пользовательский регламент');return r;
+ }
+ function ensureOwn(){
+  const line=ownFields.get();
+  if(new Set(line).size!==6||line.some(id=>!eligible.some(p=>p.id===id))||line.includes(libero.value)||line.includes(libero2.value)||libero2.value&&(!libero.value||libero2.value===libero.value))throw Error('Проверьте шесть стартовых игроков и либеро');
+  return line;
+ }
+ function ensureAway(){
+  if(parsedText!==awayInput.value)parse();
+  const line=awayPlayers.length?awayFields.get():[];
+  if(awayPlayers.length&&(new Set(line).size!==6||line.some(id=>!awayPlayers.some(p=>p.id===id))))throw Error('Проверьте расстановку соперника');return line;
+ }
+ async function navigate(next){
+  if(transitioning||starting)return;transitioning=true;
+  const old=step;
+  try{
+   if(next>step){if(step===0)ensureRules();if(step===1)ensureOwn();if(step===2)ensureAway();}
+   step=next;if(!await persist()){step=old;return;}drawStep();panel.closest('.sheet')?.scrollTo?.(0,0);
+  }catch(e){toast(e.message);}finally{transitioning=false;}
+ }
+ const saved=btn('Начать матч',async()=>{
+  if(transitioning||starting||!readyMatchSetup(toss))return;
+  starting=true;saved.disabled=true;
+  try{
+   const rules=ensureRules(),line=ensureOwn(),away=ensureAway();
+   if(date.value>todayIso())throw Error('Матч запланирован на '+date.value+'. Начните его в день игры.');
+   if(!await persist())return;
    await C.probeLiveStorage();
-   await Portal.restorePortal(team.id);
-   const {ready,text:warning}=await Portal.checkLiveReadiness(team.id),existing=await C.listLiveMatches(team.id);
-   const check='Локальная запись проверена. '+warning+(existing.length?' Уже есть черновики ('+existing.length+').':'');
-   if(!await ui.confirmDialog({title:ready?'Начать матч и LIVE?':'Начать без подтверждённого эфира?',text:check+' Подтвердите фактические составы и регламент.',ok:ready?'Начать LIVE':'Начать без гарантии эфира'}))return;
+   if(!panel.isConnected)return;
+   // Local launch should not wait on a long Firebase connection.
+
    const d=await C.startDetailedMatch({teamId:team.id,teamName:team.name,opponent:opp.value,date:date.value,competition:comp.value,venue:venue.value,
-     roster:eligible.map(p=>p.id),ourPlayers:eligible,awayPlayers,awayLineup:away,lineup:line,libero:libero.value||null,libero2:libero2.value||null,...rules,firstServe:serve.value,ourSide:ourSide.value,liveTiming:true,scheme:scheme.value,boardColors:colors.get(),boardLogos:colors.getLogos()});
-   try{Portal.syncPortalMatch(d,{start:ready});}catch(e){toast('Матч сохранён локально. Публикация: '+e.message);}
+    roster:eligible.map(p=>p.id),ourPlayers:eligible,awayPlayers,awayLineup:away,lineup:line,libero:libero.value||null,libero2:libero2.value||null,...rules,firstServe:toss.firstServe,ourSide:toss.ourSide,liveTiming:true,scheme:scheme.value,boardColors:colors.get(),boardLogos:colors.getLogos(),setup:{fixtureId,revision}});
+   try{Portal.syncPortalMatch(d,{start:true,preMatch:{opponent:d.opponent,...(fixtureId?{scheduledId:fixtureId}:{})}});}catch(e){toast('Матч сохранён локально. Публикация: '+e.message);}
    openDetailedMatch(d,back,refresh);
-  }catch(e){toast(e.message);}finally{save.disabled=false;}
+  }catch(e){toast(e.message);}finally{starting=false;saved.disabled=false;}
  },'primary wide');
- openSheet(el('div',{class:'vp-stack vp-setup'},[el('h2',{text:'Новый подробный матч'}),field('Соперник',opp),field('Дата',date),field('Турнир',comp),field('Место',venue),field('Формат',best),field('Очков в партии',target),field('Решающая партия',decider),field('Первая подача',serve),field('Наша команда на площадке',ourSide),p('Формат определяет число выигранных партий; разница для победы относится к очкам внутри партии.'),field('Тактическая схема',scheme),field('Правила замен',substitutions),field('Лимит замен на команду за партию',subLimit),field('Лимит тайм-аутов на команду за партию',timeoutLimit),ruleFields,el('details',{class:'vp-match-more'},[el('summary',{text:'Цвета табло'}),colors.node]),p('Парные замены: один запасной на стартового игрока, один возврат за партию. Исключительные замены и полный судейский регламент не моделируются автоматически.'),
-  el('h3',{text:team.name}),ownArea,el('h3',{text:'Состав соперника (необязательно)'}),p('Один игрок в строке: номер и имя. Если фамилии неизвестны, достаточно номера.'),history.length?field('Состав из истории',opponentPick):null,history.length?btn('Загрузить состав соперника',loadOpponent,'wide'):null,awayInput,btn('Подготовить расстановку соперника',()=>{try{parse();}catch(e){toast(e.message);}},'wide'),awayArea,save,btn('Назад',back,'wide')]));
+ saved.dataset.matchSetupStart='';
+ const discard=btn('Удалить подготовку',async()=>{
+  if(transitioning||starting||revision===null||toss.winner)return;
+  if(!await ui.confirmDialog({title:'Удалить черновик подготовки?',text:'Введённые настройки и составы в этом матче будут удалены.',ok:'Удалить',danger:true}))return;
+  transitioning=true;
+  try{await writing;await clearMatchSetup(team.id,fixtureId,revision);await back();}catch(e){toast(e.message);}finally{transitioning=false;}
+ },'wide');
+ const pages=[
+  el('section',{class:'vp-stack','data-match-setup-page':'rules'},[field('Соперник',opp),field('Дата',date),field('Турнир',comp),field('Место',venue),field('Формат',best),field('Очков в партии',target),field('Решающая партия',decider),p('Формат определяет число выигранных партий; разница для победы относится к очкам внутри партии.'),field('Тактическая схема',scheme),field('Правила замен',substitutions),field('Лимит замен на команду за партию',subLimit),field('Лимит тайм-аутов на команду за партию',timeoutLimit),ruleFields,el('details',{class:'vp-match-more'},[el('summary',{text:'Цвета табло'}),colors.node]),p('Парные замены: один запасной на стартового игрока, один возврат за партию.')]),
+  el('section',{class:'vp-stack','data-match-setup-page':'ours'},[el('h3',{text:team.name}),ownArea]),
+  el('section',{class:'vp-stack','data-match-setup-page':'theirs'},[el('h3',{text:'Состав соперника (необязательно)'}),p('Один игрок в строке: номер и имя. Если фамилии неизвестны, достаточно номера.'),reusableField,history.length?field('Состав из истории',opponentPick):null,history.length?btn('Загрузить состав соперника',loadOpponent,'wide'):null,awayInput,btn('Подготовить расстановку соперника',()=>{try{parse();void persist();}catch(e){toast(e.message);}},'wide'),awayArea]),
+  el('section',{class:'vp-stack','data-match-setup-page':'toss'},[tossArea])
+ ];
+ panel.append(...pages,controls);
+ function drawStep(){
+  const label=['Регламент','Наша команда','Соперник','Жеребьёвка'][step],ready=readyMatchSetup(toss);
+  panel.dataset.matchSetupStep=String(step+1);
+  pages.forEach((p,i)=>{p.hidden=i!==step;});
+  stageLabel.textContent='Шаг '+(step+1)+' из 4 · '+label;
+  tossArea.replaceChildren();
+  if(step===3){
+   if(ready)tossArea.append(el('h3',{text:'Матч подготовлен'}),p('Первая подача: '+(toss.firstServe==='ours'?team.name:opp.value.trim())+' · Наша сторона: '+(toss.ourSide==='left'?'слева':'справа')),date.value>todayIso()?p('Запланировано на '+date.value+'. Начать матч можно в день игры.'):null);
+   else {
+    if(!toss.mode)tossArea.append(el('div',{class:'vp-setup-toss-choices'},[btn('Жеребьёвка в TeachApp',()=>void changeToss({type:'mode',mode:'app'}),'primary wide'),btn('Указать итог вручную',()=>void changeToss({type:'mode',mode:'manual'}),'wide')]));
+    tossArea.append(lastSide());
+    if(toss.mode&&!toss.winner)tossArea.append(btn(toss.mode==='app'?'Указать итог вручную':'Жеребьёвка в TeachApp',()=>void changeToss({type:'mode',mode:toss.mode==='app'?'manual':'app'}),'wide'));
+   }
+  }
+  saved.disabled=date.value>todayIso();
+  controls.replaceChildren(...[
+   step<3?btn('Далее',()=>void navigate(step+1),'primary wide'):ready?saved:null,
+   step>0?btn('Назад',()=>void navigate(step-1),'wide'):null,
+   btn(step===0?'Выйти из подготовки':'Выйти · оставить черновик',()=>{if(!starting)back();},'wide'),
+   step===0&&!toss.winner&&revision!==null?discard:null
+  ].filter(Boolean));
+ }
+ for(const n of Object.values(savedInputs))n.addEventListener('input',()=>{
+  if(n===date&&date.value)refreshOwn();void persist();
+ });
+ for(const n of Object.values(savedInputs))n.addEventListener('change',()=>{
+  if(n===date&&date.value)refreshOwn();void persist();
+ });
+ awayInput.addEventListener('input',()=>{void persist();});
+ if(!stored&&fixture?.opponent){
+  try{const reusable=await loadSavedOpponentRoster(team.id,fixture.opponent);if(reusable?.length)awayInput.value=rawOpponent(reusable);}catch{}
+ }
+ refreshOwn();
+ try{parse();}catch{awayArea.replaceChildren(p('Список неполный. Закончив ввод, нажмите «Подготовить расстановку соперника».'));}
+ drawStep();openSheet(panel,{fullHeight:true});if(!stored&&awayInput.value)void persist();
 }
+
 function court(d,lineups,serve,selected,choose,order=['ours','theirs']){
  function half(side,zones){
   const ids=lineups[side];

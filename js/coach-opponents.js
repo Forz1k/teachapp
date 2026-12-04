@@ -1,12 +1,65 @@
 // Private team-scoped scouting; only recorded outcomes, no estimated ratings.
 import {matchScore,playerAttendance,playerTrainingLoad} from './coach.js';
-import {todayIso,addDays} from './model.js';
+import {todayIso,addDays,uid} from './model.js';
+import {transaction} from './db.js';
 import {validPeriod,active} from './health.js';
 import {replayDetailed,scoutSummary,rallySummary} from './match-protocol.js';
 import {goalProgress} from './coach-goals.js';
 export const opponentKey=s=>String(s??'').trim().replace(/\s+/g,' ').toLocaleLowerCase('ru');
+const cardError=()=>Error('Проверьте карточку соперника');
+const rosterError=()=>Error('Проверьте состав: до 30 игроков, номера от 0 до 99 без повторов, имя до 100 символов');
+const rosterName=n=>typeof n==='string'&&n===n.trim()&&n.length<=100&&!/[\u0000-\u001f\u007f]/.test(n);
+export function validateOpponentRoster(rows){
+ if(!Array.isArray(rows)||rows.length>30||rows.some(r=>!r||Object.keys(r).length!==2||!Object.hasOwn(r,'number')||!Object.hasOwn(r,'name')||!Number.isInteger(r.number)||r.number<0||r.number>99||!rosterName(r.name))||new Set(rows.map(r=>r.number)).size!==rows.length)throw rosterError();
+ return rows;
+}
+export function parseOpponentRoster(text){
+ if(typeof text!=='string'||text.length>5000)throw rosterError();
+ const rows=text.split(/\r?\n/).flatMap(line=>{
+  if(!line.trim())return [];
+  const m=/^#?(\d{1,2})(?:[ \t]*[;,][ \t]*|[ \t]+)?(.*)$/.exec(line.trim());
+  // A jersey number must end or be separated from its optional name.
+  if(!m||!/^#?\d{1,2}(?:$|[ \t;,])/.test(line.trim()))throw rosterError();
+  return [{number:Number(m[1]),name:m[2].trim()}];
+ });
+ return validateOpponentRoster(rows);
+}
 export function validateOpponentNote(r){
- if(!r||Object.keys(r).some(k=>!['id','kind','teamId','opponent','notes','updatedAt'].includes(k))||r.kind!=='opponentNote'||!['id','teamId','opponent'].every(k=>typeof r[k]==='string'&&r[k].trim()&&r[k].length<=200)||typeof r.notes!=='string'||r.notes.length>8000||typeof r.updatedAt!=='string'||!Number.isFinite(Date.parse(r.updatedAt)))throw Error('Проверьте карточку соперника');
+ if(!r||Object.keys(r).some(k=>!['id','kind','teamId','opponent','notes','updatedAt','roster'].includes(k))||r.kind!=='opponentNote'||!['id','teamId','opponent'].every(k=>typeof r[k]==='string'&&r[k].trim()&&r[k].length<=200)||typeof r.notes!=='string'||r.notes.length>8000||typeof r.updatedAt!=='string'||!Number.isFinite(Date.parse(r.updatedAt)))throw cardError();
+ if(r.roster!==undefined)validateOpponentRoster(r.roster);
+}
+const isMoreRecent=(a,b)=>!b||Date.parse(a.updatedAt)>Date.parse(b.updatedAt)||Date.parse(a.updatedAt)===Date.parse(b.updatedAt)&&String(a.id)>String(b.id);
+function notesByOpponent(teamId,notes){
+ const grouped=new Map();
+ for(const n of notes)if(n.teamId===teamId){const key=opponentKey(n.opponent);if(key&&isMoreRecent(n,grouped.get(key)))grouped.set(key,n);}
+ return grouped;
+}
+export function savedOpponentRoster(teamId,name,notes){
+ const roster=notesByOpponent(teamId,notes).get(opponentKey(name))?.roster;
+ return roster===undefined?null:structuredClone(validateOpponentRoster(roster));
+}
+export async function loadSavedOpponentRoster(teamId,name){
+ if(!teamId||!opponentKey(name))return null;
+ return transaction(['workRecords'],'readonly',async s=>savedOpponentRoster(teamId,name,await s.workRecords.index('kind').getAll('opponentNote')));
+}
+export async function loadSavedOpponentRosters(teamId){
+ if(!teamId)return [];
+ return transaction(['workRecords'],'readonly',async s=>[...notesByOpponent(teamId,await s.workRecords.index('kind').getAll('opponentNote')).values()]
+  .filter(n=>n.roster?.length).map(n=>({name:n.opponent,roster:structuredClone(validateOpponentRoster(n.roster))})).sort((a,b)=>a.name.localeCompare(b.name,'ru')));
+}
+// Merge only the field this editor owns. A note edit cannot discard a roster
+// saved in a second tab while the prompt was open (and vice versa).
+export async function saveOpponentProfile(teamId,name,patch){
+ if(!patch||Object.keys(patch).length!==1||!Object.hasOwn(patch,'notes')&&!Object.hasOwn(patch,'roster'))throw cardError();
+ const opponent=String(name??'').trim();if(!opponentKey(opponent)||opponent.length>200||typeof teamId!=='string'||!teamId)throw cardError();
+ if(Object.hasOwn(patch,'roster'))validateOpponentRoster(patch.roster);
+ if(Object.hasOwn(patch,'notes')&&(typeof patch.notes!=='string'||patch.notes.length>8000))throw cardError();
+ return transaction(['coachTeams','workRecords'],'readwrite',async s=>{
+  const team=await s.coachTeams.get(teamId);if(!team||team.archived)throw Error('Команда недоступна для редактирования');
+  const old=notesByOpponent(teamId,await s.workRecords.index('kind').getAll('opponentNote')).get(opponentKey(opponent));
+  const next={...(old||{id:uid('opponentNote'),kind:'opponentNote',teamId,opponent,notes:''}),...structuredClone(patch),updatedAt:new Date(Math.max(Date.now(),old?Date.parse(old.updatedAt)+1:0)).toISOString()};
+  validateOpponentNote(next);await s.workRecords.put(next);return next;
+ });
 }
 export function opponentProfiles(teamId,matches,notes=[]){
  const groups=new Map();
@@ -15,7 +68,7 @@ export function opponentProfiles(teamId,matches,notes=[]){
   const g=get(m.opponent);if(!g)continue;const s=matchScore(m);g.matches.push(m);g.setsFor+=s.ours;g.setsAgainst+=s.theirs;
   if(s.ours>s.theirs)g.wins++;else if(s.ours<s.theirs)g.losses++;else g.draws++;
  }
- for(const n of notes.filter(n=>n.teamId===teamId)){const g=get(n.opponent);if(g&&(!g.note||n.updatedAt>g.note.updatedAt))g.note=n;}
+ for(const n of notesByOpponent(teamId,notes).values()){const g=get(n.opponent);if(g)g.note=n;}
  return [...groups.values()].sort((a,b)=>(b.matches[0]?.date||'').localeCompare(a.matches[0]?.date||'')||a.name.localeCompare(b.name,'ru'));
 }
 export function trainingOverview(view,{from='',to='',today}={}){
@@ -39,6 +92,6 @@ export function preMatchDossier(teamId,view,{opponent,date=todayIso(),today=toda
  const players=view.players.filter(p=>p.teamId===teamId&&!p.archived),trainings=view.trainings.filter(t=>t.teamId===teamId&&t.date>=from&&t.date<=asOf&&t.held),tests=(view.tests||[]).filter(t=>t.teamId===teamId);
  const roster=players.map(player=>({player,restrictions:(player.restrictions||[]).filter(r=>active(r,date)),attendance:playerAttendance(player.id,trainings,asOf),load:playerTrainingLoad(player.id,trainings,{from,to:asOf,today:asOf}),
   goals:goals.filter(g=>g.teamId===teamId&&g.playerId===player.id&&g.status==='active'&&g.from<=date).map(goal=>({goal,progress:goalProgress(goal,tests,asOf)}))}));
- const note=notes.filter(n=>n.teamId===teamId&&opponentKey(n.opponent)===key).sort((a,b)=>b.updatedAt.localeCompare(a.updatedAt))[0]||null;
+ const note=notesByOpponent(teamId,notes).get(key)||null;
  return {date,asOf,from,history,totals,roster,note,latestRoster:history.find(m=>m.detail?.awayPlayers?.length)?.detail.awayPlayers||[]};
 }

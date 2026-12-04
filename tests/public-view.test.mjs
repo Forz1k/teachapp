@@ -141,3 +141,30 @@ test('Spectator tournament has its own tab; news and prediction work on public d
  const wait=async fn=>{for(let i=0;i<50;i++){if(fn())return;await new Promise(r=>setTimeout(r,5));}throw Error('render timeout');};
  try{await import('../js/public-view.js?fan-92');stream.onopen();const snapshot={schema:1,team:'Команда',updatedAt:Date.now(),schedule:[{id:'f1',opponent:'Гости',startAt:Date.now()+600000}],archive:[]};stream.emit(snapshot);assert.equal(document.querySelectorAll('#portal-nav button').length,5);const choices=document.querySelectorAll('.fan-choice-row button');assert.equal(choices.length,2);choices[0].click();assert.match(document.querySelector('.fan-choice-status').textContent,/Ваш выбор: Команда/);document.querySelector('[data-tab=schedule]').click();assert.ok(document.querySelector('.fixture'));assert.equal(document.querySelector('.tournament-public-table'),null);document.querySelector('[data-tab=tournaments]').click();await wait(()=>document.querySelector('.tournament-public-table'));assert.equal(document.querySelector('[data-tab=tournaments]').getAttribute('aria-current'),'page');assert.equal(document.querySelectorAll('.tournament-public-game').length,1);const status=document.querySelector('[aria-label="Статус игры"]');status.value='scheduled';status.dispatchEvent(new w.Event('change'));assert.equal(document.querySelectorAll('.tournament-public-game').length,0);document.querySelector('[data-tab=news]').click();await wait(()=>document.querySelector('.media-news'));assert.match(document.querySelector('.media-news').textContent,/Матч в субботу/);const search=document.querySelector('.news-search');search.value='нет такого';search.dispatchEvent(new w.Event('input'));assert.equal(document.querySelectorAll('.media-news').length,0);stream.emit(null);assert.equal(document.querySelector('.media-news'),null);assert.equal(document.querySelector('.tournament-public-table'),null);}finally{globalThis.fetch=oldFetch;w.dispatchEvent(new w.Event('pagehide'));w.close();}
 });
+
+test('the spectator sees toss then ready, and only an explicit live snapshot shows score',async()=>{
+ const dom=new JSDOM('<header id="connection"></header><p id="score-announcement"></p><nav id="portal-nav"></nav><main id="portal"></main>',{url:'https://example.com/live/?fixture=a'});
+ const w=dom.window;Object.assign(globalThis,{document:w.document,window:w,location:w.location});let stream;
+ globalThis.EventSource=class{constructor(){stream=this;this.listeners={};}addEventListener(k,f){this.listeners[k]=f;}close(){}emit(data){this.listeners.put({type:'put',data:JSON.stringify({path:'/',data})});}};
+ const now=Date.now(),opponent='Гости',stage={state:'toss',opponent,scheduledId:'a',expiresAt:now+60_000};
+ const base={schema:1,team:'Наши',updatedAt:now,schedule:[{id:'a',opponent,startAt:now+1000}],archive:[]};
+ try{
+  await import('../js/public-view.js?prematch-toss-ready-live');
+  stream.onopen();
+  const hero=()=>document.querySelector('.hero');
+  stream.emit({...base,preMatch:stage});
+  assert.equal(hero().querySelector('h1').textContent,'Идёт жеребьёвка');
+  assert.equal(hero().querySelector('.team-score'),null);
+  assert.equal(document.querySelector('#score-announcement').textContent,'Идёт жеребьёвка');
+  stream.emit({...base,preMatch:{...stage,state:'ready'}});
+  assert.equal(hero().querySelector('h1').textContent,'Матч подготовлен');
+  assert.match(hero().textContent,/Ожидаем начала матча/);
+  assert.equal(hero().querySelector('.status-pill.live'),null);
+  stream.onerror();assert.doesNotMatch(document.querySelector('#portal').textContent,/Матч подготовлен/);
+  stream.onopen();assert.doesNotMatch(document.querySelector('#portal').textContent,/Матч подготовлен/);
+  stream.emit({...base,preMatch:{...stage,state:'ready',expiresAt:now-1}});assert.doesNotMatch(hero().textContent,/Матч подготовлен/);
+  stream.emit({...base,match:{id:'match1',opponent,startedAt:now,status:'live',set:1,score:{ours:0,theirs:0},setsWon:{ours:0,theirs:0},serve:'ours',scheduledId:'a'}});
+  assert.equal(hero().querySelector('.status-pill.live').textContent,'LIVE');
+  assert.equal(hero().querySelector('.team-score').textContent,'0');
+ }finally{w.dispatchEvent(new w.Event('pagehide'));w.close();}
+});
