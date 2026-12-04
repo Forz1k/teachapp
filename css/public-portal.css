@@ -690,3 +690,12 @@ body::before, .match-scoreboard::before {
 .fan-settings input { accent-color: #9c3152; }
 .fan-settings p, .fan-install p, .fan-calendar p { margin: .35rem 0; font-size: .85rem; }
 .fan-install p:empty { display: none; }
+
+.tournament-center{grid-template-columns:minmax(0,1fr)}
+.tournament-scenario,.tournament-dossier{min-width:0}
+.tournament-scenario > summary,.tournament-dossier > summary{cursor:pointer;font-weight:800}
+.tournament-scenario[open] > summary,.tournament-dossier[open] > summary{margin-block-end:.65rem}
+.tournament-scenario-inputs{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,16rem),1fr));gap:.5rem}
+.tournament-scenario-field{display:grid;gap:.2rem;min-width:0;font-size:.88rem}
+.tournament-scenario-field input,.tournament-scenario-field select{box-sizing:border-box;min-width:0;width:100%;padding:.4rem;border:1px solid var(--line);border-radius:.5rem;background:var(--surface);color:inherit}
+.tournament-scenario-field [aria-invalid=true]{outline:2px solid currentColor}

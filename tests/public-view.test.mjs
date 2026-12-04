@@ -175,3 +175,44 @@ test('the spectator sees toss then ready, and only an explicit live snapshot sho
   stream.emit(null);assert.equal(document.querySelector('.team-score'),null);assert.match(document.querySelector('#portal').textContent,/пока не опубликована/);
  }finally{w.dispatchEvent(new w.Event('pagehide'));w.close();}
 });
+
+test('Tournament what-if on actual viewer is separate from the published table; dossier uses published history and handles revocation',async()=>{
+ const html=readFileSync(new URL('../live/index.html',import.meta.url),'utf8');
+ const dom=new JSDOM(html,{url:'https://example.com/live/?db=https%3A%2F%2Fdemo.firebaseio.com&owner=u&team=s'}),w=dom.window;
+ const oldFetch=globalThis.fetch;Object.assign(globalThis,{document:w.document,window:w,location:w.location});let stream;
+ globalThis.EventSource=class{constructor(){stream=this;this.listeners={};}addEventListener(k,f){this.listeners[k]=f;}close(){}emit(data){this.listeners.put({type:'put',data:JSON.stringify({path:'/',data})});}};
+ const r=(name,place,points,group,own=false)=>({name,place,points,group,played:0,won:0,draw:0,lost:0,...(own?{own:true}:{})});
+ const tournament={name:'ШВЛ · демо',manual:true,system:'groups',format:'volleyball',rows:[r('Соперник',1,5,1),r('Гимназия',2,3,1,true),r('Вне зачёта',0,20,1),r('Другая группа',1,6,2)]};
+ let reads=0;
+ globalThis.fetch=async (url,options)=>{assert.match(String(url),/\/publicMedia\//);assert.equal(options.method,undefined);reads++;return new Response(JSON.stringify({schema:1,tournament}));};
+ const wait=async fn=>{for(let i=0;i<60;i++){if(fn())return;await new Promise(r=>setTimeout(r,5));}throw Error('render timeout');};
+ try{
+  await import('../js/public-view.js?tournament-what-if');
+  stream.onopen();
+  stream.emit({schema:1,team:'Гимназия',updatedAt:Date.now(),schedule:[],archive:[{id:'old',opponent:'Соперник',startedAt:Date.now()-86400000,setsWon:{ours:1,theirs:0},sets:[{ours:25,theirs:20}]}]});
+  document.querySelector('[data-tab=tournaments]').click();
+  await wait(()=>document.querySelector('.tournament-scenario'));
+  assert.equal(document.querySelector('.tournament-group .own-team').textContent,'2Гимназия ★3');
+  const sim=document.querySelector('.tournament-scenario');
+  sim.open=true;
+  const choose=(node,value,type='change')=>{node.value=value;node.dispatchEvent(new w.Event(type));};
+  choose(sim.querySelector('[aria-label="Проходных мест в сценарии"]'),'1');
+  const deltas=sim.querySelectorAll('input');
+  assert.equal(deltas.length,2);
+  choose(deltas[1],'2','input');
+  const projected=sim.querySelector('[aria-label="Условная таблица группы"] .own-team');
+  assert.match(projected.textContent,/Гимназия51–2Зависит от итогов и равенства/);
+  assert.equal(document.querySelector('.tournament-group .own-team').textContent,'2Гимназия ★3');
+  choose(deltas[1],'-1','input');
+  assert.equal(deltas[1].getAttribute('aria-invalid'),'true');
+  assert.match(sim.textContent,/Проверьте параметры сценария/);
+  const dossier=document.querySelector('.tournament-dossier');dossier.open=true;
+  choose(dossier.querySelector('select'),'Соперник');
+  assert.match(dossier.textContent,/По загруженному архиву: 1 побед/);
+  assert.match(dossier.textContent,/Нет опубликованных предстоящих игр/);
+  assert.equal(reads,1);
+  stream.emit(null);
+  assert.equal(document.querySelector('.tournament-scenario'),null);
+  assert.equal(document.querySelector('.tournament-dossier'),null);
+ }finally{globalThis.fetch=oldFetch;w.dispatchEvent(new w.Event('pagehide'));w.close();}
+});

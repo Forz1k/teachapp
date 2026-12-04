@@ -88,3 +88,57 @@ export function playoffOutlook(t,teamName){
  if(!left||!knockout.length||t.format!=='volleyball')return '';
  return 'До конца группы: '+left+' матчей. При победе за три очка в каждом у команды будет '+(own.points+3*left)+' очк. Итоговое место зависит от остальных встреч.';
 }
+
+/** What-if inputs refer only to public rows or unfinished fixtures in one group.
+ * Point ranges are conservative and do not resolve ties, prove qualification,
+ * or assume that a published calendar is complete. */
+export function tournamentScenarioSource(t,group){
+ if(t?.system!=='groups'||![1,2].includes(group))return null;
+ const rows=t.rows.filter(r=>r.group===group);
+ if(!rows.length||new Set(rows.map(r=>name(r.name))).size!==rows.length)return null;
+ const members=new Map(rows.map((r,i)=>[name(r.name),i]));
+ const fixtures=t.manual?[]:t.games.flatMap((g,index)=>{
+  if(g.group!==group||g.status==='finished')return [];
+  const a=members.get(name(g.a)),b=members.get(name(g.b));
+  return [{index,a,b,game:g,known:g.status==='scheduled'&&a!==undefined&&b!==undefined&&a!==b}];
+ });
+ return {rows,fixtures,manual:t.manual===true};
+}
+const pointAwards=Object.freeze({
+ volleyball:Object.freeze({'3:0':[3,0],'2:1':[2,1],'1:2':[1,2],'0:3':[0,3]}),
+ score:Object.freeze({'3:0':[3,0],'1:1':[1,1],'0:3':[0,3]})
+});
+export function tournamentPointAwards(format){return Object.keys(pointAwards[format]??{});}
+export function tournamentScenario(t,group,{awards=new Map(),additions=new Map(),qualifiers=null}={}){
+ const source=tournamentScenarioSource(t,group);
+ if(!source)return null;
+ const {rows,fixtures,manual}=source,allowed=pointAwards[t.format];
+ if(!allowed||qualifiers!==null&&(!Number.isInteger(qualifiers)||qualifiers<1||qualifiers>rows.filter(r=>r.place>0).length))return null;
+ const calculate=rows.map(({name,own,place,points})=>({name,own:own===true,eligible:place>0,points,min:points,max:points}));
+ let selected=0,unselected=0,unresolved=0;
+ if(manual){
+  for(const [index,n] of additions){
+   const r=calculate[index];
+   if(!r?.eligible||!Number.isInteger(n)||n<0||n>1000)return null;
+   r.min+=n;r.max+=n;
+  }
+ }else{
+  const open=new Map(fixtures.filter(f=>f.known).map(f=>[f.index,f]));
+  for(const [index,award] of awards)if(!open.has(index)||!Object.hasOwn(allowed,award))return null;
+  for(const f of fixtures){
+   if(!f.known){unresolved++;continue;}
+   const a=calculate[f.a],b=calculate[f.b],award=awards.get(f.index);
+   if(award!==undefined){
+    const [x,y]=allowed[award];a.min+=x;a.max+=x;b.min+=y;b.max+=y;selected++;
+   }else{a.max+=3;b.max+=3;unselected++;}
+  }
+ }
+ const active=calculate.filter(r=>r.eligible);
+ // Unknown participants could include any team. Don't claim a rank interval in that case.
+ const result=calculate.map(r=>{
+  if(!r.eligible||unresolved)return {...r,best:null,worst:null,qualification:null};
+  const peers=active.filter(other=>other!==r),best=1+peers.filter(other=>other.min>r.max).length,worst=1+peers.filter(other=>other.max>=r.min).length;
+  return {...r,best,worst,qualification:qualifiers===null?null:worst<=qualifiers?'inside':best>qualifiers?'outside':'uncertain'};
+ });
+ return {rows:result,selected,unselected,unresolved};
+}

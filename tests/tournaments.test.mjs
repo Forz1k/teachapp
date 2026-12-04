@@ -73,3 +73,16 @@ test('9.2 ranking options never guess an official SHVL tie-break',()=>{let t=T.m
 import {tournamentProjection} from '../js/public-media-drafts.js';
 import {readMediaWire} from '../js/public-media.js';
 test('Started tournament: explicit unequal groups, points correction, no fabricated games, public roundtrip and stale revision',async()=>{await db.clearAll();await S.load();const t=await T.createTournament({name:'Synthetic',manual:true,entries:[{name:'A',group:1,points:8},{name:'B',group:2,points:12},{name:'C',group:2,points:15}]});assert.equal(T.gamesOf(t).length,0);assert.deepEqual(T.groupStandings(t).map(g=>g.rows.map(r=>r.name)),[['A'],['C','B']]);const next=await T.saveManualPoints(t.id,t.revision,t.teams[1].id,15);assert.deepEqual(T.groupStandings(next)[1].rows.map(r=>r.place),[1,1]);await assert.rejects(T.saveManualPoints(t.id,t.revision,t.teams[1].id,16),/изменился/);assert.throws(()=>T.applyManualPoints(next,t.teams[1].id,-1));assert.throws(()=>T.applyManualPoints(next,t.teams[1].id,1.5));const pub=tournamentProjection(next);assert.equal(pub.manual,true);assert.deepEqual(pub.games,[]);const {games,...wire}=pub;assert.deepEqual(readMediaWire({schema:1,tournament:wire}).tournament,pub);const backup=await S.makeBackup();await S.restoreBackup(backup);assert.equal((await W.listWork('tournament'))[0].teams[1].points,15);assert.match(T.tournamentCsv(next,'standings'),/Очки/);assert.throws(()=>T.makeTournament({name:'Bad',manual:true,entries:[{name:'A',group:1,points:0},{name:'B',group:1,points:0}]}));});
+
+test('Manual tournament groups can move members without resetting points, IDs or roles',async()=>{
+ const entries=[{name:'А',group:1,points:9},{name:'Б',group:1,points:1},{name:'В',group:2,points:3}];
+ const seed=await T.createTournament({name:'Ручной перенос',manual:true,entries});
+ const t=await T.saveTeamRoles(seed.id,seed.revision,seed.teams[0].id,[seed.teams[1].id]);
+ assert.throws(()=>T.applyManualGroups(t,[1,1,1]),/группы/i);
+ assert.throws(()=>T.applyManualGroups(t,[1,2,3]),/группы/i);
+ const next=await T.saveManualGroups(t.id,t.revision,[2,1,1]);
+ assert.deepEqual(next.teams,t.teams.map((x,i)=>({...x,group:i===0?2:1})));
+ assert.deepEqual(next.games,{});
+ await assert.rejects(T.saveManualGroups(t.id,t.revision,[2,1,2]),/изменился/);
+ assert.equal(T.standings(next).find(x=>x.exhibition).place,0);
+});

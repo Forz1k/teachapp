@@ -1,0 +1,81 @@
+/* Real viewer tournament UX with loopback static assets and synthetic data.
+ * Run with a local Playwright Chromium (CHROMIUM_PATH supports system Chromium). */
+import assert from 'node:assert/strict';
+import {createServer} from 'node:http';
+import {readFile} from 'node:fs/promises';
+import {resolve,sep,extname} from 'node:path';
+import {chromium,devices} from 'playwright';
+
+const root=process.cwd(),types={'.html':'text/html; charset=utf-8','.js':'text/javascript; charset=utf-8','.css':'text/css','.json':'application/json','.webmanifest':'application/manifest+json','.png':'image/png','.svg':'image/svg+xml'};
+const server=createServer(async(req,res)=>{
+ try{
+  const path=new URL(req.url,'http://localhost').pathname;
+  const file=resolve(root,'.'+decodeURIComponent(path)+(path.endsWith('/')?'index.html':''));
+  if(!file.startsWith(root+sep))throw Error('path');
+  res.writeHead(200,{'Content-Type':types[extname(file)]||'application/octet-stream'}).end(await readFile(file));
+ }catch{if(!res.headersSent)res.writeHead(404);res.end();}
+});
+await new Promise(r=>server.listen(0,'127.0.0.1',r));
+const origin='http://127.0.0.1:'+server.address().port;
+const r=(name,place,points,group,own=false)=>({name,place,points,group,played:0,won:0,draw:0,lost:0,...(own?{own:true}:{})});
+const base={name:'Учебный кубок',system:'groups',format:'volleyball',rows:[r('Соперник',1,5,1),r('Гимназия',2,3,1,true),r('Гости вне зачёта',0,20,1),r('Другая группа',1,6,2)]};
+const schedules=[{a:'Соперник',b:'Гимназия',group:1,round:2,date:'2027-01-30',time:'13:00',venue:'Учебный зал',status:'scheduled'}];
+let browser;
+try{
+ browser=await chromium.launch(process.env.CHROMIUM_PATH?{executablePath:process.env.CHROMIUM_PATH}:{});
+ const context=await browser.newContext({...devices['Pixel 7'],viewport:{width:320,height:780},locale:'ru-RU',serviceWorkers:'block',reducedMotion:'reduce'});
+ await context.addInitScript(()=>{
+  window.EventSource=class{
+   constructor(){window.viewerStream=this;this.callbacks=new Map();setTimeout(()=>this.onopen?.(),0);}
+   addEventListener(name,fn){this.callbacks.set(name,fn);}
+   close(){}
+   feed(data){this.callbacks.get('put')?.({type:'put',data:JSON.stringify({path:'/',data})});}
+  };
+ });
+ let tournament={...base,manual:true};const requests=[];
+ await context.route('**/*',route=>{
+  const u=new URL(route.request().url());
+  if(u.origin===origin)return route.continue();
+  if(u.origin==='https://demo.firebaseio.com'&&u.pathname==='/publicMedia/synthetic/club.json'){
+   requests.push(route.request().method());
+   return route.fulfill({json:{schema:1,tournament},headers:{'Access-Control-Allow-Origin':origin}});
+  }
+  return route.abort();
+ });
+ const page=await context.newPage(),errors=[];page.setDefaultTimeout(12000);page.on('pageerror',err=>errors.push(err.message));
+ const feed=v=>page.evaluate(data=>window.viewerStream.feed(data),v);
+ const url=origin+'/live/?db=https%3A%2F%2Fdemo.firebaseio.com&owner=synthetic&team=club';
+ await page.goto(url);await page.waitForFunction(()=>!!window.viewerStream);
+ const now=Date.now();
+ await feed({schema:1,team:'Гимназия',updatedAt:now,schedule:[],archive:[{id:'sample1',opponent:'Соперник',startedAt:now-86400000,setsWon:{ours:1,theirs:0},sets:[{ours:25,theirs:22}]}]});
+ await page.getByRole('button',{name:'Турниры',exact:true}).tap();
+ const actual=page.locator('.tournament-group .own-team');
+ await actual.waitFor();assert.equal((await actual.locator('td').last().textContent()).trim(),'3');
+ await page.getByText('Симулятор группы · что если?',{exact:true}).tap();
+ const simulator=page.locator('.tournament-scenario');
+ await simulator.getByLabel('Проходных мест в сценарии').selectOption('1');
+ await simulator.getByLabel('Дополнительные очки · Гимназия').fill('2');
+ assert.match(await simulator.locator('.own-team').textContent(),/Гимназия51–2Зависит от итогов и равенства/);
+ await simulator.getByLabel('Дополнительные очки · Гимназия').blur();
+ const dossierSummary=page.locator('.tournament-dossier > summary');
+ await dossierSummary.evaluate(node=>node.scrollIntoView({block:'center',behavior:'instant'}));
+ await dossierSummary.tap();
+ await page.getByLabel('Команда для досье').selectOption('Соперник');
+ assert.match(await page.locator('.tournament-dossier').textContent(),/По загруженному архиву: 1 побед/);
+ assert.equal((await actual.locator('td').last().textContent()).trim(),'3');
+ for(const theme of ['dark','light']){
+  if(await page.locator('html').getAttribute('data-theme')!==theme&&theme==='light')await page.locator('#theme').tap();
+  assert.ok(await page.evaluate(()=>document.documentElement.scrollWidth<=visualViewport.width),'Unexpected document overflow at 320px');
+ }
+ tournament={...base,games:schedules};
+ await page.getByRole('button',{name:'Обновить',exact:true}).tap();
+ await page.getByRole('heading',{name:'Расписание и результаты'}).waitFor();
+ await page.getByText('Симулятор группы · что если?',{exact:true}).tap();
+ await simulator.getByLabel(/Соперник — Гимназия · раунд 2/).selectOption('0:3');
+ assert.match(await simulator.locator('.own-team').textContent(),/Гимназия61/);
+ assert.equal((await actual.locator('td').last().textContent()).trim(),'3');
+ await feed(null);await simulator.waitFor({state:'detached'});
+ assert.ok(requests.length>=2&&requests.every(x=>x==='GET'));
+ assert.deepEqual(errors,[]);
+ console.log('TOURNAMENT MOBILE CHROMIUM PASS: manual tie, official points unchanged, dossier, editable fixture scenario, 320px dark/light and revocation');
+}finally{await browser?.close();await new Promise(r=>server.close(r));}

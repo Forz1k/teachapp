@@ -201,6 +201,17 @@ export function tournamentResultFromMatch(t,g,match,teamName){
 export function applyManualPoints(t,id,points){require(t.manual===true&&integer(points,1000)&&t.teams.some(x=>x.id===id),'Введите целое число очков от 0 до 1000');const next=structuredClone(t);next.teams.find(x=>x.id===id).points=points;next.revision++;return validateTournament(next);}
 export async function saveManualPoints(id,revision,teamId,points){return db.transaction(['workRecords'],'readwrite',async s=>{const t=await s.workRecords.get(id);require(t?.kind==='tournament'&&t.revision===revision,'Турнир изменился. Откройте его заново');const next=applyManualPoints(t,teamId,points);await s.workRecords.put(next);return next;});}
 
+export function applyManualGroups(t,groups){
+ require(t.manual===true&&Array.isArray(groups)&&groups.length===t.teams.length&&groups.every(n=>[1,2].includes(n)),'Проверьте группы участников ручного турнира');
+ const next=structuredClone(t);next.teams=next.teams.map((team,i)=>({...team,group:groups[i]}));next.revision++;
+ return validateTournament(next);
+}
+export async function saveManualGroups(id,revision,groups){
+ return db.transaction(['workRecords'],'readwrite',async s=>{const t=await s.workRecords.get(id);
+  require(t?.kind==='tournament'&&t.revision===revision,'Турнир изменился. Откройте его заново');
+  const next=applyManualGroups(t,groups);await s.workRecords.put(next);return next;
+ });
+}
 export async function saveTeamRoles(id,revision,own,excluded){
  return db.transaction(['workRecords'],'readwrite',async s=>{
   const t=await s.workRecords.get(id);
