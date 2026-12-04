@@ -660,12 +660,30 @@ test('Подготовка матча: шаблон с другим либеро
  const second={id:'s2',teamId:'t',name:'Другой старт',scheme:'5-1',lineup:players.slice(1,7).map(p=>p.id),libero:'p0'};
  const match={id:'m1',teamId:'t',date:'2026-01-01',opponent:'Гости',detail:{mode:'dual',startedAt:'2026-01-01T12:00:00Z',scheme:'5-1',lineup:first.lineup,libero:first.libero,awayPlayers:away,awayLineup:away.map(p=>p.id)}};
  await openDetailedSetup({id:'t',name:'Наши'},players,()=>{},()=>{},first,{matches:[match],presets:[first,second]});await tick();
- const sheet=doc.querySelector('.sheet'),selects=[...sheet.querySelectorAll('select')];
- const template=selects.find(n=>[...n.options].some(o=>o.value==='s2'));template.value='s2';
- const click=t=>[...sheet.querySelectorAll('button')].find(b=>b.textContent===t).click();
- click('Применить шаблон');assert.equal(sheet.querySelector('.lineup-court .zone-6 strong').textContent,'7');assert.equal(sheet.querySelector('.lineup-court .zone-1 strong').textContent,'2');
- const opponent=selects.find(n=>[...n.options].some(o=>o.value==='m1'));opponent.value='m1';click('Загрузить состав соперника');
- assert.equal(sheet.querySelector('input[placeholder="Название соперника"]').value,'Гости');assert.equal(sheet.querySelector('.lineup-court.theirs .zone-1 strong').textContent,'11');ui.closeSheet();
+ const sheet=doc.querySelector('.sheet');
+ const active=()=>sheet.querySelector('[data-match-setup-page]:not([hidden])');
+ const click=t=>[...sheet.querySelectorAll('button')].find(b=>!b.closest('[hidden]')&&b.textContent===t).click();
+ const opp=sheet.querySelector('input[placeholder="Название соперника"]');
+ const change=(node,value)=>{node.value=value;node.dispatchEvent(new window.Event('change'));};
+ change(opp,'Гости');
+ click('Далее');await tick();assert.equal(active().dataset.matchSetupPage,'ours');assert.equal(active().querySelector('.lineup-picker'),null);
+ click('Далее');await tick();assert.equal(active().dataset.matchSetupPage,'theirs');assert.equal(active().querySelector('.lineup-picker'),null);
+ const opponent=[...active().querySelectorAll('select')].find(n=>[...n.options].some(o=>o.value==='m1'));
+ opponent.value='m1';click('Загрузить состав соперника');await tick();
+ assert.match(active().querySelector('textarea').value,/11 Гость 0/);
+ click('Далее');await tick();assert.equal(active().dataset.matchSetupPage,'toss');
+ click('Указать итог вручную');await tick();
+ change([...active().querySelectorAll('select')][0],'left');await tick();
+ change([...active().querySelectorAll('select')][1],'theirs');await tick();
+ click('К расстановкам');await tick();assert.equal(active().dataset.matchSetupPage,'lineups');
+ const template=[...active().querySelectorAll('select')].find(n=>[...n.options].some(o=>o.value==='s2'));
+ template.value='s2';click('Применить шаблон');
+ assert.equal(active().querySelector('.lineup-court.ours .zone-6 strong').textContent,'7');assert.equal(active().querySelector('.lineup-court.ours .zone-1 strong').textContent,'2');
+ const awayPicker=active().querySelector('.lineup-court.theirs').closest('.lineup-picker');
+ assert.equal(awayPicker.querySelector('.zone-1 strong').textContent,'+');
+ awayPicker.querySelector('.lineup-player-list button').click();
+ assert.equal(awayPicker.querySelector('.zone-1 strong').textContent,'11');
+ await tick();ui.closeSheet();
 });
 
 test('Зрительское табло безопасно отображает названия и состояние отключения',async()=>{
