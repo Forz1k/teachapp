@@ -2,6 +2,7 @@
    Общий каталог видов нагрузки — только статический, без персональных данных. */
 import * as nativeDb from './db.js';
 import {uid,todayIso} from './model.js';
+import {consumeMatchSetup} from './match-setup-draft.js';
 import {catalog,validPeriod} from './health.js';
 import {replay,appendEvent,undoEvent,validateLiveData} from './volleyball.js';
 import {replayDetailed,validBoardColors,validBoardLogos,confirmedMatchMvp} from './match-protocol.js';
@@ -175,11 +176,12 @@ async function liveTeamData(s,teamId){
  const players=await s.coachPlayers.index('teamId').getAll(teamId);
  return {...Object.fromEntries(coachStores.map(n=>[n,[]])),coachTeams:[team],coachPlayers:players};
 }
-async function insertLiveDraft(d){
- return db.transaction(['coachTeams','coachPlayers','coachLive'],'readwrite',async s=>{
+async function insertLiveDraft(d,setup){
+ return db.transaction(['coachTeams','coachPlayers','coachLive',...(setup?['meta']:[])],'readwrite',async s=>{
   const data=await liveTeamData(s,d.teamId);teamGuard(data,null,d);
   assert(d.roster.every(id=>data.coachPlayers.some(p=>p.id===id&&!p.archived)),'Состав изменился');
   data.coachLive=[d];validateCoachData(data);
+  if(setup)await consumeMatchSetup(s.meta,d,setup);
   await s.coachLive.add(d);return d;
  });
 }
@@ -194,7 +196,7 @@ async function startDetailedMatch(input){
    teamName:String(input.teamName||'').trim(),roster:[...input.roster],ourPlayers:input.ourPlayers.map(p=>({id:p.id,name:p.name,number:p.number??null})),awayPlayers:input.awayPlayers.map(p=>({id:p.id,name:p.name,number:p.number??null})),
    lineup:[...input.lineup],awayLineup:[...input.awayLineup],libero:input.libero||null,...(input.libero2?{libero2:input.libero2}:{}),...(input.substitutionMode!==undefined?{substitutionMode:input.substitutionMode}:{}),...(input.limits!==undefined?{limits:{...input.limits}}:{}),...(input.regulation!==undefined?{regulation:structuredClone(input.regulation)}:{}),...(input.boardColors!==undefined?{boardColors:{...input.boardColors}}:{}),...(input.boardLogos!==undefined?{boardLogos:{...input.boardLogos}}:{}),scheme:input.scheme,bestOf:input.bestOf,target:input.target,decider:input.decider,firstServe:input.firstServe,...(input.ourSide!==undefined?{ourSide:input.ourSide}:{}),...(input.liveTiming!==undefined?{liveTiming:input.liveTiming}:{}),startedAt:new Date().toISOString(),events:[],revision:0};
  assert(date(d.date)&&d.date<=todayIso(),'Проверьте дату матча');
- return insertLiveDraft(d);
+ return insertLiveDraft(d,input.setup);
 }
 async function changeLiveMatch(id,revision,event){
  return db.transaction(['coachLive'],'readwrite',async s=>{
