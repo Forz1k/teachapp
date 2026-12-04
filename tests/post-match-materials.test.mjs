@@ -15,3 +15,13 @@ test('MVP by recorded points requires permission and a unique leader',()=>{
  assert.equal(pick(false),undefined);assert.match(pick(true).details,/№ 5 · 8/);
  game.stats.b.points=8;assert.equal(pick(true),undefined);
 });
+
+test('optional media drafts honor the confirmed coach choice without revealing names or away MVP',()=>{
+ const game={teamId:'h',date:'2026-01-01',opponent:'Гости',sets:[{ours:25,theirs:18}],
+  detail:{mode:'dual',ourPlayers:[{id:'one',number:1,name:'Private Name One'},{id:'two',number:2,name:'Private Name Two'}],mvp:{ours:{playerId:'two'},theirs:{number:77}}},
+  stats:{one:{points:8},two:{points:3}}};
+ const drafts=x=>postMatchMaterials(x,'Дом',[],10,{publishNumbers:true}).filter(c=>c.template==='mvp');
+ const [card]=drafts(game);assert.match(card.details,/№ 2 · 3/);assert.match(card.title,/выбору тренера/);
+ assert.doesNotMatch(JSON.stringify(card),/Private|№ 77|Лидер команды/);
+ assert.deepEqual(drafts({...game,detail:{...game.detail,mvp:{ours:null,theirs:{number:77}}}}),[]);
+});

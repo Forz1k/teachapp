@@ -1,8 +1,9 @@
+import {legacyRegulation} from '../js/match-rules.js';
 import {BACKUP_VERSION} from '../js/backup.js';
 import 'fake-indexeddb/auto';
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import {replayDetailed,detailEvent,reportData,placementSummary,rallyReasonOptions,rallyCandidates,setMomentum,validBoardColors,opponentHistory,rallySummary,scoutSummary,spectatorSnapshot,validBoardLogos} from '../js/match-protocol.js';
+import {matchMvpOptions,confirmedMatchMvp,replayDetailed,detailEvent,reportData,placementSummary,rallyReasonOptions,rallyCandidates,setMomentum,validBoardColors,opponentHistory,rallySummary,scoutSummary,spectatorSnapshot,validBoardLogos} from '../js/match-protocol.js';
 import * as C from '../js/coach.js';
 import * as S from '../js/store.js';
 import * as db from '../js/db.js';
@@ -37,10 +38,16 @@ test('Подробный матч переносит историю и обе к
  for(let i=0;i<15;i++)d=await C.changeLiveMatch(d.id,d.revision,{type:'rally',side:'ours',kind:'point'});
  d=await C.changeLiveMatch(d.id,d.revision,{type:'attribute',kind:'kill',player:lineup[0],assist:lineup[1]});
  const beforeColors=d.events;d=await C.changeLiveColors(d.id,d.revision,{ours:'green',theirs:'purple'});assert.deepEqual(d.events,beforeColors);assert.equal(d.boardColors.ours,'green');
- const m=await C.finishLiveMatch(d.id,d.revision);assert.equal(m.detail.boardColors.theirs,'purple');assert.equal(m.detail.events.length,31);assert.equal(reportData(m.detail).sets.length,2);
+ await assert.rejects(C.finishLiveMatch(d.id,d.revision-1,{ours:null,theirs:null}),/Матч изменился/);
+ await assert.rejects(C.finishLiveMatch(d.id,d.revision,{ours:{playerId:'b0'},theirs:null}),/выбранную команду/);
+ assert.equal((await C.listLiveMatches(team.id)).length,1);
+ const selection={ours:{playerId:lineup[1]},theirs:{playerId:'b0'}};
+ const m=await C.finishLiveMatch(d.id,d.revision,selection);
+ assert.deepEqual(m.detail.mvp,selection);assert.equal((await C.listLiveMatches(team.id)).length,0);
+ assert.equal(m.detail.boardColors.theirs,'purple');assert.equal(m.detail.events.length,31);assert.equal(reportData(m.detail).sets.length,2);
  assert.equal(m.stats[lineup[0]].attackKills,1);assert.equal(C.matchAssistCounts(m).get(lineup[1]),1);assert.equal(m.stats[lineup[1]],undefined);
  const b=await S.makeBackup();assert.equal(b.version,BACKUP_VERSION);await S.restoreBackup(b);
- const restored=(await C.loadCoach()).coachMatches[0];assert.equal(restored.detail.awayPlayers.length,7);assert.equal(C.matchAssistCounts(restored).get(lineup[1]),1);
+ const restored=(await C.loadCoach()).coachMatches[0];assert.equal(restored.detail.awayPlayers.length,7);assert.deepEqual(restored.detail.mvp,selection);assert.equal(C.matchAssistCounts(restored).get(lineup[1]),1);
  await assert.rejects(C.saveMatch(m),/нельзя редактировать/);
 });
 
@@ -231,4 +238,33 @@ test('LIVE: P3 author, P4 historical defender and P6 current are tied to the sam
  assert.equal(after.former.find(x=>x.id==='b3').misses,1);
  const corrected=detailEvent(d,{type:'editRally',index:0,patch:{secondary:{kind:'defenseError',player:'b3'}}});
  assert.deepEqual(replayDetailed(corrected).score,substitute.score);
+});
+
+test('MVP лидеры обеих команд считаются только по личным очкам; при равенстве нужен выбор',()=>{
+ let d={...base,bestOf:1,target:5,firstServe:'ours',regulation:legacyRegulation};
+ const add=(side,kind,player,extra={})=>{d=detailEvent(d,{type:'rally',side,kind,player,...extra});};
+ add('ours','kill','a1',{assist:'a0'});add('theirs','kill','b2');add('ours','kill','a2',{assist:'a0'});
+ add('theirs','kill','b2');add('ours','point',null);add('ours','receiveError','b1');add('ours','point',null);
+ const state=replayDetailed(d),options=matchMvpOptions(d,state);
+ assert.equal(state.finished,true);
+ assert.equal(options.ours.suggested,null);assert.equal(options.ours.tied,true);
+ assert.equal(options.ours.players.find(p=>p.id==='a0').points,0);
+ assert.equal(options.ours.players.some(p=>p.id==='a6'),false);
+ assert.equal(options.theirs.suggested,'b2');assert.equal(options.theirs.players[0].points,2);
+ assert.deepEqual(confirmedMatchMvp(d,state,{ours:{playerId:'a0'},theirs:{playerId:'b3'}}),{ours:{playerId:'a0'},theirs:{playerId:'b3'}});
+ assert.throws(()=>confirmedMatchMvp(d,state,{ours:{playerId:'a6'},theirs:null}),/сыграть/);
+ assert.throws(()=>confirmedMatchMvp(d,state,{ours:null,theirs:{number:4}}),/номер/);
+ assert.throws(()=>confirmedMatchMvp(d,state,{ours:null}),/обеих/);
+ assert.throws(()=>confirmedMatchMvp(d,replayDetailed(detailEvent(d,null)),{ours:null,theirs:null}),/обеих/);
+});
+
+test('MVP при счёте без авторов не предлагается; соперника без заявки можно указать по номеру',()=>{
+ let d={...base,awayPlayers:[],awayLineup:[],bestOf:1,target:2,regulation:legacyRegulation};
+ for(let i=0;i<2;i++)d=detailEvent(d,{type:'rally',side:'ours',kind:'point'});
+ const state=replayDetailed(d),options=matchMvpOptions(d,state);
+ assert.equal(options.ours.suggested,null);assert.equal(options.ours.tied,false);
+ assert.deepEqual(options.theirs,{players:[],tied:false,suggested:null});
+ assert.deepEqual(confirmedMatchMvp(d,state,{ours:null,theirs:{number:0}}),{ours:null,theirs:{number:0}});
+ for(const number of [100,1.5,'7'])assert.throws(()=>confirmedMatchMvp(d,state,{ours:null,theirs:{number}}),/номер/);
+ assert.deepEqual(spectatorSnapshot({...d,mvp:{ours:null,theirs:{number:7}}}),spectatorSnapshot(d));
 });

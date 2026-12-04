@@ -36,9 +36,12 @@ export function postMatchMaterials(match, team, fixtures=[], now=Date.now(), {pu
  if(publishNumbers && match.detail?.mode==='dual'){
   const roster=match.detail.ourPlayers||[];
   const leaders=roster.map(p=>({number:p.number,points:match.stats?.[p.id]?.points})).filter(p=>Number.isSafeInteger(p.points)&&p.points>0).sort((a,b)=>b.points-a.points);
-  const top=leaders[0];
-  if(top && top.points!==(leaders[1]?.points||0) && Number.isInteger(top.number) && top.number>=0 && top.number<=99)
-   items.push(item('achievement','mvp','Игрок матча по набранным очкам','№ '+top.number+' · '+top.points+' зарегистрированных очков. Лидер команды по протоколу.'));
+  const saved=match.detail.mvp;
+  const chosen=saved?.ours?.playerId;
+  const selected=chosen?roster.find(p=>p.id===chosen):null;
+  const top=selected?{number:selected.number,points:match.stats?.[chosen]?.points}:saved?null:leaders[0];
+  if(top && top.points>0 && (saved||top.points!==(leaders[1]?.points||0)) && Number.isInteger(top.number) && top.number>=0 && top.number<=99)
+   items.push(item('achievement','mvp',saved?'MVP по выбору тренера':'Игрок матча по набранным очкам','№ '+top.number+' · '+top.points+' зарегистрированных очков. '+(saved?'Выбор тренера.':'Лидер команды по протоколу.')));
  }
  const next=fixtures.filter(f=>f?.opponent&&Number.isFinite(f.startAt)&&f.startAt>now).sort((a,b)=>a.startAt-b.startAt)[0];
  if(next)items.push({...item('announcement','next','Следующий матч',new Date(next.startAt).toLocaleString('ru-RU',{dateStyle:'long',timeStyle:'short'})),opponent:next.opponent,score:''});

@@ -143,7 +143,7 @@ try{
  assert.equal(await evalJs('document.querySelectorAll(".teach-ai input[type=password]").length'),0);await closeSheet();
  // The test match uses the production screen/engine but must not alter production IndexedDB or publish.
  const coachBefore=await evalJs('(async()=>{const C=await import("./js/coach.js");return JSON.stringify(await C.loadCoach())})()');
- await nav('Матчи');await expandCoach('Подготовка и завершение матча');await clickText('button','Тестовый LIVE-матч');await clickText('.sheet button','Быстрый тест · до 5 очков');await ready('.vp-board-points');
+ await nav('Матчи');await expandCoach('Подготовка и завершение матча');await clickText('button','Тестовый LIVE-матч');await evalJs('Array.from(document.querySelectorAll(".sheet label")).find(n=>n.textContent.startsWith("Формат теста")).querySelector("select").value="1"');await clickText('.sheet button','Быстрый тест · до 5 очков');await ready('.vp-board-points');
  assert.ok(await evalJs('document.querySelector(".match-live-label").textContent.includes("ТЕСТ")'));
  assert.equal(await evalJs('document.querySelectorAll(".vp-mini-player").length'),12);
  await click('.vp-points .vp-ours');await click('[data-reason="tip"]');await click('.vp-author-grid [data-player][data-position-zone="3"]');await ready('[data-assist-player="test-a-2"]');await click('[data-assist-player="test-a-2"]');await click('[data-ending="clean"]');await clickText('.sheet button','Начислить очко');
@@ -187,6 +187,23 @@ try{
  await click('.vp-undo');await wait(()=>evalJs('document.querySelector(".vp-score-side.ours strong")?.textContent==="0"'),'rehearsal undo');
  assert.equal(await evalJs('(async()=>{const C=await import("./js/coach.js");return JSON.stringify(await C.loadCoach())})()'),coachBefore);
  assert.equal(await evalJs('JSON.parse(localStorage.getItem("teachapp.live.rehearsal.v1")).events.length'),0);
+ // The same end-of-match controls are used in real and test matches.
+ await click('.vp-points .vp-theirs');await click('[data-reason="kill"]');
+ await click('.vp-author-grid [data-player][data-position-zone="3"]');await clickText('.sheet button','Без ассиста');await click('[data-ending="clean"]');await clickText('.sheet button','Начислить очко');
+ await wait(()=>evalJs('document.querySelector(".vp-score-side.theirs strong")?.textContent==="1"'),'rehearsal away MVP point');
+ await click('.vp-points .vp-ours');await click('[data-reason="tip"]');
+ await click('.vp-author-grid [data-player][data-position-zone="3"]');await clickText('.sheet button','Без ассиста');await click('[data-ending="clean"]');await clickText('.sheet button','Начислить очко');
+ await wait(()=>evalJs('document.querySelector(".vp-score-side.ours strong")?.textContent==="1"'),'rehearsal own MVP point');
+ for(let i=2;i<=5;i++){await click('.vp-points .vp-ours');await clickText('.sheet button','Без детализации');await wait(()=>evalJs('document.querySelector(".vp-score-side.ours strong")?.textContent==='+JSON.stringify(String(i))),'finish test point '+i);}
+ await ready('.vp-mvp-review');
+ const proposed=await evalJs('Array.from(document.querySelectorAll(".vp-mvp-review select")).map(n=>n.value)');
+ assert.deepEqual(proposed,['p:test-a-3','p:test-b-3']);
+ await evalJs(`(()=>{const n=document.querySelector('.vp-mvp-review select');n.value='p:test-a-2';n.dispatchEvent(new Event('change'));return true})()`);
+ await capture('390-live-mvp-review');
+ await clickText('.vp-mvp-review button','Подтвердить MVP и сохранить матч');await ready('.vp-report');
+ assert.match(await evalJs('document.querySelector(".vp-report").textContent'),/MVP обеих команд.*№2.*№3/s);
+ assert.equal(await evalJs('(async()=>{const C=await import("./js/coach.js");return JSON.stringify(await C.loadCoach())})()'),coachBefore);
+ console.log('LIVE MVP PASS: suggested for both teams, coach override, report, rehearsal isolation.');
  await closeSheet();
  await expandCoach('Подготовка и завершение матча');
  // Instrument the real LIVE center: opening it must not read archived matches or other teams.

@@ -305,6 +305,38 @@ export function courtPlayerTimeline(detail,playerId){
  const state=replayDetailed(detail,{capturePlayer:playerId}),summary=courtTime(state);
  return summary.sets.map((set,i)=>({set:i+1,measured:set.started,partial:set.untrackedRallies>0,elapsedMs:set.elapsedMs,playerMs:set.started?(set.players.ours[playerId]||0):null,intervals:summary.intervals.filter(x=>x.set===i+1)}));
 }
+// Use only recorded personal scoring actions, not team points or assists.
+export function matchMvpOptions(d,s){
+ return Object.fromEntries(sides.map(side=>{
+  const appeared=new Set();
+  for(const event of s.timeline)if(event.type==='rally')for(const id of event.before.lineups[side])appeared.add(id);
+  const players=(side==='ours'?d.ourPlayers:d.awayPlayers)
+   .filter(p=>appeared.has(p.id))
+   .map(p=>({...p,points:s.sides[side].stats[p.id]?.points||0}))
+   .sort((a,b)=>b.points-a.points||(a.number??100)-(b.number??100)||a.name.localeCompare(b.name,'ru'));
+  const leader=players[0],tied=Boolean(leader?.points&&players[1]?.points===leader.points);
+  return [side,{players,tied,suggested:leader?.points&&!tied?leader.id:null}];
+ }));
+}
+
+// Store the confirmed choice only in the private, completed match protocol.
+export function confirmedMatchMvp(d,s,selection){
+ const object=x=>x&&typeof x==='object'&&!Array.isArray(x);
+ fail(s.finished&&object(selection)&&Object.keys(selection).length===2&&sides.every(side=>Object.hasOwn(selection,side)),'Подтвердите MVP обеих команд');
+ const options=matchMvpOptions(d,s);
+ return Object.fromEntries(sides.map(side=>{
+  const pick=selection[side];
+  if(pick===null)return [side,null];
+  fail(object(pick)&&Object.keys(pick).length===1,'Некорректный выбор MVP');
+  if(Object.hasOwn(pick,'playerId')){
+   fail(options[side].players.some(p=>p.id===pick.playerId),'MVP должен сыграть за выбранную команду');
+   return [side,{playerId:pick.playerId}];
+  }
+  fail(side==='theirs'&&!d.awayPlayers.length&&Object.hasOwn(pick,'number')&&integer(pick.number,0,99),'Укажите номер MVP соперника от 0 до 99');
+  return [side,{number:pick.number}];
+ }));
+}
+
 export function reportData(d){
  const s=replayDetailed(d);
  const duration=(a,b)=>Math.max(0,Math.floor((Date.parse(b)-Date.parse(a))/1000));

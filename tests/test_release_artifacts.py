@@ -95,17 +95,17 @@ class ReviewTests(unittest.TestCase):
                 with self.assertRaisesRegex(ValueError, "Manifest"):
                     R.verify_archives(review, SHA, paths)
 
-    def test_journal_patch_version_is_admitted_but_next_patch_is_not(self):
-        for version in ("10.7.0", "10.7.1", "10.7.2", "10.7.3"):
+    def test_10_7_patch_versions_are_admitted_but_next_patch_is_not(self):
+        for version in ("10.7.0", "10.7.1", "10.7.2", "10.7.3", "10.7.4"):
             self.files, self.manifest = synthetic(version)
             review, paths = self.check()
             self.assertEqual(R.verify_archives(review, SHA, paths)["version"], version)
         self.files["fan-sw.js"] = b"const VERSION = 'v10.7.2';"
-        self.manifest = make_manifest(self.files, "10.7.3", SHA)
+        self.manifest = make_manifest(self.files, "10.7.4", SHA)
         review, paths = self.check()
         with self.assertRaisesRegex(ValueError, "stale viewer"):
             R.verify_archives(review, SHA, paths)
-        self.files, self.manifest = synthetic("10.7.4")
+        self.files, self.manifest = synthetic("10.7.5")
         review, paths = self.check()
         with self.assertRaisesRegex(ValueError, "Manifest"):
             R.verify_archives(review, SHA, paths)

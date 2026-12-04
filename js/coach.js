@@ -4,7 +4,7 @@ import * as nativeDb from './db.js';
 import {uid,todayIso} from './model.js';
 import {catalog,validPeriod} from './health.js';
 import {replay,appendEvent,undoEvent,validateLiveData} from './volleyball.js';
-import {replayDetailed,validBoardColors,validBoardLogos} from './match-protocol.js';
+import {replayDetailed,validBoardColors,validBoardLogos,confirmedMatchMvp} from './match-protocol.js';
 import {mergeVolleyTiming,sameVolleyEvidence} from './volleypoint-time.js';
 import {validateVolleyImport,duplicateVolleyMatch} from './volleypoint-import.js';
 import {validateCoachTests,guardTestWrite} from './coach-tests.js';
@@ -56,6 +56,7 @@ export function validateCoachData(data){
     if(m.imported!==undefined)validateVolleyImport(m);
     if(m.detail){
       const d=m.detail,st=replay(d);
+      if(d.mvp!==undefined)confirmedMatchMvp(d,st,d.mvp);
       assert(d.mode==='dual'&&d.teamId===m.teamId&&d.date===m.date&&d.opponent===m.opponent&&d.competition===m.competition&&JSON.stringify(d.roster)===JSON.stringify(m.roster)&&st.finished&&JSON.stringify(st.sets)===JSON.stringify(m.sets)&&JSON.stringify(st.stats)===JSON.stringify(m.stats),'Протокол не соответствует результату матча');
     }
   }
@@ -216,12 +217,14 @@ async function discardLiveMatch(id,revision){
   const d=await s.coachLive.get(id);assert(d&&d.revision===revision,'Матч изменился. Откройте его заново');await s.coachLive.delete(id);
  });
 }
-async function finishLiveMatch(id,revision){
+async function finishLiveMatch(id,revision,selection){
  return db.transaction(['coachTeams','coachPlayers','coachLive','coachMatches'],'readwrite',async s=>{
   const d=await s.coachLive.get(id);assert(d&&d.revision===revision,'Матч изменился. Откройте его заново');
   const state=replay(d);assert(state.finished,'Сначала завершите матч по партиям');
   const data=await liveTeamData(s,d.teamId);
-  const m={id:uid('match'),teamId:d.teamId,date:d.date,opponent:d.opponent,competition:d.competition,sets:state.sets,roster:d.roster,stats:state.stats,...(d.mode==='dual'?{detail:d}:{})};
+  assert(selection===undefined||d.mode==='dual','Выбор двух MVP доступен в подробном матче');
+  const detail=selection===undefined?d:{...d,mvp:confirmedMatchMvp(d,state,selection)};
+  const m={id:uid('match'),teamId:d.teamId,date:d.date,opponent:d.opponent,competition:d.competition,sets:state.sets,roster:d.roster,stats:state.stats,...(d.mode==='dual'?{detail}:{})};
   data.coachLive=[d];data.coachMatches=[m];validateCoachData(data);
   // add rather than put: a collision aborts the whole transaction. The draft
   // is deleted only together with the new result, never on a failed check.
