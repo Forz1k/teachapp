@@ -178,7 +178,14 @@ async function loadDirectArchive(){const params=new URL(shareLink).searchParams,
   const all=el('button','archive-link','Загрузить все сезоны');all.type='button';all.onclick=()=>selectArchiveSeason('all');
   return card(head('Постоянный архив',archiveScope==='all'?'Все сезоны':archiveScope+' / '+(Number(archiveScope)+1)),p('Укажите год начала сезона (сентябрь). Можно открыть старый сезон сразу, не загружая более новые матчи.'),el('div','archive-search-row',null,year,go),archiveScope!=='all'?all:null,b,archiveLoaded?refresh:null,archiveMessage?p(archiveMessage):null,p('Поиск и сводка учитывают только загруженные результаты; архив может содержать дополнительные страницы.'));
  }
-async function loadMedia(){if(mediaBusy||!data)return;const epoch=mediaEpoch;mediaLastRead=Date.now();mediaBusy=true;mediaError='';draw();try{const next=await fetchPublicMedia(mediaAddress);if(epoch===mediaEpoch&&data)media=next;}catch(e){if(epoch===mediaEpoch){media=null;mediaError=e.status===401||e.status===403?'Публикации пока недоступны: нет разрешения сервера.':'Не удалось загрузить публикации. Попробуйте обновить.';}}finally{if(epoch===mediaEpoch){mediaBusy=false;draw();}}}
+function updateHomeNews(){
+ const slot=root.querySelector('.day-news-slot');
+ if(!slot)return;
+ const item=editionNews(el,media?.news,()=>nav?.querySelector('[data-tab="news"]')?.click());
+ slot.hidden=!item;
+ if(item)slot.replaceChildren(item);else slot.replaceChildren();
+}
+async function loadMedia(){if(mediaBusy||!data)return;const epoch=mediaEpoch;mediaLastRead=Date.now();mediaBusy=true;mediaError='';if(mediaVisible())draw();try{const next=await fetchPublicMedia(mediaAddress);if(epoch===mediaEpoch&&data)media=next;}catch(e){if(epoch===mediaEpoch){media=null;mediaError=e.status===401||e.status===403?'Публикации пока недоступны: нет разрешения сервера.':'Не удалось загрузить публикации. Попробуйте обновить.';}}finally{if(epoch===mediaEpoch){mediaBusy=false;if(mediaVisible())draw();else updateHomeNews();}}}
 function mediaPanel(){
  const tournamentMode=tab==='tournaments',title=tournamentMode?'Турниры':'Новости команды';
  const refresh=el('button','archive-link','Обновить');refresh.type='button';refresh.disabled=mediaBusy;refresh.onclick=()=>void loadMedia();
@@ -651,7 +658,7 @@ function draw({celebrate=null,spotlightKey=null}={}){
  }
  if(!pinned&&['club','final'].includes(edition)){
   const news=editionNews(el,media?.news,()=>nav?.querySelector('[data-tab="news"]')?.click());
-  if(news)parts.push(news);
+  const slot=el('div','day-news-slot',null,news);slot.hidden=!news;parts.push(slot);
  }
  if(!latest&&m){const comment=commentaryPanel(m,fresh);if(comment)parts.push(comment);}
  if(fresh&&!latest&&reactionMatch(m))parts.push(reactionPanel(m));
