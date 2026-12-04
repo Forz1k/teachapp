@@ -27,7 +27,7 @@ def zipped(items):
 
 def synthetic(version="8.0.0-rc.8"):
     files = {p: b"synthetic" for p in R.REQUIRED}
-    if version.startswith(("10.7.", "10.8.", "10.9.", "11.0.", "11.1.", "11.2.", "11.3.")):
+    if version.startswith(("10.7.", "10.8.", "10.9.", "11.0.", "11.1.", "11.2.", "11.3.", "11.4.")):
         files.update({p: b"synthetic viewer" for p in R.VIEWER_FILES})
         files["fan-sw.js"] = ("const VERSION = 'v" + version + "';").encode()
     files[".nojekyll"] = b""
@@ -96,7 +96,7 @@ class ReviewTests(unittest.TestCase):
                     R.verify_archives(review, SHA, paths)
 
     def test_viewer_releases_require_current_worker_and_allowlisted_version(self):
-        for version in ("10.7.0", "10.7.1", "10.7.2", "10.7.3", "10.7.4", "10.8.0", "10.9.0", "10.9.1", "10.9.2", "11.0.0", "11.1.0", "11.2.0", "11.3.0"):
+        for version in ("10.7.0", "10.7.1", "10.7.2", "10.7.3", "10.7.4", "10.8.0", "10.9.0", "10.9.1", "10.9.2", "11.0.0", "11.1.0", "11.2.0", "11.3.0", "11.4.0"):
             self.files, self.manifest = synthetic(version)
             review, paths = self.check()
             self.assertEqual(R.verify_archives(review, SHA, paths)["version"], version)

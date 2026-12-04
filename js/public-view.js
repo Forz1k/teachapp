@@ -8,6 +8,7 @@ import {reasons,boardPalette} from './match-protocol.js';
 import {paintStudio,canvasPng} from './media-studio.js';
 import {playoffOutlook,tournamentView,tournamentScenarioSource,tournamentScenario,tournamentPointAwards,filterNews,fanReactions,isSweepWin,reactionMatch,publishedMvpCandidates,readFanChoice,saveFanChoice,fixturePoster,fanPollConfig,requestFanPoll,fanNoticeEvents,fanNoticeReminder,rememberFanNotice} from './public-fan.js';
 import {predictionHost,publicPredictionPanel} from './public-prediction.js';
+import {createLocalFanCard,localFanCardPanel} from './public-fan-card.js';
 import {publicMatchAnalyticsPanel} from './public-match-analytics.js';
 import {publicMomentumPanel,publicBeginnerPanel,createPublicLiveVoice} from './public-live-insight.js';
 import {mountPublicMatchCourt} from './public-match-court.js';
@@ -67,7 +68,7 @@ const p=(t,c='muted')=>el('p',c,t),card=(...children)=>el('section','card',null,
 const format=(t,options)=>new Intl.DateTimeFormat('ru-RU',options).format(t);
 const date=t=>format(t,{dateStyle:'long',timeStyle:'short'})+' · местное время';
 const head=(title,detail='')=>el('div','section-head',null,el('h2','',title),detail?el('small','',detail):null);
-let summary=null,summaryAllowed=false,viewerStorage=null;
+let summary=null,summaryAllowed=false,viewerStorage=null,localFanCard=null;
 try{viewerStorage=window.localStorage;}catch{}
 let data=null,connected=false,awaitingSnapshot=true,received=false,problem='',invalidLink=false,lastMode='',lastStale=false,tab='overview',lastMatchId=null,lastPaintedMatch=null,lastPaintedTab=null;
 let paintedDay='';
@@ -745,6 +746,10 @@ function draw({celebrate=null,spotlightKey=null}={}){
 
  if(m?.id===celebrate||latest?.id===celebrate)appendFinalCelebration(parts,current);
  parts.push(tab==='overview'?fanTimeoutPanel(m,fresh,now):null,hero);
+ const predictionFixture=(state.mode==='upcoming'&&!state.preMatch)?state.next?.id:null;
+ if(localFanCard&&(predictionFixture||localFanCard.enabled()))parts.push(localFanCardPanel(document,localFanCard,{
+  snapshot:data,fixtureId:predictionFixture,team:teamName(),confirmed:f.transport&&!f.clockMismatch
+ }));
  const moment=!pinned&&fresh&&!f.clockMismatch&&['live','final'].includes(edition)?homeMoment(m,teamName()):null;
  if(moment){
   const ribbon=el('div','day-moment',null,el('strong','',moment.title),el('span','',' · '+moment.detail));
@@ -814,6 +819,13 @@ try{
  if(shareLink!==location.href){try{window.history.replaceState(window.history.state,'',shareLink);}catch{}}
  archiveAddress=target.address;mediaAddress=testId?'':mediaTarget(target.address);
  summaryAllowed=target.primary&&!testId;
+ if(target.primary&&!testId&&viewerStorage)localFanCard=createLocalFanCard({storage:viewerStorage,scope:'gym26-primary'});
+ function settleFanCard(snapshot,confirmed){
+  if(!localFanCard||!confirmed)return;
+  // A local storage failure must never interrupt the public read-only feed.
+  try{localFanCard.observe(snapshot,{confirmed:true});}catch{}
+ }
+
  if(summaryAllowed){
   summary=readViewerSummary(viewerStorage);
   const scope=new URL('./',location.href);
@@ -852,6 +864,7 @@ try{
     const next=testId?readRehearsalPortal(current,testId):readPortal(current);if(current!==null&&!next)throw Error('Invalid public snapshot');
     const previous=data,wasFresh=viewerFreshness(previous,{connected,awaitingSnapshot});const same=JSON.stringify(data&&{...data,updatedAt:0})===JSON.stringify(next&&{...next,updatedAt:0}),wasConnected=connected&&!awaitingSnapshot,hadData=!!data;data=next;summary=null;if(summaryAllowed)writeViewerSummary(viewerStorage,next);if(!next)resetArchive();received=true;connected=true;awaitingSnapshot=false;
     const noticeFresh=viewerFreshness(next,{connected,awaitingSnapshot});if(!next)hideFanNotice();else if(!testId&&wasConnected&&wasFresh.fresh&&!wasFresh.clockMismatch&&noticeFresh.fresh&&!noticeFresh.clockMismatch)showFanNotices(fanNoticeEvents(previous,next));checkFanReminder();
+    settleFanCard(next,!next||noticeFresh.transport&&!noticeFresh.clockMismatch&&(!next.match||noticeFresh.fresh));
     const requested=new URL(shareLink).searchParams;
     const visibleMatch=tab==='overview'&&!requested.has('archive')&&
      (requested.has('match')?requested.get('match')===next?.match?.id:next?.match?.id===selectedState(next).match?.id);
@@ -877,7 +890,7 @@ try{
   }
   source.addEventListener('put',receive);source.addEventListener('patch',receive);
   source.onerror=()=>{if(!active())return;connected=false;awaitingSnapshot=true;current=null;problem='Не удалось подключиться. Проверьте ссылку или интернет.';useOfflineSummary();draw();};
-  const revoked=message=>{if(!active())return;liveVoice.stop();source.close();generation++;connected=false;awaitingSnapshot=true;current=null;data=null;summary=null;if(summaryAllowed)clearViewerSummary(viewerStorage);resetArchive();hideFanNotice();received=true;problem=message;draw();};
+  const revoked=message=>{if(!active())return;liveVoice.stop();settleFanCard(null,true);source.close();generation++;connected=false;awaitingSnapshot=true;current=null;data=null;summary=null;if(summaryAllowed)clearViewerSummary(viewerStorage);resetArchive();hideFanNotice();received=true;problem=message;draw();};
   source.addEventListener('cancel',()=>revoked('Страница недоступна'));source.addEventListener('auth_revoked',()=>revoked('Доступ отозван'));
  }
  reconnectViewer=startStream;startStream();
