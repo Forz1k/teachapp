@@ -17,6 +17,7 @@ export async function checkMobileJournal(context,origin,{swipe:trustedSwipe}={})
  const grid=page.locator('.journal-grid');
  await grid.waitFor();
  assert.ok(await grid.evaluate(w=>w.scrollWidth>w.clientWidth));
+ assert.equal(await grid.evaluate(w=>w.scrollHeight-w.clientHeight),0,'All pupil rows must be on the page, not in an inner vertical scroll');
  assert.match(await grid.evaluate(w=>getComputedStyle(w).touchAction),/pan-y/);
  const sheet=page.locator('.sheet.show');
  const shellFits=async()=>{
@@ -51,10 +52,10 @@ export async function checkMobileJournal(context,origin,{swipe:trustedSwipe}={})
   },offsets);
  };
  await grid.evaluate(w=>{w.scrollLeft=0;window.scrollBy(0,w.getBoundingClientRect().top-105);});
- const y0=await grid.evaluate(w=>document.scrollingElement.scrollTop+w.scrollTop);
+ const y0=await grid.evaluate(w=>document.scrollingElement.scrollTop);
  const down=await touch([[-5,-6],[-12,-17],[-28,-55],[-55,-130]]);
  if(!trustedSwipe)assert.deepEqual(down,[false,false,false,false]);
- else await page.waitForFunction(before=>document.scrollingElement.scrollTop+document.querySelector('.journal-grid').scrollTop>before+25,y0);
+ else await page.waitForFunction(before=>document.scrollingElement.scrollTop>before+25,y0);
  assert.equal(await grid.evaluate(w=>w.scrollLeft),0,'Vertical/diagonal swipe must not move date columns');
  if(!trustedSwipe){
   // Once a diagonal picks the vertical axis, a later horizontal tail cannot change it.
@@ -65,6 +66,11 @@ export async function checkMobileJournal(context,origin,{swipe:trustedSwipe}={})
  if(!trustedSwipe)assert.deepEqual(across,[false,true,true,true]);
  assert.ok(await grid.evaluate(w=>w.scrollLeft>=80),'Deliberate sideways swipe should move the dates');
  assert.equal(await sheet.count(),0,'Swiping must not open a cell');
+ const last=grid.locator('tbody .name-cell').last();
+ await last.scrollIntoViewIfNeeded();
+ assert.match(await last.getAttribute('title'),/Ученик 27/);
+ assert.equal(await grid.evaluate(w=>w.scrollTop),0,'Reaching the last pupil must use page scroll only');
+ await last.tap();await shellFits();
  await page.getByRole('button',{name:'Следующие даты',exact:true}).tap();
  assert.ok(await grid.evaluate(w=>w.scrollLeft>130),'Date arrow should still work');
  await page.close();
@@ -83,5 +89,5 @@ export async function checkMobileJournal(context,origin,{swipe:trustedSwipe}={})
  await again.reload();await nav(again).waitFor();
  assert.match(await heading(again).textContent(),/7-5/);
  await again.close();
- console.log('MOBILE JOURNAL PASS: bounded student/grade/lesson sheets, axis lock, date controls, cold class restore and deleted-class fallback.');
+ console.log('MOBILE JOURNAL PASS: page-only vertical journal scroll, bounded student/grade/lesson sheets, axis lock, date controls, cold class restore and deleted-class fallback.');
 }

@@ -116,7 +116,7 @@ button:focus-visible,a:focus-visible,summary:focus-visible,[tabindex]:focus-visi
 .journal-subnav{display:flex;gap:4px;padding:8px 12px 4px;overflow-x:auto;background:var(--bg)}
 .journal-subnav-button{flex:1;min-height:44px;padding:8px 10px;border-radius:12px;color:var(--text-2);font-size:13px;font-weight:650;white-space:nowrap}
 .journal-subnav-button.active{background:var(--accent-soft);color:var(--accent-ink)}
-.journal-grid{margin:12px 8px;border:1px solid var(--sep);border-radius:14px;background:var(--card);max-height:calc(100dvh - 320px);min-height:150px}
+.journal-grid{margin:12px 8px;border:1px solid var(--sep);border-radius:14px;background:var(--card);min-height:150px}
 .journal th.col-name,.journal td.col-name{left:32px}
 .journal thead th{background:var(--card-2);height:64px}
 .journal .col-lesson{min-width:62px;width:62px}
@@ -131,7 +131,7 @@ button:focus-visible,a:focus-visible,summary:focus-visible,[tabindex]:focus-visi
 .profile-note,.profile-result{padding:12px;background:var(--card-2);border-radius:12px;border:1px solid var(--sep);font-size:13px;color:var(--text-2)}
 .profile-result{display:grid;gap:3px}
 .profile-result strong{font-size:14px;color:var(--text)}
-@media(min-width:1000px){.journal-grid{margin:14px 24px;max-height:calc(100dvh - 260px)}.journal th.col-name,.journal td.col-name{width:220px;min-width:220px;max-width:220px}}
+@media(min-width:1000px){.journal-grid{margin:14px 24px}.journal th.col-name,.journal td.col-name{width:220px;min-width:220px;max-width:220px}}
 @media(max-width:360px){.journal th.col-name,.journal td.col-name{width:120px;min-width:120px;max-width:120px}.journal-subnav-button{font-size:12px;padding-inline:7px}}
 
 /* Lesson work surface, curricula and assessment */
@@ -313,7 +313,7 @@ button:focus-visible,a:focus-visible,summary:focus-visible,[tabindex]:focus-visi
 @media(min-width:700px){.sheet{max-width:640px}.coach-body,.analytics-body{max-width:1100px;width:100%;margin-inline:auto}.sheet-full{max-width:760px}.sheet-match{max-width:900px}}
 @media(min-width:1000px){.screen>.topbar{max-width:1200px;width:100%;margin-inline:auto}.journal-grid{max-width:calc(100vw - var(--sidebar-width) - 48px)}.app-shell{max-width:1250px;margin-inline:auto;width:100%}}
 @media(max-width:350px){.app-brand>span:last-child{display:none}.app-shell{padding-inline:9px}.dashboard-metric{padding:10px}.metric-value{font-size:24px}.workspace-option{min-height:36px}.workspace-nav{padding-inline:3px}.workspace-nav .tab span{max-width:100%;overflow:hidden;text-overflow:ellipsis}}
-@media(orientation:landscape) and (max-height:500px){.sheet.sheet-full{top:0;border-radius:0}.sheet{max-height:94dvh}.journal-grid{max-height:calc(100dvh - 245px);min-height:110px}.app-shell{padding-block:4px}.workspace-nav .tab{font-size:10px}}
+@media(orientation:landscape) and (max-height:500px){.sheet.sheet-full{top:0;border-radius:0}.sheet{max-height:94dvh}.journal-grid{min-height:110px}.app-shell{padding-block:4px}.workspace-nav .tab{font-size:10px}}
 @media(hover:hover){.btn:not(:disabled):hover,.dashboard-action:hover,.player-directory-row:hover,.class-card:hover{border-color:var(--accent);}.workspace-nav .tab:hover{color:var(--accent-ink)}}
 
 /* Actionable attention centre */
@@ -462,14 +462,15 @@ button:focus-visible,a:focus-visible,summary:focus-visible,[tabindex]:focus-visi
 .trimester-lesson-copy{flex:1;min-width:0;display:grid;gap:3px;overflow-wrap:anywhere}
 .trimester-lesson-copy strong{font-size:13px}.trimester-lesson-copy small{font-size:12px;color:var(--text-2)}
 .trimester-lesson-row .icon-btn{flex:0 0 36px}
-@media(min-width:1000px){.screen>.journal-topbar{max-width:none;width:auto;margin-inline:24px;padding-inline:0}.journal .col-lesson{width:105px;min-width:105px}.journal th.col-name,.journal td.col-name{width:248px;min-width:248px;max-width:248px}.journal thead th .topic{-webkit-line-clamp:3;min-height:39px}.journal-lesson-head{min-height:82px}.journal-grid{max-height:calc(100dvh - 285px)}}
+@media(min-width:1000px){.screen>.journal-topbar{max-width:none;width:auto;margin-inline:24px;padding-inline:0}.journal .col-lesson{width:105px;min-width:105px}.journal th.col-name,.journal td.col-name{width:248px;min-width:248px;max-width:248px}.journal thead th .topic{-webkit-line-clamp:3;min-height:39px}.journal-lesson-head{min-height:82px}}
 @media(max-width:420px){.journal th.col-name,.journal td.col-name{width:138px;min-width:138px;max-width:138px}.journal-manage.btn{font-size:12px}.trimester-lesson-row{gap:5px;padding-inline:5px}}
 
 
 
 /* Compact journal: keep the scroll container inside its actual parent, not the viewport. */
 .screen:has(>.journal-grid){min-width:0}
-.screen>.journal-grid{--journal-name-width:138px;--journal-date-width:82px;--journal-total-width:62px;width:calc(100% - 16px);max-width:none;min-width:0;align-self:center;margin:4px 8px 12px;overflow:auto;scrollbar-width:auto;scrollbar-gutter:stable}
+/* The journal grows with its rows; only dates scroll inside the table. */
+.screen>.journal-grid{--journal-name-width:138px;--journal-date-width:82px;--journal-total-width:62px;width:calc(100% - 16px);max-width:none;min-width:0;align-self:center;margin:4px 8px 12px;flex:none;overflow-x:auto;overflow-y:hidden;scrollbar-width:auto}
 .journal-grid table.journal{width:calc(32px + var(--journal-name-width) + var(--journal-lessons)*var(--journal-date-width) + var(--journal-all-extra, 0px) + 2*var(--journal-total-width));min-width:0;table-layout:fixed}
 .journal-grid .journal th.col-num,.journal-grid .journal td.col-num{width:32px;min-width:32px;max-width:32px}
 .journal-grid .journal th.col-name,.journal-grid .journal td.col-name{width:var(--journal-name-width);min-width:var(--journal-name-width);max-width:var(--journal-name-width)}
@@ -489,7 +490,7 @@ button:focus-visible,a:focus-visible,summary:focus-visible,[tabindex]:focus-visi
 .journal-scroll-controls input[type="range"]{flex:1;min-width:0;width:0;height:24px;padding:0;border:0;background:transparent;accent-color:var(--accent);cursor:ew-resize}
 .journal-scroll-end.btn{min-height:32px;padding:4px 9px;font-size:12px;white-space:nowrap}
 @media(min-width:1000px){
-  .screen>.journal-grid{--journal-name-width:220px;--journal-date-width:82px;width:calc(100% - 48px);margin:4px 24px 12px;max-height:calc(100dvh - 310px)}
+  .screen>.journal-grid{--journal-name-width:220px;--journal-date-width:82px;width:calc(100% - 48px);margin:4px 24px 12px}
   .journal-scroll-controls{margin-inline:24px}
   .screen>.journal-topbar{width:calc(100% - 48px);max-width:1200px;margin-inline:auto;padding-inline:0}
 }
@@ -515,7 +516,7 @@ button:focus-visible,a:focus-visible,summary:focus-visible,[tabindex]:focus-visi
 
 :root[data-gym-mode=on] .btn,:root[data-gym-mode=on] .attention-row,:root[data-gym-mode=on] .action-tile{min-height:56px;font-weight:700}:root[data-gym-mode=on] .btn{border:1px solid currentColor}:root[data-gym-mode=on] *, :root[data-gym-mode=on] *::before,:root[data-gym-mode=on] *::after{animation-duration:.001s!important;transition-duration:.001s!important;scroll-behavior:auto!important}
 
-.journal-card-select{margin:8px 12px}.journal-card-select select{width:100%;min-height:46px}.journal-mobile-cards{display:grid;gap:12px;padding:8px 12px max(12px,env(safe-area-inset-bottom));min-width:0}.journal-pupil-card{display:grid;gap:10px;overflow-wrap:anywhere}.journal-pupil-card .btn{min-height:50px}.journal-card-nav{display:grid;grid-template-columns:1fr 1fr;gap:8px}.journal-card-nav .btn,.journal-card-list .btn{min-height:48px;white-space:normal}.journal-card-list{display:grid;gap:6px;max-height:40vh;overflow:auto}.journal-grid .journal-today{box-shadow:inset 0 -2px var(--accent)}.journal-grid.journal-expanded{position:fixed;inset:env(safe-area-inset-top) 0 env(safe-area-inset-bottom);width:100%;height:100%;max-height:none;margin:0;z-index:40;background:var(--bg);}.journal-grid.journal-expanded::before{content:'Esc — закрыть';display:block;padding:6px;background:var(--surface)}
+.journal-card-select{margin:8px 12px}.journal-card-select select{width:100%;min-height:46px}.journal-mobile-cards{display:grid;gap:12px;padding:8px 12px max(12px,env(safe-area-inset-bottom));min-width:0}.journal-pupil-card{display:grid;gap:10px;overflow-wrap:anywhere}.journal-pupil-card .btn{min-height:50px}.journal-card-nav{display:grid;grid-template-columns:1fr 1fr;gap:8px}.journal-card-nav .btn,.journal-card-list .btn{min-height:48px;white-space:normal}.journal-card-list{display:grid;gap:6px;max-height:40vh;overflow:auto}.journal-grid .journal-today{box-shadow:inset 0 -2px var(--accent)}.screen>.journal-grid.journal-expanded{position:fixed;overflow-y:auto;inset:env(safe-area-inset-top) 0 env(safe-area-inset-bottom);width:100%;height:100%;max-height:none;margin:0;z-index:40;background:var(--bg);}.journal-grid.journal-expanded::before{content:'Esc — закрыть';display:block;padding:6px;background:var(--surface)}
 
 .privacy-cover input[type=password]{max-width:320px;width:90%;min-height:48px;padding:10px 14px;font-size:18px;border-radius:12px;box-sizing:border-box;background:var(--surface);color:var(--text)}
 

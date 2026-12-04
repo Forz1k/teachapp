@@ -248,6 +248,13 @@ try{
  // Larger synthetic class, isolated from the pre-existing fixture, removed only after this smoke.
  await evalJs(`(async()=>{const S=await import('./js/store.js'),D=await import('./js/db.js'),M=await import('./js/model.js'),period=S.currentTrimester(),old=S.state.currentClassId,c='perf-synthetic-class';window.__smoke.oldClass=old;await D.transaction(['classes','students','lessons','marks'],'readwrite',async s=>{await s.classes.add({id:c,name:'10Б'});for(let p=0;p<30;p++)await s.students.add({id:'perf-p'+p,classId:c,number:p+1,fullName:'Синтетический Ученик '+p,normGroup:'girls'});for(let l=0;l<36;l++){const date=M.addDays(period.from,l),id='perf-l'+l;await s.lessons.add({id,classId:c,date,topicId:null,note:'',held:date<=M.todayIso()});for(let p=0;p<30;p++)if(date<=M.todayIso())await s.marks.add({id:'perf-m'+l+'-'+p,lessonId:id,studentId:'perf-p'+p,value:'4',flag:null,source:'manual',weight:1});}});await S.load();S.state.currentClassId=c;S.notify();return true})()`);
  await wait(()=>evalJs('document.querySelectorAll("table.journal tbody tr").length===30'),'large journal rendered');
+ for(const [w,h] of [[1280,720],[812,375],[375,812]]){
+  await viewport(w,h);
+  const y=await evalJs(`(()=>{const grid=document.querySelector('.journal-grid'),last=grid.querySelector('tbody tr:last-child .name-cell');const overflow=grid.scrollHeight-grid.clientHeight;const before=document.scrollingElement.scrollTop;last.scrollIntoView({block:'end',inline:'nearest',behavior:'instant'});return {overflow,gridY:grid.scrollTop,moved:document.scrollingElement.scrollTop>before,visible:last.getBoundingClientRect().bottom<=innerHeight+1}})()`);
+  assert.deepEqual(y,{overflow:0,gridY:0,moved:true,visible:true},'Last student reached through page scroll at '+w+'x'+h);
+  await evalJs('window.scrollTo({top:0,behavior:"instant"})');
+ }
+
  const dimensions=[[320,740],[375,812],[390,844],[430,932],[768,1024],[844,390],[1280,720],[1920,1080]];
  for(const [w,h] of dimensions){await viewport(w,h);await capture(w+'x'+h+'-large-journal-dark');const g=await evalJs('(()=>{const w=document.querySelector(".journal-grid"),t=w.querySelector("table");document.querySelector(".journal-scroll-end").click();const last=t.querySelector("th.col-sum:last-child"),reachable=last.getBoundingClientRect().right<=w.getBoundingClientRect().right+3;document.querySelector(".journal-scroll-controls input").value=0;document.querySelector(".journal-scroll-controls input").dispatchEvent(new Event("input"));return {rows:t.tBodies[0].rows.length,columns:t.tHead.rows[0].cells.length,reachable,atStart:w.scrollLeft===0}})()');assert.deepEqual(g,{rows:30,columns:40,reachable:true,atStart:true});}
  // Use real mouse input on a filled cell and a different row/date. The
