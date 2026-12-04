@@ -817,3 +817,32 @@ test('Sheet content change event is synchronous and emitted on open, replace and
  try{ui.openSheet(doc.createElement('div'));ui.replaceSheetContent(()=>doc.createElement('div'));ui.closeSheet();assert.deepEqual(events,['change','change','change']);}
  finally{window.removeEventListener('teachapp:sheet-content',listener);}
 });
+
+test('journal renders only the date and bell range, and moves the highlight between cells',async()=>{
+ const {cls,a,b,l1,l2}=await seed();
+ store.state.currentTrimesterId='t1';
+ await store.updateLesson(l1.id,{slot:10,time:'15:50'});
+ await store.setScheduleEntry({weekday:2,slot:10,classId:cls.id,time:'15:50–16:35'});
+ const screen=doc.createElement('div');root().replaceChildren(screen);
+ renderJournal(screen,{onOpenClassPicker(){},onOpenLessonPlanner(){}});
+ const table=screen.querySelector('table.journal'),heads=table.querySelectorAll('.journal-lesson-head');
+ assert.deepEqual([...heads[0].children].map(n=>n.textContent),['10.11','15:50 – 16:35']);
+ assert.deepEqual([...heads[1].children].map(n=>n.textContent),['12.11','—']);
+ assert.doesNotMatch(heads[0].textContent,/№|вт|Без темы/);
+ const at=(p,l)=>table.querySelector(`td[data-student="${p.id}"][data-lesson="${l.id}"]`);
+ const fire=(n,type,pointerType='mouse',relatedTarget=null)=>n.dispatchEvent(new window.PointerEvent(type,{bubbles:true,pointerType,relatedTarget}));
+ const first=at(a,l1),next=at(b,l2);
+ fire(first.firstChild,'pointerover');
+ assert.equal(table.querySelector('.journal-guide-active'),first);
+ assert.equal(table.querySelector('.journal-guide-row'),first.parentElement);
+ assert.equal(table.querySelector('th.journal-guide-column'),heads[0].parentElement);
+ assert.equal(table.querySelectorAll('tbody .journal-guide-column').length,2);
+ fire(first,'pointerout','mouse',next.firstChild);fire(next,'pointerover');
+ assert.equal(table.querySelector('.journal-guide-active'),next);
+ assert.equal(table.querySelector('th.journal-guide-column'),heads[1].parentElement);
+ assert.equal(first.classList.contains('journal-guide-active'),false);
+ fire(next,'pointerout','mouse',null);
+ assert.equal(table.querySelector('.journal-guide-active,.journal-guide-column,.journal-guide-row'),null);
+ fire(next,'pointerover','touch');
+ assert.equal(table.querySelector('.journal-guide-active'),null);
+});
