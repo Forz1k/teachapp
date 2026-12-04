@@ -1,5 +1,6 @@
+import {isSetWon} from './match-rules.js';
 /* Public portal: explicit, bounded projection. Never serialize private match objects. */
-import {replayDetailed,reasons,defaultBoardColors,validBoardColors,validBoardLogos,matchLimits,timeoutDurationMs} from './match-protocol.js';
+import {replayDetailed,confirmedMatchMvp,reasons,defaultBoardColors,validBoardColors,validBoardLogos,matchLimits,timeoutDurationMs} from './match-protocol.js';
 import {COURT_CANDIDATE,projectPublicCourt,readPublicCourt} from './public-court-data.js';
 export const PORTAL_SCHEMA=1;
 export const primaryPortal=Object.freeze({
@@ -133,8 +134,45 @@ export function publicTimeoutRemaining(match,now=Date.now()){
  const t=match?.timeout;if(match?.status!=='live'||!t||t.deadline<=now)return null;
  return Math.min(timeoutDurationMs/1000,Math.ceil((t.deadline-now)/1000));
 }
-export function projectMatch(d,{events=true,numbers=false,stats=true,scheduledId=null,courtCapability}={}){
+// Separate opt-in until the public projection has passed its own publisher/rules acceptance.
+export const MATCHDAY_CANDIDATE=Object.freeze({});
+function projectSpotlight(d,s,wins,numbers){
+ if(s.finished){
+  if(!numbers||!d.mvp)return null;
+  const selection=confirmedMatchMvp(d,s,d.mvp),awards={};
+  for(const [side,roster] of [['ours',d.ourPlayers],['theirs',d.awayPlayers]]){
+   const pick=selection[side],number=pick?.number??roster.find(p=>p.id===pick?.playerId)?.number;
+   if(int(number,99))awards[side]=number;
+  }
+  return Object.keys(awards).length?{kind:'mvp',...awards}:null;
+ }
+ if(s.setEnded)return null;
+ const played=s.sets.length,need=Math.floor(d.bestOf/2)+1;
+ const opportunity={};
+ for(const [side,setsWon] of [['ours',wins],['theirs',played-wins]]){
+  const next={...s.score,[side]:s.score[side]+1};
+  if(setsWon===need-1&&next[side]>next[side==='ours'?'theirs':'ours']&&isSetWon(d,played,next))opportunity[side]=true;
+ }
+ const mark={set:played+1,at:s.score.ours+':'+s.score.theirs};
+ if(Object.keys(opportunity).length)return {kind:'point',...mark,...opportunity};
+ return played>0&&played===d.bestOf-1?{kind:'decider',...mark}:null;
+}
+
+function readSpotlight(m){
+ const v=m.spotlight;
+ if(!v||typeof v!=='object'||Array.isArray(v))return null;
+ const allowed=v.kind==='mvp'?['kind','ours','theirs']:['kind','set','at',...(v.kind==='point'?sides:[])];
+ if(Object.keys(v).some(k=>!allowed.includes(k)))return null;
+ const present=sides.filter(side=>Object.hasOwn(v,side));
+ if(v.kind==='mvp')return m.status==='finished'&&present.length&&present.every(side=>int(v[side],99))?{...v}:null;
+ if(m.status!=='live'||v.set!==m.set||v.at!==m.score.ours+':'+m.score.theirs)return null;
+ if(v.kind==='decider')return {kind:'decider',set:v.set,at:v.at};
+ return v.kind==='point'&&present.length&&present.every(side=>v[side]===true)?{...v}:null;
+}
+
+export function projectMatch(d,{events=true,numbers=false,stats=true,scheduledId=null,courtCapability,matchdayCapability}={}){
  const s=replayDetailed(d),wins=s.sets.filter(x=>x.ours>x.theirs).length;
+ const spotlight=matchdayCapability===MATCHDAY_CANDIDATE?projectSpotlight(d,s,wins,numbers):null;
  const players={ours:d.ourPlayers,theirs:d.awayPlayers};
  const recent=events?s.timeline.filter(x=>x.type==='rally').slice(-MAX_EVENTS).map(x=>{
   const p=players[x.actor].find(p=>p.id===x.player);
@@ -146,7 +184,7 @@ export function projectMatch(d,{events=true,numbers=false,stats=true,scheduledId
  }).filter(p=>p.points>0)).slice(0,100):[];
  const logos=validBoardLogos(d.boardLogos)?d.boardLogos:null,timeout=publicTimeoutOf(s,d);
  const court=projectPublicCourt(d,s,{capability:courtCapability,numbers});
- return {...(logos?{logos}:{}),...(court?{court}:{}),id:'match_'+Date.parse(d.startedAt),opponent:clean(d.opponent),startedAt:Date.parse(d.startedAt),status:s.finished?'finished':s.setEnded?'break':'live',set:s.setEnded?s.sets.length:s.sets.length+1,score:{...s.score},setsWon:{ours:wins,theirs:s.sets.length-wins},sets:s.sets.map(x=>({...x})),serve:s.serve,colors:{...(d.boardColors||defaultBoardColors)},events:recent,stats:rows,...(timeout?{timeout}:{}),...(scheduledId&&validId(scheduledId)?{scheduledId}:{})};
+ return {...(spotlight?{spotlight}:{}),...(logos?{logos}:{}),...(court?{court}:{}),id:'match_'+Date.parse(d.startedAt),opponent:clean(d.opponent),startedAt:Date.parse(d.startedAt),status:s.finished?'finished':s.setEnded?'break':'live',set:s.setEnded?s.sets.length:s.sets.length+1,score:{...s.score},setsWon:{ours:wins,theirs:s.sets.length-wins},sets:s.sets.map(x=>({...x})),serve:s.serve,colors:{...(d.boardColors||defaultBoardColors)},events:recent,stats:rows,...(timeout?{timeout}:{}),...(scheduledId&&validId(scheduledId)?{scheduledId}:{})};
 }
 export function archiveMatch(m){return {id:m.id,opponent:m.opponent,startedAt:m.startedAt,setsWon:{...m.setsWon},sets:m.sets.map(x=>({...x}))};}
 export async function savedResult(m){
@@ -162,8 +200,10 @@ export async function savedResult(m){
 }
 export function sortedArchive(rows){return rows.slice().sort((a,b)=>b.startedAt-a.startedAt||a.id.localeCompare(b.id)).slice(0,MAX_ARCHIVE);}
 export function resultFixtures(schedule,m,activeId){return schedule.filter(x=>x.id!==activeId&&norm(x.opponent)===norm(m.opponent)&&localDay(x.startAt)===m.date);}
-export function buildPortal(team,schedule,match,archive,now=Date.now(),{courtCapability,preMatch,preMatchCapability}={}){
- const {logos,court,...scoreboard}=match||{};
+export function buildPortal(team,schedule,match,archive,now=Date.now(),{courtCapability,preMatch,preMatchCapability,matchdayCapability}={}){
+ const {logos,court,spotlight,...scoreboard}=match||{};
+ const confirmed=spotlight&&matchdayCapability===MATCHDAY_CANDIDATE?readSpotlight(match):null;
+ if(confirmed)scoreboard.spotlight=confirmed;
  const candidateCourt=courtCapability===COURT_CANDIDATE&&scoreboard.status==='live'?readPublicCourt(court):null;
  if(candidateCourt)scoreboard.court=candidateCourt;
  const publicSchedule=sortedSchedule(schedule);
@@ -199,7 +239,8 @@ export function readPortal(raw){
   const logos={ours:raw.logos?.ours??null,theirs:raw.logos?.theirs??null};
   const timeout=readPublicTimeout(m.timeout,m,raw.updatedAt);
   const court=m.status==='live'?readPublicCourt(m.court):null;
-  match={...common,...(court?{court}:{}),...(timeout?{timeout}:{}),...(validBoardLogos(logos)?{logos}:{}),status:m.status,set:m.set,score:score(m.score),serve:m.serve,colors:validBoardColors(m.colors)?m.colors:defaultBoardColors,
+  const spotlight=readSpotlight(m);
+  match={...common,...(spotlight?{spotlight}:{}),...(court?{court}:{}),...(timeout?{timeout}:{}),...(validBoardLogos(logos)?{logos}:{}),status:m.status,set:m.set,score:score(m.score),serve:m.serve,colors:validBoardColors(m.colors)?m.colors:defaultBoardColors,
    ...(validId(m.scheduledId)?{scheduledId:m.scheduledId}:{}),
    events:list(m.events).filter(x=>x&&int(x.set,5)&&typeof x.score==='string'&&/^\d{1,4}:\d{1,4}$/.test(x.score)&&sides.includes(x.side)&&sides.includes(x.actor)&&Object.hasOwn(reasons,x.kind)).slice(-MAX_EVENTS).map(x=>({set:x.set,score:x.score,side:x.side,actor:x.actor,kind:x.kind,...(x.kind==='kill'&&x.cleanAttack===true?{cleanAttack:true}:{}),...(int(x.number,99)?{number:x.number}:{})})),
    stats:list(m.stats).filter(x=>x&&sides.includes(x.side)&&int(x.number,99)&&['points','attack','tip','ace','block'].every(k=>int(x[k]))).slice(0,100).map(x=>({side:x.side,number:x.number,points:x.points,attack:x.attack,tip:x.tip,ace:x.ace,block:x.block}))};
