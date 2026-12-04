@@ -207,10 +207,46 @@ export function openRehearsal(){
   body.append(btn('Закрыть',ui.closeSheet,'wide'));openSheet(body);
  }catch(e){toast(e.message);}
 }
+function matchMvpReview(d,s,draft,onConfirm){
+ const options=V.matchMvpOptions(d,s),controls=[];
+ const wrap=el('section',{class:'card-block vp-stack vp-mvp-review','aria-label':'Подтверждение MVP'},[
+  el('h3',{text:'MVP обеих команд'}),
+  p('По одному игроку от каждой команды. Предложения основаны на личных очках в протоколе, без ассистов и очков на ошибках соперника.')]);
+ const save=btn('Подтвердить MVP и сохранить матч',async()=>{
+  if(controls.some(c=>!c.valid()))return;
+  const selection=Object.fromEntries(controls.map(c=>[c.side,c.read()]));
+  save.disabled=true;
+  try{await onConfirm(selection);}finally{sync();}
+ },'primary wide');
+ const sync=()=>{save.disabled=controls.some(c=>!c.valid());};
+ for(const side of sides){
+  const {players,tied,suggested}=options[side],manual=side==='theirs'&&!d.awayPlayers.length;
+  const remembered=draft[side]??(suggested?'p:'+suggested:manual?'number':'');
+  const choice=select([['','Выберите игрока'],...players.map(x=>['p:'+x.id,playerLabel(x)+' · '+x.points+' очк.'+(x.id===suggested?' (предложение TeachApp)':'')]),
+   ...(manual?[['number','Указать номер игрока']]:[]),['none','Не выбирать MVP']],remembered);
+  choice.setAttribute('aria-label','MVP · '+(side==='ours'?'наша команда':'соперник'));
+  const number=input(draft.number??'','text',{'aria-label':'Номер MVP соперника',inputmode:'numeric',maxlength:2,placeholder:'0–99',pattern:'[0-9]{1,2}'});
+  const numberRow=field('Номер игрока соперника',number);
+  const numberOK=()=>/^[0-9]{1,2}$/.test(number.value.trim());
+  const changed=()=>{draft[side]=choice.value;numberRow.hidden=choice.value!=='number';number.disabled=numberRow.hidden;sync();};
+  choice.onchange=changed;number.oninput=()=>{draft.number=number.value;sync();};
+  controls.push({side,valid:()=>Boolean(choice.value)&&(choice.value!=='number'||numberOK()),
+   read:()=>choice.value==='none'?null:choice.value==='number'?{number:Number(number.value.trim())}:{playerId:choice.value.slice(2)}});
+  wrap.append(field(sideName(d,side),choice),numberRow,
+   manual?p('Состав соперника не был указан. Можно выбрать MVP по номеру вручную, без личной статистики.'):
+   tied?p('Лидеры набрали поровну. Выбери MVP вручную.'):
+   !suggested?p('Личных очков в протоколе нет. Выбери игрока вручную или пропусти выбор.'):null);
+  changed();
+ }
+ wrap.append(save);
+ return wrap;
+}
+
 export function openDetailedMatch(initial,back,refresh,rehearsal=null){
  if(initial.teamId==='test-rehearsal'&&!rehearsal)throw Error('Откройте матч в тестовом режиме');
  let d=initial,busy=false,selected=null,pointDraft=null,section='match',nextDraft=null,quick=false,captureMode='standard',swapped=false,scoutOpen=false,scoutSide='theirs',scoutKind='all',scoutSet=0,scoutEntry=false,historySet=0,historyEdit=null,historyLimit=80,historyType='all',historyQuery='',benchOpen=false,detailOpen=false,observationOpen=false;
  const body=el('div',{class:'vp-stack vp-live vp-live-studio coach-live-console'});
+ let mvpDraft={revision:null};
  const wake=matchWakeLock();let timeoutView=null,observer=null,spectator=null,clockState=null,marker=null,renderEpoch=0,lastQuickAt=-Infinity,blocked=false,timeoutAutoFailed=false,matchTemplates=rehearsal?[{id:'test-serve',name:'Тест · на подачу',purpose:'serve',lineup:[...d.lineup]},{id:'test-receive',name:'Тест · на приём',purpose:'receive',lineup:[...d.lineup.slice(1),d.lineup[0]]}]:[];
  const tickClock=()=>{if(!clockState||!body.isConnected)return;updateBroadcast();const remaining=V.timeoutRemaining(clockState);updateTimeoutView(remaining);if(remaining===0&&!busy&&!blocked&&!stopped&&!timeoutAutoFailed&&document.visibilityState!=='hidden'){timeoutAutoFailed=true;void perform({type:'timeoutEnd'},()=>{timeoutAutoFailed=false;});}const t=V.courtTime(clockState,Date.now());for(const n of body.querySelectorAll('[data-court-time]')){const id=n.dataset.courtTime,side=n.dataset.courtSide||'ours',set=n.dataset.courtSet?t.sets[Number(n.dataset.courtSet)-1]:null;n.textContent=courtTimeLabel(set?(set.started?(id?set.players[side][id]||0:set.elapsedMs):null):id?(t.measured?t.players[side][id]||0:null):(t.measured?t.elapsedMs:null));}};
  const clockTicker=window.setInterval(tickClock,1000);
@@ -481,10 +517,17 @@ export function openDetailedMatch(initial,back,refresh,rehearsal=null){
     }
     area.append(btn('Отмена',cancel,'wide'));showOverlay(area);
    }else if(s.finished){
-    body.append(p('Матч завершён'),btn(rehearsal?'Открыть тестовый протокол':'Сохранить матч и открыть протокол',async()=>{
-     if(busy||blocked||stopped||!await ui.confirmDialog({title:'Завершить матч?',text:rehearsal?'Тестовый протокол не попадёт в историю реальных матчей.':'События, счёт и статистика сохранятся в истории.',ok:'Сохранить'}))return;
-     if(busy||blocked||stopped)return;busy=true;try{const m=await (rehearsal?rehearsal.finish(d.id,d.revision):C.finishLiveMatch(d.id,d.revision));publish({finish:true});stop();await refresh();openMatchReport(m,back,!!rehearsal);}catch(e){toast(e.message);}finally{busy=false;}
-    },'primary wide'));
+    if(mvpDraft.revision!==d.revision)mvpDraft={revision:d.revision};
+    const review=matchMvpReview(d,s,mvpDraft,async selection=>{
+     if(busy||blocked||stopped||drawEpoch!==renderEpoch)return;
+     busy=true;
+     try{
+      const m=await (rehearsal?rehearsal.finish(d.id,d.revision,selection):C.finishLiveMatch(d.id,d.revision,selection));
+      publish({finish:true});stop();await refresh();openMatchReport(m,back,!!rehearsal);
+     }catch(e){toast(e.message);}finally{busy=false;}
+    });
+    if(rehearsal)review.append(p('Тестовый протокол не попадёт в историю реальных матчей.'));
+    body.insertBefore(review,body.querySelector('.vp-tabs').nextSibling);
    }else if(s.setEnded){
     body.append(btn('◎ Тактическая разведка',()=>{scoutOpen=true;draw();if(body.closest('.sheet'))body.closest('.sheet').scrollTop=0;},'wide vp-scout-open'));
     if(!nextDraft||nextDraft.revision!==d.revision){
@@ -805,6 +848,11 @@ export function buildMatchReport(m){
   el('h1',{text:'Протокол матча'}),el('div',{class:'vp-report-score'},[el('div',{},[teamEmblem(d,'ours'),p(d.teamName)]),el('strong',{text:wins+' : '+(s.sets.length-wins)}),el('div',{},[teamEmblem(d,'theirs'),p(d.opponent)])]),
   p('Волейбол · '+regulationOf(d).name+' · до '+d.bestOf+' партий · '+d.date+' · '+(d.competition||'Без турнира')+' · '+(d.venue||'Место не указано')+' · '+seconds(duration)),
   p('Журнал событий: '+d.events.length+' · результат восстановлен из истории. Не официальный судейский бланк. Неуказанная статистика обозначена прочерком. Баллы = зафиксированные личные очки + ассисты; не командный счёт.'),
+  d.mvp?section('MVP обеих команд',...sides.map(side=>{
+   const pick=d.mvp[side],player=pick?.playerId?roster(d,side).find(p=>p.id===pick.playerId):null;
+   const label=player?playerLabel(player)+' · '+(s.sides[side].stats[player.id]?.points||0)+' очк.':pick?('№'+pick.number+' · выбор тренера, без статистики'):'Не выбран';
+   return p(sideName(d,side)+': '+label);
+  })):null,
   section('Результаты партий',table(['Сет',d.teamName,d.opponent,'Длительность'],sets.map(x=>[x.set,x.ours,x.theirs,seconds(x.seconds)]))),
   section('Стартовые расстановки',...sets.map(x=>section('Сет '+x.set,table(['Команда','P1','P2','P3','P4','P5','P6'],sides.map(side=>[sideName(d,side),...Array.from({length:6},(_,i)=>x.lineups[side][i]?name(d,side,x.lineups[side][i]):'—')]))))),
   section('Замены и либеро',table(['Сет','Счёт','Действие'],s.timeline.filter(x=>x.type==='sub'||x.type==='libero').map(x=>[x.set,x.score,eventText(d,x)]))),

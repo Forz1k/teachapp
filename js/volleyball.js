@@ -1,4 +1,4 @@
-import {replayDetailed,detailEvent} from './match-protocol.js';
+import {replayDetailed,detailEvent,confirmedMatchMvp} from './match-protocol.js';
 /* Pure match engine. Zones array is ordered 1..6. Recorded actions are partial statistics. */
 const assert=(ok,msg)=>{if(!ok)throw Error(msg);};
 const unique=a=>new Set(a).size===a.length;
@@ -103,7 +103,7 @@ export function rehearsalStore(storage=globalThis.localStorage,locks=globalThis.
   change:(id,revision,event)=>locked(()=>{const d=current(id,revision),next=event===null?undoEvent(d):appendEvent(d,event);return write({...next,revision:d.revision+1});}),
   colors:(id,revision,colors,logos)=>locked(()=>{const d=current(id,revision);return write({...d,boardColors:{...colors},boardLogos:{...logos},revision:d.revision+1});}),
   discard:(id,revision)=>locked(()=>{current(id,revision);storage.removeItem(rehearsalKey);}),
-  finish:(id,revision)=>locked(()=>{const d=current(id,revision),state=replayDetailed(d);assert(state.finished,'Сначала завершите матч по партиям');return {id:d.id,teamId:d.teamId,date:d.date,opponent:d.opponent,competition:d.competition,sets:state.sets,roster:d.roster,stats:state.stats,detail:d};})
+  finish:(id,revision,selection)=>locked(()=>{const d=current(id,revision),state=replayDetailed(d);assert(state.finished,'Сначала завершите матч по партиям');return {id:d.id,teamId:d.teamId,date:d.date,opponent:d.opponent,competition:d.competition,sets:state.sets,roster:d.roster,stats:state.stats,detail:selection===undefined?d:{...d,mvp:confirmedMatchMvp(d,state,selection)}};})
  };
 }
 
