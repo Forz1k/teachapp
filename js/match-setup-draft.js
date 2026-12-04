@@ -49,7 +49,7 @@ export function setupTossAction(current,action,{random=globalThis.crypto}={}){
 }
 function checkDraft(d){
  const colors=d?.colors,logos=d?.logos;
- assert(d?.schema===schema&&d.id===matchSetupId(d.teamId,d.fixtureId)&&Number.isSafeInteger(d.revision)&&d.revision>=0&&Number.isInteger(d.step)&&d.step>=0&&d.step<=3&&
+ assert(d?.schema===schema&&d.id===matchSetupId(d.teamId,d.fixtureId)&&Number.isSafeInteger(d.revision)&&d.revision>=0&&Number.isInteger(d.step)&&d.step>=0&&d.step<=4&&(d.step!==4||readyMatchSetup(d.toss))&&
   d.values&&Object.keys(d.values).length===wanted.length&&wanted.every(k=>Object.hasOwn(d.values,k)&&text(d.values[k],200))&&
   ids(d.checked)&&ids(d.lineup)&&d.lineup.length<=6&&ids(d.awayLineup)&&d.awayLineup.length<=6&&text(d.libero)&&text(d.libero2)&&text(d.awayRaw,6500)&&
   colors&&sides.every(k=>text(colors[k],15))&&logos&&sides.every(k=>logos[k]===null||text(logos[k],120000))&&validSetupToss(d.toss),'Некорректный черновик подготовки матча');
