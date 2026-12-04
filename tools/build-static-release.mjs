@@ -4,7 +4,7 @@ import {readFileSync,writeFileSync,mkdirSync,lstatSync,realpathSync,copyFileSync
 import {resolve,relative,dirname,sep,posix} from 'node:path';
 import {pathToFileURL} from 'node:url';
 const check=(ok,msg)=>{if(!ok)throw Error(msg);};
-const allowed=p=>['fan-sw.js','live/fan-sw.js','fan-viewer.webmanifest','live/fan-viewer.webmanifest','index.html','live/index.html','manifest.webmanifest','sw.js','vendor/xlsx.full.min.js'].includes(p)||/^(?:js\/(?:[a-z0-9_-]+\/)*[a-z0-9_-]+\.js|css\/[a-z0-9_-]+\.css|icons\/[a-z0-9_-]+\.(?:png|svg))$/.test(p);
+const allowed=p=>['fan-sw.js','live/fan-sw.js','fan-viewer.webmanifest','live/fan-viewer.webmanifest','index.html','live/index.html','live/obs.html','manifest.webmanifest','sw.js','vendor/xlsx.full.min.js'].includes(p)||/^(?:js\/(?:[a-z0-9_-]+\/)*[a-z0-9_-]+\.js|css\/[a-z0-9_-]+\.css|icons\/[a-z0-9_-]+\.(?:png|svg))$/.test(p);
 const required=['index.html','live/index.html','manifest.webmanifest','sw.js','js/app.js','js/public-view.js','vendor/xlsx.full.min.js'];
 export function staticReleaseFiles(worker){
  const m=typeof worker==='string'&&worker.match(/const PRECACHE = \[([\s\S]*?)\];/);
@@ -41,7 +41,7 @@ export function buildStaticRelease(root,output){
    const src=readFileSync(sources.get(p),'utf8');
    for(const match of src.matchAll(/(?:from\s*|import\s*\(\s*|import\s*)['"](\.[^'"]+)['"]/g))dependency(p,match[1]);
   }
-  if(p==='index.html'||p==='live/index.html'){
+  if(['index.html','live/index.html','live/obs.html'].includes(p)){
    const src=readFileSync(sources.get(p),'utf8');
    for(const match of src.matchAll(/<(?:script|link|img)\b[^>]*?\b(?:src|href)=["']([^"']+)["']/gi))dependency(p,match[1]);
   }
