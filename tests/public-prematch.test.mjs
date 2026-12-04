@@ -1,7 +1,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import {readFileSync} from 'node:fs';
-import {PREMATCH_CANDIDATE,preMatchTtl,buildPortal,fixtureState,portalState,readPortal,readPreMatch} from '../js/public-portal.js';
+import {PREMATCH_CANDIDATE,preMatchTtl,buildPortal,fixtureState,portalState,readPortal,readPreMatch,preparationTiming} from '../js/public-portal.js';
 import {projectViewerSummary} from '../js/public-viewer-pwa.js';
 import {preparePreMatchRules} from '../tools/prepare-prematch-candidate.mjs';
 
@@ -25,6 +25,16 @@ test('public projection keeps only scoped opt-in preparation and never puts it i
  assert.equal(portalState({...data,match:{id:'other',status:'live'}},now).mode,'live');
  assert.equal(fixtureState({...data,match:{id:'other',status:'break'}},'a',now).mode,'upcoming');
  assert.equal(build(stage,PREMATCH_CANDIDATE,{id:'other',status:'break'}).preMatch,undefined);
+});
+
+test('a preparation shows only the schedule of its exact published fixture',()=>{
+ const data=readPortal(build(stage));
+ assert.equal(preparationTiming(data,stage,now).remaining,1000);
+ assert.equal(preparationTiming(data,stage,now+1000).remaining,0);
+ assert.equal(preparationTiming(data,stage,stage.expiresAt),null);
+ assert.equal(preparationTiming(data,{...stage,scheduledId:'b'},now),null);
+ assert.equal(preparationTiming(data,{state:'ready',opponent,expiresAt:now+60000},now),null);
+ assert.equal(preparationTiming({...data,schedule:[]},stage,now),null);
 });
 
 test('optional prematch rule merge changes only the reviewed gate/subtree and rejects disagreement',()=>{

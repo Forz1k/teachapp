@@ -147,7 +147,7 @@ test('the spectator sees toss then ready, and only an explicit live snapshot sho
  const w=dom.window;Object.assign(globalThis,{document:w.document,window:w,location:w.location});let stream;
  globalThis.EventSource=class{constructor(){stream=this;this.listeners={};}addEventListener(k,f){this.listeners[k]=f;}close(){}emit(data){this.listeners.put({type:'put',data:JSON.stringify({path:'/',data})});}};
  const now=Date.now(),opponent='Гости',stage={state:'toss',opponent,scheduledId:'a',expiresAt:now+60_000};
- const base={schema:1,team:'Наши',updatedAt:now,schedule:[{id:'a',opponent,startAt:now+1000}],archive:[]};
+ const base={schema:1,team:'Наши',updatedAt:now,schedule:[{id:'a',opponent,startAt:now+50000}],archive:[]};
  try{
   await import('../js/public-view.js?prematch-toss-ready-live');
   stream.onopen();
@@ -155,16 +155,23 @@ test('the spectator sees toss then ready, and only an explicit live snapshot sho
   stream.emit({...base,preMatch:stage});
   assert.equal(hero().querySelector('h1').textContent,'Идёт жеребьёвка');
   assert.equal(hero().querySelector('.team-score'),null);
+  assert.match(hero().textContent,/Предматчевая разминка/);
+  assert.match(hero().querySelector('.countdown-row').textContent,/До времени по расписанию/);
   assert.equal(document.querySelector('#score-announcement').textContent,'Идёт жеребьёвка');
   stream.emit({...base,preMatch:{...stage,state:'ready'}});
   assert.equal(hero().querySelector('h1').textContent,'Матч подготовлен');
   assert.match(hero().textContent,/Ожидаем начала матча/);
   assert.equal(hero().querySelector('.status-pill.live'),null);
+  stream.emit({...base,schedule:[{id:'a',opponent,startAt:now-1}],preMatch:{...stage,state:'ready'}});
+  assert.equal(hero().querySelector('.countdown-row'),null);
+  assert.equal(hero().querySelector('.team-score'),null);
+  assert.match(hero().textContent,/Ожидаем начала матча/);
   stream.onerror();assert.doesNotMatch(document.querySelector('#portal').textContent,/Матч подготовлен/);
   stream.onopen();assert.doesNotMatch(document.querySelector('#portal').textContent,/Матч подготовлен/);
   stream.emit({...base,preMatch:{...stage,state:'ready',expiresAt:now-1}});assert.doesNotMatch(hero().textContent,/Матч подготовлен/);
   stream.emit({...base,match:{id:'match1',opponent,startedAt:now,status:'live',set:1,score:{ours:0,theirs:0},setsWon:{ours:0,theirs:0},serve:'ours',scheduledId:'a'}});
   assert.equal(hero().querySelector('.status-pill.live').textContent,'LIVE');
   assert.equal(hero().querySelector('.team-score').textContent,'0');
+  stream.emit(null);assert.equal(document.querySelector('.team-score'),null);assert.match(document.querySelector('#portal').textContent,/пока не опубликована/);
  }finally{w.dispatchEvent(new w.Event('pagehide'));w.close();}
 });
