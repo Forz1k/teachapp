@@ -5,20 +5,21 @@ import * as V from '../volleyball.js';
 import {openDetailedSetup,openDetailedMatch,openRehearsal} from './match-protocol.js';
 import {openPublicPortal} from './public-portal.js';
 import {portalInfo,checkLiveReadiness,setPortalPreMatch} from '../public-publisher.js';
-import {localDay,PREMATCH_CANDIDATE,preMatchTtl} from '../public-portal.js';
+import {localDay,primaryPortal,PREMATCH_CANDIDATE,preMatchTtl} from '../public-portal.js';
 import {todayIso,addDays} from '../model.js';
 import * as ui from '../ui.js';
 import {lineupPicker} from './lineup-picker.js';
 const {el,openSheet,toast}=ui;
 const btn=(text,onclick,kind='')=>el('button',{type:'button',class:'btn '+kind,text,onclick});
 const p=text=>el('p',{text});
-// This is an activation gate, not evidence that the publisher may use new fields.
-const publishedPreMatchCapability=null;
+// Production acceptance is scoped to the main spectator portal, not other Firebase projects.
 function publishPreparation(fixture,{teamId,fixtureId,opponent,phase}){
- if(publishedPreMatchCapability!==PREMATCH_CANDIDATE||!['toss','ready'].includes(phase))return false;
+ if(!['toss','ready'].includes(phase))return false;
+ const {origin,owner,slug}=portalInfo(teamId).data;
+ if(origin!==primaryPortal.origin||owner!==primaryPortal.owner||slug!==primaryPortal.slug)return false;
  if(fixture&&localDay(fixture.startAt)!==todayIso())return false;
  const now=Date.now();
- return setPortalPreMatch(teamId,{state:phase,opponent,expiresAt:now+preMatchTtl,...(fixtureId?{scheduledId:fixtureId}:{})},{capability:publishedPreMatchCapability});
+ return setPortalPreMatch(teamId,{state:phase,opponent,expiresAt:now+preMatchTtl,...(fixtureId?{scheduledId:fixtureId}:{})},{capability:PREMATCH_CANDIDATE});
 }
 
 const field=(text,input)=>el('label',{class:'field'},[el('span',{text}),input]);
