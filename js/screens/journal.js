@@ -1,4 +1,4 @@
-import {filterJournalLessons,lessonFilterLabels,periodMarks,journalDensityLabels,readJournalDensity,saveJournalDensity,planJournalPaste,journalNavigation,journalRectangle,journalAttendanceSnapshot,journalRefreshPlan,journalSwipeAxis} from '../journal-filters.js';
+import {filterJournalLessons,lessonFilterLabels,periodMarks,journalDensityLabels,readJournalDensity,saveJournalDensity,planJournalPaste,journalNavigation,journalRectangle,journalAttendanceSnapshot,journalRefreshPlan,journalSwipeAxis,journalLessonHeading} from '../journal-filters.js';
 import {animateOnce} from '../motion.js';
 import { openHealth, warning, checkGrade } from './health.js';
 /* screens/journal.js — сетка журнала класса: ученики × даты уроков.
@@ -44,8 +44,6 @@ function badgeFor(mark) {
 }
 
 /** День недели сокращённо. */
-const DOW = ['вс', 'пн', 'вт', 'ср', 'чт', 'пт', 'сб'];
-const dowOf = (isoStr) => DOW[M.parseIso(isoStr).getDay()];
 
 /**
  * Рисует экран журнала в контейнер.
@@ -191,14 +189,17 @@ export function renderJournal(root, ctx) {
   headRow.append(el('th', { class: 'col-num', text: '№' }));
   headRow.append(el('th', { class: 'col-name', text: 'Фамилия и имя' }));
 
+  const scheduleByDate=new Map();
   for (const lesson of lessons) {
     const topic = topicsById.get(lesson.topicId);
+    if(!scheduleByDate.has(lesson.date))scheduleByDate.set(lesson.date,store.scheduleForDate(lesson.date));
+    const {date,time}=journalLessonHeading(lesson,scheduleByDate.get(lesson.date));
     const head=el('th', {
       class: 'col-lesson'+(lesson.date===today?' journal-today':''),
       title: topic ? topic.name : 'Тема не указана',
     }, [
-      el('button',{type:'button',class:'journal-lesson-head','aria-label':'Изменить урок '+M.lessonLabel(lesson),title:topic?.name||'Без темы',onclick:()=>import('./lesson.js').then(m=>m.openLessonSheet(lesson.id,classId))},[
-        el('span',{class:'date',text:M.lessonLabel(lesson,true)}),el('span',{class:'dow',text:dowOf(lesson.date)}),el('span',{class:'topic',text:topic?.name||'Без темы'}),
+      el('button',{type:'button',class:'journal-lesson-head','aria-label':'Изменить урок '+M.fmtFull(lesson.date)+(time==='—'?'':', '+time)+(lesson.slot==null?'':', урок №'+lesson.slot),title:topic?.name||'Без темы',onclick:()=>import('./lesson.js').then(m=>m.openLessonSheet(lesson.id,classId))},[
+        el('span',{class:'date',text:date}),el('span',{class:'journal-lesson-time',text:time}),
       ]),
     ]);
     lessonHeaders.set(lesson.id,head);headRow.append(head);
@@ -259,6 +260,43 @@ export function renderJournal(root, ctx) {
   }
 
   table.append(tbody);
+  // One delegated crosshair for mouse/pen or a visibly focused keyboard
+  // cell. Mutate only the previous/new axes; never rebuild mark cells.
+  let pointerCell=null,keyCell=null,guideCell=null,guideRow=null,guideColumn=-1;
+  const guideTarget=node=>{
+    const cell=node?.closest?.('td.cell');
+    return cell&&tbody.contains(cell)&&!cell.parentElement.hidden?cell:null;
+  };
+  function drawGuide(){
+    const cell=guideTarget(pointerCell)||guideTarget(keyCell);
+    if(cell===guideCell)return;
+    const row=cell?.parentElement||null,column=cell?.cellIndex??-1;
+    guideCell?.classList.remove('journal-guide-active');
+    if(row!==guideRow){
+      guideRow?.classList.remove('journal-guide-row');
+      row?.classList.add('journal-guide-row');
+    }
+    if(column!==guideColumn){
+      if(guideColumn>=0){
+        headRow.cells[guideColumn]?.classList.remove('journal-guide-column');
+        for(const r of tbody.rows)r.cells[guideColumn]?.classList.remove('journal-guide-column');
+      }
+      if(column>=0){
+        headRow.cells[column]?.classList.add('journal-guide-column');
+        for(const r of tbody.rows)r.cells[column]?.classList.add('journal-guide-column');
+      }
+    }
+    cell?.classList.add('journal-guide-active');
+    guideCell=cell;guideRow=row;guideColumn=column;
+  }
+  const hovering=e=>e.pointerType==='mouse'||(e.pointerType==='pen'&&!e.buttons);
+  tbody.addEventListener('pointerover',e=>{if(hovering(e)){pointerCell=guideTarget(e.target);drawGuide();}});
+  tbody.addEventListener('pointerout',e=>{if(hovering(e)){pointerCell=guideTarget(e.relatedTarget);drawGuide();}});
+  tbody.addEventListener('pointerleave',()=>{pointerCell=null;drawGuide();});
+  tbody.addEventListener('pointercancel',()=>{pointerCell=null;drawGuide();});
+  tbody.addEventListener('pointerdown',e=>{if(e.pointerType==='touch'){pointerCell=null;keyCell=null;drawGuide();}});
+  tbody.addEventListener('focusin',e=>{keyCell=e.target.matches?.(':focus-visible')?guideTarget(e.target):null;drawGuide();});
+  tbody.addEventListener('focusout',e=>{keyCell=e.relatedTarget?.matches?.(':focus-visible')?guideTarget(e.relatedTarget):null;drawGuide();});
   // Delegate cell actions instead of allocating two listeners for every cell.
   // Keep native keyboard focus and identical click/keyboard behavior.
   let selecting=false,focusedCell=null,rangeAnchor=null;const chosenCells=new Set();
@@ -283,7 +321,7 @@ export function renderJournal(root, ctx) {
   tbody.addEventListener('click',e=>{const cell=e.target.closest?.('td.cell');if(!cell||!tbody.contains(cell))return;roving(cell,true);ui.haptic(6);if(selecting){if(e.shiftKey&&rangeAnchor)selectRange(rangeAnchor,cell);else toggleCell(cell);return;}openMarkSheet(cell.dataset.student,cell.dataset.lesson,classId);});
   tbody.addEventListener('keydown',e=>{if(e.key!=='Enter'&&e.key!==' ')return;const cell=e.target.closest?.('td.cell');if(!cell||!tbody.contains(cell))return;e.preventDefault();if(e.repeat)return;if(selecting){toggleCell(cell);return;}openMarkSheet(cell.dataset.student,cell.dataset.lesson,classId);});
   const filterStatus=el('p',{class:'empty',text:'Ученики не найдены',hidden:true});
-  search.oninput=()=>{clearSelection();const q=search.value.trim().toLocaleLowerCase('ru');let count=0;for(const row of tbody.rows){row.hidden=!row.dataset.name.includes(q);if(!row.hidden)count++;}filterStatus.hidden=count!==0;if(!focusedCell||focusedCell.parentElement.hidden)roving(visibleRows()[0]?.querySelector('td.cell'));};
+  search.oninput=()=>{clearSelection();const q=search.value.trim().toLocaleLowerCase('ru');let count=0;for(const row of tbody.rows){row.hidden=!row.dataset.name.includes(q);if(!row.hidden)count++;}filterStatus.hidden=count!==0;drawGuide();if(!focusedCell||focusedCell.parentElement.hidden)roving(visibleRows()[0]?.querySelector('td.cell'));};
   wrap.append(table,filterStatus);
   wrap.addEventListener('keydown',e=>{
    if(e.key==='Escape'&&selecting){e.preventDefault();selecting=false;clearSelection();return;}

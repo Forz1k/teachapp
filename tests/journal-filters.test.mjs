@@ -46,3 +46,15 @@ test('Last school class is an optional device-only preference checked against av
  assert.equal(readLastSchoolClass(classes,{getItem(){throw Error('blocked');}}),null);
  assert.doesNotThrow(()=>saveLastSchoolClass('a',{setItem(){throw Error('blocked');}}));
 });
+
+test('journal header preserves the real bell range or the school 40-minute fallback', async()=>{
+ const {journalLessonHeading}=await import('../js/journal-filters.js');
+ const lesson={date:'2026-12-03',classId:'7-5',slot:10,time:'15:50'};
+ const schedule=[{classId:'7-5',slot:10,time:'15:50 – 16:35'},{classId:'other',slot:10,time:'15:50-16:20'}];
+ assert.deepEqual(journalLessonHeading(lesson,schedule),{date:'03.12',time:'15:50 – 16:35'});
+ assert.equal(journalLessonHeading({...lesson,time:'16:00'},schedule).time,'16:00 – 16:40');
+ assert.equal(journalLessonHeading({...lesson,slot:9},schedule).time,'15:50 – 16:30');
+ assert.equal(journalLessonHeading({...lesson,time:'14:00-14:35'},schedule).time,'14:00 – 14:35');
+ assert.equal(journalLessonHeading({...lesson,time:''},schedule).time,'—');
+ assert.equal(journalLessonHeading({...lesson,time:'23:55'},schedule).time,'23:55 – …');
+});

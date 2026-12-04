@@ -1,4 +1,22 @@
-import {lessonGradeEntries} from './model.js';
+import {fmtShort,lessonGradeEntries,normalizeTime,parseTime} from './model.js';
+// A generated lesson stores its start only. Restore the matching day's
+// bell range where known; otherwise this school uses 40 minutes.
+function journalTimeRange(value){
+ const match=normalizeTime(value).match(/^(\d{2}:\d{2})-(\d{2}:\d{2})$/);
+ if(!match)return null;
+ const start=parseTime(match[1]),end=parseTime(match[2]);
+ return start!==null&&end!==null&&end>start?{start,end}:null;
+}
+const journalClock=minutes=>String(Math.floor(minutes/60)).padStart(2,'0')+':'+String(minutes%60).padStart(2,'0');
+export function journalLessonHeading(lesson,scheduled=[]){
+ const date=fmtShort(lesson.date),stored=journalTimeRange(lesson.time);
+ const start=stored?.start??parseTime(lesson.time);
+ if(start===null)return {date,time:'—'};
+ const ends=new Set(scheduled.filter(row=>row.classId===lesson.classId&&(lesson.slot==null||Number(row.slot)===lesson.slot)).map(row=>journalTimeRange(row.time)).filter(range=>range?.start===start).map(range=>range.end));
+ const end=stored?.end??(ends.size===1?[...ends][0]:start+40);
+ return {date,time:journalClock(start)+' – '+(end<24*60?journalClock(end):'…')};
+}
+
 
 export const lessonFilterLabels={all:'Все уроки',held:'Проведённые',pending:'Не подтверждённые',future:'Будущие',today:'Сегодня',unthemed:'Без темы'};
 export function filterJournalLessons(lessons,{status='all',from='',to='',query=''}={}, {today,topics=new Map(),held=l=>!!l.held}={}){
