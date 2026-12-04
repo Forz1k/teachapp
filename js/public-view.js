@@ -77,7 +77,7 @@ let scheduleFilter='all',tournamentStatus='all',tournamentTeam='',tournamentGrou
 const playerSelections=new Map();
 const mediaVisible=()=>!testId&&(tab==='news'||tab==='tournaments');
 const statSort={ours:'points',theirs:'points'};
-const tabs=[['overview','Главная'],['news','Новости'],['schedule','Расписание'],['tournaments','Турниры'],['results','Результаты']];
+const tabs=[['news','Новости'],['overview','Главная'],['schedule','Расписание'],['tournaments','Турниры'],['results','Результаты']];
 function renderNav(){if(!nav)return;nav.hidden=!data||!!testId;if(!data||testId)return;if(!nav.childElementCount){for(const [key,label] of tabs){const b=el('button','',label);b.type='button';b.dataset.tab=key;b.setAttribute('aria-controls','portal');b.onclick=()=>{tab=key;draw();if(mediaVisible())void loadMedia();};nav.append(b);}}for(const b of nav.children){const active=b.dataset.tab===tab;b.setAttribute('aria-pressed',String(active));if(active)b.setAttribute('aria-current','page');else b.removeAttribute('aria-current');}}
 function scoreNode(match,side){const n=el('strong','team-score',match.status==='finished'?match.setsWon[side]:match.score[side]);n.dataset.scoreSide=side;return n;}
 function teams(team,opponent,match,logos=match?.logos,{fresh=true}={}){

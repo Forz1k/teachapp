@@ -69,3 +69,4 @@
 .day-season span { color:#efccd5; }
 @keyframes day-moment-in { from {opacity:.55;transform:translateY(.3rem)} to {opacity:1;transform:none} }
 @media (prefers-reduced-motion:no-preference) { :root[data-motion="full"] .day-moment-enter { animation:day-moment-in .32s ease-out; } }
+@media (min-width:100rem) { .matchday-home .day-stage .clock strong { font-size:clamp(3.25rem,2.4vw,4.35rem); } }

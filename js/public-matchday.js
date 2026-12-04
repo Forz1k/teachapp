@@ -41,7 +41,7 @@ export function dressHomeHero(hero, {el, state, edition, team, past, href, fixtu
  if (!rehearsal && game && edition !== 'club') copy.append(action(el, edition === 'final' ? 'Протокол матча' : 'В матч-центр', resultLink(href, game)));
  else if (state.next) copy.append(action(el, 'Карточка встречи', fixtureHref(state.next.id)));
  else if (state.preMatch?.scheduledId) copy.append(action(el, 'Карточка встречи', fixtureHref(state.preMatch.scheduledId)));
- else if (!rehearsal && game) copy.append(action(el, 'Последний результат', resultLink(href, game)));
+ else if (!rehearsal && game) copy.append(action(el, 'Последний результат · '+game.opponent+' '+game.setsWon.ours+':'+game.setsWon.theirs, resultLink(href, game)));
 
  const stage = el('div', 'day-stage');
  if (edition === 'club' && !state.next && !state.preMatch) {
