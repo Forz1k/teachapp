@@ -25,8 +25,10 @@ try{
    for(let i=1;i<=7;i++)await C.savePlayer({teamId:team.id,name:'Игрок '+i,number:i,position:'universal'});
   }
   const players=(await C.loadCoachTeamScope(team.id,'setup')).data.coachPlayers;
-  const preset={lineup:players.slice(0,6).map(x=>x.id),scheme:'5-1',libero:players[6].id}, fixture={id:'synthetic-fixture',opponent:'Команда гостей',startAt:Date.now()};
-  await UI.openDetailedSetup(team,players,()=>{},()=>{},preset,{fixture,onPreMatch:x=>{
+  const base={teamId:team.id,lineup:players.slice(0,6).map(x=>x.id),scheme:'5-1',libero:players[6].id};
+  const serve={...base,id:'serve-demo',name:'Подача демо',purpose:'serve'},receive={...base,id:'receive-demo',name:'Приём демо',purpose:'receive',lineup:[...base.lineup].reverse()};
+  const fixture={id:'synthetic-fixture',opponent:'Команда гостей',startAt:Date.now()};
+  await UI.openDetailedSetup(team,players,()=>{},()=>{},null,{fixture,presets:[serve,receive],onPreMatch:x=>{
    const phases=JSON.parse(sessionStorage.getItem('phases')||'[]');phases.push(x.phase);sessionStorage.setItem('phases',JSON.stringify(phases));
   }});
  });
@@ -37,12 +39,14 @@ try{
  await load();await step(1).waitFor();
  await p.getByPlaceholder('Турнир').fill('Лига');
  await tap('Далее');await step(2).waitFor();
+ assert.equal(await p.locator('.lineup-picker:visible').count(),0);
  await tap('Далее');await step(3).waitFor();
+ assert.equal(await p.locator('.lineup-picker:visible').count(),0);
  await p.locator('.vp-setup textarea').fill('7 Игрок\n12 ');
  await p.waitForFunction(async()=>{const C=await import('/js/coach.js'),D=await import('/js/match-setup-draft.js'), team=(await C.loadCoach()).coachTeams[0];return (await D.readMatchSetup(team.id,'synthetic-fixture'))?.awayRaw==='7 Игрок\n12 ';});
  await load();await step(3).waitFor();
  assert.equal(await p.locator('.vp-setup textarea').inputValue(),'7 Игрок\n12 ');
- await p.locator('.vp-setup textarea').fill('');
+ await p.locator('.vp-setup textarea').fill('10 Гость А\n11 Гость Б\n12 Гость В\n13 Гость Г\n14 Гость Д\n15 Гость Е');
  await tap('Далее');await step(4).waitFor();
  assert.equal(await p.evaluate(()=>sessionStorage.getItem('phases')),null);
  await tap('Жеребьёвка в TeachApp');await p.locator('[data-match-setup-draw]').waitFor();
@@ -56,14 +60,28 @@ try{
  assert.equal(await p.locator('[data-match-setup-draw]').count(),0);
  await tap('Первую подачу');
  await p.getByLabel('Наша сторона площадки').selectOption('left');
- await p.getByRole('heading',{name:'Матч подготовлен'}).waitFor();
+ await p.getByRole('heading',{name:'Жеребьёвка завершена'}).waitFor();
  assert.deepEqual(JSON.parse(await p.evaluate(()=>sessionStorage.getItem('phases'))),['toss','ready']);
  assert.equal(await p.evaluate(async()=>{const C=await import('/js/coach.js');return (await C.listLiveMatches()).length;}),0);
- await load();await p.getByRole('heading',{name:'Матч подготовлен'}).waitFor();
+ assert.equal(await p.getByRole('button',{name:'Начать матч',exact:true}).count(),0);
+ await tap('К расстановкам');await step(5).waitFor();
+ const purpose=winner==='ours'?'serve':'receive';
+ assert.equal(await p.getByLabel('Назначение шаблона').inputValue(),purpose);
+ const templates=p.getByLabel('Шаблон стартовой расстановки');
+ assert.deepEqual(await templates.locator('option').evaluateAll(nodes=>nodes.map(el=>el.value)),['',purpose+'-demo']);
+ await templates.selectOption(purpose+'-demo');await tap('Применить шаблон');
+ const away=p.locator('.lineup-picker').filter({has:p.locator('.lineup-court.theirs')});
+ for(let i=10;i<=15;i++)await away.getByRole('button',{name:'№'+i+' · Гость '+'АБВГДЕ'[i-10],exact:true}).tap();
+ await p.waitForFunction(async()=>{const C=await import('/js/coach.js'),D=await import('/js/match-setup-draft.js'), team=(await C.loadCoach()).coachTeams[0];return (await D.readMatchSetup(team.id,'synthetic-fixture'))?.awayLineup.every(Boolean);});
+ assert.deepEqual((await disk()).awayLineup,['10','11','12','13','14','15']);
+ assert.ok((await disk()).lineup.every(Boolean));
+ await load();await step(5).waitFor();
+ assert.equal((await disk()).toss.winner,winner);
+ assert.equal(await away.getByRole('button',{name:/Зона 1: №10/}).count(),1);
  await tap('Начать матч');await p.locator('.vp-board-points').waitFor();
  assert.equal(await disk(),null);
  const matches=await p.evaluate(async()=>{const C=await import('/js/coach.js');return C.listLiveMatches();});
- assert.equal(matches.length,1);assert.equal(matches[0].competition,'Лига');assert.equal(matches[0].firstServe,winner);assert.equal(matches[0].ourSide,'left');
+ assert.equal(matches.length,1);assert.equal(matches[0].competition,'Лига');assert.equal(matches[0].firstServe,winner);assert.equal(matches[0].ourSide,'left');assert.equal(matches[0].awayLineup.length,6);
  assert.deepEqual(errors,[]);
  console.log('PREMATCH MOBILE '+(chrome?'CHROMIUM':'WEBKIT')+' PASS: tap-through, saved incomplete input and wizard step, locked 50/50 draw, explicit toss and ready hints, one-click start, atomic draft consumption.');
 }finally{try{await b?.close();}finally{await new Promise(resolve=>server.close(resolve));}}
