@@ -40,7 +40,7 @@ const restoreRememberedAccount=()=>{
   if(!account.status()||account.remembered())await account.restore();
   if(!account.status()||!accountVisible())return;
   const teams=await getAll('coachTeams');
-  if(account.status()&&accountVisible())await restoreLinkedPortals(teams.filter(t=>!t.archived).map(t=>t.id));
+  if(account.status()&&accountVisible()){const active=readLiveResume();await restoreLinkedPortals(teams.filter(t=>!t.archived).map(t=>t.id),{activeTeamId:active?.rehearsal?null:active?.teamId});}
  })().catch(()=>{}).finally(()=>{restoringAccount=null;});
  return restoringAccount;
 };

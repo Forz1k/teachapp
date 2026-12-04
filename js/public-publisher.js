@@ -37,8 +37,8 @@ export function livePublicationStatus(info,matchId,now=Date.now()){
  const d=info.data;
  if(!d.enabled)return {state:'local',text:'Локальный матч · трансляция выключена'};
  if(d.publisherPaused||info.conflict)return {state:'blocked',text:'Не в эфире · отправка остановлена или конфликтует'};
- if(info.accessDenied)return {state:'auth',text:'Не в эфире · проверьте права и вход'};
- if(!info.connected)return {state:'auth',text:'Не в эфире · войдите для публикации'};
+ if(info.accessDenied)return {state:'auth',text:'Вход или права публикации потеряны · счёт сохранён на устройстве'};
+ if(!info.connected)return {state:'auth',text:'Войдите для эфира · счёт сохранён на устройстве'};
  if(d.activeId!==matchId)return {state:'local',text:'Не в эфире · трансляция этого матча не запущена'};
  if(info.running||info.dirty||d.pendingWrite||d.pendingDelete)return {state:'pending',text:'Отправка счёта · подтверждение сервера ожидается'};
  const age=now-d.confirmedAt;
@@ -76,18 +76,20 @@ export async function checkLiveReadiness(id){
 export function liveRecoveryPlan(info,match,online=true){
  const d=info?.data;
  if(!match||match.mode!=='dual'||match.teamId==='test-rehearsal'||!d?.enabled)return 'local';
- if(d.publisherPaused||info.conflict||info.accessDenied)return 'blocked';
+ if(d.publisherPaused||info.conflict)return 'blocked';
  if(d.pendingDelete)return 'blocked';
  if(d.activeId!==match.id&&!(d.activeId==='match_'+Date.parse(match.startedAt)&&d.match?.id===d.activeId))return 'local';
  if(!d.match||!['live','break','finished'].includes(d.match.status)||d.match.id!=='match_'+Date.parse(match.startedAt))return 'blocked';
  if(d.match.status==='finished'&&!info.running&&!info.dirty&&!d.pendingWrite)return 'finished';
  if(!online)return 'offline';
+ if(info.accessDenied)return !info.connected&&d.accountLinked?'restore':'auth';
  if(info.running)return 'pending';
  return info.connected?'publish':'restore';
 }
-export async function recoverLivePublication(match,{permitted=()=>true,fetcher=globalThis.fetch,online=()=>globalThis.navigator?.onLine!==false,readCurrent=async()=>match}={}){
+export async function recoverLivePublication(match,{permitted=()=>true,fetcher=globalThis.fetch,online=()=>globalThis.navigator?.onLine!==false,readCurrent=async()=>match,verify=false}={}){
  const id=match?.teamId;if(!id||!permitted())return {state:'interrupted'};
  let step=liveRecoveryPlan(portalInfo(id),match,online());
+ if(!['restore','publish'].includes(step))return {state:step};
  if(step==='restore'){
   if(!await restorePortal(id,fetcher,{readOnlyAttach:true}))return {state:'auth'};
   if(!permitted())return {state:'interrupted'};
@@ -96,7 +98,32 @@ export async function recoverLivePublication(match,{permitted=()=>true,fetcher=g
  if(!permitted()||!current||current.id!==match.id||current.teamId!==id||current.revision!==match.revision)return {state:'interrupted'};
  step=liveRecoveryPlan(portalInfo(id),current,online());
  if(step!=='publish')return {state:step};
- const info=portalInfo(id);
+ let info=portalInfo(id);
+ // A recent persisted acknowledgement is not proof after closing the editor
+ // or changing networks. Compare the canonical public projection first.
+ if(verify){
+  const e=entry(id),client=e.publisher,epoch=e.epoch,expected=e.data.confirmedEtag;
+  const stillCurrent=()=>permitted()&&online()&&e.publisher===client&&e.epoch===epoch&&!isPaused(e);
+  let server;
+  try{server=await client.readVersion();}
+  catch(error){
+   if(!stillCurrent())return {state:'interrupted'};
+   if([401,403].includes(error.status)){e.accessDenied=true;status(e,'Войдите в исходную учётную запись публикации');return {state:'auth'};}
+   return {state:'retry'};
+  }
+  const reloaded=await readCurrent();
+  if(!stillCurrent()||reloaded?.id!==current.id||reloaded?.revision!==current.revision||reloaded?.teamId!==id)return {state:'interrupted'};
+  if(e.running||e.data.confirmedEtag!==expected)return {state:'pending'};
+  const plan=liveRecoveryPlan(portalInfo(id),current,online());
+  if(plan!=='publish')return {state:plan};
+  const knownWrite=e.data.pendingWrite&&samePortalContent(server.data,e.data.pendingWrite.data);
+  if(server.etag!==expected&&!knownWrite&&!samePortalContent(server.data,snapshot(e))){
+   e.conflict=true;status(e,'Конфликт публикации · серверный счёт не изменён. Сверьте его перед продолжением.');return {state:'blocked'};
+  }
+  e.data.confirmedEtag=server.etag;e.data.confirmedAt=server.data?.updatedAt??null;
+  if(knownWrite)e.data.pendingWrite=null;
+  info=portalInfo(id);
+ }
  const candidate=projectMatch(current,{...info.data.settings,scheduledId:info.data.match.scheduledId});
  const scheduled=matchingSchedule(info.data.schedule,current);if(scheduled?.logos)candidate.logos={ours:candidate.logos?.ours||scheduled.logos.ours,theirs:candidate.logos?.theirs||scheduled.logos.theirs};
  const confirmed=livePublicationStatus(info,current.id).state==='confirmed'&&Date.now()-info.data.confirmedAt<30000;
@@ -289,16 +316,16 @@ export async function restorePortal(id,fetcher=globalThis.fetch,{readOnlyAttach=
  try{return await pending;}finally{if(e.restoring===pending)e.restoring=null;}
 }
 /** Restore only existing, explicitly linked active-team pages. No new site or account is created. */
-export async function restoreLinkedPortals(ids){
+export async function restoreLinkedPortals(ids,{activeTeamId=null}={}){
  const account=accountRuntime();
  if(!account.configured||!account.status()||globalThis.navigator?.onLine===false||globalThis.document?.visibilityState==='hidden'||globalThis.document?.body?.classList.contains('privacy-covered'))return;
  for(const id of new Set(ids)){
   if(!account.status()||globalThis.navigator?.onLine===false||globalThis.document?.visibilityState==='hidden'||globalThis.document?.body?.classList.contains('privacy-covered'))break;
   const info=portalInfo(id);
-  if(info.data.accountLinked&&!info.connected)await restorePortal(id);
+  if(info.data.accountLinked&&!info.connected)await restorePortal(id,globalThis.fetch,{readOnlyAttach:id===activeTeamId});
   // A finished or discarded match may already have closed its editor. Resume
   // only an existing queued projection; never create a new broadcast here.
-  const current=portalInfo(id);if(current.data.accountLinked&&current.connected&&!current.conflict&&!current.accessDenied&&!current.data.publisherPaused&&!current.running&&(current.dirty||current.data.pendingWrite||current.data.pendingDelete))retryPortal(id);
+  const current=portalInfo(id);if(id!==activeTeamId&&current.data.accountLinked&&current.connected&&!current.conflict&&!current.accessDenied&&!current.data.publisherPaused&&!current.running&&(current.dirty||current.data.pendingWrite||current.data.pendingDelete))retryPortal(id);
  }
 }
 // Restore only an already queued projection after leaving the match screen.

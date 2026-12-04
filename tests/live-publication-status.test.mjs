@@ -27,7 +27,10 @@ test('LIVE recovery never starts, replaces or unpauses another broadcast',async(
  assert.equal(liveRecoveryPlan(active,match,false),'offline');
  for(const patch of [{publisherPaused:true},{pendingDelete:true},{match:{...active.data.match,id:'match_other'}}])assert.equal(liveRecoveryPlan({...active,data:{...active.data,...patch}},match),'blocked');
  assert.equal(liveRecoveryPlan({...active,conflict:true},match),'blocked');
- assert.equal(liveRecoveryPlan({...active,accessDenied:true},match),'blocked');
+ assert.equal(liveRecoveryPlan({...active,accessDenied:true},match),'auth');
+ assert.equal(liveRecoveryPlan({...active,connected:false,accessDenied:true,data:{...active.data,accountLinked:true}},match),'restore');
+ assert.equal(liveRecoveryPlan({...active,connected:false,accessDenied:true,data:{...active.data,accountLinked:true,publisherPaused:true}},match),'blocked');
+
  const final={...active,data:{...active.data,match:{...active.data.match,status:'finished'}}};
  assert.equal(liveRecoveryPlan(final,match),'finished');assert.equal(liveRecoveryPlan({...final,dirty:true},match),'publish');
  assert.equal(liveRecoveryPlan({...active,data:{...active.data,activeId:'other'}},match),'local');
