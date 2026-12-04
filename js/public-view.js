@@ -1,7 +1,7 @@
 import {mediaTarget,fetchPublicMedia,newsTypes} from './public-media.js';
 import {resolveArchiveRoute,routedArchivePage,routedArchiveRecord,resultLink,fixtureCalendar,teamCalendar,archiveSeasons,archiveSeason,archiveSeasonBounds,filterArchiveSeason,searchArchive,mergeLoadedArchive,publicResultCard,archiveMatchSummary,opponentHistory,seasonRecords} from './public-archive.js';
 import {animateOnce,scoreChanges,enterGroup,normalizeMotion,motionModes,motionAllowed} from './motion.js';
-import {viewerTarget,viewerPageLink,fixtureLink,fixtureState,scheduleSections,readPortal,portalState,countdown,fanResults,resultOutcome,resultSummary,publicMatchMoments,viewerFreshness,publicStatMetrics,publicStatRows,liveCommentary,liveFeedback,rallyHighlight,readRehearsalPortal,publicTimeoutRemaining} from './public-portal.js';
+import {viewerTarget,viewerPageLink,fixtureLink,fixtureState,scheduleSections,readPortal,portalState,countdown,preparationTiming,fanResults,resultOutcome,resultSummary,publicMatchMoments,viewerFreshness,publicStatMetrics,publicStatRows,liveCommentary,liveFeedback,rallyHighlight,readRehearsalPortal,publicTimeoutRemaining} from './public-portal.js';
 import {rallyCommentaryVariant,timeoutCommentary} from './live-commentary-lines.js';
 import {reasons,boardPalette} from './match-protocol.js';
 import {paintStudio,canvasPng} from './media-studio.js';
@@ -256,13 +256,22 @@ function matchCover(title,detail){
  const copy=el('div','cover-copy',null,p(data||primaryPage?'Волейбол · '+teamName():'Волейбол','cover-kicker'),el('h1','',title),detail?p(detail,'cover-detail'):null);
  return el('div','match-cover',null,copy);
 }
+function countdownRow(remaining,caption){
+ const labels=['дней','часов','мин','сек'];
+ const clock=el('div','clock',null,...countdown(remaining).map((n,i)=>el('div','',null,el('strong','',String(n).padStart(2,'0')),el('span','',labels[i]))));
+ return el('div','countdown-row',null,el('span','board-caption',caption),clock);
+}
 function matchHero(state,latest,fresh,pinned){
  const match=state.match,next=state.next,prep=state.preMatch;
  const hero=el('section','card hero'+(next||prep?' arena-prematch':''));
  if(prep){
   const toss=prep.state==='toss';
-  hero.append(matchCover(preMatchTitle(prep.state),toss?'Команды определяют первую подачу и стороны площадки.':'Ожидаем начала матча.'),
-   el('div','board-body prematch-status',null,el('div','board-meta',null,el('span','status-pill',toss?'ЖЕРЕБЬЁВКА':'ОЖИДАНИЕ')),teams(teamName(),prep.opponent,null)));
+  const timing=preparationTiming(data,prep);
+  const tagline=toss?'Предматчевая разминка · команды определяют первую подачу и стороны площадки.':'Ожидаем начала матча.';
+  hero.append(matchCover(preMatchTitle(prep.state),tagline),
+   el('div','board-body prematch-status',null,el('div','board-meta',null,el('span','status-pill',toss?'ЖЕРЕБЬЁВКА':'ОЖИДАНИЕ')),teams(teamName(),prep.opponent,null,timing?.fixture.logos),
+   timing?p('По расписанию: '+date(timing.fixture.startAt),'board-caption'):null,
+   timing?.remaining>0?countdownRow(timing.remaining,'До времени по расписанию'):null));
   return hero;
  }
  if(!next&&!latest&&!match){
@@ -275,11 +284,7 @@ function matchHero(state,latest,fresh,pinned){
   hero.append(matchCover(waiting?'Ожидаем начала матча':'Следующий матч',date(next.startAt)));
   board.append(el('div','board-meta',null,el('span','status-pill',waiting?'ОЖИДАНИЕ':'ПРЕДСТОЯЩАЯ ВСТРЕЧА')),teams(teamName(),next.opponent,null,next.logos));
   if(waiting)board.append(p('Счёт появится после старта матча.'));
-  else{
-   const labels=['дней','часов','мин','сек'];
-   const clock=el('div','clock',null,...countdown(state.remaining).map((n,i)=>el('div','',null,el('strong','',String(n).padStart(2,'0')),el('span','',labels[i]))));
-   board.append(el('div','countdown-row',null,el('span','board-caption','До начала'),clock));
-  }
+  else board.append(countdownRow(state.remaining,'До начала'));
   actions.append(calendarButton(next),shareFixture(next));if(!waiting)actions.append(fixtureDownload(next));
  }else{
   const game=latest?{...latest,status:'finished'}:match;
@@ -753,5 +758,5 @@ try{
  window.addEventListener('offline',offline);window.addEventListener('online',startStream);
  const visible=()=>{if(document.hidden){clearRallyBanner();return;}if(!connected||awaitingSnapshot)startStream();else draw();};document.addEventListener('visibilitychange',visible);
  window.addEventListener('pagehide',()=>{closed=true;clearRallyBanner();clearRetry();stream?.close();clearInterval(clock);if(fanAudio)void fanAudio.close().catch(()=>{});if(fanVibration&&vibrationSupported())try{window.navigator.vibrate(0);}catch{}window.removeEventListener('storage',onSummaryChange);window.removeEventListener('offline',offline);window.removeEventListener('online',startStream);document.removeEventListener('visibilitychange',visible);},{once:true});window.addEventListener('pageshow',e=>{if(e.persisted)location.reload();});
- const clock=setInterval(()=>{if(!data){if(summary&&Date.now()-summary.savedAt>=summaryLifetime)draw();return;}if(!document.hidden&&mediaVisible()&&!mediaBusy&&Date.now()-mediaLastRead>=60000)void loadMedia();if(!document.hidden)root.querySelector('.prediction-card')?.refreshPrediction?.();checkFanReminder();const state=selectedState(data),f=viewerFreshness(data,{connected,awaitingSnapshot}),stale=f.stale;if(state.mode!==lastMode||stale!==lastStale){draw();return;}tickFanTimeout(data.match,f.fresh);const age=root.querySelector('.portal-age');if(age)age.textContent=ageText(f);if(state.mode==='upcoming'&&tab==='overview')root.querySelectorAll('.clock strong').forEach((n,i)=>{const value=String(countdown(state.remaining)[i]).padStart(2,'0');if(n.textContent===value)return;n.textContent=value;if(i<3&&!document.hidden)animateOnce(n,'score',{duration:200});});},1000);
+ const clock=setInterval(()=>{if(!data){if(summary&&Date.now()-summary.savedAt>=summaryLifetime)draw();return;}if(!document.hidden&&mediaVisible()&&!mediaBusy&&Date.now()-mediaLastRead>=60000)void loadMedia();if(!document.hidden)root.querySelector('.prediction-card')?.refreshPrediction?.();checkFanReminder();const state=selectedState(data),f=viewerFreshness(data,{connected,awaitingSnapshot}),stale=f.stale;if(state.mode!==lastMode||stale!==lastStale){draw();return;}tickFanTimeout(data.match,f.fresh);const age=root.querySelector('.portal-age');if(age)age.textContent=ageText(f);if(tab==='overview'&&(state.mode==='upcoming'||state.preMatch)){const remaining=state.preMatch?preparationTiming(data,state.preMatch)?.remaining:state.remaining;const row=root.querySelector('.hero .countdown-row');if(row&&state.preMatch)row.hidden=!(remaining>0);if(row&&remaining>0)row.querySelectorAll('.clock strong').forEach((n,i)=>{const value=String(countdown(remaining)[i]).padStart(2,'0');if(n.textContent===value)return;n.textContent=value;if(i<3&&!document.hidden)animateOnce(n,'score',{duration:200});});}},1000);
 }catch{received=true;invalidLink=!archiveAddress;problem=invalidLink?'Откройте постоянную ссылку, которую отправил тренер.':'Не удалось подключиться. Проверьте интернет или обновите страницу.';if(invalidLink&&share)share.disabled=true;draw();}

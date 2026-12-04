@@ -91,6 +91,14 @@ function availablePreMatch(data,now){
  if(p.scheduledId&&!data.schedule.some(x=>x.id===p.scheduledId&&norm(x.opponent)===norm(p.opponent)))return null;
  return p;
 }
+// Schedule is context only: the published preparation never implies LIVE.
+export function preparationTiming(data,preMatch,now=Date.now()){
+ const stage=readPreMatch(preMatch);
+ if(!stage?.scheduledId||stage.expiresAt<=now||stage.expiresAt>now+preMatchTtl)return null;
+ const fixture=data?.schedule?.find(x=>x.id===stage.scheduledId&&norm(x.opponent)===norm(stage.opponent));
+ if(!fixture||!dateMs(fixture.startAt)||fixture.startAt===0)return null;
+ return {fixture,remaining:Math.max(0,fixture.startAt-now)};
+}
 /** Exact public scheduledId only. Never guess a match from names or dates. */
 export function fixtureState(data,id,now=Date.now(),{allowPreMatch=true}={}){
  if(!data)return {mode:'empty'};

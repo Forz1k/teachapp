@@ -114,6 +114,14 @@ try{
   }finally{await cdp.detach();}
  }
  await wait();
+ const scheduled={...next,startAt:now+60_000};
+ const prep=(state,fixture=scheduled)=>({...snap(null,0),schedule:[fixture],preMatch:{state,opponent:fixture.opponent,scheduledId:fixture.id,expiresAt:now+120_000}});
+ await feed(prep('toss'));await page.getByRole('heading',{name:'Идёт жеребьёвка'}).waitFor();
+ await page.getByText('До времени по расписанию',{exact:true}).waitFor();
+ assert.equal(await page.locator('[data-score-side],.status-pill.live').count(),0);
+ await feed(prep('ready',{...scheduled,startAt:now-1000}));await page.getByRole('heading',{name:'Матч подготовлен'}).waitFor();
+ assert.equal(await page.getByText('До времени по расписанию',{exact:true}).count(),0);
+ assert.equal(await page.locator('[data-score-side],.status-pill.live').count(),0);
  await feed(snap(match,0));await page.locator('[data-score-side="ours"]').first().waitFor();
  await page.locator('#fan-notices summary').click();await page.getByLabel('Завершение партии',{exact:true}).check();
  const setEnd=snap({...match,status:'break',setsWon:{ours:1,theirs:0},score:{ours:25,theirs:19}},100);
