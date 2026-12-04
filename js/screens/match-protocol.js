@@ -9,6 +9,7 @@ import * as V from '../match-protocol.js';
 import {matchTactics,rotationPerformance,recordedConnections,substitutionWindows,setterAnalysis,orderedLineups,rallyStreaks,tacticalIntelligence} from '../match-tactics.js';
 import {postMatchMaterials} from '../public-media-drafts.js';
 import {openMediaCenter} from './public-media.js';
+import {openPublicPortal} from './public-portal.js';
 import * as Portal from '../public-publisher.js';
 import {makeDraftTransfer} from '../match-transfer.js';
 import {todayIso,uid} from '../model.js';
@@ -130,7 +131,7 @@ export function openDetailedSetup(team,players,back,refresh,preset=null,{matches
    if(!await ui.confirmDialog({title:ready?'Начать матч и LIVE?':'Начать без подтверждённого эфира?',text:check+' Подтвердите фактические составы и регламент.',ok:ready?'Начать LIVE':'Начать без гарантии эфира'}))return;
    const d=await C.startDetailedMatch({teamId:team.id,teamName:team.name,opponent:opp.value,date:date.value,competition:comp.value,venue:venue.value,
      roster:eligible.map(p=>p.id),ourPlayers:eligible,awayPlayers,awayLineup:away,lineup:line,libero:libero.value||null,libero2:libero2.value||null,...rules,firstServe:serve.value,ourSide:ourSide.value,liveTiming:true,scheme:scheme.value,boardColors:colors.get(),boardLogos:colors.getLogos()});
-   if(ready){try{Portal.syncPortalMatch(d,{start:true});}catch(e){toast('Матч сохранён локально. Публикация: '+e.message);}}
+   try{Portal.syncPortalMatch(d,{start:ready});}catch(e){toast('Матч сохранён локально. Публикация: '+e.message);}
    openDetailedMatch(d,back,refresh);
   }catch(e){toast(e.message);}finally{save.disabled=false;}
  },'primary wide');
@@ -270,7 +271,22 @@ export function openDetailedMatch(initial,back,refresh,rehearsal=null){
  }
  const publish=(options={})=>{if(rehearsal)return options.discard?false:queueTest();try{return Portal.syncPortalMatch(d,options);}catch(e){toast('Публикация: '+e.message);return false;}};
  const heartbeat=window.setInterval(()=>{if(rehearsal){if(!stopped&&!busy&&document.visibilityState!=='hidden')queueTest();}else void reconnect();},15000);
- const updateBroadcast=()=>{const n=body.querySelector('[data-live-network]');if(!n)return;const live=rehearsal?{state:testEnabled?(testStatus.includes('подтверждён сервером')?'confirmed':'pending'):Portal.rehearsalPublicEnabled(d.id)?'pending':'local',text:testStatus}:Portal.livePublicationStatus(Portal.portalInfo(d.teamId),d.id);const offline=navigator.onLine===false;const unconfirmed=offline&&live.state==='confirmed';n.textContent=(offline?'Нет сети · ':'')+(unconfirmed?'актуальность эфира не подтверждена':live.text);n.dataset.publicationState=unconfirmed?'pending':live.state;const label=body.querySelector('.match-live-label');if(label&&clockState&&!clockState.finished&&!clockState.setEnded)label.textContent=rehearsal?'ТЕСТ · МАТЧ':!offline&&live.state==='confirmed'?'● LIVE':'МАТЧ';};
+ let needsVerification=!rehearsal,ackBefore=null;
+ const confirmationMarker=data=>JSON.stringify([data.confirmedEtag,data.confirmedAt]);
+ if(!rehearsal)ackBefore=confirmationMarker(Portal.portalInfo(d.teamId).data);
+ const requireVerification=()=>{if(!rehearsal){needsVerification=true;ackBefore=confirmationMarker(Portal.portalInfo(d.teamId).data);}};
+ const updateBroadcast=()=>{
+  const n=body.querySelector('[data-live-network]');if(!n)return;
+  const info=rehearsal?null:Portal.portalInfo(d.teamId),offline=navigator.onLine===false;
+  const live=rehearsal?{state:testEnabled?(testStatus.includes('подтверждён сервером')?'confirmed':'pending'):Portal.rehearsalPublicEnabled(d.id)?'pending':'local',text:testStatus}:Portal.livePublicationStatus(info,d.id);
+  if(!offline&&info&&live.state==='confirmed'&&confirmationMarker(info.data)!==ackBefore)needsVerification=false;
+  const unconfirmed=(offline||needsVerification)&&live.state==='confirmed';
+  n.textContent=(offline?'Нет сети · ':'')+(unconfirmed?'сверяем эфир с сайтом · счёт сохранён на устройстве':live.text);
+  n.dataset.publicationState=unconfirmed?'pending':live.state;
+  const signIn=body.querySelector('[data-live-signin]');if(signIn)signIn.hidden=offline||live.state!=='auth';
+  const label=body.querySelector('.match-live-label');
+  if(label&&clockState&&!clockState.finished&&!clockState.setEnded)label.textContent=rehearsal?'ТЕСТ · МАТЧ':!unconfirmed&&live.state==='confirmed'?'● LIVE':'МАТЧ';
+ };
  const unwatch=rehearsal?()=>{}:Portal.watchPortal(d.teamId,()=>{updateBroadcast();for(const n of body.querySelectorAll('.vp-portal-live-status'))n.textContent=Portal.portalInfo(d.teamId).status;});
  let saving=false,saveFailure='',savedScreenFailure=false;
  const updateSaveStatus=()=>{
@@ -280,31 +296,35 @@ export function openDetailedMatch(initial,back,refresh,rehearsal=null){
   updateTimeoutView();updateBroadcast();
  };
  const refreshNetwork=()=>updateSaveStatus();
- let reconnecting=false,nextReconnect=0,reconnectFailures=0;
+ let reconnecting=false,followUpReconnect=false,nextReconnect=0,reconnectFailures=0;
  const reconnect=async(force=false)=>{
   const permitted=()=>!stopped&&!blocked&&!busy&&body.isConnected&&document.visibilityState!=='hidden'&&!document.body.classList.contains('privacy-covered');
-  if(rehearsal||!permitted()||reconnecting||navigator.onLine===false||!force&&Date.now()<nextReconnect)return;
-  reconnecting=true;const current=d;
+  if(rehearsal||!permitted()||navigator.onLine===false||!force&&Date.now()<nextReconnect)return;
+  if(force)requireVerification();
+  if(reconnecting){followUpReconnect ||= force;return;}
+  reconnecting=true;updateBroadcast();const current=d;
   try{
-   const result=await Portal.recoverLivePublication(current,{permitted:()=>permitted()&&d.revision===current.revision,readCurrent});
-   if(['auth','pending','interrupted'].includes(result.state))reconnectFailures=Math.min(3,reconnectFailures+1);else reconnectFailures=0;
+   const result=await Portal.recoverLivePublication(current,{permitted:()=>permitted()&&d.revision===current.revision,readCurrent,verify:needsVerification});
+   if(['confirmed','queued'].includes(result.state))needsVerification=false;
+   if(['auth','retry','pending','interrupted'].includes(result.state))reconnectFailures=Math.min(3,reconnectFailures+1);else reconnectFailures=0;
    nextReconnect=Date.now()+15000*2**reconnectFailures;
   }catch{reconnectFailures=Math.min(3,reconnectFailures+1);nextReconnect=Date.now()+15000*2**reconnectFailures;}
-  finally{reconnecting=false;if(!stopped)updateBroadcast();}
+  finally{reconnecting=false;if(!stopped){updateBroadcast();if(followUpReconnect){followUpReconnect=false;queueMicrotask(()=>void reconnect(true));}}}
  };
+ const offline=()=>{requireVerification();refreshNetwork();};
  const online=()=>{refreshNetwork();if(rehearsal)queueTest();else void reconnect(true);};
  const accountChanged=()=>{if(!rehearsal&&Portal.portalInfo(d.teamId).data.accountLinked)void reconnect(true);};
  const visibility=()=>{if(document.visibilityState==='visible'){if(rehearsal)queueTest();else void reconnect(true);}};
- window.addEventListener('online',online);window.addEventListener('offline',refreshNetwork);window.addEventListener('teachapp:account-changed',accountChanged);window.addEventListener('teachapp:privacy-visibility',visibility);document.addEventListener('visibilitychange',visibility);
+ window.addEventListener('online',online);window.addEventListener('offline',offline);window.addEventListener('teachapp:account-changed',accountChanged);window.addEventListener('teachapp:privacy-visibility',visibility);document.addEventListener('visibilitychange',visibility);
  const liberoChange=async event=>{if(busy||blocked||stopped)return;const revision=d.revision,s=V.replayDetailed(d);if(V.liberoIntervalPending(d,s)){const reason=await ui.promptDialog({title:'Судейское исключение?',text:'Между записанными сменами либеро ещё не было розыгрыша. Только по фактическому решению судьи укажите причину (до 200 символов).',ok:'Записать исключение'});if(!reason)return;event={...event,exception:reason.trim()};}if(busy||blocked||stopped||d.revision!==revision)return;await perform(event,()=>{selected=null;benchOpen=false;});};
  const spectatorUpdate=(s,connected=true)=>{try{if(spectator&&!spectator.closed)renderSpectatorBoard(spectator.document,V.spectatorSnapshot(d,s),connected);else spectator=null;}catch{spectator=null;}};
  const spectatorOpen=()=>{try{if(!spectator||spectator.closed)spectator=window.open('','teachapp-score-'+d.id,'popup,width=1000,height=600');if(!spectator)return toast('Разрешите открытие отдельного окна');spectatorUpdate(V.replayDetailed(d));spectator?.focus?.();}catch{toast('Отдельное окно недоступно');}};
  let stopped=false;
- if(!rehearsal){publish();queueMicrotask(()=>void reconnect(true));}else if(testEnabled)queueMicrotask(()=>{if(!stopped)queueTest();});
- const stop=(preserve=false)=>{if(stopped)return;stopped=true;closeTimeoutView(false);if(!preserve)clearLiveResume(marker);window.clearInterval(heartbeat);window.clearInterval(clockTicker);unwatch();if(spectator&&!spectator.closed)spectatorUpdate(V.replayDetailed(d),false);spectator=null;wake.stop();observer?.disconnect();window.removeEventListener('pagehide',pagehide);window.removeEventListener('online',online);window.removeEventListener('offline',refreshNetwork);window.removeEventListener('teachapp:account-changed',accountChanged);window.removeEventListener('teachapp:privacy-visibility',visibility);document.removeEventListener('visibilitychange',visibility);};
+ if(!rehearsal){queueMicrotask(()=>void reconnect(true));}else if(testEnabled)queueMicrotask(()=>{if(!stopped)queueTest();});
+ const stop=(preserve=false)=>{if(stopped)return;stopped=true;closeTimeoutView(false);if(!preserve)clearLiveResume(marker);window.clearInterval(heartbeat);window.clearInterval(clockTicker);unwatch();if(spectator&&!spectator.closed)spectatorUpdate(V.replayDetailed(d),false);spectator=null;wake.stop();observer?.disconnect();window.removeEventListener('pagehide',pagehide);window.removeEventListener('online',online);window.removeEventListener('offline',offline);window.removeEventListener('teachapp:account-changed',accountChanged);window.removeEventListener('teachapp:privacy-visibility',visibility);document.removeEventListener('visibilitychange',visibility);};
  const pagehide=()=>stop(true);window.addEventListener('pagehide',pagehide);
  const readCurrent=async()=>rehearsal?rehearsal.read():C.readLiveMatch(d.id);
- const recover=async()=>{if(busy||stopped)return;busy=true;try{const current=await readCurrent();if(!current||current.id!==d.id){stop();await back();toast('Черновик отсутствует: возможно, матч уже завершён на другом экране.');return;}V.replayDetailed(current);d=current;blocked=false;timeoutAutoFailed=false;saveFailure='';savedScreenFailure=false;pointDraft=null;selected=null;nextDraft=null;historyEdit=null;benchOpen=false;section='match';publish();draw();toast('Восстановлена сохранённая ревизия '+d.revision);}catch(e){blocked=true;saveFailure=e.message||'Не удалось прочитать черновик';updateSaveStatus();toast(saveFailure);}finally{busy=false;}};
+ const recover=async()=>{if(busy||stopped)return;busy=true;try{const current=await readCurrent();if(!current||current.id!==d.id){stop();await back();toast('Черновик отсутствует: возможно, матч уже завершён на другом экране.');return;}V.replayDetailed(current);d=current;blocked=false;timeoutAutoFailed=false;saveFailure='';savedScreenFailure=false;pointDraft=null;selected=null;nextDraft=null;historyEdit=null;benchOpen=false;section='match';requireVerification();draw();queueMicrotask(()=>void reconnect(true));toast('Восстановлена сохранённая ревизия '+d.revision);}catch(e){blocked=true;saveFailure=e.message||'Не удалось прочитать черновик';updateSaveStatus();toast(saveFailure);}finally{busy=false;}};
  const perform=async(event,after)=>{
   if(busy||stopped||blocked)return;busy=true;saving=true;saveFailure='';savedScreenFailure=false;updateSaveStatus();
   const buttons=[...body.querySelectorAll('button')].filter(x=>!x.disabled);buttons.forEach(x=>x.disabled=true);
@@ -417,6 +437,11 @@ export function openDetailedMatch(initial,back,refresh,rehearsal=null){
   for(const [i,b] of [...body.querySelectorAll('.vp-tabs button')].entries())b.setAttribute('aria-pressed',String(['match','stats','events','broadcast'][i]===section));
   const liveStatus=el('div',{class:'vp-stack vp-live-status-strip','aria-label':'Состояние записи матча'},[
    el('small',{'data-live-save-status':'',role:'status'}),el('small',{'data-live-network':'',role:'status'}),
+   !rehearsal?el('button',{type:'button',class:'btn wide','data-live-signin':'',hidden:true,text:'Восстановить вход для эфира',onclick:async()=>{
+    if(busy||blocked||stopped||pointDraft)return;
+    const matchId=d.id,team={id:d.teamId,name:d.teamName};
+    stop(true);openPublicPortal(team,async()=>{try{const current=await C.readLiveMatch(matchId);if(current)openDetailedMatch(current,back,refresh);else await back();}catch(e){toast(e.message);await back();}});
+   }}):null,
    !rehearsal&&Portal.portalInfo(d.teamId).data.enabled?el('small',{class:'vp-portal-live-status vp-live-status-detail',role:'status',text:Portal.portalInfo(d.teamId).status}):null,
    el('button',{type:'button',class:'btn wide','data-live-recovery':'',hidden:true,text:'Восстановить сохранённый черновик',onclick:async()=>{if(busy)return;if(pointDraft&&!await ui.confirmDialog({title:'Восстановить черновик?',text:'Незаписанное уточнение очка будет закрыто. Сохранённые события останутся.',ok:'Восстановить'}))return;await recover();}})
   ]);body.querySelector('.vp-match-head').append(liveStatus);updateSaveStatus();

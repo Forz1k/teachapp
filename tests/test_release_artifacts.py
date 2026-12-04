@@ -27,7 +27,7 @@ def zipped(items):
 
 def synthetic(version="8.0.0-rc.8"):
     files = {p: b"synthetic" for p in R.REQUIRED}
-    if version.startswith("10.7."):
+    if version.startswith(("10.7.", "10.8.")):
         files.update({p: b"synthetic viewer" for p in R.VIEWER_FILES})
         files["fan-sw.js"] = ("const VERSION = 'v" + version + "';").encode()
     files[".nojekyll"] = b""
@@ -95,20 +95,21 @@ class ReviewTests(unittest.TestCase):
                 with self.assertRaisesRegex(ValueError, "Manifest"):
                     R.verify_archives(review, SHA, paths)
 
-    def test_10_7_patch_versions_are_admitted_but_next_patch_is_not(self):
-        for version in ("10.7.0", "10.7.1", "10.7.2", "10.7.3", "10.7.4"):
+    def test_viewer_releases_require_current_worker_and_allowlisted_version(self):
+        for version in ("10.7.0", "10.7.1", "10.7.2", "10.7.3", "10.7.4", "10.8.0"):
             self.files, self.manifest = synthetic(version)
             review, paths = self.check()
             self.assertEqual(R.verify_archives(review, SHA, paths)["version"], version)
         self.files["fan-sw.js"] = b"const VERSION = 'v10.7.2';"
-        self.manifest = make_manifest(self.files, "10.7.4", SHA)
+        self.manifest = make_manifest(self.files, "10.8.0", SHA)
         review, paths = self.check()
         with self.assertRaisesRegex(ValueError, "stale viewer"):
             R.verify_archives(review, SHA, paths)
-        self.files, self.manifest = synthetic("10.7.5")
-        review, paths = self.check()
-        with self.assertRaisesRegex(ValueError, "Manifest"):
-            R.verify_archives(review, SHA, paths)
+        for pending in ("10.7.5", "10.8.1"):
+            self.files, self.manifest = synthetic(pending)
+            review, paths = self.check()
+            with self.assertRaisesRegex(ValueError, "Manifest"):
+                R.verify_archives(review, SHA, paths)
 
     def test_wrong_sha_unfinished_duplicate_ci_and_authorization(self):
         review, paths = self.check()

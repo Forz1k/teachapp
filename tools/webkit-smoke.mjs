@@ -10,6 +10,7 @@ import {createPersonalCode,personalCredentials} from '../js/personal-sync.js';
 import {resolve,sep,extname} from 'node:path';
 import {webkit,devices} from 'playwright';
 import {checkMobileJournal} from './mobile-journal-smoke.mjs';
+import {checkLiveBroadcast108} from './live-broadcast-108-smoke.mjs';
 import {checkMatchCentre102} from './match-centre-102-smoke.mjs';
 import {checkArenaMotion} from './arena-motion-smoke.mjs';
 import {timingRows,timingPdf} from '../tests/fixtures/volleypoint-timing-fixture.mjs';
@@ -40,6 +41,10 @@ try{
  // The same mobile journal route as the standalone trusted-touch browser check.
  const journalContext=await browser.newContext({...devices['iPhone 13'],locale:'ru-RU',serviceWorkers:'block',reducedMotion:'reduce'});
  try{await checkMobileJournal(journalContext,origin);}finally{await journalContext.close();}
+ const live108Coach=await browser.newContext({...devices['iPhone 13'],locale:'ru-RU',serviceWorkers:'block',reducedMotion:'reduce'});
+ const live108Viewer=await browser.newContext({...devices['iPhone 13'],locale:'ru-RU',serviceWorkers:'block',reducedMotion:'reduce'});
+ try{await checkLiveBroadcast108(live108Coach,live108Viewer,origin);}finally{await live108Coach.close();await live108Viewer.close();}
+
  const viewerContext=await browser.newContext({...devices['iPhone 13'],locale:'ru-RU',serviceWorkers:'block',reducedMotion:'reduce'});
  try{await checkMatchCentre102(viewerContext,origin);}finally{await viewerContext.close();}
  const arenaContext=await browser.newContext({locale:'ru-RU',serviceWorkers:'block'});

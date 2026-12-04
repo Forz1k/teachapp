@@ -1,0 +1,79 @@
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import {readFile} from 'node:fs/promises';
+import gateway from '../server/public-domain-gateway.mjs';
+
+const origin='https://live.myteachapp.ru';
+const handle=(path,init)=>gateway.fetch(new Request(origin+path,init));
+const pages='https://forz1k.github.io/teachapp';
+
+test('public domain exposes only viewer root PWA assets with the original content type and bytes',async t=>{
+ const records=new Map([
+  ['/fan-sw.js',{type:'application/javascript; charset=utf-8'}],
+  ['/fan-viewer.webmanifest',{type:'application/manifest+json; charset=utf-8'}],
+  ['/icons/fan-pwa-192.png',{type:'image/png'}],
+  ['/icons/fan-pwa-512.png',{type:'image/png'}],
+ ]);
+ for(const [path,r] of records)r.body=await readFile(new URL('..'+path,import.meta.url));
+ const mock=t.mock.method(globalThis,'fetch',async(url,init)=>{
+  const path=url.slice(pages.length),row=records.get(path);
+  assert.ok(url.startsWith(pages+'/')&&row,'only expected origin and explicit PWA paths');
+  assert.equal(init.redirect,'manual');
+  assert.equal(init.headers.has('authorization'),false);
+  assert.equal(init.headers.has('cookie'),false);
+  const headers={'Content-Type':row.type,'Service-Worker-Allowed':'/private/','Set-Cookie':'untrusted=1','ETag':'"a"'};
+  if(init.headers.get('if-none-match')==='"a"')return new Response(null,{status:304,headers});
+  return new Response(init.method==='HEAD'?null:row.body,{headers});
+ });
+ for(const [path,r] of records){
+  const res=await handle(path+'?cache-bust=2',{headers:{authorization:'Bearer test',cookie:'must-not-forward=1'}});
+  assert.equal(res.status,200);
+  assert.equal(res.headers.get('content-type'),r.type);
+  assert.equal(res.headers.get('cache-control'),'no-cache');
+  assert.equal(res.headers.get('x-content-type-options'),'nosniff');
+  assert.equal(res.headers.get('service-worker-allowed'),null);
+  assert.equal(res.headers.get('set-cookie'),null);
+  assert.deepEqual(Buffer.from(await res.arrayBuffer()),r.body);
+ }
+ const manifest=JSON.parse(records.get('/fan-viewer.webmanifest').body);
+ for(const key of ['scope','id','start_url'])assert.equal(new URL(manifest[key],origin+'/fan-viewer.webmanifest').href,origin+'/');
+ for(const icon of manifest.icons)assert.ok(records.get(new URL(icon.src,origin+'/fan-viewer.webmanifest').pathname));
+ const head=await handle('/fan-sw.js',{method:'HEAD'});
+ assert.equal(head.status,200);assert.equal(await head.text(),'');
+ const cached=await handle('/fan-viewer.webmanifest',{headers:{'if-none-match':'"a"'}});
+ assert.equal(cached.status,304);assert.equal(cached.headers.get('etag'),'"a"');assert.equal(await cached.text(),'');
+ assert.equal(mock.mock.callCount(),6);
+});
+
+test('wrong PWA MIME or an upstream redirect is not served as an install asset',async t=>{
+ const replies=[
+  ()=>new Response('<!doctype html>',{headers:{'Content-Type':'text/html'}}),
+  ()=>new Response('{}',{headers:{'Content-Type':'text/plain'}}),
+  ()=>new Response(null,{status:302,headers:{Location:pages+'/live/'}}),
+  ()=>new Response('Not found',{status:404,headers:{'Content-Type':'text/plain'}}),
+ ];
+ t.mock.method(globalThis,'fetch',async()=>replies.shift()());
+ for(const path of ['/fan-sw.js','/fan-viewer.webmanifest','/fan-sw.js']){
+  const res=await handle(path);
+  assert.equal(res.status,502);assert.equal(res.headers.get('cache-control'),'no-store');
+ }
+ assert.equal((await handle('/fan-sw.js')).status,404);
+});
+
+test('existing public page and aliases work; teacher PWA and prediction path are not routed by this gateway',async t=>{
+ const mock=t.mock.method(globalThis,'fetch',async()=>new Response('viewer shell',{headers:{'Content-Type':'text/html'}}));
+ const shell=await handle('/?fixture=fixture1');
+ assert.equal(await shell.text(),'viewer shell');
+ assert.equal(mock.mock.calls[0].arguments[0],pages+'/live/');
+ for(const path of ['/live','/live/','/live/index.html','/index.html']){
+  const res=await handle(path+'?fixture=fixture1');
+  assert.equal(res.status,302);assert.equal(res.headers.get('location'),origin+'/?fixture=fixture1');
+ }
+ assert.equal((await gateway.fetch(new Request('https://app.myteachapp.ru/fan-sw.js'))).headers.get('location'),pages+'/');
+ assert.equal((await gateway.fetch(new Request('https://www.myteachapp.ru/?fixture=x'))).headers.get('location'),origin+'/?fixture=x');
+ for(const path of ['/sw.js','/manifest.webmanifest','/live/fan-sw.js','/fan-sw.js/','/api/predictions/fixture1']){
+  assert.equal((await handle(path)).status,404);
+ }
+ assert.equal((await handle('/fan-sw.js',{method:'POST'})).status,405);
+ assert.equal(mock.mock.callCount(),1);
+});

@@ -1,28 +1,75 @@
 /* Run the installed viewer shell, not the teacher PWA, against synthetic SSE. */
 import assert from 'node:assert/strict';
-import {createServer} from 'node:http';
-import {readFile} from 'node:fs/promises';
-import {extname,resolve,sep} from 'node:path';
+import {createServer as createHttp} from 'node:http';
+import {createServer as createHttps} from 'node:https';
+import {connect} from 'node:net';
+import {execFileSync} from 'node:child_process';
+import {mkdtemp,readFile,rm} from 'node:fs/promises';
+import {tmpdir} from 'node:os';
+import {extname,join,resolve,sep} from 'node:path';
 import {chromium,webkit,devices} from 'playwright';
-const root=process.cwd(),prefix='/teachapp/';
+import gateway from '../server/public-domain-gateway.mjs';
+const root=process.cwd(),prefix='/teachapp/',custom=process.argv.includes('--custom-domain');
+const viewerHost='live.myteachapp.ru',viewerOrigin='https://'+viewerHost;
+const engine=custom||process.argv.includes('--chromium')?'chromium':'webkit';
 const types={'.html':'text/html','.js':'text/javascript','.css':'text/css','.svg':'image/svg+xml','.webmanifest':'application/manifest+json','.png':'image/png'};
-const server=createServer(async (req,res)=>{
+const upstream='https://forz1k.github.io';
+async function pages(request,method='GET'){
  try{
-  const path=new URL(req.url,'http://localhost').pathname;
-  if(!path.startsWith(prefix))throw Error();
-  if(path===prefix+'live/index.html'){
-   res.writeHead(308,{Location:prefix+'live/'+new URL(req.url,'http://localhost').search}).end();return;
-  }
+  const path=request.pathname;
+  if(!path.startsWith(prefix))return new Response(null,{status:404});
+  if(path===prefix+'live/index.html')return new Response(null,{status:308,headers:{Location:prefix+'live/'+request.search}});
   const file=resolve(root,decodeURIComponent(path.slice(prefix.length))+(path.endsWith('/')?'index.html':''));
   if(!file.startsWith(root+sep))throw Error();
-  const bytes=await readFile(file);res.writeHead(200,{'Content-Type':types[extname(file)]||'application/octet-stream'}).end(bytes);
- }catch{if(!res.headersSent)res.writeHead(404);res.end();}
-});
+  const bytes=await readFile(file);
+  return new Response(method==='HEAD'?null:bytes,{headers:{'Content-Type':types[extname(file)]||'application/octet-stream'}});
+ }catch{return new Response(null,{status:404});}
+}
+const originalFetch=globalThis.fetch;
+if(custom)globalThis.fetch=async (input,opts)=>{
+ const request=new URL(input);
+ assert.equal(request.origin,upstream,'Synthetic gateway must not contact a production origin');
+ return pages(request,opts.method);
+};
+const handler=async(req,res)=>{
+ try{
+  const url=new URL(req.url,custom?viewerOrigin:'http://localhost');
+  const response=custom?await gateway.fetch(new Request(url,{method:req.method,headers:req.headers})):await pages(url,req.method);
+  res.writeHead(response.status,Object.fromEntries(response.headers)).end(Buffer.from(await response.arrayBuffer()));
+ }catch{if(!res.headersSent)res.writeHead(500);res.end();}
+};
+let certDir,server;
+if(custom){
+ certDir=await mkdtemp(join(tmpdir(),'teachapp-viewer-tls-'));
+ const key=join(certDir,'local-key.pem'),cert=join(certDir,'local-cert.pem');
+ try{
+  execFileSync('openssl',['req','-x509','-newkey','rsa:2048','-nodes','-days','1','-subj','/CN='+viewerHost,'-addext','subjectAltName=DNS:'+viewerHost,'-keyout',key,'-out',cert],{stdio:'ignore'});
+  server=createHttps({key:await readFile(key),cert:await readFile(cert)},handler);
+ }catch(e){globalThis.fetch=originalFetch;await rm(certDir,{recursive:true,force:true});throw e;}
+}else server=createHttp(handler);
 await new Promise(r=>server.listen(0,'127.0.0.1',r));
-const origin='http://127.0.0.1:'+server.address().port,base=origin+prefix,engine=process.argv.includes('--chromium')?'chromium':'webkit';
+const port=server.address().port,base=custom?viewerOrigin+'/':'http://127.0.0.1:'+port+prefix;
+// Map only the real viewer hostname to our loopback HTTPS fixture. Never
+// access a real public match, authentication, or publication from this test.
+const proxy=custom?createHttp((req,res)=>res.writeHead(502).end()):null;
+if(proxy){
+ proxy.on('connect',(req,client,head)=>{
+  if(req.url!==viewerHost+':443'){client.end('HTTP/1.1 502 Bad Gateway\r\n\r\n');return;}
+  const backend=connect(port,'127.0.0.1',()=>{
+   client.write('HTTP/1.1 200 Connection Established\r\n\r\n');
+   if(head.length)backend.write(head);
+   backend.pipe(client).pipe(backend);
+  });
+  backend.on('error',()=>client.destroy());client.on('error',()=>backend.destroy());
+  client.on('close',()=>backend.destroy());backend.on('close',()=>client.destroy());
+ });
+ await new Promise(r=>proxy.listen(0,'127.0.0.1',r));
+}
 let browser,context;
 try{
- browser=engine==='chromium'?await chromium.launch(process.env.CHROMIUM_PATH?{executablePath:process.env.CHROMIUM_PATH}:{}):await webkit.launch();
+ const executable=process.env.CHROMIUM_PATH?{executablePath:process.env.CHROMIUM_PATH}:{};
+ const localDomain=proxy?{args:['--ignore-certificate-errors'],proxy:{server:'http://127.0.0.1:'+proxy.address().port}}:{};
+ browser=engine==='chromium'?await chromium.launch({...executable,...localDomain}):await webkit.launch();
  context=await browser.newContext({...devices[engine==='webkit'?'iPhone 13':'Pixel 7'],locale:'ru-RU',serviceWorkers:'allow',reducedMotion:'reduce'});
  await context.addInitScript(()=>{
   window.EventSource=class{
@@ -34,7 +81,7 @@ try{
  });
  const page=await context.newPage(),errors=[];
  page.on('pageerror',err=>errors.push(err.message));
- const url=base+'live/';
+ const url=custom?base:base+'live/';
  const wait=()=>page.waitForFunction(()=>!!window.viewerStream);
  const now=Date.now(),next={id:'fresh',opponent:'Команда гостей',startAt:now+7200000};
  const match={id:'synthetic',opponent:'Вымышленный соперник',startedAt:now-120000,status:'live',set:1,score:{ours:22,theirs:18},setsWon:{ours:0,theirs:0},serve:'ours'};
@@ -42,11 +89,31 @@ try{
  const feed=v=>page.evaluate(value=>window.viewerStream.feed(value),v);
  const saved=page.getByText('Сохранённые данные · не LIVE',{exact:true});
  await page.goto(url);await wait();
+ await page.waitForFunction(async()=>!!(await navigator.serviceWorker.getRegistration(location.href))?.active,null,{timeout:20000});
  const sw=await page.evaluate(async()=>{const r=await navigator.serviceWorker.ready;return {scope:r.scope,script:r.active.scriptURL};});
  assert.deepEqual(sw,{scope:url,script:url+'fan-sw.js'});
  const manifest=await page.locator('link[rel=manifest]').getAttribute('href');
  assert.equal(manifest,url+'fan-viewer.webmanifest');
- assert.equal((await context.request.get(manifest)).status(),200);
+ const fetchPage=source=>page.evaluate(async source=>{
+  const r=await fetch(source,{cache:'no-store'});return {status:r.status,type:r.headers.get('Content-Type'),data:r.headers.get('Content-Type')?.includes('manifest')?await r.json():null};
+ },source);
+ const installManifest=await fetchPage(manifest);
+ assert.equal(installManifest.status,200);assert.match(installManifest.type,/^application\/manifest\+json/);
+ for(const key of ['scope','id','start_url'])assert.equal(new URL(installManifest.data[key],manifest).href,url);
+ for(const icon of installManifest.data.icons)assert.deepEqual(await fetchPage(new URL(icon.src,manifest).href),{status:200,type:'image/png',data:null});
+ assert.match((await fetchPage(url+'fan-sw.js')).type,/^(?:application|text)\/javascript/);
+ assert.equal(await page.locator('#fan-install a[href^="https://forz1k.github.io"]').count(),0);
+ if(custom){
+  assert.equal((await fetchPage(url+'sw.js')).status,404);
+  assert.equal((await fetchPage(url+'manifest.webmanifest')).status,404);
+  await page.reload();
+  await page.waitForFunction(()=>navigator.serviceWorker.controller?.scriptURL===location.origin+'/fan-sw.js');
+  const cdp=await context.newCDPSession(page);
+  try{
+   assert.deepEqual((await cdp.send('Page.getInstallabilityErrors')).installabilityErrors,[]);
+  }finally{await cdp.detach();}
+ }
+ await wait();
  await feed(snap(match,0));await page.locator('[data-score-side="ours"]').first().waitFor();
  await page.locator('#fan-notices summary').click();await page.getByLabel('Завершение партии',{exact:true}).check();
  const setEnd=snap({...match,status:'break',setsWon:{ours:1,theirs:0},score:{ours:25,theirs:19}},100);
@@ -70,7 +137,8 @@ try{
  assert.equal(await page.locator('#fan-notice').isVisible(),false,'reconnect does not replay a set');
  await feed(null);await page.getByText('Страница пока не опубликована',{exact:true}).waitFor();
  assert.equal(await page.evaluate(()=>localStorage.getItem('teachapp:viewer-public-summary:v1')),null);
- assert.equal(await page.evaluate(async (base)=>!!await navigator.serviceWorker.getRegistration(base),base),false);
+ if(custom)assert.equal(await page.evaluate(()=>navigator.serviceWorker.controller?.scriptURL),url+'fan-sw.js');
+ else assert.equal(await page.evaluate(async (base)=>!!await navigator.serviceWorker.getRegistration(base),base),false);
  assert.deepEqual(errors,[]);
- console.log(engine.toUpperCase()+' VIEWER PWA PASS: separate scope, branded manifest, notices, mobile layout, offline reload, reconnection and revocation');
-}finally{await context?.close();await browser?.close();await new Promise(r=>server.close(r));}
+ console.log(engine.toUpperCase()+(custom?' CUSTOM DOMAIN':' PAGES')+' VIEWER PWA PASS: separate scope, branded manifest, notices, mobile layout, offline reload, reconnection and revocation');
+}finally{await context?.close();await browser?.close();if(proxy)await new Promise(r=>proxy.close(r));await new Promise(r=>server.close(r));globalThis.fetch=originalFetch;if(certDir)await rm(certDir,{recursive:true,force:true});}
