@@ -14,14 +14,18 @@ export async function checkArenaMotion(context,origin,{
  });
  const page=await context.newPage(),errors=[];
  page.on('pageerror',err=>errors.push(err.message));
- const now=Date.now(), next={id:'fixture',opponent:'Длинное название команды соперника',startAt:now+121020000};
+ // The home hero only keeps the final scoreboard on the local match day.
+ // Keep this same-day fixture independent of CI running around midnight.
+ const now=await page.evaluate(()=>new Date(2026,11,5,12).getTime());
+ await page.clock.setFixedTime(new Date(now));
+ const next={id:'fixture',opponent:'Длинное название команды соперника',startAt:now+121020000};
  const rows=[
   {id:'result_sweep',opponent:'Лицей 102',startedAt:now-86400000,setsWon:{ours:3,theirs:0},sets:[{ours:25,theirs:8},{ours:25,theirs:11},{ours:25,theirs:14}]},
   {id:'result_win',opponent:'Школа 94',startedAt:now-172800000,setsWon:{ours:3,theirs:1},sets:[{ours:25,theirs:16},{ours:19,theirs:25},{ours:25,theirs:15},{ours:25,theirs:21}]},
   {id:'result_loss',opponent:'Школа 73',startedAt:now-259200000,setsWon:{ours:0,theirs:3},sets:[{ours:10,theirs:25},{ours:17,theirs:25},{ours:16,theirs:25}]},
   {id:'result_two',opponent:'Спортивная школа',startedAt:now-345600000,setsWon:{ours:2,theirs:0},sets:[{ours:25,theirs:9},{ours:25,theirs:18}]}
  ];
- const snap=(over={})=>({schema:1,team:'Гимназия №26',updatedAt:Date.now(),schedule:[next],archive:rows,...over});
+ const snap=(over={})=>({schema:1,team:'Гимназия №26',updatedAt:now,schedule:[next],archive:rows,...over});
  const feed=v=>page.evaluate(value=>window.__arenaSource.feed(value),v);
  try{
   await page.setViewportSize({width,height});
