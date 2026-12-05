@@ -25,7 +25,7 @@ export async function checkArenaMotion(context,origin,{
   {id:'result_loss',opponent:'Школа 73',startedAt:now-259200000,setsWon:{ours:0,theirs:3},sets:[{ours:10,theirs:25},{ours:17,theirs:25},{ours:16,theirs:25}]},
   {id:'result_two',opponent:'Спортивная школа',startedAt:now-345600000,setsWon:{ours:2,theirs:0},sets:[{ours:25,theirs:9},{ours:25,theirs:18}]}
  ];
- const snap=(over={})=>({schema:1,team:'Гимназия №26',updatedAt:Date.now(),schedule:[next],archive:rows,...over});
+ const snap=(over={})=>({schema:1,team:'Гимназия №26',updatedAt:now,schedule:[next],archive:rows,...over});
  const feed=v=>page.evaluate(value=>window.__arenaSource.feed(value),v);
  try{
   await page.setViewportSize({width,height});
