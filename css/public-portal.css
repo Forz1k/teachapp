@@ -699,3 +699,26 @@ body::before, .match-scoreboard::before {
 .tournament-scenario-field{display:grid;gap:.2rem;min-width:0;font-size:.88rem}
 .tournament-scenario-field input,.tournament-scenario-field select{box-sizing:border-box;min-width:0;width:100%;padding:.4rem;border:1px solid var(--line);border-radius:.5rem;background:var(--surface);color:inherit}
 .tournament-scenario-field [aria-invalid=true]{outline:2px solid currentColor}
+
+/* Matchday editorial tools share the same readable panels and focus treatments. */
+:root{--fan-control-size:44px;--fan-tool-gap:clamp(.65rem,1.3vw,1.1rem)}
+:is(.fan-momentum,.fan-live-audio,.fan-live-glossary,.fan-local-card,.tournament-scenario,.tournament-dossier){
+ min-width:0;overflow-wrap:anywhere;scroll-margin-block:1.5rem
+}
+:is(.fan-momentum,.fan-live-audio,.fan-local-card){
+ display:grid;gap:var(--fan-tool-gap);align-content:start;border-inline-start:3px solid var(--accent)
+}
+:is(.fan-live-glossary,.tournament-scenario,.tournament-dossier)>summary{
+ min-height:var(--fan-control-size);align-content:center;font-weight:800;cursor:pointer
+}
+.fan-live-glossary dl{display:grid;grid-template-columns:fit-content(10rem) minmax(0,1fr);gap:.45rem 1rem;margin:0}
+.fan-live-glossary dt{font-weight:750}.fan-live-glossary dd{margin:0;color:var(--muted)}
+:is(.fan-live-audio,.fan-local-card) label{display:grid;gap:.22rem;max-width:28rem}
+:is(.fan-live-audio,.fan-local-card) :is(input,select,button){min-height:var(--fan-control-size);max-width:100%}
+.fan-live-audio input[type=range]{accent-color:var(--accent)}
+.fan-local-card>div{display:grid;gap:.55rem;justify-items:start}
+.fan-local-card select{min-width:0;padding:.4rem;border:1px solid var(--line);border-radius:.5rem;background:var(--surface);color:var(--ink)}
+@media(max-width:420px){.fan-live-glossary dl{grid-template-columns:1fr}}
+@media(prefers-reduced-motion:reduce){
+ :is(.fan-momentum,.fan-live-audio,.fan-live-glossary,.fan-local-card,.tournament-scenario,.tournament-dossier){scroll-behavior:auto}
+}
