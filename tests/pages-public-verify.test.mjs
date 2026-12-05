@@ -55,3 +55,16 @@ test('9.2 stable manifest is recognized, unrelated versions refused',()=>{assert
 test('9.3 stable manifest is recognized, unrelated versions refused',()=>{assert.equal(validatePublicManifest({...manifest,version:'9.3.0'},sha).length,manifest.files.length-1);});
 
 test('current static release manifest passes the same identity gate before deployment',async()=>{const {readFile}=await import('node:fs/promises');const {version}=JSON.parse(await readFile(new URL('../package.json',import.meta.url),'utf8'));assert.ok(validatePublicManifest({...manifest,version},sha));});
+
+test('OBS Pages route is exact and its served bytes are verified',async()=>{
+ const path='live/obs.html',html='<main>OBS scoreboard</main>';
+ const files={...data,[path]:html,'sw.js':data['sw.js'].replace('];',",'./"+path+"'];")};
+ const m={...manifest,files:Object.entries(files).map(([path,value])=>({path,bytes:Buffer.byteLength(value),sha256:createHash('sha256').update(value).digest('hex')}))};
+ const serve=async url=>new Response(files[new URL(url).pathname.slice('/teachapp/'.length)]);
+ assert.equal((await verifyPublishedPackage(m,sha,{fetcher:serve})).files,10);
+ await assert.rejects(verifyPublishedPackage(m,sha,{fetcher:async url=>new URL(url).pathname.endsWith('/'+path)?new Response('stale'):serve(url)}),/mismatch: live\/obs\.html/);
+ for(const other of ['live/private.html','live/obs/debug.html','live/obs.html?preview','live/../obs.html']){
+  const wrong=structuredClone(m);wrong.files.find(f=>f.path===path).path=other;
+  assert.throws(()=>validatePublicManifest(wrong,sha),/record/);
+ }
+});
