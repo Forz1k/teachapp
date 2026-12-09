@@ -37,6 +37,11 @@ try{
  const tap=t=>p.getByRole('button',{name:t,exact:true}).tap();
  const disk=()=>p.evaluate(async()=>{const C=await import('/js/coach.js'),D=await import('/js/match-setup-draft.js'), team=(await C.loadCoach()).coachTeams[0];return D.readMatchSetup(team.id,'synthetic-fixture');});
  await load();await step(1).waitFor();
+ const network=state=>p.locator('[data-setup-network="'+state+'"]');
+ await network('disabled').waitFor();
+ assert.equal(await p.locator('[data-setup-network] summary').innerText(),'Локальный матч');
+ await ctx.setOffline(true);await network('offline').waitFor();
+ await ctx.setOffline(false);await network('disabled').waitFor();
  await p.getByPlaceholder('Турнир').fill('Лига');
  await tap('Далее');await step(2).waitFor();
  assert.equal(await p.locator('.lineup-picker:visible').count(),0);
@@ -78,6 +83,7 @@ try{
  await load();await step(5).waitFor();
  assert.equal((await disk()).toss.winner,winner);
  assert.equal(await away.getByRole('button',{name:/Зона 1: №10/}).count(),1);
+ await ctx.setOffline(true);await network('offline').waitFor();
  await tap('Начать матч');await p.locator('.vp-board-points').waitFor();
  assert.equal(await disk(),null);
  const matches=await p.evaluate(async()=>{const C=await import('/js/coach.js');return C.listLiveMatches();});

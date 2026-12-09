@@ -172,7 +172,28 @@ export async function openDetailedSetup(team,players,back,refresh,preset=null,{m
  }
  const draftStatus=el('p',{class:'sub vp-setup-status',role:'status',text:stored?'Черновик сохранён на устройстве':'Изменения сохраняются на устройстве'});
  const stageLabel=el('p',{class:'vp-setup-step',role:'status'}),heading=el('h2',{text:'Подготовка матча'}),tossArea=el('div',{class:'vp-stack'});
- const controls=el('div',{class:'vp-setup-controls'}),panel=el('div',{class:'vp-stack vp-setup vp-setup-wizard'},[heading,stageLabel,draftStatus]);
+ const prepLabel=el('span',{role:'status','aria-live':'polite',text:'Подготовка'});
+ const prepDetail=p('Проверка сайта выполняется отдельно от сохранения матча.');
+ const prepDetails=el('details',{class:'vp-match-more'},[el('summary',{},[prepLabel]),prepDetail]);
+ const controls=el('div',{class:'vp-setup-controls'}),panel=el('div',{class:'vp-stack vp-setup vp-setup-wizard'},[heading,stageLabel,draftStatus,prepDetails]);
+ const labels={checking:'Проверяем связь',offline:'Нет подключения',disabled:'Локальный матч',ready:'Связь с сайтом есть',pending:'Синхронизация',active:'Требуется внимание',auth:'Требуется внимание',blocked:'Требуется внимание',mismatch:'Требуется внимание',error:'Требуется внимание'};
+ const monitor=Portal.setupReadinessMonitor({
+  check:()=>Portal.checkLiveReadiness(team.id),
+  visible:()=>panel.isConnected&&document.visibilityState!=='hidden'&&!document.body.classList.contains('privacy-covered'),
+  online:()=>navigator.onLine!==false,
+  render:result=>{prepDetails.dataset.setupNetwork=result.state;prepLabel.textContent=labels[result.state]||'Подготовка';prepDetail.textContent=result.text+' Проверка не меняет счёт и не блокирует начало матча.';}
+ });
+ prepDetails.append(btn('Повторить проверку',()=>void monitor.refresh(),'wide'));
+ function startReadiness(){
+  const controller=new AbortController(),opts={signal:controller.signal};
+  const refreshNetwork=()=>void monitor.refresh();
+  const stop=()=>{monitor.stop();controller.abort();};
+  for(const event of ['online','offline','teachapp:account-changed','teachapp:privacy-visibility'])window.addEventListener(event,refreshNetwork,opts);
+  document.addEventListener('visibilitychange',refreshNetwork,opts);
+  window.addEventListener('pagehide',stop,opts);
+  window.addEventListener('teachapp:sheet-content',()=>{if(!panel.isConnected||!ui.isSheetOpen())stop();},opts);
+  refreshNetwork();
+ }
  let writing=Promise.resolve(),revision=stored?.revision??null,transitioning=false,starting=false;
  function setupFields(){
   return {step,values:Object.fromEntries(Object.entries(savedInputs).map(([k,n])=>[k,n.value])),checked:[...checked],lineup:ownFields.get(),libero:libero.value,libero2:libero2.value,awayRaw:awayInput.value,awayLineup:awayNumbers,colors:colors.get(),logos:colors.getLogos()};
@@ -307,7 +328,7 @@ export async function openDetailedSetup(team,players,back,refresh,preset=null,{m
  }
  refreshOwn();
  try{parse();}catch{awayArea.replaceChildren(p('Проверьте список игроков на шаге «Соперник».'));}
- drawStep();openSheet(panel,{fullHeight:true});if(!stored&&awayInput.value)void persist();
+ drawStep();openSheet(panel,{fullHeight:true});startReadiness();if(!stored&&awayInput.value)void persist();
 }
 
 function court(d,lineups,serve,selected,choose,order=['ours','theirs']){

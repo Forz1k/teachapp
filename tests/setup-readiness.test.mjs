@@ -1,0 +1,44 @@
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import {setupReadinessMonitor,checkLiveReadiness} from '../js/public-publisher.js';
+
+test('preparation starts a single background check and discards results from before network loss',async()=>{
+ let connected=true,calls=0,resolve;
+ const observed=[];
+ const monitor=setupReadinessMonitor({
+  check:()=>{calls++;return new Promise(r=>{resolve=r;});},
+  render:r=>observed.push(r.state),online:()=>connected,visible:()=>true
+ });
+ const initial=monitor.refresh();
+ assert.deepEqual(observed,['checking']);
+ connected=false;await monitor.refresh();
+ assert.deepEqual(observed,['checking','offline']);
+ connected=true;await monitor.refresh();await monitor.refresh();
+ assert.equal(calls,1);
+ resolve({state:'ready'});await initial;
+ assert.equal(calls,2);
+ assert.deepEqual(observed,['checking','offline','checking']);
+ resolve({state:'auth'});await Promise.resolve();
+ assert.deepEqual(observed,['checking','offline','checking','auth']);
+});
+test('a replaced setup does not report late errors or reopen the probe',async()=>{
+ let reject,calls=0;
+ const states=[];
+ const monitor=setupReadinessMonitor({check:()=>{calls++;return new Promise((_,r)=>{reject=r;});},render:r=>states.push(r.state),online:()=>true,visible:()=>true});
+ const checking=monitor.refresh();await monitor.refresh();
+ monitor.stop();reject(Error('private error'));
+ await checking;await monitor.refresh();
+ assert.deepEqual(states,['checking']);assert.equal(calls,1);
+});
+test('unpublished teams do not restore credentials, contact Firebase, or opt into publication',async()=>{
+ const original=globalThis.localStorage;
+ const saved={enabled:false,accountLinked:true,rememberLogin:true};
+ const key='teachapp:public-portal:prep-private-fixture';
+ const map=new Map([[key,JSON.stringify(saved)]]);
+ Object.defineProperty(globalThis,'localStorage',{configurable:true,value:{getItem:k=>map.get(k)??null,setItem(){assert.fail('readiness must not write an unpublished team');}}});
+ try{
+  assert.equal((await checkLiveReadiness('prep-private-fixture',{fetcher(){assert.fail('readiness must not contact Firebase for unpublished team');}})).state,'disabled');
+ }finally{
+  if(original===undefined)delete globalThis.localStorage;else Object.defineProperty(globalThis,'localStorage',{configurable:true,value:original});
+ }
+});

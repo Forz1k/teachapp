@@ -62,14 +62,45 @@ export function liveReadiness(info,server=null,online=true){
  if(!server.exists||!server.contentEqual||server.conflict||server.paused||server.pending)return result('mismatch','Серверная версия не подтверждена. Проверьте публикацию.');
  return result('ready','Связь со страницей проверена. Начало эфира подтверждается только после отправки счёта.');
 }
-export async function checkLiveReadiness(id){
- if(portalInfo(id).data.accountLinked&&!portalInfo(id).connected&&globalThis.navigator?.onLine!==false)await restorePortal(id);
- const before=liveReadiness(portalInfo(id),null,globalThis.navigator?.onLine!==false);
+export async function checkLiveReadiness(id,{fetcher=globalThis.fetch,online=()=>globalThis.navigator?.onLine!==false}={}){
+ let info=portalInfo(id);
+ let before=liveReadiness(info,null,online());
+ if(before.state==='auth'&&!info.connected&&(info.data.accountLinked||info.data.rememberLogin)){
+  try{await restorePortal(id,fetcher,{readOnlyAttach:true});}catch{}
+  info=portalInfo(id);before=liveReadiness(info,null,online());
+ }
  if(before.state!=='check')return before;
  try{
   const server=await inspectPortal(id);
-  return liveReadiness(portalInfo(id),server,globalThis.navigator?.onLine!==false);
- }catch{return {state:'error',ready:false,text:'Не удалось проверить связь с сервером. Зрители могут не получить счёт.'};}
+  return liveReadiness(portalInfo(id),server,online());
+ }catch(error){
+  if(!online())return liveReadiness(portalInfo(id),null,false);
+  if([401,403].includes(error?.status))return {state:'auth',ready:false,text:'Проверьте вход и права аккаунта публикации. Матч можно вести локально.'};
+  return {state:'error',ready:false,text:'Не удалось проверить связь с сервером. Зрители могут не получить счёт.'};
+ }
+}
+// Preparation owns only the indicator, not publication eligibility or the match start.
+export function setupReadinessMonitor({check,render,online,visible}){
+ let epoch=0,running=false,queued=false,stopped=false;
+ const report=(state,text)=>render({state,text,ready:false});
+ const refresh=async()=>{
+  if(stopped||!visible())return;
+  epoch++;
+  if(!online()){queued=false;report('offline','Нет сети. Матч можно подготовить и начать локально.');return;}
+  if(running){queued=true;return;}
+  running=true;const current=epoch;
+  report('checking','Проверяем связь со зрительской страницей…');
+  try{
+   const result=await check();
+   if(!stopped&&epoch===current&&online()&&visible())render(result);
+  }catch{
+   if(!stopped&&epoch===current&&online()&&visible())report('error','Не удалось проверить связь. Матч можно вести локально.');
+  }finally{
+   running=false;
+   if(queued&&!stopped){queued=false;void refresh();}
+  }
+ };
+ return {refresh,stop(){stopped=true;queued=false;epoch++;}};
 }
 // A recovery attempt never authorizes a new match, clears a handoff pause,
  // accepts a conflict or changes publication consent. Existing CAS still owns
