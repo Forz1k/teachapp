@@ -185,7 +185,7 @@ export async function openDetailedSetup(team,players,back,refresh,preset=null,{m
  });
  prepDetails.append(btn('Повторить проверку',()=>void monitor.refresh(),'wide'));
  function startReadiness(){
-  const controller=new AbortController(),opts={signal:controller.signal};
+  const controller=new window.AbortController(),opts={signal:controller.signal};
   const refreshNetwork=()=>void monitor.refresh();
   const stop=()=>{monitor.stop();controller.abort();};
   for(const event of ['online','offline','teachapp:account-changed','teachapp:privacy-visibility'])window.addEventListener(event,refreshNetwork,opts);
