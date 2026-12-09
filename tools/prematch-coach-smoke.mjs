@@ -119,6 +119,19 @@ try{
  assert.equal(await p.getByPlaceholder('Название соперника').getAttribute('readonly'),'');
  await tap('Далее');await step(2).waitFor();
  assert.equal((await state()).portal.schedule.length,1);
+ // The schedule row must reopen the original unbound wizard, not fork it.
+ await p.evaluate(async id=>{
+  const C=await import('/js/coach.js'), UI=await import('/js/screens/volleyball.js');
+  const team=(await C.loadCoach()).coachTeams.find(x=>x.id===id);
+  await UI.openMatchCenter(team,()=>{});
+ },synthetic.team);
+ await tap('Подготовить матч · Синтетические гости');await step(2).waitFor();
+ const forked=await p.evaluate(async ({team,id})=>{
+  const D=await import('/js/match-setup-draft.js');
+  return D.readMatchSetup(team,id);
+ },{team:synthetic.team,id:pending.draft.announcement.id});
+ assert.equal(forked,null);
+ assert.equal((await state()).draft.announcement.id,pending.draft.announcement.id);
  assert.deepEqual(errors,[]);
  console.log('PREMATCH MOBILE '+(chrome?'CHROMIUM':'WEBKIT')+' PASS: tap-through, saved incomplete input and wizard step, locked 50/50 draw, explicit toss and ready hints, one-click start, atomic draft consumption, opted-in offline announcement without duplicates.');
 }finally{try{await b?.close();}finally{await new Promise(resolve=>server.close(resolve));}}
