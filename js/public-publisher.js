@@ -481,6 +481,29 @@ export function clearPortalPreMatch(id,identity,{capability}={}){
  if(isPaused(e)||e.conflict||e.accessDenied||!d.enabled||d.pendingDelete||!samePreMatch(d.preMatch,identity))return false;
  const previous=d.preMatch;d.preMatch=null;if(!save(e)){d.preMatch=previous;return false;}enqueue(e);return true;
 }
+// Create only a future schedule item explicitly opted into in a saved setup.
+ // The existing schedule/ETag queue is the only writer. No LIVE, registration,
+ // match notes, roster, or other local draft fields are projected.
+export function queueSetupAnnouncement(id,item,{consent=false,now=Date.now()}={}){
+ if(consent!==true||!id||id==='test-rehearsal')return {state:'disabled'};
+ const e=entry(id),d=e.data;
+ if(!d.enabled||isPaused(e)||e.conflict||e.accessDenied||d.pendingDelete||!d.owner||!d.origin||!d.slug)return {state:'blocked'};
+ if(typeof item?.id!=='string'||!/^setup_[0-9a-f]{32}$/i.test(item.id)||
+   typeof item.opponent!=='string'||item.opponent.trim().length>100||!Number.isFinite(now)||!Number.isInteger(item.startAt)||item.startAt<=now)return {state:'invalid'};
+ let next;try{next=scheduleItem(item);}catch{return {state:'invalid'};}
+ const previous=d.schedule.find(x=>x.id===next.id);
+ if(previous)return {state:JSON.stringify(scheduleItem(previous))===JSON.stringify(next)?'existing':'changed',id:previous.id};
+ if(d.schedule.some(x=>x.startAt===next.startAt&&x.opponent.trim().toLocaleLowerCase('ru')===next.opponent.toLocaleLowerCase('ru')))return {state:'duplicate'};
+ if(d.schedule.length>=20)return {state:'full'};
+ const oldSchedule=d.schedule,oldQueued=d.queued,oldDirty=e.dirty;
+ d.schedule=sortedSchedule([...d.schedule,next]);
+ d.queued=true;e.dirty=true;
+ if(!save(e)){d.schedule=oldSchedule;d.queued=oldQueued;e.dirty=oldDirty;return {state:'storage'};}
+ if(e.timer){clearTimeout(e.timer);e.timer=null;}
+ notify(e);
+ void flush(e);
+ return {state:'queued',id:next.id};
+}
 export function saveFixture(id,item){
  const e=entry(id),d=e.data;ensurePublishingAllowed(e);const x=scheduleItem(item),next=d.schedule.filter(t=>t.id!==x.id);if(d.activeId&&d.match?.scheduledId===x.id)throw Error('Матч уже идёт');if(next.length>=20)throw Error('Не более 20 предстоящих матчей');d.schedule=sortedSchedule([...next,x]);if(d.preMatch?.scheduledId===x.id&&!samePreMatch(d.preMatch,{opponent:x.opponent,scheduledId:x.id}))d.preMatch=null;save(e);if(d.enabled)enqueue(e);else notify(e);
 }

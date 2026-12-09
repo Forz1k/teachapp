@@ -88,6 +88,37 @@ try{
  assert.equal(await disk(),null);
  const matches=await p.evaluate(async()=>{const C=await import('/js/coach.js');return C.listLiveMatches();});
  assert.equal(matches.length,1);assert.equal(matches[0].competition,'Лига');assert.equal(matches[0].firstServe,winner);assert.equal(matches[0].ourSide,'left');assert.equal(matches[0].awayLineup.length,6);
+ // An enabled synthetic portal can queue a private draft's opted-in ad
+ // while offline. No external URL can be reached by this context.
+ const synthetic=await p.evaluate(async()=>{
+  const C=await import('/js/coach.js'), UI=await import('/js/screens/match-protocol.js'), M=await import('/js/model.js');
+  const team=await C.saveTeam({name:'Демо команда анонса'});
+  for(let i=1;i<=6;i++)await C.savePlayer({teamId:team.id,name:'Игрок '+i,number:i,position:'universal'});
+  const players=(await C.loadCoachTeamScope(team.id,'setup')).data.coachPlayers;
+  localStorage.setItem('teachapp:public-portal:'+team.id,JSON.stringify({enabled:true,owner:'synthetic',origin:'https://synthetic-default-rtdb.europe-west1.firebasedatabase.app',slug:'test-page',team:'Синтетическая команда'}));
+  await UI.openDetailedSetup(team,players,()=>{},()=>{});
+  return {team:team.id,day:M.addDays(M.todayIso(),1)};
+ });
+ await p.getByPlaceholder('Название соперника').fill('Синтетические гости');
+ await p.getByLabel('Дата',{exact:true}).fill(synthetic.day);
+ await p.locator('summary').filter({hasText:'Анонс на зрительском сайте'}).tap();
+ await p.getByLabel('Время начала матча').fill('12:30');
+ await p.getByLabel('Автоматически добавить в расписание при переходе дальше').check();
+ await tap('Далее');await step(2).waitFor();
+ const state=()=>p.evaluate(async team=>{
+  const D=await import('/js/match-setup-draft.js');
+  return {draft:await D.readMatchSetup(team),portal:JSON.parse(localStorage.getItem('teachapp:public-portal:'+team))};
+ },synthetic.team);
+ const pending=await state();
+ assert.equal(pending.portal.queued,true);
+ assert.equal(pending.portal.schedule.length,1);
+ assert.equal(pending.portal.schedule[0].id,pending.draft.announcement.id);
+ assert.equal(pending.portal.schedule[0].opponent,'Синтетические гости');
+ assert.equal(pending.portal.match??null,null);
+ await tap('Назад');await step(1).waitFor();
+ assert.equal(await p.getByPlaceholder('Название соперника').getAttribute('readonly'),'');
+ await tap('Далее');await step(2).waitFor();
+ assert.equal((await state()).portal.schedule.length,1);
  assert.deepEqual(errors,[]);
- console.log('PREMATCH MOBILE '+(chrome?'CHROMIUM':'WEBKIT')+' PASS: tap-through, saved incomplete input and wizard step, locked 50/50 draw, explicit toss and ready hints, one-click start, atomic draft consumption.');
+ console.log('PREMATCH MOBILE '+(chrome?'CHROMIUM':'WEBKIT')+' PASS: tap-through, saved incomplete input and wizard step, locked 50/50 draw, explicit toss and ready hints, one-click start, atomic draft consumption, opted-in offline announcement without duplicates.');
 }finally{try{await b?.close();}finally{await new Promise(resolve=>server.close(resolve));}}

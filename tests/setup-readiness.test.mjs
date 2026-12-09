@@ -42,3 +42,9 @@ test('unpublished teams do not restore credentials, contact Firebase, or opt int
   if(original===undefined)delete globalThis.localStorage;else Object.defineProperty(globalThis,'localStorage',{configurable:true,value:original});
  }
 });
+
+test('announcement accepts a valid local wall-clock time without rolling invalid values',async()=>{
+ const {announcementTime}=await import('../js/match-setup-draft.js');
+ assert.equal(announcementTime('2027-01-08','12:30'),new Date(2027,0,8,12,30).getTime());
+ for(const [date,time] of [['2027-02-29','12:30'],['2027-04-31','08:00'],['2027-01-08','24:00'],['2027-01-08','13:60'],['2027-01-08','']])assert.equal(announcementTime(date,time),null);
+});
