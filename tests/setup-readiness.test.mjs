@@ -48,3 +48,28 @@ test('announcement accepts a valid local wall-clock time without rolling invalid
  assert.equal(announcementTime('2027-01-08','12:30'),new Date(2027,0,8,12,30).getTime());
  for(const [date,time] of [['2027-02-29','12:30'],['2027-04-31','08:00'],['2027-01-08','24:00'],['2027-01-08','13:60'],['2027-01-08','']])assert.equal(announcementTime(date,time),null);
 });
+
+test('publisher role checks only its own flag and does not infer a revoked role from legacy rules',async()=>{
+ const {firebasePublisher}=await import('../js/firebase-portal.js');
+ let reply=Response.json(true);
+ const session={uid:'synthetic_owner',getToken:async()=> 'synthetic-token'};
+ const checked=[];
+ const client=firebasePublisher('https://demo-default-rtdb.firebaseio.com','synthetic',session,async(url,options)=>{
+  const u=new URL(url);
+  assert.equal(u.pathname,'/publishers/synthetic_owner.json');
+  assert.equal(u.searchParams.get('auth'),'synthetic-token');
+  assert.equal(options.redirect,'error');
+  checked.push(options.method??'GET');
+  return reply;
+ });
+ assert.equal(await client.readPublishingGrant(),'granted');
+ reply=Response.json(null);
+ assert.equal(await client.readPublishingGrant(),'denied');
+ reply=Response.json(false);
+ assert.equal(await client.readPublishingGrant(),'denied');
+ reply=Response.json({invalid:true});
+ assert.equal(await client.readPublishingGrant(),'unknown');
+ reply=Response.json({error:'permission denied'},{status:401});
+ assert.equal(await client.readPublishingGrant(),'unknown');
+ assert.deepEqual(checked,Array(5).fill('GET'));
+});

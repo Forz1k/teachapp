@@ -15,6 +15,8 @@ on:
       - 'tools/firebase-media-emulator.mjs'
       - 'js/public-media.js'
       - 'js/public-portal.js'
+      - 'js/firebase-portal.js'
+      - 'js/public-publisher.js'
       - 'tools/firebase-portal-emulator.mjs'
       - 'tools/firebase-court-candidate-emulator.mjs'
       - 'tools/firebase-prematch-emulator.mjs'

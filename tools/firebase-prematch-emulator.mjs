@@ -66,7 +66,9 @@ const adapter=async(input,options={})=>{
  }
  assert.equal(u.protocol,'https:');
  assert.equal(u.host,syntheticHost);
- assert.equal(u.pathname,'/'+publicPath+'.json');
+ const isSelfGrant=u.pathname==='/publishers/'+localId+'.json';
+ assert.ok(u.pathname==='/'+publicPath+'.json'||isSelfGrant,'Expected one synthetic page or the one account grant');
+ if(isSelfGrant)assert.ok(!options.method||options.method==='GET');
  if(!online)throw Error('Synthetic connection unavailable');
  const local=new URL('http://127.0.0.1:9000'+u.pathname);
  local.searchParams.set('ns','demo-teachapp-default-rtdb');
@@ -93,11 +95,22 @@ try{
  await Publisher.connectPortal(localTeam,{origin:'https://'+syntheticHost,apiKey:'synthetic_api_key',email:'synthetic@example.test',password:'synthetic',slug,team:'Synthetic club'},adapter);
  Publisher.setPortalEnabled(localTeam,true,'Synthetic club');
  await settled(info=>!info.dirty);
- assert.equal((await Publisher.checkLiveReadiness(localTeam)).ready,true);
+ const readiness=await Publisher.checkLiveReadiness(localTeam);
+ assert.equal(readiness.ready,true);
+ assert.equal(readiness.permission,accept?'granted':'unknown');
+ await request('GET','publishers/'+localId,undefined,null,401);
+ await request('GET','publishers',undefined,'publisher',401);
+ await request('GET','publishers/another-synthetic-owner',undefined,'publisher',401);
+ await request('PUT','publishers/'+localId,true,'publisher',401);
  const fixture={id:'setup_'+crypto.randomUUID().replaceAll('-',''),opponent:'Upcoming synthetic guests',startAt:Date.now()+120000};
  await request('DELETE','publishers/'+localId,undefined,'admin',200);
  // The unauthenticated sight of a public page does not grant permission.
  assert.equal((await readSynthetic()).team,'Synthetic club');
+ const readOnlyCount=putCount;
+ const afterRevoke=await Publisher.checkLiveReadiness(localTeam);
+ assert.equal(afterRevoke.permission,accept?'denied':'unknown');
+ assert.equal(afterRevoke.ready,!accept);
+ assert.equal(putCount,readOnlyCount);
  assert.equal(Publisher.queueSetupAnnouncement(localTeam,fixture,{consent:true}).state,'queued');
  await settled(info=>info.accessDenied);
  assert.equal((await Publisher.checkLiveReadiness(localTeam)).state,'auth');

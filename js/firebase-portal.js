@@ -91,6 +91,17 @@ export function firebasePublisher(origin,slug,session,fetcher=globalThis.fetch){
  return {
   read(){return request(fetcher,url);},
   readVersion,
+  async readPublishingGrant(){
+   // Read only this signed-in account's grant. Existing servers may forbid
+   // even this read; that is unknown, not evidence that the role is absent.
+   try{
+    const token=await session.getToken();
+    const grantUrl=new URL('/publishers/'+encodeURIComponent(session.uid)+'.json',url);
+    grantUrl.searchParams.set('auth',token);
+    const value=await request(fetcher,grantUrl.href,{redirect:'error'});
+    return value===true?'granted':value===false||value===null?'denied':'unknown';
+   }catch{return 'unknown';}
+  },
   write(data,expected){return conditional('PUT',data,expected);},
   remove(expected){return conditional('DELETE',null,expected);}
  };

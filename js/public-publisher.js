@@ -71,8 +71,20 @@ export async function checkLiveReadiness(id,{fetcher=globalThis.fetch,online=()=
  }
  if(before.state!=='check')return before;
  try{
+  const e=entry(id),publisher=e.publisher,epoch=e.epoch;
   const server=await inspectPortal(id);
-  return liveReadiness(portalInfo(id),server,online());
+  const reachability=liveReadiness(portalInfo(id),server,online());
+  if(!reachability.ready)return reachability;
+  const checkedEtag=e.data.confirmedEtag;
+  const permission=await publisher?.readPublishingGrant()||'unknown';
+  const latest=liveReadiness(portalInfo(id),server,online());
+  if(!latest.ready)return latest;
+  if(e.epoch!==epoch||e.publisher!==publisher||e.data.confirmedEtag!==checkedEtag)
+   return {state:'check',ready:false,text:'Подключение изменилось. Повторите проверку.'};
+  if(permission==='denied')return {state:'auth',ready:false,permission,text:'У аккаунта нет права публикации. Матч можно вести локально.'};
+  return {...latest,permission,text:permission==='granted'
+    ?'Связь с сайтом есть, право публикации подтверждено. Начало эфира подтверждается после отправки счёта.'
+    :'Связь с сайтом есть. Сервер не подтвердил право записи без публикации; начало эфира подтвердится после отправки счёта.'};
  }catch(error){
   if(!online())return liveReadiness(portalInfo(id),null,false);
   if([401,403].includes(error?.status))return {state:'auth',ready:false,text:'Проверьте вход и права аккаунта публикации. Матч можно вести локально.'};
