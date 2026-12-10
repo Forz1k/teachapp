@@ -6,7 +6,7 @@ import {animateOnce,scoreChanges,recentRallies,rallyStreak,capturePositions,anim
 import * as C from '../coach.js';
 import {rehearsalStore,rememberLive,clearLiveResume} from '../volleyball.js';
 import * as V from '../match-protocol.js';
-import {matchTactics,rotationPerformance,recordedConnections,substitutionWindows,setterAnalysis,orderedLineups,rallyStreaks,tacticalIntelligence,courtLayers,courtLayerValues} from '../match-tactics.js';
+import {matchTactics,rotationPerformance,recordedConnections,substitutionWindows,setterAnalysis,orderedLineups,rallyStreaks,tacticalIntelligence,courtLayers,courtLayerValues,setStory} from '../match-tactics.js';
 import {postMatchMaterials} from '../public-media-drafts.js';
 import {openMediaCenter} from './public-media.js';
 import {openPublicPortal} from './public-portal.js';
@@ -740,6 +740,15 @@ export function openDetailedMatch(initial,back,refresh,rehearsal=null){
    const teams=(key==='match'?pressure.matchPoint:pressure.setPoint).map(side=>sideName(d,side));
    if(key)body.querySelector('.vp-match-head').append(el('p',{class:'vp-pressure-note','data-match-pressure':key,text:
     key==='match'?'Матчбол · '+teams.join(' / '):key==='set'?'Сетбол · '+teams.join(' / '):key==='close'?'Напряжённая концовка':'Решающая партия · до '+pressure.target}));
+   if(!judgeMode&&key!=='match'&&key!=='set'){
+    const story=setStory(s.timeline,{set,target:pressure.target}),comeback=story?.comeback,run=story?.run;
+    let message=null;
+    if(comeback){
+     const phase={closing:'Отставание сократилось',level:'Счёт сравняли',ahead:'Вышли вперёд'}[comeback.phase];
+     message=sideName(d,comeback.side)+' · '+phase+' после −'+comeback.deficit;
+    }else if(run?.length>=4)message=sideName(d,run.side)+' · очков подряд: '+run.length;
+    if(message)body.querySelector('.vp-match-head').append(el('p',{class:'vp-pressure-note','data-match-story':comeback?.phase||'streak',text:message}));
+   }
   }
   body.querySelector('.vp-match-head').append(liveStatus,judgeToggle);updateSaveStatus();
   if(rehearsal){
@@ -946,7 +955,7 @@ export function openDetailedMatch(initial,back,refresh,rehearsal=null){
      area.append(btn('Отмена',cancel,'wide'));showOverlay(area);return;
     }
     const momentum=V.setMomentum(s.timeline,set);
-    if(!judgeMode&&momentum.run>=4&&momentum.runSide==='theirs')body.append(el('div',{class:'vp-run-note',role:'status',text:'Соперник выиграл '+momentum.run+' розыгрыша подряд. '+(s.timeouts.ours<V.matchLimits(d).timeouts?'Можно рассмотреть тайм-аут.':'Лимит тайм-аутов исчерпан.')}));
+    if(!judgeMode&&!body.querySelector('[data-match-story]')&&momentum.run>=4&&momentum.runSide==='theirs')body.append(el('div',{class:'vp-run-note',role:'status',text:'Соперник выиграл '+momentum.run+' розыгрыша подряд. '+(s.timeouts.ours<V.matchLimits(d).timeouts?'Можно рассмотреть тайм-аут.':'Лимит тайм-аутов исчерпан.')}));
     if(selected){
      const {side,id:out}=selected,zone=courtState[side].indexOf(out)+1;
      const candidates=V.legalSubstitutions(d,s,side,out),reserve=candidates.find(p=>p.id===selected.reserve);

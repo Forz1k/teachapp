@@ -364,3 +364,40 @@ export function courtLayerValues(state,layer,{set=0}={}){
  }));
  return {values,max:Math.max(1,...values.ours,...values.theirs)};
 }
+
+/** Understand only a consecutive, observed set from 0:0. A missing or
+ * contradictory row cannot create a comeback, a streak, or a record. */
+export function setStory(timeline,{set=1,target}={}){
+ if(!Array.isArray(timeline)||!Number.isInteger(set)||set<1||!Number.isInteger(target)||target<1||target>99)return null;
+ const threshold=Math.max(3,Math.min(5,Math.round(target/5))),sides=['ours','theirs'];
+ const score={ours:0,theirs:0},maxLead={ours:0,theirs:0},maxRun={ours:0,theirs:0},recovered={ours:0,theirs:0};
+ const attempts={ours:null,theirs:null};
+ let run={side:null,length:0},point=0;
+ for(const row of timeline){
+  if(row.type!=='rally'||row.set!==set)continue;
+  if(!sides.includes(row.side))return null;
+  score[row.side]++;
+  if(row.score!==score.ours+':'+score.theirs)return null;
+  point++;
+  run=run.side===row.side?{side:row.side,length:run.length+1}:{side:row.side,length:1};
+  maxRun[row.side]=Math.max(maxRun[row.side],run.length);
+  for(const side of sides){
+   const other=side==='ours'?'theirs':'ours',margin=score[side]-score[other],deficit=-margin;
+   maxLead[side]=Math.max(maxLead[side],margin);
+   let story=attempts[side];
+   if(deficit>=threshold&&(!story||story.phase==='ahead'||deficit>story.deficit)){
+    story={side,from:point,deficit,phase:'behind',changedAt:point};attempts[side]=story;
+   }
+   if(!story)continue;
+   if(story.phase==='ahead')continue;
+   const phase=margin>0?'ahead':margin===0?'level':story.deficit-deficit>=2?'closing':'behind';
+   if(phase!==story.phase){story.phase=phase;story.changedAt=point;}
+   if(phase==='ahead')recovered[side]=Math.max(recovered[side],story.deficit);
+  }
+ }
+ if(!point)return null;
+ const marker=Object.values(attempts).filter(x=>x&&x.phase!=='behind'&&point-x.changedAt<=2&&(x.phase!=='ahead'||score[x.side]>score[x.side==='ours'?'theirs':'ours']))
+  .sort((a,b)=>b.changedAt-a.changedAt||b.deficit-a.deficit)[0];
+ return {threshold,point,run,maxLead,maxRun,recovered,
+  comeback:marker?{...marker,key:[set,marker.side,marker.from,marker.phase].join('/')}:null};
+}

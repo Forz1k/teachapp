@@ -1,7 +1,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import {detailEvent,replayDetailed} from '../js/match-protocol.js';
-import {matchTactics,teamTactics,matchDebrief,trainingRecommendations,rotationPerformance,recordedConnections,substitutionWindows} from '../js/match-tactics.js';
+import {setStory,matchTactics,teamTactics,matchDebrief,trainingRecommendations,rotationPerformance,recordedConnections,substitutionWindows} from '../js/match-tactics.js';
 const p=Array.from({length:7},(_,i)=>({id:'a'+i,name:'Игрок '+i,number:i}));
 const base={mode:'dual',teamName:'Наши',opponent:'Гости',competition:'',venue:'',startedAt:'2026-01-01T12:00:00Z',ourPlayers:p,awayPlayers:[],roster:p.map(p=>p.id),lineup:p.slice(0,6).map(p=>p.id),awayLineup:[],libero:null,scheme:'5-1',bestOf:3,target:15,decider:15,firstServe:'theirs',events:[]};
 const append=(d,side)=>detailEvent(d,{type:'rally',side,kind:'point'});
@@ -85,4 +85,37 @@ test('Substitution windows are scoped to party and event side, not causal effect
  assert.equal(r.length,1);assert.deepEqual(r[0].before,{won:0,total:5,rate:0});assert.deepEqual(r[0].after,{won:5,total:5,rate:100});assert.equal(r[0].delta,100);
  assert.deepEqual(substitutionWindows(timeline,{set:2}),[]);
  const last=[...timeline.slice(0,6),{...timeline[6],set:2}];assert.equal(substitutionWindows(last)[0].delta,null);
+});
+
+
+test('set story distinguishes a shorter deficit, tie, lead, and a bounded marker',()=>{
+ let m={...base,target:25,decider:15};
+ const story=()=>setStory(replayDetailed(m).timeline,{set:1,target:25});
+ for(let i=0;i<5;i++)m=append(m,'theirs');
+ assert.equal(story().comeback,null);
+ for(let i=0;i<2;i++)m=append(m,'ours');
+ assert.equal(story().comeback.phase,'closing');
+ for(let i=0;i<3;i++)m=append(m,'ours');
+ const level=story().comeback;
+ assert.equal(level.phase,'level');assert.equal(story().recovered.ours,0);
+ m=append(m,'ours');
+ const ahead=story().comeback;
+ assert.equal(ahead.phase,'ahead');assert.equal(story().recovered.ours,5);assert.notEqual(ahead.key,level.key);
+ const undo=replayDetailed(detailEvent(m,null));
+ assert.equal(setStory(undo.timeline,{set:1,target:25}).comeback.phase,'level');
+ m=append(m,'ours');assert.equal(story().comeback.key,ahead.key);
+ m=append(m,'ours');m=append(m,'ours');
+ assert.equal(story().comeback,null);
+ assert.equal(story().maxLead.theirs,5);assert.equal(story().maxRun.ours,9);
+ m=append(m,'theirs');assert.deepEqual(story().run,{side:'theirs',length:1});
+});
+
+test('set story rejects partial or contradictory event windows and resets each set',()=>{
+ const score=(set,side,score)=>({type:'rally',set,side,score});
+ const set1=[score(1,'ours','1:0'),score(1,'ours','2:0')],set2=[score(2,'theirs','0:1')];
+ const target=15;
+ assert.equal(setStory(set1.slice(1),{set:1,target}),null);
+ assert.equal(setStory([...set1,score(1,'theirs','1:2')],{set:1,target}),null);
+ assert.deepEqual(setStory([...set1,...set2],{set:2,target}).run,{side:'theirs',length:1});
+ assert.deepEqual(setStory([...set1,...set2],{set:2,target}).maxLead,{ours:0,theirs:1});
 });
