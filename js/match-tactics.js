@@ -1,5 +1,5 @@
 import {replayDetailed,scoutSummary,reasons,isError,visibleCourtLineup,placementSummary} from './match-protocol.js';
-import {captureIssue} from './match-capture.js';
+import {captureIssue,attackDirections} from './match-capture.js';
 const pct=(won,n)=>n?100*won/n:null;
 const blank=()=>({rallies:0,won:0,lost:0,serve:0,serveWon:0,receive:0,receiveWon:0});
 const record=(r,e)=>{r.rallies++;r.won+=Number(e.side==='ours');r.lost+=Number(e.side==='theirs');const k=e.before.serve==='ours'?'serve':'receive';r[k]++;r[k+'Won']+=Number(e.side==='ours');};
@@ -271,7 +271,10 @@ export function tacticalIntelligence(timelines,{side='theirs',set=0,min=5,kind='
  if(!['ours','theirs'].includes(side)||!['serve','attack'].includes(kind)||!Number.isSafeInteger(set)||set<0||!Number.isSafeInteger(min)||min<5||min>100)throw Error('Проверьте параметры разведки');
  const source=side==='theirs'?'ours':'theirs';
  const zones=Array.from({length:6},(_,i)=>({zone:i+1,attempts:0,points:0,errors:0,continued:0,resultUnknown:0,terminal:0,matches:0}));
- let rallies=0,complete=0,conflicting=0,unknown=0,attempts=0,terminal=0,terminalUnknown=0;
+ const directions=Object.fromEntries(Object.keys(attackDirections).map(key=>[key,{key,attempts:0,points:0,errors:0,continued:0,resultUnknown:0}]));
+ const origins=Array.from({length:6},(_,i)=>({zone:i+1,attempts:0,points:0,errors:0,continued:0,resultUnknown:0}));
+ const count=(row,value)=>{row.attempts++;row[value==='point'?'points':value==='error'?'errors':value==='continue'?'continued':'resultUnknown']++;};
+ let rallies=0,complete=0,conflicting=0,unknown=0,attempts=0,terminal=0,terminalUnknown=0,unknownDirection=0,unknownOrigin=0;
  for(const timeline of timelines){
   const seen=new Set();
   for(const e of timeline){
@@ -288,9 +291,12 @@ export function tacticalIntelligence(timelines,{side='theirs',set=0,min=5,kind='
     if(t.side!==source||t.action!==kind)continue;
     // A service/attack error may have no destination; never guess one.
     attempts++;
+    if(kind==='attack'){
+     if(typeof t.direction==='string'&&Object.hasOwn(directions,t.direction))count(directions[t.direction],t.result);else unknownDirection++;
+     if(Number.isInteger(t.originZone)&&t.originZone>=1&&t.originZone<=6)count(origins[t.originZone-1],t.result);else unknownOrigin++;
+    }
     if(!Number.isInteger(t.zone)||t.zone<1||t.zone>6){unknown++;continue;}
-    const z=zones[t.zone-1];z.attempts++;seen.add(z.zone);
-    if(t.result==='point')z.points++;else if(t.result==='error')z.errors++;else if(t.result==='continue')z.continued++;else z.resultUnknown++;
+    const z=zones[t.zone-1];count(z,t.result);seen.add(z.zone);
    }
   }
   for(const z of seen)zones[z-1].matches++;
@@ -304,7 +310,9 @@ export function tacticalIntelligence(timelines,{side='theirs',set=0,min=5,kind='
  }
  const max=Math.max(0,...rows.map(z=>z.terminal));
  if(max>=3)suggestions.push({type:'observed',zones:rows.filter(z=>z.terminal===max).map(z=>z.zone),text:'Повторяющиеся результативные завершения: проверьте видео и соберите полные попытки, прежде чем менять тактику.'});
- return {side,kind,min,rallies,complete,conflicting,attempts,unknown,terminal,terminalUnknown,rows,suggestions};
+ const rateFor=row=>({...row,rate:row.attempts>=min&&row.resultUnknown===0?100*(row.points-row.errors)/row.attempts:null});
+ return {side,source,kind,min,rallies,complete,conflicting,attempts,unknown,terminal,terminalUnknown,rows,suggestions,
+  ...(kind==='attack'?{directions:Object.values(directions).map(rateFor),origins:origins.map(rateFor),unknownDirection,unknownOrigin}:{})};
 }
 
 
@@ -365,43 +373,7 @@ export function courtLayerValues(state,layer,{set=0}={}){
  return {values,max:Math.max(1,...values.ours,...values.theirs)};
 }
 
-/** Understand only a consecutive, observed set from 0:0. A missing or
- * contradictory row cannot create a comeback, a streak, or a record. */
-export function setStory(timeline,{set=1,target}={}){
- if(!Array.isArray(timeline)||!Number.isInteger(set)||set<1||!Number.isInteger(target)||target<1||target>99)return null;
- const threshold=Math.max(3,Math.min(5,Math.round(target/5))),sides=['ours','theirs'];
- const score={ours:0,theirs:0},maxLead={ours:0,theirs:0},maxRun={ours:0,theirs:0},recovered={ours:0,theirs:0};
- const attempts={ours:null,theirs:null};
- let run={side:null,length:0},point=0;
- for(const row of timeline){
-  if(!row||typeof row!=='object')return null;
-  if(row.type!=='rally'||row.set!==set)continue;
-  if(!sides.includes(row.side))return null;
-  score[row.side]++;
-  if(row.score!==score.ours+':'+score.theirs)return null;
-  point++;
-  run=run.side===row.side?{side:row.side,length:run.length+1}:{side:row.side,length:1};
-  maxRun[row.side]=Math.max(maxRun[row.side],run.length);
-  for(const side of sides){
-   const other=side==='ours'?'theirs':'ours',margin=score[side]-score[other],deficit=-margin;
-   maxLead[side]=Math.max(maxLead[side],margin);
-   let story=attempts[side];
-   if(deficit>=threshold&&(!story||story.phase==='ahead'||deficit>story.deficit)){
-    story={side,from:point,deficit,phase:'behind',changedAt:point};attempts[side]=story;
-   }
-   if(!story)continue;
-   if(story.phase==='ahead')continue;
-   const phase=margin>0?'ahead':margin===0?'level':story.deficit-deficit>=2?'closing':'behind';
-   if(phase!==story.phase){story.phase=phase;story.changedAt=point;}
-   if(phase==='ahead')recovered[side]=Math.max(recovered[side],story.deficit);
-  }
- }
- if(!point)return null;
- const marker=Object.values(attempts).filter(x=>x&&x.phase!=='behind'&&point-x.changedAt<=2&&(x.phase!=='ahead'||score[x.side]>score[x.side==='ours'?'theirs':'ours']))
-  .sort((a,b)=>b.changedAt-a.changedAt||b.deficit-a.deficit)[0];
- return {threshold,point,run,maxLead,maxRun,recovered,
-  comeback:marker?{...marker,key:[set,marker.side,marker.from,marker.phase].join('/')}:null};
-}
+export {setStory} from './match-protocol.js';
 
 /** Private, single-match action evidence. The denominator comes exclusively
  * from full, consistent logs; a known terminal error is not an attempt rate.

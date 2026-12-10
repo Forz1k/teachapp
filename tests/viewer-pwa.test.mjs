@@ -99,3 +99,19 @@ test('nested viewer waits for install click under the teacher worker',async()=>{
  win.navigator.onLine=false;await button.onclick();assert.equal(registered,0);assert.match(status.textContent,/Подключитесь/);
  win.navigator.onLine=true;await button.onclick();assert.equal(registered,1);assert.match(status.textContent,/На экран Домой/);
 });
+
+test('every static viewer module dependency is included in the offline shell',()=>{
+ const root=new URL('../',import.meta.url),worker=readFileSync(new URL('fan-sw.js',root),'utf8');
+ const shell=/const shellFiles=\[([\s\S]*?)\];/.exec(worker)?.[1];
+ assert.ok(shell);
+ const cached=new Set([...shell.matchAll(/['"]([^'"]+)['"]/g)].map(m=>new URL(m[1],root).href));
+ const visited=new Set(),pending=[new URL('js/public-view.js',root)];
+ while(pending.length){
+  const module=pending.pop();
+  if(visited.has(module.href))continue;
+  visited.add(module.href);
+  assert.ok(cached.has(module.href),'Offline shell is missing '+module.pathname);
+  const source=readFileSync(module,'utf8');
+  for(const [,dependency] of source.matchAll(/(?:\bfrom\s*|^\s*import\s*)['"](\.[^'"]+)['"]/gm))pending.push(new URL(dependency,module));
+ }
+});

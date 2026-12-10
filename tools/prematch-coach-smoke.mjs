@@ -278,7 +278,32 @@ try{
  assert.equal(await actor.count(),1);
  assert.equal(await actor.locator('td').last().textContent(),'—');
  await tap('Вернуться к матчу');
- console.log('TACTICAL RADAR PASS: recorded attack error with no invented denominator, private actor never published');
+ // Open a separate local fixture with a fully captured attack and no target zone.
+ const flow=await p.evaluate(async id=>{
+  const C=await import('/js/coach.js'),UI=await import('/js/screens/match-protocol.js'),V=await import('/js/match-protocol.js'),P=await import('/js/public-portal.js');
+  const {closeSheet}=await import('/js/ui.js');closeSheet();
+  const saved=await C.readLiveMatch(id),state=V.replayDetailed(saved);
+  const own=V.visibleCourtLineup(state,'ours'),away=V.visibleCourtLineup(state,'theirs'),scoring=state.serve;
+  const receive=scoring==='ours'?'theirs':'ours';
+  const touch=(side,player,action,result,more={})=>({side,player,action,result,quality:'unknown',zone:null,...more});
+  const first=scoring==='ours'?own:away,second=receive==='ours'?own:away;
+  const touches=[touch(scoring,first[0],'serve','continue'),touch(receive,second[4],'receive','continue')];
+  if(receive==='ours')touches.push(touch('ours',own[2],'attack','continue'),touch('theirs',away[4],'defense','continue'));
+  const player=away[2];
+  touches.push(touch('theirs',player,'attack','error',{direction:'diagonal',originZone:2}));
+  const draft=V.detailEvent(saved,{type:'rally',side:'ours',kind:'attackError',player,captureMode:'pro',touches,captureComplete:true});
+  UI.openDetailedMatch(draft,()=>{},()=>{});
+  return JSON.stringify(P.projectMatch(draft,{numbers:false}));
+ },matches[0].id);
+ assert.doesNotMatch(flow,/diagonal|originZone|touches/);
+ await p.locator('.vp-scout-open').first().tap();
+ const directions=radar.getByRole('region',{name:'Тактические направления'});
+ await directions.getByLabel('Подаёт или атакует').selectOption('theirs');
+ await directions.getByLabel('Элемент',{exact:true}).selectOption('attack');
+ assert.deepEqual(await directions.getByRole('row',{name:/^Диагональ /}).locator('td').allTextContents(),['Диагональ','1','0','1','—']);
+ assert.match(await directions.textContent(),/Исходная зона: известно 1 из 1/);
+ await tap('Вернуться к матчу');
+ console.log('TACTICAL RADAR PASS: recorded attack error, explicit direction isolated from destination, and no private details published');
  await p.setViewportSize({width:390,height:844});
  // An enabled synthetic portal can queue a private draft's opted-in ad
  // while offline. No external URL can be reached by this context.

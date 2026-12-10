@@ -1,7 +1,7 @@
 import {courtTimeLabel} from '../court-time.js';
 import {defaultRegulation,regulationOf,validMatchFormat,saveMatchRegulation,targetForSet} from '../match-rules.js';
 import {listWork,deleteWork} from '../workbench.js';
-import {captureModes,touchActions,touchQuality,touchResults,captureSummary,captureZoneSummary} from '../match-capture.js';
+import {captureModes,attackDirections,touchActions,touchQuality,touchResults,captureSummary,captureZoneSummary} from '../match-capture.js';
 import {animateOnce,scoreChanges,recentRallies,rallyStreak,capturePositions,animatePositions} from '../motion.js';
 import * as C from '../coach.js';
 import {rehearsalStore,rememberLive,clearLiveResume} from '../volleyball.js';
@@ -1122,10 +1122,14 @@ function historyRallyEditor(d,event,index,save,close,correct){
 }
 function touchEditor(d,event,save){
  const items=structuredClone(event.touches||[]),side=select(sides.map(x=>[x,sideName(d,x)]),event.before.serve),player=select([],''),action=select(Object.entries(touchActions),'serve'),quality=select(Object.entries(touchQuality),'unknown'),result=select(Object.entries(touchResults),'continue'),zone=select([['','Не указана'],...Array.from({length:6},(_,i)=>[i+1,'P'+(i+1)])],'');
+ const direction=select([['','Не указано'],...Object.entries(attackDirections)],''),originZone=select([['','Не указана'],...Array.from({length:6},(_,i)=>[i+1,'P'+(i+1)])],'');
+ const directionField=field('Тип направления атаки',direction),originField=field('Исходная зона атаки',originZone);
+ action.onchange=()=>{directionField.hidden=originField.hidden=action.value!=='attack';};
+ action.onchange();
  const complete=el('input',{type:'checkbox'});complete.checked=event.captureComplete===true;
- const rows=el('div',{class:'vp-stack'});const draw=()=>rows.replaceChildren(...items.map((t,i)=>el('div',{class:'vp-observed-row'},[p((i+1)+'. '+name(d,t.side,t.player)+' · '+touchActions[t.action]+' · '+touchQuality[t.quality]+' · '+touchResults[t.result]+(t.zone?' · P'+t.zone:'')),btn('Удалить',()=>{items.splice(i,1);complete.checked=false;draw();})])));
+ const rows=el('div',{class:'vp-stack'});const draw=()=>rows.replaceChildren(...items.map((t,i)=>el('div',{class:'vp-observed-row'},[p((i+1)+'. '+name(d,t.side,t.player)+' · '+touchActions[t.action]+' · '+touchQuality[t.quality]+' · '+touchResults[t.result]+(t.originZone?' · старт P'+t.originZone:'')+(t.zone?' · цель P'+t.zone:'')+(t.direction?' · '+attackDirections[t.direction]:'')),btn('Удалить',()=>{items.splice(i,1);complete.checked=false;draw();})])));
  const fill=()=>player.replaceChildren(el('option',{value:'',text:'Выберите игрока'}),...positionedPlayers(d,event.before.lineups,side.value).map(p=>el('option',{value:p.id,text:positionLabel(p)})));side.onchange=fill;fill();draw();
- return section('Последовательность касаний',p('Только фактически наблюдаемые действия. Полную запись отметьте, если записаны все действия от подачи до окончания розыгрыша. Незавершённая запись не участвует в процентах эффективности.'),field('Команда',side),field('Игрок',player),field('Элемент',action),field('Качество',quality),field('Результат',result),field('Зона направления (сторона получателя)',zone),btn('+ Добавить действие',()=>{if(!player.value||items.length>=60)return toast('Выберите игрока; максимум 60 действий');items.push({side:side.value,player:player.value,action:action.value,quality:quality.value,result:result.value,zone:zone.value?Number(zone.value):null});complete.checked=false;draw();},'wide'),rows,el('label',{class:'field'},[complete,el('span',{text:'Все действия записаны полностью'})]),btn('Сохранить последовательность',()=>save(structuredClone(items),complete.checked),'primary wide'));
+ return section('Последовательность касаний',p('Только фактически наблюдаемые действия. Полную запись отметьте, если записаны все действия от подачи до окончания розыгрыша. Незавершённая запись не участвует в процентах эффективности.'),field('Команда',side),field('Игрок',player),field('Элемент',action),field('Качество',quality),field('Результат',result),field('Зона направления (сторона получателя)',zone),directionField,originField,btn('+ Добавить действие',()=>{if(!player.value||items.length>=60)return toast('Выберите игрока; максимум 60 действий');items.push({side:side.value,player:player.value,action:action.value,quality:quality.value,result:result.value,zone:zone.value?Number(zone.value):null,...(action.value==='attack'&&direction.value?{direction:direction.value}:{}),...(action.value==='attack'&&originZone.value?{originZone:Number(originZone.value)}:{})});direction.value=originZone.value='';complete.checked=false;draw();},'wide'),rows,el('label',{class:'field'},[complete,el('span',{text:'Все действия записаны полностью'})]),btn('Сохранить последовательность',()=>save(structuredClone(items),complete.checked),'primary wide'));
 }
 function captureBlock(d,s){
  const side=select(sides.map(x=>[x,sideName(d,x)]),'ours'),set=select([[0,'Весь матч'],...Array.from({length:d.bestOf},(_,i)=>[i+1,'Партия '+(i+1)])],0),action=select(Object.entries(touchActions),'serve'),player=select([['','Все игроки']],'');
@@ -1146,18 +1150,26 @@ function observationEditor(d,event,save){
  return node;
 }
 export function tacticalDirectionPanel(timelines,side='theirs',set=0){
+ const originSide=select([['ours','Наша команда'],['theirs','Соперник']],side==='theirs'?'ours':'theirs');
  const kind=select([['serve','Подача'],['attack','Атака']],'serve'),min=select([[5,'5 попыток'],[10,'10 попыток'],[20,'20 попыток']],5),out=el('div',{class:'vp-stack'});
+ originSide.setAttribute('aria-label','Подаёт или атакует');kind.setAttribute('aria-label','Элемент');
  const draw=()=>{
-  const a=tacticalIntelligence(timelines,{side,set,kind:kind.value,min:Number(min.value)});
+  const a=tacticalIntelligence(timelines,{side:originSide.value==='ours'?'theirs':'ours',set,kind:kind.value,min:Number(min.value)});
   const max=Math.max(1,...a.rows.map(z=>z.terminal));
   out.replaceChildren(p('Полных записей: '+a.complete+'/'+a.rallies+' · противоречивых: '+a.conflicting),p('Направление отмечено: '+(a.attempts-a.unknown)+'/'+a.attempts+' попыток. Завершений с зоной: '+(a.terminal-a.terminalUnknown)+'/'+a.terminal),
    el('div',{class:'vp-heat-net',text:'СЕТКА'}),el('div',{class:'vp-heat-grid ti-zone-grid'},[4,3,2,5,6,1].map(n=>{const z=a.rows[n-1];return el('div',{class:'vp-heat-cell',style:'--heat:'+(z.terminal/max),'aria-label':'Зона '+n},[el('small',{text:'P'+n}),el('strong',{text:z.rate===null?'—':Math.round(z.rate)+'%'}),el('small',{text:z.points+' оч. / '+z.errors+' ош. / '+z.attempts+' поп.'}),el('small',{text:'Завершений: '+z.terminal})]);})),
-   ...a.suggestions.map(x=>el('div',{class:'vp-scout-tip'},[el('strong',{text:x.zones.map(z=>'P'+z).join(', ')}),p(x.text)])),
+   ...(a.directions?[
+    p('Тип направления: известно '+(a.attempts-a.unknownDirection)+' из '+a.attempts+'. Исходная зона: известно '+(a.attempts-a.unknownOrigin)+' из '+a.attempts+'.'),
+    table(['Записанное направление','Попытки','Очки','Ошибки','Эффективность'],a.directions.map(r=>[attackDirections[r.key],r.attempts,r.points,r.errors,r.rate===null?'—':Math.round(r.rate)+'%'])),
+    a.origins.some(r=>r.attempts)?table(['Исходная зона атаки','Попытки','Очки','Ошибки','Эффективность'],a.origins.filter(r=>r.attempts).map(r=>['P'+r.zone,r.attempts,r.points,r.errors,r.rate===null?'—':Math.round(r.rate)+'%'])):null,
+    p('Исходная и конечная зоны независимы. Тип направления не выводится из зоны или расстановки.')
+   ]:[]),
+   ...a.suggestions.map(x=>el('div',{class:'vp-scout-tip'},[el('strong',{text:x.zones.map(z=>'P'+z).join(', ')}),p(x.text),p(a.rows.filter(r=>x.zones.includes(r.zone)).map(r=>'P'+r.zone+': '+(x.type==='observed'?r.terminal+' завершений':r.points+' оч. / '+r.errors+' ош. / '+r.attempts+' попыток')).join(' · '))])),
    !a.suggestions.length?p('Недостаточно оснований для рекомендации. Продолжайте запись попыток.'):null,
    p('Эффективность = (очки − ошибки) / попытки. Только полные непротиворечивые записи; цвет показывает количество завершений, не вероятность успеха. Зоны — направления на стороне получателя.'));
  };
- kind.onchange=min.onchange=draw;draw();
- return el('section',{class:'vp-stack ti-direction-panel','aria-label':'Тактические направления'},[el('h3',{text:'Тактические направления'}),field('Элемент',kind),field('Минимум выборки',min),out]);
+ originSide.onchange=kind.onchange=min.onchange=draw;draw();
+ return el('section',{class:'vp-stack ti-direction-panel','aria-label':'Тактические направления'},[el('h3',{text:'Тактические направления'}),field('Подаёт или атакует',originSide),field('Элемент',kind),field('Минимум выборки',min),out]);
 }
 function tacticalVulnerabilityPanel(d,timeline,side,set,active){
  const evidence=tacticalVulnerabilities(timeline,{side,set,active});
