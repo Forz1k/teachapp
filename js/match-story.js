@@ -49,6 +49,21 @@ export function storyFrameAt(story,second){
  const index=story.frames.findIndex(f=>f.until>Math.max(0,second));
  return index===-1?story.frames.length-1:index;
 }
+/** Coach-only news draft: use the same verified scores and moments as Studio. */
+export function buildMatchRecap(match,teamName,story=buildMatchStory(match,teamName)){
+ if(!story)return null;
+ const {frames,team,opponent,source}=story;
+ const [result,sets]=frames;
+ const stats=frames.find(f=>f.kind==='stats');
+ const moments=frames.filter(f=>f.kind==='moment');
+ return {type:'news',date:match.date,title:'Обзор матча',source,
+  body:[
+   team+' — '+opponent+': '+result.score+' по партиям.',
+   'Счёт по партиям: '+sets.details+'.',
+   'Сумма очков по партиям: '+stats.score+'.',
+   ...(moments.length?['Отмеченные розыгрыши:',...moments.map(f=>f.title+' · '+f.details+': '+f.score+'.')]:[])
+  ].join('\n')};
+}
 export function storyStudioModel(story,index,format='story',style={}){
  const x=story?.frames?.[index];
  if(!x||!Object.hasOwn(storyFormats,format))throw Error('Выберите кадр и формат истории');

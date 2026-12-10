@@ -10,7 +10,7 @@ import {primaryPortal,savedResult,resultFixtures,fixtureLink} from '../public-po
 import {openTeachAppId} from './teachapp-id.js';
 import {resetPortalPassword} from '../firebase-portal.js';
 import {uid} from '../model.js';
-import {el,openSheet,closeSheet,toast,confirmDialog} from '../ui.js';
+import {el,openSheet,closeSheet,toast,confirmDialog,promptDialog} from '../ui.js';
 const p=text=>el('p',{text}),btn=(text,onclick,kind='')=>el('button',{type:'button',class:'btn '+kind,text,onclick});
 const field=(text,node)=>el('label',{class:'field'},[el('span',{text}),node]);
 const input=(type,value='',extra={})=>el('input',{type,value,...extra});
@@ -90,9 +90,26 @@ async function openSavedResults(team,back){
 }
 
 async function openExtendedArchive(team,back){
- const id=team.id,body=el('div',{class:'vb-stack'}),list=el('div',{class:'vb-stack'}),notice=p(''),link=P.portalLink(id);let rows=[],cursor=null,busy=false,loaded=false,routeKey=null;
+ const id=team.id,body=el('div',{class:'vb-stack'}),list=el('div',{class:'vb-stack'}),notice=p(''),link=P.portalLink(id);let rows=[],cursor=null,busy=false,loaded=false,routeKey=null,tournamentLinksEnabled=false;
  const run=async fn=>{if(busy)return;busy=true;draw();try{await fn();}catch(e){notice.textContent=e.message;}finally{busy=false;draw();}};
  const load=async(next=false)=>{const page=await P.listExtendedArchive(id,{cursor:next?cursor:null,expectedRoute:routeKey});routeKey=page.routeKey;rows=[...new Map([...(next&&!page.reset?rows:[]),...page.rows].map(r=>[r.archiveKey,r])).values()];cursor=page.cursor;loaded=true;notice.textContent='Получено '+rows.length+' записей'+(cursor?' · есть следующие страницы':'');};
+ const editTournament=(r,remove=false)=>run(async()=>{
+  const done=await P.changeArchiveTournament(id,r,{
+   choose:async old=>{
+    if(remove)return null;
+    const name=await promptDialog({title:'Публичный турнир',label:'Название для зрителей',value:old?.tournament.name||'',ok:'Далее'});
+    if(name===null)return;
+    const code=await promptDialog({title:'Код турнира',label:'Латинские буквы, цифры, дефис или подчёркивание',value:old?.tournament.id||'',text:'Один и тот же код связывает матчи одного турнира. Для другого турнира используйте другой код.',ok:'Проверить'});
+    if(code!==null)return {id:code.trim(),name:name.trim()};
+   },
+   confirm:(planned,previous)=>confirmDialog({
+    title:planned?'Опубликовать связь с турниром?':'Снять связь с турниром?',
+    text:r.opponent+' · '+date(r.startedAt)+' · '+r.setsWon.ours+':'+r.setsWon.theirs+' · '+(planned?.tournament.name||previous.tournament.name),
+    ok:planned?'Опубликовать':'Снять связь',danger:!planned
+   })
+  });
+  if(done)notice.textContent=remove?'Связь с турниром снята.':'Связь с публичным турниром подтверждена.';
+ });
  const pending=el('div',{class:'vb-stack'});
  const send=btn('Отправить очередь в постоянный архив',()=>run(async()=>{const result=await P.sendPendingArchive(id,{confirm:n=>confirmDialog({title:'Опубликовать '+n+' результатов постоянно?',text:'Передаются только ранее разрешённые к публикации счета. Отличающиеся архивные записи не заменяются.',ok:'Отправить'})});if(!result.cancelled){await load();notice.textContent='Добавлено: '+result.copied+' · уже есть: '+result.existing+' · конфликты: '+result.conflicts+' · ошибки: '+result.failed;}}),'primary wide');
  const refresh=btn('Обновить список',()=>run(()=>load()),'wide');
@@ -107,10 +124,14 @@ async function openExtendedArchive(team,back){
     const ok=await P.removeExtendedResult(id,r,{confirm:old=>confirmDialog({title:'Убрать '+old.opponent+' · '+old.setsWon.ours+':'+old.setsWon.theirs+'?',text:'Удаляется только расширенная публичная запись. Последние 20 результатов и локальная история не изменяются.',ok:'Убрать',danger:true})});
     if(ok){await load();notice.textContent='Расширенная запись удалена.';}
    }),'wide');remove.disabled=busy;
-   return card(r.opponent+' · '+r.setsWon.ours+':'+r.setsWon.theirs,p(date(r.startedAt)),p(r.sets.map(x=>x.ours+':'+x.theirs).join(' / ')),link?el('a',{class:'btn wide',href:resultLink(link,r),target:'_blank',rel:'noopener noreferrer',text:'Постоянная ссылка матча'}):null,remove);
+   const association=tournamentLinksEnabled&&!/^(?:test|rehearsal)[_-]/i.test(r.id);
+   const edit=association?btn('Указать публичный турнир',()=>editTournament(r),'wide'):null;
+   const unlink=association?btn('Снять связь с турниром',()=>editTournament(r,true),'wide'):null;
+   if(edit)edit.disabled=unlink.disabled=busy;
+   return card(r.opponent+' · '+r.setsWon.ours+':'+r.setsWon.theirs,p(date(r.startedAt)),p(r.sets.map(x=>x.ours+':'+x.theirs).join(' / ')),link?el('a',{class:'btn wide',href:resultLink(link,r),target:'_blank',rel:'noopener noreferrer',text:'Постоянная ссылка матча'}):null,edit,unlink,remove);
   }),cursor?more:null,loaded&&!rows.length?p('Архив пуст.'):null);
  }
- body.append(el('h2',{text:'Расширенный архив'}),p('Расширенная история хранится отдельно от последних 20 матчей. Снятие страницы с публикации скрывает архив; повторная публикация снова открывает оставленные записи. Чтобы удалить результат полностью, уберите его из обоих публичных списков.'),notice,pending,send,refresh,copy,...(migrationLabAllowed()?[btn('Миграция архива V3 · кандидат',()=>openArchiveMigration(team,()=>openExtendedArchive(team,back)),'wide')]:[]),list,btn('Назад',back,'wide'));openSheet(body,{fullHeight:true});await run(()=>load());
+ body.append(el('h2',{text:'Расширенный архив'}),p('Расширенная история хранится отдельно от последних 20 матчей. Снятие страницы с публикации скрывает архив; повторная публикация снова открывает оставленные записи. Чтобы удалить результат полностью, уберите его из обоих публичных списков.'),notice,pending,send,refresh,copy,...(migrationLabAllowed()?[btn('Миграция архива V3 · кандидат',()=>openArchiveMigration(team,()=>openExtendedArchive(team,back)),'wide')]:[]),list,btn('Назад',back,'wide'));openSheet(body,{fullHeight:true});await run(async()=>{await load();tournamentLinksEnabled=await P.canLinkArchiveTournament(id).catch(()=>false);});
 }
 
 /** Explicit operator workflow. The saved backup must be re-imported from a file. */

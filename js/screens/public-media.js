@@ -4,7 +4,7 @@ import {newsTypes,planMediaNews,planMediaTournament,newsDraftStatus,createMediaB
 import {newNewsDraft,tournamentProjection,postMatchMaterials} from '../public-media-drafts.js';
 import {el,openSheet,toast,confirmDialog} from '../ui.js';
 import {openStudio} from './studio.js';
-import {buildMatchStory} from '../match-story.js';
+import {buildMatchRecap,buildMatchStory} from '../match-story.js';
 import {openMatchStory} from './match-story.js';
 import {loadCoachTeamScope} from '../coach.js';
 import {todayIso} from '../model.js';
@@ -45,12 +45,14 @@ export async function openMediaCenter(team,back,finished=null){
   function render(){
    const source=P.portalInfo(id).data;
    const record=records[Number(select.value)];
-   const story=buildMatchStory(record,source.team||team.name);
+   const teamLabel=source.team||team.name;
+   const story=buildMatchStory(record,teamLabel),recap=buildMatchRecap(record,teamLabel,story);
    const items=initial?.items || postMatchMaterials(record,source.team||team.name,source.schedule,Date.now(),{publishNumbers:source.settings?.numbers===true && source.settings.stats===true});
    list.replaceChildren(...items.map(item=>card(item.title,p([item.team,item.opponent].join(' — ')),p(item.details),
     btn('Оформить изображение',()=>openStudio({...item,scope:id},show)),
-    btn('Подготовить публикацию',()=>edit(null,{...item,body:[item.team+' — '+item.opponent,item.details].join('\n')})))));
+    item.title==='Обзор матча'?null:btn('Подготовить публикацию',()=>edit(null,{...item,body:[item.team+' — '+item.opponent,item.details].join('\n')})))));
    if(story)list.prepend(card('Матч за 60 секунд',p('Интерактивная история по сохранённому результату. Просмотр и экспорт кадров без публикации.'),btn('Открыть историю матча',()=>openMatchStory(story,id,show))));
+   if(recap)list.prepend(card('Текстовый обзор матча',p('Источник: '+recap.source+'. Черновик виден только в кабинете тренера.'),btn('Редактировать черновик обзора',()=>edit(null,recap))));
    if(!items.length)list.append(p('Материалы появятся после сохранения результата с подтверждённым счётом партий.'));
   }
   select.onchange=render;render();show();

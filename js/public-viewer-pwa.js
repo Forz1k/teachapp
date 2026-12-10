@@ -37,20 +37,21 @@ export function writeViewerSummary(storage,data,now=Date.now()){
   storage.setItem(snapshotKey,JSON.stringify(candidate));
  }catch{}
 }
-const checkedKinds=['start','reminder','set','result','schedule'];
+const legacyNoticeKinds=['start','reminder','set','result','schedule'];
+const checkedKinds=[...legacyNoticeKinds,'news'];
 export const viewerNoticeKinds=Object.freeze({
- start:'Начало матча',reminder:'Напоминание за 30 минут',set:'Завершение партии',result:'Итог матча',schedule:'Изменения расписания',
+ start:'Начало матча',reminder:'Напоминание за 30 минут',set:'Завершение партии',result:'Итог матча',schedule:'Изменения расписания',news:'Новые публикации',
 });
 const prefsKey='teachapp:viewer-notice-preferences:v1';
 export function readViewerNotices(storage){
  try{
   const saved=JSON.parse(storage.getItem(prefsKey));
   if(Array.isArray(saved))return checkedKinds.filter(k=>saved.includes(k));
-  return storage.getItem('teachapp:viewer-notices')==='on'?checkedKinds.slice():[];
+  return storage.getItem('teachapp:viewer-notices')==='on'?legacyNoticeKinds.slice():[];
  }catch{return [];}
 }
 export function writeViewerNotices(storage,kinds){try{storage.setItem(prefsKey,JSON.stringify(checkedKinds.filter(k=>kinds.includes(k))));}catch{}}
-export function noticeKind(event){const kind=event?.key.split(':',1)[0];return ['reschedule','removed'].includes(kind)?'schedule':kind;}
+export function noticeKind(event){const kind=event?.key.split(':',1)[0];return ['scheduled','reschedule','removed'].includes(kind)?'schedule':kind;}
 export function mountViewerInstall(win,doc){
  const entry=doc.querySelector('#fan-install'),button=entry?.querySelector('button'),status=entry?.querySelector('p');
  if(!button||!status)return;

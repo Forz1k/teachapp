@@ -128,6 +128,12 @@ try{
     assert.equal(await ribbon.evaluate(n=>getComputedStyle(n).animationName),'none');
     assert.equal(await page.locator('.fan-rally-banner').count(),0,'ace cannot supersede the comeback notice');
     assert.match((await speech())[0],/Камбэк/);
+    await page.locator('[data-live-match-tab=timeline]').click();
+    const comparison=page.locator('.match-flow-comparison');
+    assert.match(await comparison.innerText(),/Причина известна для 1 из 11/);
+    assert.deepEqual(await comparison.locator('tbody tr td').allTextContents(),['1','—']);
+    assert.equal(await comparison.locator('tbody tr').count(),1,'do not list missing metrics as zeroes');
+    await page.locator('[data-live-match-tab=overview]').click();
     await feed(story(5,comeback('level',5)));await feed(story(6,comeback('ahead',6)));
     assert.equal(await ribbon.getAttribute('role'),null);
     assert.equal((await speech()).length,1);
@@ -147,6 +153,131 @@ try{
     assert.equal(await ribbon.getAttribute('role'),null);
     assert.equal((await speech()).length,3);
     console.log('VIEWER DRAMA PASS: confirmed comeback, undo and reconnect fence, match point and final priority, opt-in speech, reduced motion and confirmed MVP');
+
+    // Both endpoints are fixtures: the EventSource above and one intercepted, read-only media URL.
+    const news=(publicId,title)=>({publicId,title,type:'news',date:'2026-12-10',body:'Синтетическая публикация'});
+    const old=news('previous','Первая публикация'),added=news('added','Новый обзор встречи');
+    let rows=[old],reads=0;
+    await ctx.route('https://notices-demo.firebaseio.com/publicMedia/demo/team.json',r=>{
+     assert.equal(r.request().method(),'GET');
+     reads++;
+     return r.fulfill({json:{schema:1,news:rows},headers:{'Access-Control-Allow-Origin':origin}});
+    });
+    await page.goto(origin+'/live/?db=https%3A%2F%2Fnotices-demo.firebaseio.com&owner=demo&team=team');
+    await page.waitForFunction(()=>typeof window.__feedScore==='function');
+    const idle={...data,match:null};
+    await feed(idle);
+    await page.locator('#fan-notices > summary').click();
+    const optNews=page.getByLabel('Новые публикации',{exact:true}),optSchedule=page.getByLabel('Изменения расписания',{exact:true});
+    const notice=page.locator('#fan-notice');
+    assert.equal(await optNews.isChecked(),false);
+    assert.equal(await optSchedule.isChecked(),false);
+    await optNews.check();await optSchedule.check();
+    await page.locator('[data-tab=news]').click();
+    await page.getByText(old.title,{exact:true}).waitFor();
+    assert.equal(await notice.isVisible(),false,'opt-in is not a replay of existing news');
+    const refresh=async(next,title)=>{
+     rows=next;
+     const before=reads;
+     await page.getByRole('button',{name:'Обновить',exact:true}).click();
+     await page.getByText(title,{exact:true}).waitFor();
+     assert.ok(reads>before);
+    };
+    await refresh([old,added],added.title);
+    assert.equal(await notice.innerText(),'Новая публикация · '+added.title);
+    await optNews.uncheck();await optNews.check();
+    assert.equal(await notice.isVisible(),false);
+    await refresh([old,{...added,title:'Отредактированный обзор'}],'Отредактированный обзор');
+    assert.equal(await notice.isVisible(),false,'edits are not newly published news');
+    await refresh([old],old.title);
+    await refresh([old,added],added.title);
+    assert.equal(await notice.isVisible(),false,'restoring an already seen item does not repeat the notice');
+
+    const fixture={id:'notice_fixture',opponent:'Команда гостей',startAt:now+3600000};
+    await feed({...idle,updatedAt:now+1,schedule:[fixture]});
+    assert.equal(await notice.innerText(),'Новая встреча в расписании · Команда гостей');
+    await optSchedule.uncheck();await optSchedule.check();
+    await feed({...idle,updatedAt:now+2,schedule:[fixture]});
+    assert.equal(await notice.isVisible(),false,'same fixture does not repeat');
+    await feed({...idle,updatedAt:now+3,schedule:[{...fixture,startAt:now+7200000}]});
+    assert.equal(await notice.innerText(),'Изменилось время встречи · Команда гостей');
+    await optSchedule.uncheck();
+    await feed({...idle,updatedAt:now+4,schedule:[]});
+    assert.equal(await notice.isVisible(),false,'opting out suppresses later schedule changes');
+    console.log('VIEWER NOTICE PASS: real controls, first-news silence, read-only refresh, no repeats, schedule opt-out');
+
+    // Same match moves from schedule to LIVE, final and then the public archive.
+    // A withdrawn result must not remain visible on a previously shared link.
+    const host='https://notices-demo.firebaseio.com';
+    const readJSON=(r,value)=>{
+     assert.equal(r.request().method(),'GET');
+     return r.fulfill({json:value,headers:{'Access-Control-Allow-Origin':origin}});
+    };
+    let tournamentCapability=false,tournamentLink=null,tournamentReads=0;
+    await ctx.route(host+'/publicPortalCapabilities/archiveTournamentLinks.json',r=>readJSON(r,tournamentCapability));
+    await ctx.route(url=>url.origin===host&&url.pathname.startsWith('/publicMatchTournaments/demo/team/'),r=>{
+     assert.equal(new URL(r.request().url()).search,'','viewer must not send a token');
+     tournamentReads++;
+     return readJSON(r,r.request().url().endsWith('/archived_fixture.json')?tournamentLink:null);
+    });
+    await ctx.route(host+'/archiveMigration/demo/team.json',r=>readJSON(r,null));
+    await ctx.route(url=>url.origin===host&&url.pathname==='/publicMatchArchive/demo/team.json',r=>readJSON(r,null));
+    const start=now-120000,id='archived_fixture';
+    const match={id,scheduledId:fixture.id,opponent:fixture.opponent,startedAt:start,status:'live',set:1,sets:[],setsWon:{ours:0,theirs:0},score:{ours:7,theirs:5},serve:'ours'};
+    await page.locator('[data-tab=overview]').click();
+    await feed({...idle,updatedAt:now+5,schedule:[fixture]});
+    assert.equal(await page.getByText('LIVE',{exact:true}).count(),0,'a fixture alone is not LIVE');
+    await feed({...idle,updatedAt:now+6,schedule:[fixture],match});
+    await page.getByText('LIVE',{exact:true}).waitFor();
+    const result={id,opponent:match.opponent,startedAt:start,setsWon:{ours:1,theirs:0},sets:[{ours:8,theirs:5}]};
+    await feed({...idle,updatedAt:now+7,match:{...match,...result,status:'finished',score:result.sets[0]},archive:[result]});
+    await page.locator('.fan-final').waitFor();
+    const archived={...idle,updatedAt:now+8,archive:[result]};
+    await feed(archived);
+    await page.locator('[data-tab=results]').click();
+    const open=page.locator('.result-card a',{hasText:fixture.opponent});
+    const href=await open.getAttribute('href');
+    assert.equal(new URL(href,origin).searchParams.get('match'),id);
+    await page.goto(href);
+    await page.waitForFunction(()=>typeof window.__feedScore==='function');
+    await feed(archived);
+    await page.locator('.historical-score').waitFor();
+    assert.match(await page.locator('.historical-sets').innerText(),/8 : 5/);
+    await feed({...idle,updatedAt:now+9});
+    await page.getByText('Результат не найден или снят с публикации.',{exact:true}).waitFor();
+    assert.equal(await page.locator('.historical-score').count(),0);
+    await page.reload();await page.waitForFunction(()=>typeof window.__feedScore==='function');
+    await feed({...idle,updatedAt:now+10});
+    await page.getByText('Результат не найден или снят с публикации.',{exact:true}).waitFor();
+    assert.equal(await page.locator('.historical-score').count(),0);
+    console.log('VIEWER ARCHIVE PASS: scheduled → LIVE → final → score-only archive → withdrawn on fresh link');
+    assert.equal(tournamentReads,0,'legacy archive makes no link reads');
+    tournamentCapability=true;
+    tournamentLink={version:1,resultKey:String(start).padStart(16,'0')+'_'+id,tournament:{id:'all',name:'Зимний кубок'}};
+    const unrelated={...result,id:'unrelated',opponent:'Другая школа'};
+    await page.goto(origin+'/live/?db='+encodeURIComponent(host)+'&owner=demo&team=team');
+    await page.waitForFunction(()=>typeof window.__feedScore==='function');
+    await feed({...archived,archive:[result,unrelated]});
+    await page.locator('[data-tab=results]').click();
+    await page.getByRole('button',{name:'Проверить связи с турнирами',exact:true}).click();
+    const choose=page.getByRole('combobox',{name:'Турнир',exact:true});
+    await choose.selectOption('all');
+    assert.equal(await page.locator('.results-panel .result-card').count(),1);
+    assert.match(await page.locator('.results-panel .result-card').innerText(),/Команда гостей/);
+    const search=page.getByRole('searchbox',{name:'Поиск по сопернику'});
+    await search.fill('Другая школа');
+    assert.equal(await page.locator('.results-panel .result-card').count(),0);
+    await search.fill('');
+    await choose.selectOption('');
+    assert.equal(await page.locator('.results-panel .result-card').count(),2);
+    assert.equal(tournamentReads,2,'only exact loaded records checked');
+    tournamentLink=null;
+    await page.getByRole('button',{name:'Обновить связи с турнирами',exact:true}).click();
+    await page.getByText('Среди проверенных матчей нет подтверждённых связей с турнирами.',{exact:true}).waitFor();
+    assert.equal(await choose.count(),0,'removed link cannot leave a stale filter');
+    assert.equal(await page.locator('.results-panel .result-card').count(),2,'score archive stays intact');
+    console.log('VIEWER TOURNAMENT PASS: legacy no reads, exact filter, combined search, association withdrawal');
+
    }
    assert.deepEqual(errors,[]);
    console.log(width+'×'+height,JSON.stringify({...first,...work}));
