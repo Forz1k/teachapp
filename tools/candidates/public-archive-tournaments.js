@@ -1,6 +1,6 @@
 // Candidate metadata projection, separate from the legacy score-only archive.
 // Nothing is inferred from dates, display names, a roster or private match tags.
-import {archiveKey,archiveProjection} from './public-archive.js';
+import {archiveKey,archiveProjection} from '../../js/public-archive.js';
 
 const publicId=/^[A-Za-z0-9_-]{1,100}$/;
 const resultKey=/^\d{16}_[A-Za-z0-9_-]{1,100}$/;

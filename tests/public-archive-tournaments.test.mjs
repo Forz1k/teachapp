@@ -1,7 +1,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import {archiveKey} from '../js/public-archive.js';
-import {archiveTournamentIndex,archiveTournamentLink,tournamentArchiveView} from '../js/public-archive-tournaments.js';
+import {archiveTournamentIndex,archiveTournamentLink,tournamentArchiveView} from '../tools/candidates/public-archive-tournaments.js';
 
 const when=Date.UTC(2026,11,10),tournament={id:'winter_cup',name:'Зимний кубок'};
 const match=(id,startedAt=when)=>({id,opponent:'Школа',startedAt,setsWon:{ours:1,theirs:0},
