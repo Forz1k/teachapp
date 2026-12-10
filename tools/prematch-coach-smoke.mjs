@@ -101,6 +101,10 @@ try{
  const halves=p.locator('.vp-board-score [data-court-half]');
  const ours=p.locator('.vp-board-score .vp-score-side.ours'), theirs=p.locator('.vp-board-score .vp-score-side.theirs');
  assert.deepEqual(await halves.evaluateAll(nodes=>nodes.map(el=>el.classList.contains('ours'))),[true,false]);
+ const hasServe=winner==='ours'?ours:theirs;
+ assert.equal(await hasServe.locator('[data-court-zone="1"] .vp-service-ball').innerText(),'🏐');
+ assert.deepEqual(await ours.locator('[data-court-zone]').evaluateAll(nodes=>nodes.map(el=>Number(el.dataset.courtZone))),[5,4,6,3,1,2]);
+ assert.deepEqual(await theirs.locator('[data-court-zone]').evaluateAll(nodes=>nodes.map(el=>Number(el.dataset.courtZone))),[2,1,3,6,4,5]);
  assert.ok((await ours.boundingBox()).x<(await theirs.boundingBox()).x);
  const starter=ours.getByRole('button',{name:/зона [1-6], №1 · Игрок 1$/});
  assert.equal(await starter.locator('.vp-mini-number').innerText(),'1');

@@ -4,7 +4,7 @@ import {readFile} from 'node:fs/promises';
 import {JSDOM} from 'jsdom';
 import {COURT_CANDIDATE,COURT_ANONYMOUS,readPublicCourt} from '../js/public-court-data.js';
 import {mountPublicMatchCourt} from '../js/public-match-court.js';
-import {detailEvent} from '../js/match-protocol.js';
+import {courtDisplayZones,detailEvent,replayDetailed,visibleCourtLineup} from '../js/match-protocol.js';
 import {archiveMatch,buildPortal,projectMatch,readPortal,rehearsalProjection,readRehearsalPortal} from '../js/public-portal.js';
 import {withCourtCandidate} from '../tools/prepare-court-candidate.mjs';
 
@@ -29,6 +29,41 @@ test('current court follows real serve rotation, substitution, libero and change
  assert.equal(result.match.court.left,'ours');
  assert.doesNotMatch(JSON.stringify(result),/private_|Private Name|PRIVATE VENUE/);
  assert.equal(archiveMatch(result.match).court,undefined);
+});
+
+test('one court model covers all six rotations, same-serve points and historical ends',()=>{
+ assert.deepEqual(courtDisplayZones(0),[5,4,6,3,1,2]);
+ assert.deepEqual(courtDisplayZones(1),[2,1,3,6,4,5]);
+ const numbers={ours:new Map(ourPlayers.map(p=>[p.id,p.number])),theirs:new Map(awayPlayers.map(p=>[p.id,p.number]))};
+ let d=draft;
+ const original=replayDetailed(d),initial={ours:visibleCourtLineup(original,'ours'),theirs:visibleCourtLineup(original,'theirs')};
+ for(let i=0;i<6;i++)for(const side of ['ours','theirs']){
+  const old=replayDetailed(d),prev=visibleCourtLineup(old,side),opposite=side==='ours'?'theirs':'ours';
+  assert.equal(old.serve,opposite);
+  d=detailEvent(d,{type:'rally',side,kind:'point'});
+  const next=replayDetailed(d),shift=[...prev.slice(1),prev[0]],previous=next.timeline.at(-1).before;
+  assert.equal(next.serve,side);
+  assert.deepEqual(visibleCourtLineup(next,side),shift);
+  assert.deepEqual(visibleCourtLineup(next,opposite),visibleCourtLineup(old,opposite));
+  assert.deepEqual(previous.lineups[side],prev);assert.equal(previous.serve,opposite);assert.equal(previous.left,'theirs');
+  const wireMatch=readPortal(wire(projectMatch(d,capability))).match;
+  assert.deepEqual(wireMatch.court[side],shift.map(id=>numbers[side].get(id)));
+  d=detailEvent(d,{type:'rally',side,kind:'point'});
+  assert.deepEqual(visibleCourtLineup(replayDetailed(d),side),shift,'same-serve point does not rotate');
+ }
+ assert.deepEqual(visibleCourtLineup(replayDetailed(d),'ours'),initial.ours);
+ assert.deepEqual(visibleCourtLineup(replayDetailed(d),'theirs'),initial.theirs);
+ d=detailEvent(d,{type:'changeEnds'});d=detailEvent(d,{type:'rally',side:'ours',kind:'point'});
+ const shifted=replayDetailed(d);
+ assert.equal(shifted.timeline[0].before.left,'theirs');
+ assert.equal(shifted.timeline.at(-1).before.left,'ours');
+ assert.equal(projectMatch(d,capability).court.left,'ours');
+ const undone=detailEvent(d,null),restored=replayDetailed(undone);
+ assert.equal(restored.serve,'theirs');
+ assert.deepEqual(visibleCourtLineup(restored,'ours'),initial.ours);
+ assert.equal(projectMatch(undone,capability).court.left,'ours');
+ const unknown=replayDetailed(detailEvent({...draft,ourSide:undefined},{type:'rally',side:'ours',kind:'point'}));
+ assert.equal(unknown.timeline[0].before.left,null);
 });
 
 test('court wire fails closed unless explicitly enabled, even if a candidate snapshot is adopted',()=>{
@@ -74,6 +109,11 @@ test('spectator can inspect zones, with a privacy label for anonymous slots and 
  button.click();assert.equal(button.getAttribute('aria-pressed'),'true');
  assert.match(container.querySelector('.fan-court-detail').textContent,/P2 · передняя линия · номер не опубликован/);
  assert.match(container.querySelector('.fan-court-note').textContent,/условный порядок/);
+ const mounted={...projectMatch(draft,capability),serve:'ours'};
+ assert.equal(mountPublicMatchCourt(container,{...options,match:mounted}),true);
+ assert.equal(container.querySelector('.fan-court-serving .fan-court-ball').textContent,'🏐');
+ assert.deepEqual([...container.querySelectorAll('.fan-court-half[data-side=theirs] [data-zone]')].map(n=>Number(n.dataset.zone)),courtDisplayZones(0));
+ assert.deepEqual([...container.querySelectorAll('.fan-court-half[data-side=ours] [data-zone]')].map(n=>Number(n.dataset.zone)),courtDisplayZones(1));
  assert.equal(mountPublicMatchCourt(container,{...options,fresh:false}),false);
  assert.equal(container.childElementCount,0);
  assert.equal(mountPublicMatchCourt(container,{...options,match:{...match,status:'finished'}}),false);

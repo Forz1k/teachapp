@@ -24,6 +24,15 @@ export const canAssist=kind=>['kill','tip'].includes(kind);
 export const timeoutDurationMs=30000;
 export const timeoutRemaining=(state,now=Date.now())=>state.activeTimeout?Math.max(0,Math.ceil((state.activeTimeout.deadline-now)/1000)):null;
 export const courtOrder=(d,s)=>((d.ourSide==='right')!==!!s.endsSwapped)?['theirs','ours']:['ours','theirs'];
+// Display geometry never changes rotational numbering or the stored order P1…P6.
+const displayZones=Object.freeze([Object.freeze([5,4,6,3,1,2]),Object.freeze([2,1,3,6,4,5])]);
+export const courtDisplayZones=half=>displayZones[half];
+export const knownCourtLeft=(d,s)=>['left','right'].includes(d.ourSide)?courtOrder(d,s)[0]:null;
+export function visibleCourtLineup(state,side){
+ const line=side==='ours'?state.lineup:state.awayLineup;
+ return (Array.isArray(line)?line:[]).map(id=>side==='ours'&&id===state.liberoFor?state.liberoId:id);
+}
+
 export const canPlace=kind=>['ace','kill','tip','receiveError','defenseError'].includes(kind);
 export const isError=k=>errors.includes(k);
 export const rallyActor=(winner,kind)=>isError(kind)?other(winner):winner;
@@ -96,7 +105,7 @@ export function replayDetailed(d,{capturePlayer=null}={}){
  const clock=createCourtClock(d.startedAt,{capturePlayer});if(d.liveTiming)clockEvent(clock,{type:'clock',running:true});
  const setNo=()=>s.sets.length+1;
  const lineupFor=side=>side==='ours'?s.lineup:s.awayLineup;
- const visible=side=>lineupFor(side).map(id=>side==='ours'&&id===s.liberoFor?s.liberoId:id);
+ const visible=side=>visibleCourtLineup(s,side);
  const server=side=>visible(side)[0]||null;
  const clockLineups=()=>({ours:visible('ours'),theirs:visible('theirs')});
  const startLineups=()=>({ours:[...s.lineup],theirs:[...s.awayLineup]});
@@ -171,7 +180,7 @@ export function replayDetailed(d,{capturePlayer=null}={}){
   }
   fail(ev.type==='rally'&&sides.includes(ev.side)&&Object.hasOwn(reasons,ev.kind),'Неизвестное действие');
   clockRally(clock);
-  const winner=ev.side,actor=rallyActor(winner,ev.kind),player=ev.player??null,before={lineups:{ours:visible('ours'),theirs:visible('theirs')},serve:s.serve};
+  const winner=ev.side,actor=rallyActor(winner,ev.kind),player=ev.player??null,before={lineups:{ours:visible('ours'),theirs:visible('theirs')},serve:s.serve,left:knownCourtLeft(d,s)};
   fail(ev.kind!=='point'||player===null,'Для неуточнённого очка не указывайте игрока');
   fail(ev.placement==null||canPlace(ev.kind)&&integer(ev.placement,1,6),'Зона завершения — 1–6 для эйса, атаки, скидки, ошибки приёма или защиты');
   if(player!==null)fail(visible(actor).includes(player),'Выберите игрока до перехода');

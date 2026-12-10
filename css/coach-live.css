@@ -118,3 +118,5 @@
  .coach-live-console .vp-shortcut-side { grid-template-columns: repeat(4, minmax(0, 1fr)); }
  .coach-live-console .vp-shortcut-side .btn { font-size: .8rem; }
 }
+.coach-live-console .vp-mini-player { position:relative; }
+.coach-live-console .vp-service-ball { position:absolute; inset-inline-end:2px; top:2px; font-size:.7rem; line-height:1; pointer-events:none; }
