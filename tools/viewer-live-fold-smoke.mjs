@@ -55,16 +55,49 @@ try{
     if(width===320)assert.ok(first.bottom<=455,'leave space for names and current serve below the score');
     assert.equal(await page.locator('.day-stage .sets .current').count(),0,'do not repeat the current score below the board');
    }
-   await feed({...data,match:{...data.match,score:{ours:10,theirs:7}}});
+   // Instrument the same 20 score-only snapshots in either a baseline or
+   // candidate build. Track stable node identity, not browser-dependent FPS.
+   const work=await page.evaluate(initial=>{
+    let n=0,score=0;const start=performance.now();
+    const hero=document.querySelector('.hero'),crest=hero.querySelector('.team-icon img'),button=hero.querySelector('.scoreboard-toggle');
+    let lastHero=hero;
+    for(let i=0;i<20;i++){
+     window.__feedScore({...initial,match:{...initial.match,score:{ours:i%2?10:9,theirs:7}}});
+     const current=document.querySelector('.hero');
+     if(current!==lastHero)n++;
+     lastHero=current;
+     if(current.querySelector('[data-score-side=ours]').textContent===String(i%2?10:9))score++;
+    }
+    const last=document.querySelector('.hero');
+    return {heroSwaps:n,correctScores:score,crestStable:last.querySelector('.team-icon img')===crest,buttonStable:last.querySelector('.scoreboard-toggle')===button,ms:Math.round(performance.now()-start)};
+   },data);
+   assert.equal(work.correctScores,20);
+   if(!observe){assert.equal(work.heroSwaps,0);assert.equal(work.crestStable,true);assert.equal(work.buttonStable,true);}
    await page.locator('.team.ours .team-score').getByText('10',{exact:true}).waitFor();
    const scored=await geometry();
    if(!observe)assert.ok(Math.abs(first.top-scored.top)<=1,'score position must not jump at '+width);
+   if(!observe&&width===320){
+    await page.locator('.scoreboard-toggle').click();
+    const onBoard=page.locator('.match-scoreboard-team[data-side=ours] .match-scoreboard-points');
+    assert.equal(await onBoard.innerText(),'10','reused control opens the latest score');
+    await feed({...data,match:{...data.match,score:{ours:11,theirs:7}}});
+    assert.equal(await onBoard.innerText(),'11','opened scoreboard still updates');
+    await page.locator('.match-scoreboard-exit').click();
+    await feed({...data,match:{...data.match,score:{ours:10,theirs:7},serve:'theirs'}});
+    assert.match(await page.locator('.team.theirs .serve-mark.active').innerText(),/Подача/);
+    await feed({...data,match:{...data.match,score:{ours:10,theirs:7},timeout:{side:'theirs',startedAt:now,deadline:now+30000,remaining:1,ownStreak:0}}});
+    await page.locator('.hero .status-pill').getByText('ТАЙМ-АУТ',{exact:true}).waitFor();
+    assert.equal(await page.locator('.fan-timeout').getByRole('timer').innerText(),'0:30');
+    const onTimeout=await geometry();
+    assert.ok(onTimeout.bottom<height,'score must remain visible during a timeout');
+    assert.equal(await page.locator('.hero .serve-mark').count(),0);
+   }
    await page.evaluate(()=>window.__dropScore());
    await page.getByText('ПОСЛЕДНИЙ СЧЁТ',{exact:true}).waitFor();
    assert.equal(await page.locator('#portal').getByText('10:7',{exact:true}).isVisible(),true);
    assert.equal(await page.locator('.hero .serve-mark.active').count(),0);
    assert.deepEqual(errors,[]);
-   console.log(width+'×'+height,JSON.stringify(first));
+   console.log(width+'×'+height,JSON.stringify({...first,...work}));
   }finally{await ctx.close();}
  }
 }finally{try{await browser?.close();}finally{await new Promise(ok=>server.close(ok));}}

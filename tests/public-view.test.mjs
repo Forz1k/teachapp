@@ -100,10 +100,12 @@ test('Fan form opens public results and the rally reader keeps the selected poin
  const slider=()=>document.querySelector('.rally-slider'),shown=()=>document.querySelector('.rally-score').textContent;
  try{
   await import('../js/public-view.js?fan-rally-test');
-  push(snapshot);
+  push({...snapshot,match:null,schedule:[{id:'next-fixture',opponent:'Гости',startAt:Date.now()+3600000}]});
   const form=[...document.querySelectorAll('.form-match')].map(link=>new URL(link.href));
   assert.deepEqual(form.map(u=>u.searchParams.get('match')),['old1','old2','old3','old4','old5']);
   assert.ok(form.every(u=>u.searchParams.get('team')==='slug'));
+  push(snapshot);
+  assert.equal(document.querySelector('.form-list'),null,'LIVE does not repeat the season content');
   assert.equal(slider(),null);
   const overview=document.querySelector('[data-live-match-tab=overview]');
   overview.focus();overview.dispatchEvent(new w.KeyboardEvent('keydown',{key:'End',bubbles:true}));
