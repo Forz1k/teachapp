@@ -283,7 +283,7 @@ try{
  try{
   const uiOrigin='https://unified-app.example.invalid',apiOrigin='https://unified-id.example.invalid',cfg={origin:uiOrigin,apiOrigin,appPath:'/',workspace:'demo',firebase:{projectId:'synthetic-project',apiKey:'synthetic_public_key'}};
   const bearer='d'.repeat(64),idToken='synthetic.header.signature',member={id:'owner',role:'owner'},teamId='unified-team',portalOrigin='https://unified-demo.firebaseio.com';
-  let passwords=0,refreshes=0,issued=0,writes=0,revoked=false,remote=null,etag='null_etag';
+  let passwords=0,refreshes=0,issued=0,writes=0,grantReads=0,publishingGrant=undefined,revoked=false,remote=null,etag='null_etag';
   await unified.route('**/*',async route=>{
    const request=route.request(),u=new URL(request.url()),headers={'Access-Control-Allow-Origin':uiOrigin,'Access-Control-Allow-Methods':'GET, POST, PUT, DELETE, OPTIONS','Access-Control-Allow-Headers':'Authorization, Content-Type, X-Firebase-ETag, If-Match','Access-Control-Expose-Headers':'ETag','Content-Type':'application/json'};
    const reply=(status,body,extra={})=>route.fulfill({status,headers:{...headers,...extra},body:JSON.stringify(body)});
@@ -305,6 +305,13 @@ try{
     if(path==='session/revoke'){revoked=true;return reply(200,{revoked:true});}
    }
    if(u.origin===portalOrigin){
+    if(u.pathname.startsWith('/publishers/')){
+     assert.equal(request.method(),'GET');
+     assert.equal(u.pathname,'/publishers/unified-owner.json');
+     assert.equal(u.searchParams.get('auth'),idToken);
+     grantReads++;
+     return publishingGrant===undefined?reply(403,{error:'Permission denied'}):reply(200,publishingGrant);
+    }
     if(request.method()==='GET')return reply(200,remote,{ETag:etag});
     if(request.method()==='PUT'){assert.equal(u.searchParams.get('auth'),idToken);assert.equal(request.headers()['if-match'],etag);writes++;remote=request.postDataJSON();remote.updatedAt=Date.now();etag='write_'+writes;return reply(200,remote);}
    }
@@ -341,9 +348,16 @@ try{
   await unifiedPage.waitForFunction(id=>JSON.parse(localStorage.getItem('teachapp:public-portal:'+id)||'null')?.confirmedEtag==='write_1',teamId);
   assert.equal(passwords,1);assert.equal(issued,1);assert.equal(writes,1);assert.ok(refreshes>=1);
   await unifiedPage.evaluate(async()=>{(await import('/js/screens/account.js')).openAccount();});
-  await unifiedPage.getByRole('button',{name:'Проверить готовность к LIVE',exact:true}).click();
-  await unifiedPage.getByText('Связь со страницей проверена. Начало эфира подтверждается только после отправки счёта.',{exact:true}).waitFor();
-  assert.equal(writes,1);
+  const readiness=unifiedPage.getByRole('button',{name:'Проверить готовность к LIVE',exact:true});
+  await readiness.click();
+  await unifiedPage.getByText('Связь с сайтом есть. Сервер не подтвердил право записи без публикации; начало эфира подтвердится после отправки счёта.',{exact:true}).waitFor();
+  publishingGrant=true;
+  await readiness.click();
+  await unifiedPage.getByText('Связь с сайтом есть, право публикации подтверждено. Начало эфира подтверждается после отправки счёта.',{exact:true}).waitFor();
+  publishingGrant=null;
+  await readiness.click();
+  await unifiedPage.getByText('У аккаунта нет права публикации. Матч можно вести локально.',{exact:true}).waitFor();
+  assert.equal(grantReads,3);assert.equal(writes,1);
   await unifiedPage.getByRole('button',{name:'Аккаунт и устройства',exact:true}).click();
    await unifiedPage.getByText('TeachApp ID подключён',{exact:true}).waitFor();
    await unifiedPage.getByText('iPhone · это устройство',{exact:true}).waitFor();
