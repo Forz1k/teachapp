@@ -1,0 +1,103 @@
+/* One unchanged, synthetic LIVE feed for a responsive first-screen comparison. */
+import assert from 'node:assert/strict';
+import {createServer} from 'node:http';
+import {mkdir,readFile} from 'node:fs/promises';
+import {resolve,sep,extname,join} from 'node:path';
+import {chromium,webkit} from 'playwright';
+const root=resolve(process.argv[2]||process.cwd());
+const mime={'.html':'text/html; charset=utf-8','.js':'text/javascript; charset=utf-8','.css':'text/css; charset=utf-8','.json':'application/json','.webmanifest':'application/manifest+json','.svg':'image/svg+xml','.png':'image/png'};
+const server=createServer(async(req,res)=>{
+ try{
+  const path=new URL(req.url,'http://127.0.0.1').pathname;
+  const file=resolve(root,'.'+decodeURIComponent(path.endsWith('/')?path+'index.html':path));
+  if(!file.startsWith(root+sep))throw Error('Path');
+  const bytes=await readFile(file);res.writeHead(200,{'Content-Type':mime[extname(file)]||'application/octet-stream','Cache-Control':'no-store'});res.end(bytes);
+ }catch{res.writeHead(404);res.end();}
+});
+await new Promise((ok,fail)=>{server.once('error',fail);server.listen(0,'127.0.0.1',ok);});
+const origin='http://127.0.0.1:'+server.address().port,observe=process.env.TA_LIVE_OBSERVE==='1',screens=process.env.TA_LIVE_SHOTS;
+if(screens)await mkdir(screens,{recursive:true});
+let browser;
+try{
+ const chrome=process.env.PREMATCH_CHROME_BIN;
+ browser=chrome?await chromium.launch({executablePath:chrome}):await webkit.launch();
+ for(const [width,height] of [[320,568],[390,844],[1440,900],[2560,1440]]){
+  const ctx=await browser.newContext({viewport:{width,height},locale:'ru-RU',serviceWorkers:'block',reducedMotion:'reduce'});
+  try{
+   await ctx.route('**/*',r=>new URL(r.request().url()).origin===origin?r.continue():r.abort());
+   const page=await ctx.newPage(),errors=[];
+   page.on('pageerror',e=>errors.push(e.message));
+   await page.addInitScript(()=>{window.EventSource=class {
+    constructor(){this.handlers={};window.__feedScore=data=>this.handlers.put?.({type:'put',data:JSON.stringify({path:'/',data})});window.__dropScore=()=>this.onerror?.();setTimeout(()=>this.onopen?.(),0);}
+    addEventListener(type,fn){this.handlers[type]=fn;}
+    close(){}
+   };});
+   const now=Date.now();
+   await page.clock.setFixedTime(new Date(now));
+   await page.goto(origin+'/live/');
+   await page.waitForFunction(()=>typeof window.__feedScore==='function');
+   const data={schema:1,team:'Гимназия с длинным названием',updatedAt:now,schedule:[],archive:[],
+    match:{id:'fold_live',opponent:'Команда соперника с длинным названием',startedAt:now-600000,status:'live',set:2,sets:[{ours:25,theirs:18}],setsWon:{ours:1,theirs:0},score:{ours:8,theirs:7},serve:'ours'}};
+   const feed=value=>page.evaluate(x=>window.__feedScore(x),value);
+   await feed(data);
+   await page.getByText('LIVE',{exact:true}).waitFor();
+   const geometry=()=>page.evaluate(()=>{
+    const box=n=>n.getBoundingClientRect();
+    const [left,right]=document.querySelectorAll('.team-score');
+    return {hero:Math.round(box(document.querySelector('.hero')).height),top:Math.round(box(left).top),bottom:Math.round(Math.max(box(left).bottom,box(right).bottom)),overflow:document.documentElement.scrollWidth-innerWidth,aligned:Math.abs(box(left).top-box(right).top)};
+   });
+   const first=await geometry();
+   if(screens)await page.screenshot({path:join(screens,width+'x'+height+'.png')});
+   if(!observe){
+    assert.ok(first.overflow<=1,'horizontal overflow at '+width);
+    assert.ok(first.bottom<height,'score must fit on the first screen at '+width);
+    assert.ok(first.aligned<=1,'scores align at '+width);
+    if(width===320)assert.ok(first.bottom<=455,'leave space for names and current serve below the score');
+    assert.equal(await page.locator('.day-stage .sets .current').count(),0,'do not repeat the current score below the board');
+   }
+   // Instrument the same 20 score-only snapshots in either a baseline or
+   // candidate build. Track stable node identity, not browser-dependent FPS.
+   const work=await page.evaluate(initial=>{
+    let n=0,score=0;const start=performance.now();
+    const hero=document.querySelector('.hero'),crest=hero.querySelector('.team-icon img'),button=hero.querySelector('.scoreboard-toggle');
+    let lastHero=hero;
+    for(let i=0;i<20;i++){
+     window.__feedScore({...initial,match:{...initial.match,score:{ours:i%2?10:9,theirs:7}}});
+     const current=document.querySelector('.hero');
+     if(current!==lastHero)n++;
+     lastHero=current;
+     if(current.querySelector('[data-score-side=ours]').textContent===String(i%2?10:9))score++;
+    }
+    const last=document.querySelector('.hero');
+    return {heroSwaps:n,correctScores:score,crestStable:last.querySelector('.team-icon img')===crest,buttonStable:last.querySelector('.scoreboard-toggle')===button,ms:Math.round(performance.now()-start)};
+   },data);
+   assert.equal(work.correctScores,20);
+   if(!observe){assert.equal(work.heroSwaps,0);assert.equal(work.crestStable,true);assert.equal(work.buttonStable,true);}
+   await page.locator('.team.ours .team-score').getByText('10',{exact:true}).waitFor();
+   const scored=await geometry();
+   if(!observe)assert.ok(Math.abs(first.top-scored.top)<=1,'score position must not jump at '+width);
+   if(!observe&&width===320){
+    await page.locator('.scoreboard-toggle').click();
+    const onBoard=page.locator('.match-scoreboard-team[data-side=ours] .match-scoreboard-points');
+    assert.equal(await onBoard.innerText(),'10','reused control opens the latest score');
+    await feed({...data,match:{...data.match,score:{ours:11,theirs:7}}});
+    assert.equal(await onBoard.innerText(),'11','opened scoreboard still updates');
+    await page.locator('.match-scoreboard-exit').click();
+    await feed({...data,match:{...data.match,score:{ours:10,theirs:7},serve:'theirs'}});
+    assert.match(await page.locator('.team.theirs .serve-mark.active').innerText(),/Подача/);
+    await feed({...data,match:{...data.match,score:{ours:10,theirs:7},timeout:{side:'theirs',startedAt:now,deadline:now+30000,remaining:1,ownStreak:0}}});
+    await page.locator('.hero .status-pill').getByText('ТАЙМ-АУТ',{exact:true}).waitFor();
+    assert.equal(await page.locator('.fan-timeout').getByRole('timer').innerText(),'0:30');
+    const onTimeout=await geometry();
+    assert.ok(onTimeout.bottom<height,'score must remain visible during a timeout');
+    assert.equal(await page.locator('.hero .serve-mark').count(),0);
+   }
+   await page.evaluate(()=>window.__dropScore());
+   await page.getByText('ПОСЛЕДНИЙ СЧЁТ',{exact:true}).waitFor();
+   assert.equal(await page.locator('#portal').getByText('10:7',{exact:true}).isVisible(),true);
+   assert.equal(await page.locator('.hero .serve-mark.active').count(),0);
+   assert.deepEqual(errors,[]);
+   console.log(width+'×'+height,JSON.stringify({...first,...work}));
+  }finally{await ctx.close();}
+ }
+}finally{try{await browser?.close();}finally{await new Promise(ok=>server.close(ok));}}

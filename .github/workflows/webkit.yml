@@ -35,6 +35,9 @@ jobs:
           node tools/build-static-release.mjs "$RUNNER_TEMP/teachapp-candidate"
           node tools/release-package-integrity.mjs --create "$RUNNER_TEMP/teachapp-candidate" "$(git rev-parse HEAD)" "$RUNNER_TEMP/teachapp-candidate-manifest.json"
           node tools/release-package-integrity.mjs --verify "$RUNNER_TEMP/teachapp-candidate" "$(git rev-parse HEAD)" "$RUNNER_TEMP/teachapp-candidate-manifest.json"
+      - name: Verify the viewer LIVE scoreboard fits on the first screen
+        timeout-minutes: 2
+        run: node tools/viewer-live-fold-smoke.mjs "$RUNNER_TEMP/teachapp-candidate"
       - name: Verify saved preparation and a one-draw toss on packaged PWA
         timeout-minutes: 2
         run: node tools/prematch-coach-smoke.mjs "$RUNNER_TEMP/teachapp-candidate"

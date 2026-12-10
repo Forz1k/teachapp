@@ -112,8 +112,10 @@ test('actual live entry connects voice and momentum to the viewer stream',async(
  try{
   await import('../js/public-view.js?live-insight-entry');
   source.onopen();push('abaababa');
+  window.document.querySelector('[data-live-match-tab=stats]').click();
   assert.match(window.document.querySelector('.fan-momentum').textContent,/игровая инициатива/i);
   assert.match(window.document.querySelector('.fan-momentum').textContent,/%/);
+  window.document.querySelector('[data-live-match-tab=overview]').click();
   assert.equal(spoken.length,0);
   audio().click();push('abaababaa');
   assert.equal(spoken.length,1);

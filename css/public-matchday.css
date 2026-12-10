@@ -77,3 +77,35 @@
 .day-stage .teams:has(.team-score) .ours { grid-column:1; }
 .day-stage .teams:has(.team-score) .vs { grid-column:2; grid-row:1; }
 .day-stage .teams:has(.team-score) .theirs { grid-column:3; }
+
+/* LIVE prioritizes the scoreboard; pre-match posters and finals stay editorial. */
+.matchday-home[data-edition="live"] .day-cover {
+ grid-template-columns:minmax(0,.66fr) minmax(0,1.34fr); min-height:0;
+ gap:clamp(.65rem,2.4vw,2.3rem); padding:clamp(.8rem,2.35vw,2.2rem);
+}
+.matchday-home[data-edition="live"] .day-copy { gap:.45rem; }
+.matchday-home[data-edition="live"] .day-copy h1 { font-size:clamp(1.48rem,3.8vw,4.3rem); line-height:1.04; }
+.matchday-home[data-edition="live"] .day-stage { padding:clamp(.65rem,1.4vw,1.5rem); gap:clamp(.42rem,.8vw,.9rem); }
+.matchday-home[data-edition="live"] .day-stage .sets { padding-top:.45rem; }
+.matchday-home[data-edition="live"] .day-moment { margin:0; padding:.45rem .65rem; }
+.matchday-home[data-edition="live"] .board-actions { padding:.55rem clamp(.8rem,2.35vw,2.2rem); }
+.matchday-home[data-edition="live"] .board-actions .day-action { border-radius:999px; min-height:44px; padding:.4rem .7rem; }
+@media (max-width:48rem) {
+ .matchday-home[data-edition="live"] .day-cover { grid-template-columns:minmax(0,1fr); gap:.48rem; padding:.72rem; }
+ .matchday-home[data-edition="live"] .day-copy { grid-template-columns:auto minmax(0,1fr); align-items:center; gap:.3rem .55rem; }
+ .matchday-home[data-edition="live"] .day-label::before { display:none; }
+ .matchday-home[data-edition="live"] .day-label { gap:.2rem; letter-spacing:0; }
+ .matchday-home[data-edition="live"] .day-stage .team-icon { width:clamp(2rem,8vw,3rem); }
+ .matchday-home[data-edition="live"] .day-stage .team-name { font-size:clamp(.92rem,4vw,1.25rem); }
+ .matchday-home[data-edition="live"] .day-stage .team-score { font-size:clamp(3.1rem,12vw,4.5rem); }
+}
+.matchday-home[data-edition="live"] .day-stage .team-label { align-self:start; }
+
+/* Only the chosen LIVE detail section is built. Keep equal, touch-sized tabs. */
+.live-detail-tabs { display:flex; flex-wrap:wrap; gap:.3rem; padding:.22rem; border:1px solid var(--line); border-radius:.75rem; background:var(--panel); }
+.live-detail-tabs button { flex:1 1 4.1rem; min-width:0; min-height:44px; padding:.25rem; border:0; border-radius:.5rem; background:none; color:var(--muted); font:inherit; font-size:.84rem; font-weight:700; overflow-wrap:anywhere; }
+.live-detail-tabs button[aria-selected="true"] { color:var(--ink); background:var(--accent-bg); box-shadow:inset 0 -2px var(--accent); }
+.live-detail-panel { display:grid; gap:1rem; min-width:0; }
+.live-detail-counts { width:100%; table-layout:fixed; text-align:center; }
+.live-detail-counts :is(th,td) { min-width:0; padding:.35rem .25rem; overflow-wrap:anywhere; }
+.live-detail-counts tbody th { text-align:start; }
