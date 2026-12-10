@@ -128,6 +128,12 @@ try{
     assert.equal(await ribbon.evaluate(n=>getComputedStyle(n).animationName),'none');
     assert.equal(await page.locator('.fan-rally-banner').count(),0,'ace cannot supersede the comeback notice');
     assert.match((await speech())[0],/Камбэк/);
+    await page.locator('[data-live-match-tab=timeline]').click();
+    const comparison=page.locator('.match-flow-comparison');
+    assert.match(await comparison.innerText(),/Причина известна для 1 из 11/);
+    assert.deepEqual(await comparison.locator('tbody tr td').allTextContents(),['1','—']);
+    assert.equal(await comparison.locator('tbody tr').count(),1,'do not list missing metrics as zeroes');
+    await page.locator('[data-live-match-tab=overview]').click();
     await feed(story(5,comeback('level',5)));await feed(story(6,comeback('ahead',6)));
     assert.equal(await ribbon.getAttribute('role'),null);
     assert.equal((await speech()).length,1);
