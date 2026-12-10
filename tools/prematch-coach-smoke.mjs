@@ -43,6 +43,13 @@ try{
  await ctx.setOffline(true);await network('offline').waitFor();
  await ctx.setOffline(false);await network('disabled').waitFor();
  await p.getByPlaceholder('Турнир').fill('Лига');
+ await p.locator('[data-setup-network] summary').tap();
+ await p.getByText('На этом устройстве ещё нет подтверждённой отправки.',{exact:true}).waitFor();
+ await tap('Настройки публикации');
+ await p.getByRole('heading',{name:'Публичная страница · Демо команда',exact:true}).waitFor();
+ await tap('Назад');await step(1).waitFor();
+ assert.equal(await p.getByPlaceholder('Турнир').inputValue(),'Лига');
+ assert.equal(await p.getByPlaceholder('Название соперника').inputValue(),'Команда гостей');
  await tap('Далее');await step(2).waitFor();
  assert.equal(await p.locator('.lineup-picker:visible').count(),0);
  await tap('Далее');await step(3).waitFor();
@@ -95,10 +102,14 @@ try{
   const team=await C.saveTeam({name:'Демо команда анонса'});
   for(let i=1;i<=6;i++)await C.savePlayer({teamId:team.id,name:'Игрок '+i,number:i,position:'universal'});
   const players=(await C.loadCoachTeamScope(team.id,'setup')).data.coachPlayers;
-  localStorage.setItem('teachapp:public-portal:'+team.id,JSON.stringify({enabled:true,owner:'synthetic',origin:'https://synthetic-default-rtdb.europe-west1.firebasedatabase.app',slug:'test-page',team:'Синтетическая команда'}));
+  localStorage.setItem('teachapp:public-portal:'+team.id,JSON.stringify({enabled:true,owner:'synthetic',origin:'https://synthetic-default-rtdb.europe-west1.firebasedatabase.app',slug:'test-page',team:'Синтетическая команда',confirmedAt:1700000000000}));
   await UI.openDetailedSetup(team,players,()=>{},()=>{});
   return {team:team.id,day:M.addDays(M.todayIso(),1)};
  });
+ await network('offline').waitFor();
+ await p.locator('[data-setup-network] summary').tap();
+ await p.getByText(/^Последнее подтверждение сайта: /).waitFor();
+ await p.locator('[data-setup-network] summary').tap();
  await p.getByPlaceholder('Название соперника').fill('Синтетические гости');
  await p.getByLabel('Дата',{exact:true}).fill(synthetic.day);
  await p.locator('summary').filter({hasText:'Анонс на зрительском сайте'}).tap();
@@ -133,5 +144,5 @@ try{
  assert.equal(forked,null);
  assert.equal((await state()).draft.announcement.id,pending.draft.announcement.id);
  assert.deepEqual(errors,[]);
- console.log('PREMATCH MOBILE '+(chrome?'CHROMIUM':'WEBKIT')+' PASS: tap-through, saved incomplete input and wizard step, locked 50/50 draw, explicit toss and ready hints, one-click start, atomic draft consumption, opted-in offline announcement without duplicates.');
+ console.log('PREMATCH MOBILE '+(chrome?'CHROMIUM':'WEBKIT')+' PASS: tap-through, saved incomplete input and wizard step, locked 50/50 draw, explicit toss and ready hints, one-click start, atomic draft consumption, publication settings round trip and confirmation details, opted-in offline announcement without duplicates.');
 }finally{try{await b?.close();}finally{await new Promise(resolve=>server.close(resolve));}}

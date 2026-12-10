@@ -195,20 +195,41 @@ export async function openDetailedSetup(team,players,back,refresh,preset=null,{m
  const stageLabel=el('p',{class:'vp-setup-step',role:'status'}),heading=el('h2',{text:'Подготовка матча'}),tossArea=el('div',{class:'vp-stack'});
  const prepLabel=el('span',{role:'status','aria-live':'polite',text:'Подготовка'});
  const prepDetail=p('Проверка сайта выполняется отдельно от сохранения матча.');
- const prepDetails=el('details',{class:'vp-match-more'},[el('summary',{},[prepLabel]),prepDetail]);
+ const lastConfirmed=p('');
+ const updateLastConfirmed=()=>{
+  const stamp=Portal.portalInfo(team.id).data.confirmedAt;
+  const time=Number.isSafeInteger(stamp)&&stamp>0&&stamp<=8640000000000000?new Date(stamp):null;
+  lastConfirmed.textContent=time?'Последнее подтверждение сайта: '+new Intl.DateTimeFormat('ru-RU',{dateStyle:'short',timeStyle:'short'}).format(time):'На этом устройстве ещё нет подтверждённой отправки.';
+ };
+ const retryReadiness=btn('Повторить проверку',()=>void monitor.refresh(),'wide');
+ const publicationSettings=btn('Настройки публикации',async()=>{
+  if(transitioning||starting)return;
+  transitioning=true;
+  try{
+   if(!await persist()||!panel.isConnected||!ui.isSheetOpen())return;
+   openPublicPortal(team,()=>openDetailedSetup(team,players,back,refresh,preset,{matches,presets,fixture,onPreMatch}));
+  }finally{transitioning=false;}
+ },'wide');
+ retryReadiness.hidden=publicationSettings.hidden=true;
+ const prepDetails=el('details',{class:'vp-match-more'},[el('summary',{},[prepLabel]),prepDetail,lastConfirmed,retryReadiness,publicationSettings]);
  const controls=el('div',{class:'vp-setup-controls'}),panel=el('div',{class:'vp-stack vp-setup vp-setup-wizard'},[heading,stageLabel,draftStatus,prepDetails,announceStatus]);
- const labels={checking:'Проверяем связь',offline:'Нет подключения',disabled:'Локальный матч',ready:'Связь с сайтом есть',pending:'Синхронизация',active:'Требуется внимание',auth:'Требуется внимание',blocked:'Требуется внимание',mismatch:'Требуется внимание',error:'Требуется внимание'};
+ const labels={checking:'Проверяем связь',offline:'Нет подключения',disabled:'Локальный матч',ready:'Связь с сайтом есть',pending:'Синхронизация',active:'Требуется внимание',auth:'Требуется внимание',blocked:'Требуется внимание',mismatch:'Требуется внимание',error:'Требуется внимание',check:'Требуется внимание'};
  const monitor=Portal.setupReadinessMonitor({
   check:()=>Portal.checkLiveReadiness(team.id),
   visible:()=>panel.isConnected&&document.visibilityState!=='hidden'&&!document.body.classList.contains('privacy-covered'),
   online:()=>navigator.onLine!==false,
-  render:result=>{prepDetails.dataset.setupNetwork=result.state;prepLabel.textContent=labels[result.state]||'Подготовка';prepDetail.textContent=result.text+' Проверка не меняет счёт и не блокирует начало матча.';}
+  render:result=>{
+   prepDetails.dataset.setupNetwork=result.state;prepLabel.textContent=labels[result.state]||'Подготовка';
+   prepDetail.textContent=result.text+' Проверка не меняет счёт и не блокирует начало матча.';
+   retryReadiness.hidden=['checking','disabled'].includes(result.state);
+   publicationSettings.hidden=!['disabled','auth','blocked','mismatch','pending','error'].includes(result.state);
+   updateLastConfirmed();
+  }
  });
- prepDetails.append(btn('Повторить проверку',()=>void monitor.refresh(),'wide'));
  function startReadiness(){
   const controller=new window.AbortController(),opts={signal:controller.signal};
   const refreshNetwork=()=>void monitor.refresh();
-  const unwatch=Portal.watchPortal(team.id,updateAnnouncement);
+  const unwatch=Portal.watchPortal(team.id,()=>{updateAnnouncement();updateLastConfirmed();});
   const stop=()=>{monitor.stop();controller.abort();unwatch();};
   for(const event of ['online','offline','teachapp:account-changed','teachapp:privacy-visibility'])window.addEventListener(event,refreshNetwork,opts);
   document.addEventListener('visibilitychange',refreshNetwork,opts);
