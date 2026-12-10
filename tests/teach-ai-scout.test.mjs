@@ -48,3 +48,40 @@ test('scout LIVE: phase and directional populations, two-match requirement, no i
  const compare=compareTeachMatches(a,b,{min:5});assert.equal(compare.rows.find(x=>x.key==='serveEfficiency').delta,0);
  assert.match(scoutTeachOpponent([a,b,detailed('c','2026-01-03')],{opponent:'Гости',min:5}).outlook.text,/не вероятность/);
 });
+
+test('TeachAI Live separates confirmed loss causes, unknowns, and opponent winners without naming actors',async()=>{
+ const {teachLiveReview}=await import('../js/teach-ai-scout.js');
+ const row=(n,kind,more={})=>({type:'rally',set:2,side:'theirs',kind,score:'0:'+n,player:'private',...more});
+ const history=[row(1,'serveError'),row(2,'point'),row(3,'serveError'),row(4,'ace',{ending:'clean'}),row(5,'ace',{ending:'error'})];
+ const a=teachLiveReview(history,{set:2});
+ assert.deepEqual(a.counts,{serve:2,receive:1,attack:0,defense:0,other:1,unknown:1});
+ assert.deepEqual([a.advice.cause,a.advice.count,a.advice.lost],['serve',2,5]);
+ assert.doesNotMatch(JSON.stringify(a),/private/);
+ assert.equal(teachLiveReview(history.slice(0,4),{set:2}).runKey,a.runKey);
+ assert.equal(teachLiveReview(history.slice(0,3),{set:2}).runKey,null);
+ assert.equal(teachLiveReview([...history,row(8,'block')],{set:2}).sample,1);
+ assert.equal(teachLiveReview(history,{set:3}).sample,0);
+ const sixteen=teachLiveReview(Array.from({length:16},(_,i)=>row(i+1,'point')),{set:2});
+ assert.equal(sixteen.sample,8);
+ assert.equal(sixteen.streak,16);
+ assert.equal(sixteen.runKey,a.runKey);
+
+ assert.equal(teachLiveReview([...history,row(5,'point',{side:'ours',score:'1:5'})],{set:2}).runKey,null);
+});
+
+test('After-timeout comparison waits for equal complete same-set windows and recalculates on undo',async()=>{
+ const {teachTimeoutComparison}=await import('../js/teach-ai-scout.js');
+ const row=(score,side='theirs',more={})=>({type:'rally',set:1,score,side,...more});
+ const stop={type:'timeout',set:1,score:'0:5',side:'ours'};
+ const resume={...stop,type:'timeoutEnd'};
+ const first=[1,2,3,4,5].map(n=>row('0:'+n));
+ const second=[1,2,3,4,5].map(n=>row(n+':5','ours'));
+ const full=[...first,stop,resume,...second];
+ const expected={side:'ours',set:1,window:5,before:{played:5,won:0},after:{played:5,won:5},delta:5};
+ assert.deepEqual(teachTimeoutComparison(full,{set:1}),expected);
+ assert.equal(teachTimeoutComparison(full.slice(0,-1),{set:1}).delta,null);
+ assert.equal(teachTimeoutComparison([...first,stop],{set:1}),null);
+ assert.equal(teachTimeoutComparison([...full,{type:'timeout',set:1,side:'theirs'}],{set:1}),null);
+ assert.equal(teachTimeoutComparison(full,{set:2}),null);
+ assert.equal(teachTimeoutComparison([...first,stop,resume,row('2:5','ours')],{set:1}).after.played,0);
+});

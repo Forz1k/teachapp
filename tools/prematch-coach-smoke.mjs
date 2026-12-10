@@ -407,17 +407,42 @@ try{
  await p.locator('[data-match-pressure=match]').getByText('Матчбол · Демо команда матчбола',{exact:true}).waitFor();
  await tap('Отменить последнее событие');
  await p.locator('[data-match-pressure]').waitFor({state:'detached'});
- await p.evaluate(async()=>{
+ const lossMatch=await p.evaluate(async()=>{
   const C=await import('/js/coach.js'), UI=await import('/js/screens/match-protocol.js'), M=await import('/js/model.js');
   const team=await C.saveTeam({name:'Демо команда камбэка'}),players=[];
   for(let i=1;i<=6;i++)players.push(await C.savePlayer({teamId:team.id,name:'Игрок '+i,number:i,position:'universal'}));
   const ids=players.map(x=>x.id);
   let d=await C.startDetailedMatch({teamId:team.id,teamName:team.name,date:M.todayIso(),opponent:'Демо гости камбэка',ourPlayers:players,
-   awayPlayers:[],roster:ids,lineup:ids,awayLineup:[],libero:null,scheme:'5-1',bestOf:3,target:25,decider:15,firstServe:'theirs'});
-  for(const side of [...Array(5).fill('theirs'),...Array(6).fill('ours')])d=await C.changeLiveMatch(d.id,d.revision,{type:'rally',side,kind:'point'});
+   awayPlayers:[],roster:ids,lineup:ids,awayLineup:[],libero:null,scheme:'5-1',bestOf:3,target:25,decider:15,firstServe:'theirs',liveTiming:true});
+  for(let i=0;i<5;i++)d=await C.changeLiveMatch(d.id,d.revision,{type:'rally',side:'theirs',kind:'point'});
   UI.openDetailedMatch(d,()=>{},()=>{});
+  return {id:d.id,name:team.name};
  });
+ const liveReview=p.locator('.vp-run-note[aria-label="TeachAI Live"]');
+ assert.match(await liveReview.innerText(),/5 проигранных подряд.*Без причины: 5/s);
+ assert.equal(await liveReview.getAttribute('role'),'status');
+ await tap('Режим судьи');assert.equal(await liveReview.count(),0);
+ await tap('Режим судьи');assert.equal(await liveReview.getAttribute('role'),null);
+ await tap('Тайм-аут '+lossMatch.name);
+ const ownTimeout=p.getByRole('dialog',{name:'Тайм-аут',exact:true});await ownTimeout.waitFor();
+ assert.match(await ownTimeout.getByRole('region',{name:'Подсказка тренеру'}).innerText(),/Без причины: 5/);
+ await ownTimeout.getByRole('button',{name:'Закончить тайм-аут',exact:true}).tap();await ownTimeout.waitFor({state:'detached'});
+ assert.equal(await liveReview.getAttribute('role'),null);
+ await p.evaluate(async id=>{
+  const C=await import('/js/coach.js'), UI=await import('/js/screens/match-protocol.js'),{closeSheet}=await import('/js/ui.js');
+  let d=await C.readLiveMatch(id);closeSheet();
+  for(let i=0;i<6;i++)d=await C.changeLiveMatch(d.id,d.revision,{type:'rally',side:'ours',kind:'point'});
+  UI.openDetailedMatch(d,()=>{},()=>{});
+ },lossMatch.id);
+ console.log('TEACHAI LIVE PASS: private loss summary, unknowns, no repeated notice and early timeout completion');
  await p.locator('[data-match-story=ahead]').getByText('Демо команда камбэка · Вышли вперёд после −5',{exact:true}).waitFor();
+ await p.getByText('Настройки TeachAI Live',{exact:true}).tap();
+ const beforeAfter=p.getByRole('region',{name:'До и после тайм-аута'});
+ assert.match(await beforeAfter.innerText(),/До: 0 из 5 · после: 5 из 5/);
+ const cadence=p.getByLabel('Частота подсказок TeachAI',{exact:true});
+ await cadence.selectOption('0');assert.equal(await beforeAfter.count(),0);
+ assert.equal(await p.locator('[data-score-side="ours"]').innerText(),'6');
+ await cadence.selectOption('4');assert.match(await beforeAfter.innerText(),/Изменение выигранных мячей: \+5/);
  await tap('Статистика');
  const recovered=p.locator('.vp-overview-team.ours .vp-overview-metric').filter({hasText:'Отыграно до выхода вперёд'});
  assert.equal(await recovered.locator('strong').innerText(),'5');
@@ -477,6 +502,20 @@ try{
  await manual.tap();
  await p.getByText('В выбранном периоде: 2 из 2 связей.',{exact:true}).waitFor();
  console.log('PRIVATE DOSSIER PASS: all-history scope, manual match link and reset, explicit player links without jersey merging');
+ await p.evaluate(async()=>{
+  const C=await import('/js/coach.js'), UI=await import('/js/screens/match-protocol.js'), M=await import('/js/model.js'), R=await import('/js/match-rules.js');
+  const team=await C.saveTeam({name:'Демо команда перерыва'}),players=[];
+  for(let i=1;i<=6;i++)players.push(await C.savePlayer({teamId:team.id,name:'Игрок '+i,number:i,position:'universal'}));
+  const ids=players.map(x=>x.id);
+  let d=await C.startDetailedMatch({teamId:team.id,teamName:team.name,date:M.todayIso(),opponent:'Гости перерыва',ourPlayers:players,
+   awayPlayers:[],roster:ids,lineup:ids,awayLineup:[],libero:null,scheme:'5-1',bestOf:3,target:3,decider:3,firstServe:'ours',regulation:R.legacyRegulation});
+  for(let i=0;i<3;i++)d=await C.changeLiveMatch(d.id,d.revision,{type:'rally',side:'ours',kind:'point'});
+  UI.openDetailedMatch(d,()=>{},()=>{});
+ });
+ await p.getByRole('heading',{name:'Старт следующей партии',exact:true}).waitFor();
+ await p.getByText('TeachAI Live · итоги партии',{exact:true}).tap();
+ await p.getByText('На подаче: 3/3 · на приёме: 0/0 выигранных мячей.',{exact:true}).waitFor();
+ assert.equal(await p.getByRole('button',{name:'Начать партию',exact:true}).isEnabled(),true);
  assert.deepEqual(errors,[]);
  console.log('PREMATCH MOBILE '+(chrome?'CHROMIUM':'WEBKIT')+' PASS: tap-through, saved incomplete input and wizard step, locked 50/50 draw, explicit toss and ready hints, one-click start, atomic draft consumption, publication settings round trip and confirmation details, opted-in offline announcement without duplicates; only a separate public tournament label goes to a compatible server; coach court at 320px, direct substitution and recorded side switch; judge mode, single score, undo, timeout, recent-history edit and position-first scoring shortcuts; court correction with cancel, saved reopen, undo and read-only layers; match point, comeback milestones, and undo.');
 }finally{try{await b?.close();}finally{await new Promise(resolve=>server.close(resolve));}}
