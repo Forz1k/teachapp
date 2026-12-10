@@ -113,6 +113,7 @@ try{
  await p.getByPlaceholder('Название соперника').fill('Синтетические гости');
  await p.getByLabel('Дата',{exact:true}).fill(synthetic.day);
  await p.locator('summary').filter({hasText:'Анонс на зрительском сайте'}).tap();
+ assert.equal(await p.getByLabel('Публичное название турнира (необязательно)').isVisible(),false);
  await p.getByLabel('Время начала матча').fill('12:30');
  await p.getByLabel('Автоматически добавить в расписание при переходе дальше').check();
  await tap('Далее');await step(2).waitFor();
@@ -143,6 +144,46 @@ try{
  },{team:synthetic.team,id:pending.draft.announcement.id});
  assert.equal(forked,null);
  assert.equal((await state()).draft.announcement.id,pending.draft.announcement.id);
+ await ctx.setOffline(false);
+ const publicSetup=await p.evaluate(async()=>{
+  const C=await import('/js/coach.js'), UI=await import('/js/screens/match-protocol.js'), M=await import('/js/model.js'),P=await import('/js/public-publisher.js');
+  const team=await C.saveTeam({name:'Демо команда кубка'});
+  const players=[];
+  for(let i=1;i<=6;i++)players.push(await C.savePlayer({teamId:team.id,name:'Игрок '+i,number:i,position:'universal'}));
+  const owner='synthetic-owner',origin='https://synthetic-default-rtdb.firebaseio.com', slug='synthetic-cup';
+  let remote=null,etag='"initial"',writes=0;
+  const fetcher=async(input,options={})=>{
+   const u=new URL(input),response=()=>Response.json(remote,{headers:{ETag:etag}});
+   if(u.hostname==='identitytoolkit.googleapis.com')return Response.json({localId:owner,idToken:'synthetic',refreshToken:'synthetic',expiresIn:'3600'});
+   if(u.origin!==origin)throw Error('External call blocked in synthetic scenario');
+   if(u.pathname==='/publicPortalCapabilities/scheduleCompetition.json')return Response.json(true);
+   if(u.pathname==='/publishers/'+owner+'.json')return Response.json(true);
+   if(u.pathname!=='/publicTeams/'+owner+'/'+slug+'.json')throw Error('Unexpected public path');
+   if(options.method==='PUT'){
+    if(options.headers['If-Match']!==etag)return Response.json({}, {status:412});
+    remote={...JSON.parse(options.body),updatedAt:Date.now()};etag='"'+(++writes)+'"';
+   }
+   return response();
+  };
+  await P.connectPortal(team.id,{origin,apiKey:'synthetic_api_key',email:'synthetic@example.test',password:'synthetic',slug,team:team.name},fetcher);
+  P.setPortalEnabled(team.id,true,team.name);
+  window.__syntheticCup=()=>remote;
+  await UI.openDetailedSetup(team,players,()=>{},()=>{});
+  return {day:M.addDays(M.todayIso(),1)};
+ });
+ await p.getByPlaceholder('Название соперника').fill('Синтетический соперник');
+ await p.getByPlaceholder('Турнир').fill('PRIVATE LOCAL TOURNAMENT');
+ await p.getByLabel('Дата',{exact:true}).fill(publicSetup.day);
+ await p.locator('summary').filter({hasText:'Анонс на зрительском сайте'}).tap();
+ await p.getByLabel('Публичное название турнира (необязательно)').fill('Синтетический кубок');
+ await p.getByLabel('Время начала матча').fill('12:45');
+ await p.getByLabel('Автоматически добавить в расписание при переходе дальше').check();
+ await tap('Далее');await step(2).waitFor();
+ await p.waitForFunction(()=>window.__syntheticCup()?.schedule?.length===1);
+ const cup=await p.evaluate(()=>window.__syntheticCup());
+ assert.equal(cup.schedule[0].competition,'Синтетический кубок');
+ assert.doesNotMatch(JSON.stringify(cup),/PRIVATE LOCAL TOURNAMENT/);
+ assert.equal(cup.match??null,null);
  assert.deepEqual(errors,[]);
- console.log('PREMATCH MOBILE '+(chrome?'CHROMIUM':'WEBKIT')+' PASS: tap-through, saved incomplete input and wizard step, locked 50/50 draw, explicit toss and ready hints, one-click start, atomic draft consumption, publication settings round trip and confirmation details, opted-in offline announcement without duplicates.');
+ console.log('PREMATCH MOBILE '+(chrome?'CHROMIUM':'WEBKIT')+' PASS: tap-through, saved incomplete input and wizard step, locked 50/50 draw, explicit toss and ready hints, one-click start, atomic draft consumption, publication settings round trip and confirmation details, opted-in offline announcement without duplicates; only a separate public tournament label goes to a compatible server.');
 }finally{try{await b?.close();}finally{await new Promise(resolve=>server.close(resolve));}}

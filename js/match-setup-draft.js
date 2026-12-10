@@ -21,7 +21,7 @@ export function announcementTime(date,time){
  const d=new Date(year,month-1,day,hour,minute);
  return d.getFullYear()===year&&d.getMonth()===month-1&&d.getDate()===day&&d.getHours()===hour&&d.getMinutes()===minute?d.getTime():null;
 }
-function validAnnouncement(a){return a===undefined||a&&/^setup_[0-9a-f]{32}$/i.test(a.id)&&typeof a.enabled==='boolean'&&text(a.time,5)&&(!a.time||/^\d{2}:\d{2}$/.test(a.time));}
+function validAnnouncement(a){return a===undefined||a&&/^setup_[0-9a-f]{32}$/i.test(a.id)&&typeof a.enabled==='boolean'&&text(a.time,5)&&(!a.time||/^\d{2}:\d{2}$/.test(a.time))&&(a.competition===undefined||text(a.competition,100));}
 export const setupToss=emptyToss;
 export function validSetupToss(t){
  if(!(t&&[null,'manual','app'].includes(t.mode)&&[null,...sides].includes(t.winner)&&[null,'serve','field'].includes(t.choice)&&[null,...sides].includes(t.firstServe)&&[null,...fields].includes(t.ourSide)))return false;

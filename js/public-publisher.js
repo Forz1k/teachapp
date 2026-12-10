@@ -1,7 +1,7 @@
 import {mediaTarget,readMediaVersion,writePublicMedia,removePublicMedia,mediaProjection} from './public-media.js';
 import {archiveTarget,archiveKey,equalArchiveResult,queueArchiveResult,archiveProjection,resolveArchiveRoute,routedArchivePage,routedArchiveVersion,routedArchiveFind,routedArchiveWrite,requireWritableArchive,inspectArchiveV3Control,transitionArchiveV3,capturePublicMigrationBundle,preparePublicMigrationBundle,copyPublicMigrationBundle,activatePublicMigrationBundle} from './public-archive.js';
 /* Team portal state is separate from school/coach records. Opt-in publishing only. */
-import {primaryPortal,buildPortal,readPortal,projectMatch,archiveMatch,matchingSchedule,sortedSchedule,scheduleItem,firebaseOrigin,portalAddress,shareUrl,savedResult,sortedArchive,resultFixtures,checkHandoffMatch,rehearsalSlug,rehearsalLink,rehearsalProjection,readRehearsalPortal,writeHighlightCompatible,PREMATCH_CANDIDATE,preMatchTtl,readPreMatch,samePreMatch} from './public-portal.js';
+import {primaryPortal,buildPortal,readPortal,projectMatch,archiveMatch,matchingSchedule,sortedSchedule,scheduleItem,publicCompetitionName,firebaseOrigin,portalAddress,shareUrl,savedResult,sortedArchive,resultFixtures,checkHandoffMatch,rehearsalSlug,rehearsalLink,rehearsalProjection,readRehearsalPortal,writeHighlightCompatible,PREMATCH_CANDIDATE,preMatchTtl,readPreMatch,samePreMatch} from './public-portal.js';
 import {firebaseSignIn,firebaseResume,firebasePublisher,samePortalContent} from './firebase-portal.js';
 import {portalSessionStorage} from './portal-session-storage.js';
 import {isEncryptedStorage} from './db.js';
@@ -493,16 +493,32 @@ export function clearPortalPreMatch(id,identity,{capability}={}){
  if(isPaused(e)||e.conflict||e.accessDenied||!d.enabled||d.pendingDelete||!samePreMatch(d.preMatch,identity))return false;
  const previous=d.preMatch;d.preMatch=null;if(!save(e)){d.preMatch=previous;return false;}enqueue(e);return true;
 }
+export async function checkScheduleCompetition(id){
+ const e=entry(id),publisher=e.publisher,epoch=e.epoch,probe={publisher,epoch,expires:0};
+ e.scheduleCompetition=probe;
+ if(!e.data.enabled||!publisher||globalThis.navigator?.onLine===false)return false;
+ const supported=await publisher.supportsScheduleCompetition();
+ if(e.scheduleCompetition!==probe||e.publisher!==publisher||e.epoch!==epoch||!supported)return false;
+ probe.expires=Date.now()+120000;return true;
+}
+function canQueueCompetition(e){
+ const probe=e.scheduleCompetition;
+ return !!probe&&probe.publisher===e.publisher&&probe.epoch===e.epoch&&probe.expires>Date.now();
+}
 // Create only a future schedule item explicitly opted into in a saved setup.
  // The existing schedule/ETag queue is the only writer. No LIVE, registration,
  // match notes, roster, or other local draft fields are projected.
-export function queueSetupAnnouncement(id,item,{consent=false,now=Date.now()}={}){
+export function queueSetupAnnouncement(id,item,{consent=false,competitionConsent=false,now=Date.now()}={}){
  if(consent!==true||!id||id==='test-rehearsal')return {state:'disabled'};
  const e=entry(id),d=e.data;
  if(!d.enabled||isPaused(e)||e.conflict||e.accessDenied||d.pendingDelete||!d.owner||!d.origin||!d.slug)return {state:'blocked'};
  if(typeof item?.id!=='string'||!/^setup_[0-9a-f]{32}$/i.test(item.id)||
    typeof item.opponent!=='string'||item.opponent.trim().length>100||!Number.isFinite(now)||!Number.isInteger(item.startAt)||item.startAt<=now)return {state:'invalid'};
- let next;try{next=scheduleItem(item);}catch{return {state:'invalid'};}
+ const publicName=competitionConsent===true?publicCompetitionName(item.competition):'';
+ const competitionOmitted=!!publicName&&!canQueueCompetition(e);
+ let next;try{next=scheduleItem({id:item.id,opponent:item.opponent,startAt:item.startAt,logos:item.logos,competition:competitionOmitted?'':publicName});}
+ catch{return {state:'invalid'};}
+
  const previous=d.schedule.find(x=>x.id===next.id);
  if(previous)return {state:JSON.stringify(scheduleItem(previous))===JSON.stringify(next)?'existing':'changed',id:previous.id};
  if(d.schedule.some(x=>x.startAt===next.startAt&&x.opponent.trim().toLocaleLowerCase('ru')===next.opponent.toLocaleLowerCase('ru')))return {state:'duplicate'};
@@ -514,7 +530,7 @@ export function queueSetupAnnouncement(id,item,{consent=false,now=Date.now()}={}
  if(e.timer){clearTimeout(e.timer);e.timer=null;}
  notify(e);
  void flush(e);
- return {state:'queued',id:next.id};
+ return {state:'queued',id:next.id,...(competitionOmitted?{competitionOmitted:true}:{})};
 }
 export function saveFixture(id,item){
  const e=entry(id),d=e.data;ensurePublishingAllowed(e);const x=scheduleItem(item),next=d.schedule.filter(t=>t.id!==x.id);if(d.activeId&&d.match?.scheduledId===x.id)throw Error('Матч уже идёт');if(next.length>=20)throw Error('Не более 20 предстоящих матчей');d.schedule=sortedSchedule([...next,x]);if(d.preMatch?.scheduledId===x.id&&!samePreMatch(d.preMatch,{opponent:x.opponent,scheduledId:x.id}))d.preMatch=null;save(e);if(d.enabled)enqueue(e);else notify(e);

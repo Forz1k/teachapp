@@ -123,3 +123,11 @@ test('old rules keep clean attack if only the timeout field is rejected',async()
   assert.deepEqual(result.data.match.score,desired.match.score);
  }
 });
+
+test('schedule competition is an optional bounded public label, not a local record',()=>{
+ const fixture={id:'public_fixture',opponent:'Гости',startAt:200000};
+ const project=metadata=>readPortal(buildPortal('Наши',[{...fixture,...metadata}],null,[],1)).schedule[0];
+ assert.deepEqual(project({competition:'  Кубок школы  ',venue:'PRIVATE',players:['PRIVATE']}),{...fixture,competition:'Кубок школы'});
+ for(const competition of [undefined,null,42,'','x'.repeat(101),'bad\nline',{name:'Private'}])
+  assert.deepEqual(project({competition}),fixture);
+});

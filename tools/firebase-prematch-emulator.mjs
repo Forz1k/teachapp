@@ -21,6 +21,20 @@ const old=buildPortal('Synthetic',schedule,null,[],now),pre=state=>buildPortal('
 const owner=(method,value,status=200,extra)=>request(method,path,value,'publisher',status,extra);
 await request('PUT','publishers/'+localId,true,'admin',200);
 await owner('PUT',old);
+const competitionMarker='publicPortalCapabilities/scheduleCompetition';
+assert.equal((await request('GET',competitionMarker,undefined,null,accept?200:401)).data===null,accept);
+await request('PUT',competitionMarker,true,'publisher',401);
+if(accept)await request('PUT',competitionMarker,true,'admin',200);
+const named={...old,schedule:[{...schedule[0],competition:'Synthetic public cup'}]};
+await owner('PUT',named,accept?200:401);
+if(accept){
+ assert.equal(readPortal((await request('GET',path,undefined,null,200)).data).schedule[0].competition,'Synthetic public cup');
+ for(const competition of ['',42,{},'x'.repeat(101)]){
+  // RTDB treats {} as no value, so use a nonempty object to exercise rejection.
+  await owner('PUT',{...old,schedule:[{...schedule[0],competition:typeof competition==='object'?{name:'not a string'}:competition}]},401);
+ }
+ await owner('PUT',old);
+}
 await request('PUT',path,pre('toss'),null,401); // anonymous viewer is not publisher
 await owner('PUT',pre('toss'),accept?200:401);
 const read=async()=>request('GET',path,undefined,null,200,{'X-Firebase-ETag':'true'});
@@ -67,7 +81,10 @@ const adapter=async(input,options={})=>{
  assert.equal(u.protocol,'https:');
  assert.equal(u.host,syntheticHost);
  const isSelfGrant=u.pathname==='/publishers/'+localId+'.json';
- assert.ok(u.pathname==='/'+publicPath+'.json'||isSelfGrant,'Expected one synthetic page or the one account grant');
+ const isMarker=u.pathname==='/'+competitionMarker+'.json';
+ assert.ok(u.pathname==='/'+publicPath+'.json'||isSelfGrant||isMarker,'Expected one synthetic page or the read-only capability/grant');
+ if(isMarker){assert.ok(!options.method||options.method==='GET');assert.ok(!u.searchParams.has('auth'));}
+
  if(isSelfGrant)assert.ok(!options.method||options.method==='GET');
  if(!online)throw Error('Synthetic connection unavailable');
  const local=new URL('http://127.0.0.1:9000'+u.pathname);
@@ -123,6 +140,18 @@ try{
  await settled(info=>!info.dirty);
  assert.deepEqual((await readSynthetic()).schedule,[fixture]);
  assert.equal((await readSynthetic()).match??null,null);
+ assert.equal(await Publisher.checkScheduleCompetition(localTeam),accept);
+ const another={id:'setup_'+crypto.randomUUID().replaceAll('-',''),opponent:'Second synthetic opponent',startAt:fixture.startAt+60000,competition:'Synthetic public cup',venue:'Never publish this venue'};
+ const privateLabel={...another,id:'setup_'+crypto.randomUUID().replaceAll('-',''),startAt:another.startAt+60000,competition:'Never publish this private tournament'};
+ assert.equal(Publisher.queueSetupAnnouncement(localTeam,privateLabel,{consent:true}).state,'queued');
+ await settled(info=>!info.dirty);
+ const queued=Publisher.queueSetupAnnouncement(localTeam,another,{consent:true,competitionConsent:true});
+ assert.equal(queued.state,'queued');assert.equal(!!queued.competitionOmitted,!accept);
+ await settled(info=>!info.dirty);
+ const publicItems=(await readSynthetic()).schedule;
+ assert.equal(publicItems.find(x=>x.id===another.id).competition,accept?'Synthetic public cup':undefined);
+ assert.equal(publicItems.find(x=>x.id===privateLabel.id).competition,undefined);
+ assert.doesNotMatch(JSON.stringify(publicItems),/Never publish/);
 
  const players=Array.from({length:6},(_,i)=>({id:'local_'+i,name:'Synthetic private player '+i,number:i+1}));
  online=false;
@@ -147,7 +176,8 @@ try{
  assert.equal(final.match.id,unconfirmed.match.id);
  assert.deepEqual(final.match.events,unconfirmed.match.events);
  assert.equal(final.match.events.length,2);
- assert.equal(final.schedule.length,1);
+ assert.equal(final.schedule.length,3);
+ assert.equal(final.schedule.find(x=>x.id===another.id).competition,accept?'Synthetic public cup':undefined);
  assert.equal(JSON.stringify(final).includes('Synthetic private player'),false);
 }finally{
  await Publisher.disconnectPortal(localTeam);

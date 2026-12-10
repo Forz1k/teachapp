@@ -40,13 +40,24 @@ export function withPublisherSelfReadCandidate(base){
  return document;
 }
 
+// The marker is created by the emulator harness, never by a coach. The
+// old rules remain untouched. Preserve this reader/validator in any rollout
+// while an existing snapshot contains the optional field.
+export function withScheduleCompetitionCandidate(base){
+ const document=structuredClone(base),rules=document.rules,fixture=rules?.publicTeams?.$uid?.$slug?.schedule?.$i;
+ if(!fixture||fixture.$other?.['.validate']!==false||fixture.competition||rules.publicPortalCapabilities)throw Error('Missing strict schedule rules');
+ rules.publicPortalCapabilities={'.read':false,'.write':false,scheduleCompetition:{'.read':true}};
+ fixture.competition={'.validate':"newData.isString() && newData.val().length > 0 && newData.val().length <= 100"};
+ return document;
+}
+
 export async function writePreMatchCandidate(directory){
  if(!isAbsolute(directory))throw Error('Use an absolute, new temporary directory');
  const base=JSON.parse(await readFile(new URL('../firebase-portal.rules.json',import.meta.url),'utf8'));
  const config=JSON.parse(await readFile(new URL('../firebase.json',import.meta.url),'utf8'));
  await mkdir(directory,{recursive:true});
  const rulesName='prematch-candidate-emulator.rules.json',configName='prematch-candidate-emulator.json';
- await writeFile(join(directory,rulesName),JSON.stringify(withPublisherSelfReadCandidate(withPreMatchCandidate(base)),null,2)+'\n',{flag:'wx'});
+ await writeFile(join(directory,rulesName),JSON.stringify(withScheduleCompetitionCandidate(withPublisherSelfReadCandidate(withPreMatchCandidate(base))),null,2)+'\n',{flag:'wx'});
  await writeFile(join(directory,configName),JSON.stringify({...config,database:{rules:rulesName}},null,2)+'\n',{flag:'wx'});
  return join(directory,configName);
 }

@@ -114,10 +114,15 @@ export function scheduleSections(data,now=Date.now()){
  const today=localDay(now);
  return {today:items.filter(x=>localDay(x.startAt)===today),future:items.filter(x=>localDay(x.startAt)!==today&&x.startAt>now),past:items.filter(x=>localDay(x.startAt)!==today&&x.startAt<=now).reverse()};
 }
+export function publicCompetitionName(value){
+ if(typeof value!=='string')return '';
+ const name=value.trim();
+ return name.length<=100&&!/[\u0000-\u001f\u007f-\u009f]/.test(name)?name:'';
+}
 export function scheduleItem(x){
  if(!x||!validId(x.id)||!clean(x.opponent)||!dateMs(x.startAt)||x.startAt===0)throw Error('Проверьте соперника и дату матча');
- const logos={ours:x.logos?.ours??null,theirs:x.logos?.theirs??null};
- return {id:x.id,opponent:clean(x.opponent),startAt:x.startAt,...((logos.ours||logos.theirs)&&validBoardLogos(logos)?{logos}:{})};
+ const logos={ours:x.logos?.ours??null,theirs:x.logos?.theirs??null},competition=publicCompetitionName(x.competition);
+ return {id:x.id,opponent:clean(x.opponent),startAt:x.startAt,...((logos.ours||logos.theirs)&&validBoardLogos(logos)?{logos}:{}),...(competition?{competition}:{})};
 }
 export function sortedSchedule(items){return items.map(scheduleItem).sort((a,b)=>a.startAt-b.startAt||a.id.localeCompare(b.id)).slice(0,MAX_SCHEDULE);}
 export function localDay(t){const d=new Date(t);return [d.getFullYear(),String(d.getMonth()+1).padStart(2,'0'),String(d.getDate()).padStart(2,'0')].join('-');}

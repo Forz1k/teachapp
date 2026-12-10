@@ -72,7 +72,7 @@ export async function openDetailedSetup(team,players,back,refresh,preset=null,{m
  let stored;try{stored=await readMatchSetup(team.id,fixtureId);}catch(e){toast(e.message);return;}
  const placedDate=Number.isFinite(fixture?.startAt)?new Date(fixture.startAt):null;
  const localDate=placedDate?[placedDate.getFullYear(),String(placedDate.getMonth()+1).padStart(2,'0'),String(placedDate.getDate()).padStart(2,'0')].join('-'):todayIso();
- const date=input(localDate,'date'),opp=input(fixture?.opponent||'','text',{placeholder:'Название соперника',maxlength:200,...(fixture?{readOnly:true}:{})}),comp=input('','text',{placeholder:'Турнир',maxlength:200}),venue=input('','text',{placeholder:'Спортивный зал',maxlength:200});
+ const date=input(localDate,'date'),opp=input(fixture?.opponent||'','text',{placeholder:'Название соперника',maxlength:200,...(fixture?{readOnly:true}:{})}),comp=input(fixture?.competition||'','text',{placeholder:'Турнир',maxlength:200}),venue=input('','text',{placeholder:'Спортивный зал',maxlength:200});
  const best=select([[1,'Одна партия'],[3,'До двух выигранных партий (2:0 / 2:1)'],[5,'До трёх выигранных партий (3:0 / 3:1 / 3:2)']],5),target=input('25','number',{min:1,max:99,step:1}),decider=input('15','number',{min:1,max:99,step:1});
  const scheme=select([['5-1','5–1'],['4-2','4–2'],['free','Свободная']],preset?.scheme||'5-1');
  const substitutions=select([['simple','Упрощённые'],['paired','Парные (возврат стартового игрока)']],'simple');
@@ -171,6 +171,9 @@ export async function openDetailedSetup(team,players,back,refresh,preset=null,{m
   n.onchange=()=>{if(n.value)void changeToss({type:'serve',side:n.value});};return field('Первая подача',n);
  }
  const announce=el('input',{type:'checkbox'}), announceTime=input(stored?.announcement?.time||'','time'), announceStatus=el('p',{role:'status',class:'sub',hidden:true});
+ const announcementCompetition=input(stored?.announcement?.competition||'','text',{maxlength:100});
+ const competitionField=field('Публичное название турнира (необязательно)',announcementCompetition);
+ competitionField.hidden=true;let competitionSupported=false,competitionPending=false;
  let announcementId=stored?.announcement?.id??null;
  announce.checked=stored?.announcement?.enabled===true;
  const currentAnnouncement=()=>announcementId?Portal.portalInfo(team.id).data.schedule.find(item=>item.id===announcementId):null;
@@ -179,10 +182,12 @@ export async function openDetailedSetup(team,players,back,refresh,preset=null,{m
   // A queued or published item is managed in the existing public schedule,
   // so edits in the private draft cannot silently change its identity.
   if(!fixture){date.readOnly=opp.readOnly=announce.disabled=!!existing;announceTime.disabled=!!existing;}
+  competitionField.hidden=!competitionSupported&&!existing?.competition;
+  announcementCompetition.disabled=!!existing;
   if(existing){
    const info=Portal.portalInfo(team.id);
    announceStatus.hidden=false;
-   announceStatus.textContent=(info.accessDenied||info.conflict?'Анонс не подтверждён: проверь настройки публикации.':info.running||info.dirty||info.data.pendingWrite?'Анонс ждёт подтверждения сайта.':'Анонс в расписании.')+' Изменить время или снять анонс можно в настройках публичной страницы.';
+   announceStatus.textContent=(info.accessDenied||info.conflict?'Анонс не подтверждён: проверь настройки публикации.':info.running||info.dirty||info.data.pendingWrite?'Анонс ждёт подтверждения сайта.':'Анонс в расписании.')+(announcementCompetition.value.trim()&&!existing.competition?' Название турнира не входит в этот анонс.':'')+' Изменить время или снять анонс можно в настройках публичной страницы.';
   }
  };
  announce.onchange=()=>{
@@ -190,7 +195,16 @@ export async function openDetailedSetup(team,players,back,refresh,preset=null,{m
   void persist();
  };
  announceTime.onchange=()=>{if(announcementId)void persist();};
- const announcementFields=fixture?null:el('details',{class:'vp-match-more'},[el('summary',{text:'Анонс на зрительском сайте'}),field('Автоматически добавить в расписание при переходе дальше',announce),field('Время начала матча',announceTime),p('На сайт уйдут только соперник, дата, время и логотипы. Нужна ранее включённая публикация.')]);
+ announcementCompetition.onchange=()=>{if(announcementId)void persist();};
+ const announcementFields=fixture?null:el('details',{class:'vp-match-more'},[el('summary',{text:'Анонс на зрительском сайте'}),field('Автоматически добавить в расписание при переходе дальше',announce),field('Время начала матча',announceTime),competitionField,p('На сайт уйдут соперник, дата, время и логотипы. Название турнира попадёт в анонс только из отдельного публичного поля. Нужна ранее включённая публикация.')]);
+ async function refreshCompetition(){
+  if(!announcementFields?.open||competitionPending||currentAnnouncement())return;
+  competitionPending=true;
+  try{competitionSupported=await Portal.checkScheduleCompetition(team.id);updateAnnouncement();}
+  finally{competitionPending=false;}
+ }
+ announcementFields?.addEventListener('toggle',()=>void refreshCompetition());
+
  const draftStatus=el('p',{class:'sub vp-setup-status',role:'status',text:stored?'Черновик сохранён на устройстве':'Изменения сохраняются на устройстве'});
  const stageLabel=el('p',{class:'vp-setup-step',role:'status'}),heading=el('h2',{text:'Подготовка матча'}),tossArea=el('div',{class:'vp-stack'});
  const prepLabel=el('span',{role:'status','aria-live':'polite',text:'Подготовка'});
@@ -228,8 +242,13 @@ export async function openDetailedSetup(team,players,back,refresh,preset=null,{m
  });
  function startReadiness(){
   const controller=new window.AbortController(),opts={signal:controller.signal};
-  const refreshNetwork=()=>void monitor.refresh();
-  const unwatch=Portal.watchPortal(team.id,()=>{updateAnnouncement();updateLastConfirmed();});
+  const refreshNetwork=()=>{void monitor.refresh();void refreshCompetition();};
+  let connected=Portal.portalInfo(team.id).connected;
+  const unwatch=Portal.watchPortal(team.id,()=>{
+   updateAnnouncement();updateLastConfirmed();
+   const next=Portal.portalInfo(team.id).connected;
+   if(next!==connected){connected=next;void refreshCompetition();}
+  });
   const stop=()=>{monitor.stop();controller.abort();unwatch();};
   for(const event of ['online','offline','teachapp:account-changed','teachapp:privacy-visibility'])window.addEventListener(event,refreshNetwork,opts);
   document.addEventListener('visibilitychange',refreshNetwork,opts);
@@ -239,7 +258,7 @@ export async function openDetailedSetup(team,players,back,refresh,preset=null,{m
  }
  let writing=Promise.resolve(),revision=stored?.revision??null,transitioning=false,starting=false;
  function setupFields(){
-  return {step,values:Object.fromEntries(Object.entries(savedInputs).map(([k,n])=>[k,n.value])),checked:[...checked],lineup:ownFields.get(),libero:libero.value,libero2:libero2.value,awayRaw:awayInput.value,awayLineup:awayNumbers,colors:colors.get(),logos:colors.getLogos(),...(announcementId?{announcement:{id:announcementId,enabled:announce.checked,time:announceTime.value}}:{})};
+  return {step,values:Object.fromEntries(Object.entries(savedInputs).map(([k,n])=>[k,n.value])),checked:[...checked],lineup:ownFields.get(),libero:libero.value,libero2:libero2.value,awayRaw:awayInput.value,awayLineup:awayNumbers,colors:colors.get(),logos:colors.getLogos(),...(announcementId?{announcement:{id:announcementId,enabled:announce.checked,time:announceTime.value,...(announcementCompetition.value?{competition:announcementCompetition.value}:{})}}:{})};
  }
  function persist(tossAction){
   const fields=setupFields();
@@ -294,7 +313,7 @@ export async function openDetailedSetup(team,players,back,refresh,preset=null,{m
    step=next;if(!await persist()){step=old;return;}
    if(old===0&&next===1&&!fixture&&announce.checked&&!currentAnnouncement()){
     const startAt=announcementTime(date.value,announceTime.value);
-    const result=Portal.queueSetupAnnouncement(team.id,{id:announcementId,startAt,opponent:opp.value,logos:colors.getLogos()},{consent:true});
+    const result=Portal.queueSetupAnnouncement(team.id,{id:announcementId,startAt,opponent:opp.value,logos:colors.getLogos(),competition:announcementCompetition.value},{consent:true,competitionConsent:true});
     const messages={queued:'Анонс сохранён для отправки.',existing:'Анонс уже находится в расписании.',invalid:'Анонс не создан: укажи действительные дату, время и название соперника. Матч остаётся локальным.',blocked:'Анонс не отправлен: проверь настройки публикации и права.',duplicate:'Похожая встреча уже есть. Подготовь её из расписания.',full:'В публичном расписании нет места.',storage:'Анонс не сохранён на устройстве.'};
     announceStatus.textContent=messages[result.state]||'Анонс не изменён.';
     announceStatus.hidden=false;

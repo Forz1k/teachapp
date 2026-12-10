@@ -91,6 +91,12 @@ export function firebasePublisher(origin,slug,session,fetcher=globalThis.fetch){
  return {
   read(){return request(fetcher,url);},
   readVersion,
+  async supportsScheduleCompetition(){
+   // An explicit marker on the configured database, separate from the user's
+   // publishing role. No token, redirect, or write for this capability probe.
+   try{return await request(fetcher,new URL('/publicPortalCapabilities/scheduleCompetition.json',url).href,{redirect:'error'})===true;}
+   catch{return false;}
+  },
   async readPublishingGrant(){
    // Read only this signed-in account's grant. Existing servers may forbid
    // even this read; that is unknown, not evidence that the role is absent.
