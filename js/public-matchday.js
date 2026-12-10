@@ -31,14 +31,17 @@ export function dressHomeHero(hero, {el, state, edition, team, past, href, fixtu
  const oldTitle = cover.querySelector('h1')?.textContent;
  const title = state.preMatch ? oldTitle : edition === 'matchday' && state.mode !== 'waiting' ? 'Сегодня играем' :
   edition === 'club' && game && !state.next ? team : oldTitle;
- const label = el('p', 'day-label', rehearsal ? 'Тестовый матч · '+tag : tag);
+ const label = el('p', 'day-label', rehearsal ? 'Тестовый матч · '+tag : edition==='live'&&tag==='На связи'?'':tag);
  const badge = hero.querySelector('.status-pill');
  if (state.next && state.mode === 'upcoming' && edition === 'matchday' && badge) badge.textContent = 'Следующий матч';
  if (edition === 'live' && badge) label.prepend(badge);
  copy.append(label, el('h1', '', title));
  const detail = cover.querySelector('.cover-detail, .broadcast-date');
- if (detail && (edition !== 'club' || state.next || !game)) copy.append(detail);
- if (!rehearsal && game && edition !== 'club') copy.append(action(el, edition === 'final' ? 'Протокол матча' : 'В матч-центр', resultLink(href, game)));
+ if (detail && edition!=='live' && (edition !== 'club' || state.next || !game)) copy.append(detail);
+ if (!rehearsal && game && edition !== 'club') {
+  const matchLink=action(el,edition==='final'?'Протокол матча':'В матч-центр',resultLink(href,game));
+  if(edition==='live')hero.querySelector('.board-actions')?.prepend(matchLink);else copy.append(matchLink);
+ }
  else if (state.next) copy.append(action(el, 'Карточка встречи', fixtureHref(state.next.id)));
  else if (state.preMatch?.scheduledId) copy.append(action(el, 'Карточка встречи', fixtureHref(state.preMatch.scheduledId)));
  else if (!rehearsal && game) copy.append(action(el, 'Последний результат · '+game.opponent+' '+game.setsWon.ours+':'+game.setsWon.theirs, resultLink(href, game)));
@@ -64,7 +67,8 @@ export function dressHomeHero(hero, {el, state, edition, team, past, href, fixtu
   if (heading.childElementCount) stage.append(heading);
   stage.append(lineup);
   const strip = hero.querySelector('.countdown-row, .sets');
-  if (strip) stage.append(strip);
+  if(edition==='live')strip?.querySelector('.current')?.remove();
+  if (strip?.childElementCount) stage.append(strip); else strip?.remove();
  }
  cover.className = 'match-cover day-cover';
  cover.replaceChildren(copy);

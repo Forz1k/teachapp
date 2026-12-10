@@ -755,7 +755,7 @@ function draw({celebrate=null,spotlightKey=null}={}){
  if(moment){
   const ribbon=el('div','day-moment',null,el('strong','',moment.title),el('span','',' · '+moment.detail));
   if(spotlightKey===moment.key){ribbon.setAttribute('role','status');ribbon.classList.add('day-moment-enter');}
-  hero.append(ribbon);
+  (edition==='live'?hero.querySelector('.day-stage')||hero:hero).append(ribbon);
  }
  if(!pinned&&['club','final'].includes(edition)){
   const news=editionNews(el,media?.news,()=>nav?.querySelector('[data-tab="news"]')?.click());
