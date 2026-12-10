@@ -44,5 +44,19 @@ export function syntheticPortalApi({route,initial,owner,ownerFixtureToken}={}){
    throw Error('Копии разошлись; перенос и откат остановлены до сверки');
   return route.switchTo(next,expect);
  }
- return Object.freeze({execute,moveBackend});
+ function captureRollback(){
+  const phase=route.read(),state=stages.get(phase.backend);
+  if(phase.backend!=='yandex-candidate')throw Error('Нет активного тестового кандидата');
+  return JSON.stringify({format:'synthetic-rollback-v1',address:phase.address,routeRevision:phase.revision,
+   sourceRevision:state.revision,destinationRevision:stages.get('firebase').revision,visible:state.visible,result:state.result});
+ }
+ function restoreRollback(saved,{confirmed=false}={}){
+  if(confirmed!==true||typeof saved!=='string'||saved.length>8192||saved!==captureRollback())
+   throw Error('Копия устарела, изменена или не подтверждена');
+  const checkpoint=JSON.parse(saved),target=stages.get('firebase');
+  if(target.visible===checkpoint.visible&&JSON.stringify(target.result)===JSON.stringify(checkpoint.result))return false;
+  target.result=score(checkpoint.result);target.visible=checkpoint.visible;target.revision++;
+  return true;
+ }
+ return Object.freeze({execute,moveBackend,captureRollback,restoreRollback});
 }
