@@ -238,7 +238,15 @@ try{
  assert.ok(await evalJs('document.querySelector(".sheet.show")?.textContent.includes("Результативные связки (ассисты)")&&document.querySelector(".sheet.show")?.textContent.includes("Фактический порядок P1–P6")&&document.querySelector(".sheet.show")?.textContent.includes("Серии набранных и потерянных очков")'));
  await ready('.vp-live-overview');assert.ok(await evalJs('document.querySelector(".vp-live-overview").textContent.includes("Детализация 1/1")'));
  await capture('390-live-analytics');
- await clickText('.vp-tabs button','События');await clickText('.vp-history-row button','Уточнить');await ready('.vp-report-section');await clickText('.sheet button','Сохранить уточнение');await ready('.vp-history-row');
+ await clickText('.vp-tabs button','События');await clickText('.vp-history-row button','Уточнить');await ready('[data-rally-attribution-preview]');
+ const saveRally='[...document.querySelectorAll(".sheet button")].find(b=>b.textContent==="Сохранить уточнение")';
+ assert.equal(await evalJs(saveRally+'?.disabled'),true,'an unchanged rally should not write a new revision');
+ assert.ok(await evalJs('document.querySelector("[data-rally-attribution-preview]").textContent.includes("Пока без изменений")'));
+ await evalJs(`(()=>{const n=[...document.querySelectorAll('.sheet label')].find(l=>l.firstElementChild?.textContent==='Зона завершения').querySelector('select');n.value='5';n.dispatchEvent(new Event('change',{bubbles:true}));})()`);
+ assert.equal(await evalJs(saveRally+'?.disabled'),false,'a valid zone change can be saved');
+ assert.ok(await evalJs('document.querySelector("[data-rally-attribution-preview]").textContent.includes("Счёт 1 : 0 и подача не меняются")'));
+ await clickText('.sheet button','Сохранить уточнение');
+ await wait(()=>evalJs('[...document.querySelectorAll(".vp-history-row")].some(row=>row.textContent.includes(" · 1:0 · ")&&row.textContent.includes("зона 5"))'),'saved zone and unchanged score in history');
  await clickText('.vp-tabs button','Матч');await ready('.vp-undo');
  await click('.vp-scout-open');await ready('.vp-scout-panel');await capture('390-live-scout');await click('.vp-radar-grid .vp-scout-cell');assert.equal(await evalJs('document.querySelector(".vp-scout-cell[aria-pressed=true]")?.getAttribute("aria-pressed")'),'true');
  await click('[data-scout-entry]');await clickText('.sheet button','Вернуться к матчу');await ready('.vp-undo');
