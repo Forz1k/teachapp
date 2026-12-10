@@ -1,6 +1,5 @@
-import {isSetWon} from './match-rules.js';
 /* Public portal: explicit, bounded projection. Never serialize private match objects. */
-import {replayDetailed,confirmedMatchMvp,reasons,defaultBoardColors,validBoardColors,validBoardLogos,matchLimits,timeoutDurationMs} from './match-protocol.js';
+import {replayDetailed,confirmedMatchMvp,matchPressure,reasons,defaultBoardColors,validBoardColors,validBoardLogos,matchLimits,timeoutDurationMs} from './match-protocol.js';
 import {COURT_CANDIDATE,projectPublicCourt,readPublicCourt} from './public-court-data.js';
 export const PORTAL_SCHEMA=1;
 export const primaryPortal=Object.freeze({
@@ -149,7 +148,7 @@ export function publicTimeoutRemaining(match,now=Date.now()){
 }
 // Separate opt-in until the public projection has passed its own publisher/rules acceptance.
 export const MATCHDAY_CANDIDATE=Object.freeze({});
-function projectSpotlight(d,s,wins,numbers){
+function projectSpotlight(d,s,numbers){
  if(s.finished){
   if(!numbers||!d.mvp)return null;
   const selection=confirmedMatchMvp(d,s,d.mvp),awards={};
@@ -159,16 +158,11 @@ function projectSpotlight(d,s,wins,numbers){
   }
   return Object.keys(awards).length?{kind:'mvp',...awards}:null;
  }
- if(s.setEnded)return null;
- const played=s.sets.length,need=Math.floor(d.bestOf/2)+1;
- const opportunity={};
- for(const [side,setsWon] of [['ours',wins],['theirs',played-wins]]){
-  const next={...s.score,[side]:s.score[side]+1};
-  if(setsWon===need-1&&next[side]>next[side==='ours'?'theirs':'ours']&&isSetWon(d,played,next))opportunity[side]=true;
- }
- const mark={set:played+1,at:s.score.ours+':'+s.score.theirs};
- if(Object.keys(opportunity).length)return {kind:'point',...mark,...opportunity};
- return played>0&&played===d.bestOf-1?{kind:'decider',...mark}:null;
+ const pressure=matchPressure(d,s);
+ if(!pressure)return null;
+ const mark={set:s.sets.length+1,at:s.score.ours+':'+s.score.theirs};
+ if(pressure.matchPoint.length)return {kind:'point',...mark,...Object.fromEntries(pressure.matchPoint.map(side=>[side,true]))};
+ return pressure.decider?{kind:'decider',...mark}:null;
 }
 
 function readSpotlight(m){
@@ -185,7 +179,7 @@ function readSpotlight(m){
 
 export function projectMatch(d,{events=true,numbers=false,stats=true,scheduledId=null,courtCapability,matchdayCapability}={}){
  const s=replayDetailed(d),wins=s.sets.filter(x=>x.ours>x.theirs).length;
- const spotlight=matchdayCapability===MATCHDAY_CANDIDATE?projectSpotlight(d,s,wins,numbers):null;
+ const spotlight=matchdayCapability===MATCHDAY_CANDIDATE?projectSpotlight(d,s,numbers):null;
  const players={ours:d.ourPlayers,theirs:d.awayPlayers};
  const recent=events?s.timeline.filter(x=>x.type==='rally').slice(-MAX_EVENTS).map(x=>{
   const p=players[x.actor].find(p=>p.id===x.player);

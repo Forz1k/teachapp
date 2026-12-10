@@ -346,6 +346,19 @@ try{
  assert.equal(cup.schedule[0].competition,'Синтетический кубок');
  assert.doesNotMatch(JSON.stringify(cup),/PRIVATE LOCAL TOURNAMENT/);
  assert.equal(cup.match??null,null);
+ await p.evaluate(async()=>{
+  const C=await import('/js/coach.js'), UI=await import('/js/screens/match-protocol.js'), M=await import('/js/model.js'), R=await import('/js/match-rules.js');
+  const team=await C.saveTeam({name:'Демо команда матчбола'}),players=[];
+  for(let i=1;i<=6;i++)players.push(await C.savePlayer({teamId:team.id,name:'Игрок '+i,number:i,position:'universal'}));
+  const ids=players.map(x=>x.id);
+  let d=await C.startDetailedMatch({teamId:team.id,teamName:team.name,date:M.todayIso(),opponent:'Демо гости',ourPlayers:players,
+   awayPlayers:[],roster:ids,lineup:ids,awayLineup:[],libero:null,scheme:'5-1',bestOf:1,target:3,decider:3,firstServe:'ours',regulation:R.legacyRegulation});
+  for(const side of ['ours','theirs','ours'])d=await C.changeLiveMatch(d.id,d.revision,{type:'rally',side,kind:'point'});
+  UI.openDetailedMatch(d,()=>{},()=>{});
+ });
+ await p.locator('[data-match-pressure=match]').getByText('Матчбол · Демо команда матчбола',{exact:true}).waitFor();
+ await tap('Отменить последнее событие');
+ await p.locator('[data-match-pressure]').waitFor({state:'detached'});
  assert.deepEqual(errors,[]);
- console.log('PREMATCH MOBILE '+(chrome?'CHROMIUM':'WEBKIT')+' PASS: tap-through, saved incomplete input and wizard step, locked 50/50 draw, explicit toss and ready hints, one-click start, atomic draft consumption, publication settings round trip and confirmation details, opted-in offline announcement without duplicates; only a separate public tournament label goes to a compatible server; coach court at 320px, direct substitution and recorded side switch; judge mode, single score, undo, timeout, recent-history edit and position-first scoring shortcuts; court correction with cancel, saved reopen, undo and read-only layers.');
+ console.log('PREMATCH MOBILE '+(chrome?'CHROMIUM':'WEBKIT')+' PASS: tap-through, saved incomplete input and wizard step, locked 50/50 draw, explicit toss and ready hints, one-click start, atomic draft consumption, publication settings round trip and confirmation details, opted-in offline announcement without duplicates; only a separate public tournament label goes to a compatible server; coach court at 320px, direct substitution and recorded side switch; judge mode, single score, undo, timeout, recent-history edit and position-first scoring shortcuts; court correction with cancel, saved reopen, undo and read-only layers; match point and undo.');
 }finally{try{await b?.close();}finally{await new Promise(resolve=>server.close(resolve));}}

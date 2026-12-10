@@ -1,6 +1,6 @@
 import {createCourtClock,clockAdvance,clockEvent,clockPause,clockRally,clockNext,clockSummary} from './court-time.js';
 import {validateCapture,captureIssue} from './match-capture.js';
-import {validMatchFormat,regulationOf,isSetWon} from './match-rules.js';
+import {validMatchFormat,regulationOf,isSetWon,targetForSet} from './match-rules.js';
 /* TeachApp — detailed event-sourced indoor match. No external service. */
 const fail=(ok,msg)=>{if(!ok)throw Error(msg);};
 const sides=['ours','theirs'],other=s=>s==='ours'?'theirs':'ours';
@@ -43,6 +43,23 @@ export function courtCorrectionPlan(state,side,lineup){
  if(side==='ours'&&state.liberoFor!==null)fail(lineup.indexOf(state.liberoFor)===current.indexOf(state.liberoFor),'Позиция действующего либеро остаётся прежней');
  const moved=current.flatMap((id,index)=>id===lineup[index]?[]:[{zone:index+1,from:id,to:lineup[index]}]);
  return {before:[...current],after:[...lineup],moved};
+}
+// Preview the exact next point under the same rules that finish a real set.
+ // Only the coach's known regulation can generate pressure markers.
+export function matchPressure(d,state){
+ if(!state||state.finished||state.setEnded||!validMatchFormat(d))return null;
+ const played=state.sets.length,target=targetForSet(d,played),need=Math.floor(d.bestOf/2)+1;
+ const ourWins=state.sets.filter(set=>set.ours>set.theirs).length;
+ const wins={ours:ourWins,theirs:played-ourWins};
+ const setPoint=sides.filter(side=>{
+  const next={...state.score,[side]:state.score[side]+1};
+  return next[side]>next[other(side)]&&isSetWon(d,played,next);
+ });
+ const matchPoint=setPoint.filter(side=>wins[side]===need-1);
+ const lead=Math.max(state.score.ours,state.score.theirs),gap=Math.abs(state.score.ours-state.score.theirs);
+ const near=Math.max(1,Math.min(3,Math.floor(target/4)));
+ return {target,setPoint,matchPoint,closeFinish:lead>0&&lead>=target-near&&gap<=2,
+  decider:d.bestOf>1&&played===d.bestOf-1};
 }
 export const canPlace=kind=>['ace','kill','tip','receiveError','defenseError'].includes(kind);
 export const isError=k=>errors.includes(k);

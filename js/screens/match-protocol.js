@@ -734,6 +734,13 @@ export function openDetailedMatch(initial,back,refresh,rehearsal=null){
    judgeMode=!judgeMode;section='match';historyEdit=null;draw();
    body.querySelector('[data-judge-toggle]')?.focus({preventScroll:true});
   }});
+  const pressure=active&&!s.activeTimeout?V.matchPressure(d,s):null;
+  if(pressure){
+   const key=pressure.matchPoint.length?'match':pressure.setPoint.length?'set':pressure.closeFinish?'close':pressure.decider?'decider':null;
+   const teams=(key==='match'?pressure.matchPoint:pressure.setPoint).map(side=>sideName(d,side));
+   if(key)body.querySelector('.vp-match-head').append(el('p',{class:'vp-pressure-note','data-match-pressure':key,text:
+    key==='match'?'Матчбол · '+teams.join(' / '):key==='set'?'Сетбол · '+teams.join(' / '):key==='close'?'Напряжённая концовка':'Решающая партия · до '+pressure.target}));
+  }
   body.querySelector('.vp-match-head').append(liveStatus,judgeToggle);updateSaveStatus();
   if(rehearsal){
    const controls=el('div',{class:'vp-stack vp-live-status-strip'},[p('Тестовый эфир отделён от настоящего матча и результатов команды.')]);
