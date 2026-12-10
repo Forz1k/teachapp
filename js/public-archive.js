@@ -460,9 +460,11 @@ export async function activatePublicMigrationBundle(address,bundle,opts={}){
 }
 
 /** One row per season from the loaded archive. A later page may extend its coverage. */
+export const seasonRecordMinMatches=3;
 export function seasonRecords(rows){
  const seasons=new Map();
  for(const row of mergeLoadedResults([],rows)){
+  if(/^(?:test|rehearsal)[_-]/.test(row.id))continue;
   let match;try{match=archiveProjection(row);}catch{continue;}
   const year=archiveSeason(match.startedAt);
   if(!seasons.has(year))seasons.set(year,{year,played:0,wins:0,losses:0,draws:0,setsWon:0,setsPlayed:0,bestSet:null,months:new Map()});

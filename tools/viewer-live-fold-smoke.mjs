@@ -28,7 +28,7 @@ try{
    const page=await ctx.newPage(),errors=[];
    page.on('pageerror',e=>errors.push(e.message));
    await page.addInitScript(()=>{window.EventSource=class {
-    constructor(){this.handlers={};window.__feedScore=data=>this.handlers.put?.({type:'put',data:JSON.stringify({path:'/',data})});window.__dropScore=()=>this.onerror?.();setTimeout(()=>this.onopen?.(),0);}
+    constructor(){this.handlers={};window.__feedScore=data=>this.handlers.put?.({type:'put',data:JSON.stringify({path:'/',data})});window.__dropScore=()=>this.onerror?.();window.__openScore=()=>this.onopen?.();setTimeout(()=>this.onopen?.(),0);}
     addEventListener(type,fn){this.handlers[type]=fn;}
     close(){}
    };});
@@ -96,6 +96,58 @@ try{
    await page.getByText('ПОСЛЕДНИЙ СЧЁТ',{exact:true}).waitFor();
    assert.equal(await page.locator('#portal').getByText('10:7',{exact:true}).isVisible(),true);
    assert.equal(await page.locator('.hero .serve-mark.active').count(),0);
+
+   if(!observe&&width===320){
+    // Construct a new viewer session so speech is bound to the fixture before startup.
+    await page.addInitScript(()=>{
+     const spoken=[];window.__dramaVoices=spoken;
+     Object.defineProperty(window,'speechSynthesis',{configurable:true,value:{speak:x=>spoken.push(x.text),cancel(){}}});
+     window.SpeechSynthesisUtterance=class{constructor(text){this.text=text;}};
+    });
+    await page.goto(origin+'/live/?testcache=drama125');
+    await page.waitForFunction(()=>typeof window.__feedScore==='function');
+    const events=[];
+    for(let i=1;i<=5;i++)events.push({set:1,score:'0:'+i,side:'theirs',actor:'theirs',kind:'point'});
+    for(let i=1;i<=8;i++)events.push({set:1,score:i+':5',side:'ours',actor:'ours',kind:i>=6?'ace':'point'});
+    const story=(ours,spotlight)=>{
+     const finish=ours===8;
+     return {...data,match:{...data.match,id:'drama_live',set:1,status:finish?'finished':'live',
+      sets:finish?[{ours:8,theirs:5}]:[],setsWon:{ours:finish?1:0,theirs:0},score:{ours,theirs:5},
+      events:events.slice(0,ours+5),...(spotlight?{spotlight}:{})}};
+    };
+    const comeback=(phase,n)=>({kind:'comeback',side:'ours',phase,deficit:5,from:5,set:1,at:n+':5'});
+    const point={kind:'point',ours:true,set:1,at:'7:5'};
+    const speech=()=>page.evaluate(()=>window.__dramaVoices);
+    const ribbon=page.locator('.day-moment');
+    await feed(story(5,comeback('level',5)));await ribbon.getByText('Сравняли счёт',{exact:true}).waitFor();
+    assert.equal(await ribbon.getAttribute('role'),null);
+    assert.deepEqual(await speech(),[]);
+    await page.getByRole('button',{name:'Включить озвучивание',exact:true}).click();
+    await feed(story(6,comeback('ahead',6)));await ribbon.getByText('Камбэк',{exact:true}).waitFor();
+    assert.equal(await ribbon.getAttribute('role'),'status');
+    assert.equal(await ribbon.evaluate(n=>getComputedStyle(n).animationName),'none');
+    assert.equal(await page.locator('.fan-rally-banner').count(),0,'ace cannot supersede the comeback notice');
+    assert.match((await speech())[0],/Камбэк/);
+    await feed(story(5,comeback('level',5)));await feed(story(6,comeback('ahead',6)));
+    assert.equal(await ribbon.getAttribute('role'),null);
+    assert.equal((await speech()).length,1);
+    await page.evaluate(()=>{window.__dropScore();window.__openScore();});
+    await feed(story(6,comeback('ahead',6)));
+    assert.equal(await ribbon.getAttribute('role'),null);
+    assert.equal((await speech()).length,1);
+    await feed(story(7,point));await ribbon.getByText('Матчбол',{exact:true}).waitFor();
+    assert.match((await speech())[1],/Матчбол/);
+    await feed(story(8));await page.locator('.fan-final').waitFor();
+    assert.match((await speech())[2],/выигрывает матч/);
+    assert.equal(await page.locator('.fan-rally-banner').count(),0,'ace cannot supersede final');
+    assert.equal(await page.locator('.fan-sparks').count(),0);
+    await feed(story(8,{kind:'mvp',ours:6}));await ribbon.getByText('MVP матча',{exact:true}).waitFor();
+    assert.equal((await speech()).length,3);
+    await page.evaluate(()=>{window.__dropScore();window.__openScore();});await feed(story(8,{kind:'mvp',ours:6}));
+    assert.equal(await ribbon.getAttribute('role'),null);
+    assert.equal((await speech()).length,3);
+    console.log('VIEWER DRAMA PASS: confirmed comeback, undo and reconnect fence, match point and final priority, opt-in speech, reduced motion and confirmed MVP');
+   }
    assert.deepEqual(errors,[]);
    console.log(width+'×'+height,JSON.stringify({...first,...work}));
   }finally{await ctx.close();}
