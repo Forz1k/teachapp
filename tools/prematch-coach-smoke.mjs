@@ -22,9 +22,9 @@ try{
   const C=await import('/js/coach.js'), UI=await import('/js/screens/match-protocol.js'), M=await import('/js/model.js'), profile=await C.loadCoach();
   let team=profile.coachTeams[0];if(!team){
    team=await C.saveTeam({name:'Демо команда'});
-   for(let i=1;i<=7;i++)await C.savePlayer({teamId:team.id,name:'Игрок '+i,number:i,position:'universal'});
+   for(let i=1;i<=8;i++)await C.savePlayer({teamId:team.id,name:i===2?'Александрова-Максимова Александра':'Игрок '+i,number:i===3?null:i,position:'universal'});
   }
-  const players=(await C.loadCoachTeamScope(team.id,'setup')).data.coachPlayers;
+  const players=(await C.loadCoachTeamScope(team.id,'setup')).data.coachPlayers.sort((a,b)=>(a.number??3)-(b.number??3));
   const base={teamId:team.id,lineup:players.slice(0,6).map(x=>x.id),scheme:'5-1',libero:players[6].id};
   const serve={...base,id:'serve-demo',name:'Подача демо',purpose:'serve'},receive={...base,id:'receive-demo',name:'Приём демо',purpose:'receive',lineup:[...base.lineup].reverse()};
   const fixture={id:'synthetic-fixture',opponent:'Команда гостей',startAt:Date.now()};
@@ -95,6 +95,121 @@ try{
  assert.equal(await disk(),null);
  const matches=await p.evaluate(async()=>{const C=await import('/js/coach.js');return C.listLiveMatches();});
  assert.equal(matches.length,1);assert.equal(matches[0].competition,'Лига');assert.equal(matches[0].firstServe,winner);assert.equal(matches[0].ourSide,'left');assert.equal(matches[0].awayLineup.length,6);
+ // Coach LIVE: a numbered, named, touch-sized player card still opens
+ // ordinary substitution. A side switch moves both cards and score together.
+ await p.setViewportSize({width:320,height:740});
+ const halves=p.locator('.vp-board-score [data-court-half]');
+ const ours=p.locator('.vp-board-score .vp-score-side.ours'), theirs=p.locator('.vp-board-score .vp-score-side.theirs');
+ assert.deepEqual(await halves.evaluateAll(nodes=>nodes.map(el=>el.classList.contains('ours'))),[true,false]);
+ assert.ok((await ours.boundingBox()).x<(await theirs.boundingBox()).x);
+ const starter=ours.getByRole('button',{name:/зона [1-6], №1 · Игрок 1$/});
+ assert.equal(await starter.locator('.vp-mini-number').innerText(),'1');
+ assert.equal(await starter.locator('.vp-mini-name').innerText(),'Игрок 1');
+ assert.ok((await starter.boundingBox()).height>=44);
+ assert.equal(await p.locator('.vp-board-score .vp-mini-player').count(),12);
+ assert.ok(await p.locator('.vp-board-score').evaluate(n=>n.scrollWidth<=n.clientWidth+1));
+ const originalZone=await starter.getAttribute('data-court-zone');
+ await starter.tap();
+ const playerPanel=p.getByRole('dialog',{name:'Действия игрока',exact:true});
+ await playerPanel.getByRole('heading',{name:'#1 Игрок 1',exact:true}).waitFor();
+ const reserve=playerPanel.locator('[data-sub-in]').filter({hasText:'Игрок 8'});
+ await reserve.tap();
+ await playerPanel.getByRole('button',{name:'Отмена',exact:true}).tap();
+ assert.equal(await starter.isVisible(),true);
+ assert.equal(await p.evaluate(async id=>(await (await import('/js/coach.js')).readLiveMatch(id)).events.length,matches[0].id),0);
+ await starter.tap();await reserve.tap();
+ await playerPanel.getByRole('button',{name:'Подтвердить замену',exact:true}).tap();
+ const replacement=ours.getByRole('button',{name:/зона [1-6], №8 · Игрок 8$/});
+ await replacement.waitFor();
+ assert.equal(await replacement.getAttribute('data-court-zone'),originalZone);
+ await tap('↔ Сменить стороны');
+ await p.locator('.vp-board-score .vp-score-side.ours[data-court-half="right"]').waitFor();
+ assert.deepEqual(await halves.evaluateAll(nodes=>nodes.map(el=>el.classList.contains('ours'))),[false,true]);
+ assert.ok((await theirs.boundingBox()).x<(await ours.boundingBox()).x);
+ assert.deepEqual(await p.locator('.vp-board-score .vp-score-number').allTextContents(),['0','0']);
+ assert.deepEqual(await p.evaluate(async id=>(await (await import('/js/coach.js')).readLiveMatch(id)).events.map(e=>e.type),matches[0].id),['sub','changeEnds']);
+ // Judge view is display-only until a real scoring action. Rapid repeat
+ // records once, undo and timeout work, and detailed scoring stays available.
+ await tap('Быстрый');
+ await tap('Режим судьи');
+ const judge=p.getByRole('button',{name:'Режим судьи',exact:true});
+ const matchState=()=>p.evaluate(async id=>(await (await import('/js/coach.js')).readLiveMatch(id)),matches[0].id);
+ assert.equal(await judge.getAttribute('aria-pressed'),'true');
+ assert.equal(await p.getByRole('button',{name:'Статистика',exact:true}).isVisible(),false);
+ assert.deepEqual((await matchState()).events.map(e=>e.type),['sub','changeEnds']);
+ assert.deepEqual(await p.locator('.vp-board-points button').evaluateAll(nodes=>nodes.map(el=>el.getAttribute('aria-label'))),['Очко Команда гостей','Отменить последнее событие','Очко Демо команда']);
+ const judgePoint=p.getByRole('button',{name:'Очко Демо команда',exact:true});
+ await judgePoint.evaluate(el=>{el.click();el.click();});
+ await p.waitForFunction(()=>document.querySelector('[data-score-side="ours"]')?.textContent==='1');
+ assert.equal((await matchState()).events.filter(e=>e.type==='rally').length,1);
+ await tap('Отменить последнее событие');
+ await p.waitForFunction(()=>document.querySelector('[data-score-side="ours"]')?.textContent==='0');
+ await tap('Тайм-аут Команда гостей');
+ const timeout=p.getByRole('dialog',{name:'Тайм-аут',exact:true});await timeout.waitFor();
+ await timeout.getByRole('button',{name:'Закончить тайм-аут',exact:true}).tap();
+ await timeout.waitFor({state:'detached'});
+ assert.deepEqual((await matchState()).events.map(e=>e.type),['sub','changeEnds','timeout','timeoutEnd']);
+ await p.getByText('Дополнительные действия',{exact:true}).tap();
+ await tap('Очко с причиной: Демо команда');
+ const rally=p.getByRole('dialog',{name:'Новое очко',exact:true});await rally.waitFor();
+ await rally.getByRole('button',{name:'Без детализации',exact:true}).tap();
+ await p.waitForFunction(()=>document.querySelector('[data-score-side="ours"]')?.textContent==='1');
+ assert.equal((await matchState()).events.at(-1).captureMode,'standard');
+ await tap('Режим судьи');
+ assert.equal(await judge.getAttribute('aria-pressed'),'false');
+ assert.match(await p.getByRole('button',{name:'Быстрый',exact:true}).getAttribute('class'),/primary/);
+ assert.equal(await p.getByRole('button',{name:'Статистика',exact:true}).isVisible(),true);
+ assert.equal(await ours.locator('[data-score-side="ours"]').innerText(),'1');
+ const recent=p.getByRole('region',{name:'Последние события',exact:true});
+ assert.equal(await recent.locator('li').count(),3);
+ await recent.getByRole('button',{name:'Уточнить розыгрыш при счёте 1:0',exact:true}).tap();
+ await p.getByRole('heading',{name:'Редактирование · сет 1 · 1:0',exact:true}).waitFor();
+ await p.getByLabel('Причина розыгрыша',{exact:true}).selectOption('block');
+ await tap('Сохранить уточнение');
+ await p.waitForFunction(()=>document.querySelector('.vp-history-row[data-event-index="4"]')?.textContent.includes('Блок'));
+ assert.deepEqual((await matchState()).events.map(e=>e.type),['sub','changeEnds','timeout','timeoutEnd','rally']);
+ assert.equal((await matchState()).events.at(-1).kind,'block');
+ await tap('Матч');
+ assert.equal(await recent.locator('li').count(),3);
+ assert.match(await recent.locator('li').first().innerText(),/Блок/);
+ await tap('Отменить последнее событие');
+ await p.waitForFunction(()=>document.querySelector('[data-score-side="ours"]')?.textContent==='0');
+ assert.equal(await recent.getByRole('button',{name:/Уточнить розыгрыш/}).count(),0);
+ await tap('Стандартный');
+ const quickReasons=p.locator('.vp-reason-shortcuts');
+ assert.equal(await quickReasons.evaluate(n=>n.open),true);
+ assert.deepEqual(await quickReasons.locator('.vp-shortcut-side').evaluateAll(nodes=>nodes.map(el=>el.classList.contains('ours'))),[false,true]);
+ const serviceTeam=winner==='ours'?'Демо команда':'Команда гостей',receiveTeam=winner==='ours'?'Команда гостей':'Демо команда';
+ assert.equal(await quickReasons.getByRole('button',{name:'Эйс · очко '+serviceTeam,exact:true}).isVisible(),true);
+ assert.equal(await quickReasons.getByRole('button',{name:'Ошибка приёма · очко '+serviceTeam,exact:true}).isVisible(),true);
+ assert.equal(await quickReasons.getByRole('button',{name:'Ошибка подачи · очко '+receiveTeam,exact:true}).isVisible(),true);
+ assert.equal(await quickReasons.getByRole('button',{name:'Ошибка подачи · очко '+serviceTeam,exact:true}).count(),0);
+ const attack=quickReasons.getByRole('button',{name:'Атака · очко Демо команда',exact:true});
+ await attack.focus();await attack.press('Enter');
+ await rally.waitFor();
+ assert.equal(await playerPanel.count(),0);
+ const chosen=rally.locator('[data-player][data-position-zone="'+originalZone+'"]');
+ assert.match(await chosen.getAttribute('aria-label'),/№8 · Игрок 8/);
+ await rally.getByRole('button',{name:'Отмена',exact:true}).tap();
+ assert.equal((await matchState()).events.filter(e=>e.type==='rally').length,0);
+ await quickReasons.locator('summary').tap();
+ await p.waitForFunction(()=>localStorage.getItem('teachapp:coach-live:reason-shortcuts')==='hidden');
+ await tap('Стандартный');
+ assert.equal(await quickReasons.evaluate(n=>n.open),false);
+ const longCard=ours.getByRole('button',{name:/№2 · Александрова-Максимова Александра$/});
+ assert.equal(await longCard.getAttribute('title'),'Александрова-Максимова Александра');
+ assert.equal(await ours.getByRole('button',{name:/зона [1-6], Игрок 3$/}).locator('.vp-mini-number').innerText(),'—');
+ for(const [width,height] of [[320,740],[768,1024],[1280,900]]){
+  await p.setViewportSize({width,height});
+  assert.ok((await theirs.boundingBox()).x<(await ours.boundingBox()).x);
+  assert.ok(await p.locator('.vp-board-score').evaluate(n=>n.scrollWidth<=n.clientWidth+1));
+ }
+ await tap('Статистика');
+ assert.equal(await p.locator('.vp-mini-player').count(),0);
+ assert.equal(await playerPanel.count(),0);
+ assert.deepEqual((await matchState()).events.map(e=>e.type),['sub','changeEnds','timeout','timeoutEnd']);
+ await tap('Матч');
+ await p.setViewportSize({width:390,height:844});
  // An enabled synthetic portal can queue a private draft's opted-in ad
  // while offline. No external URL can be reached by this context.
  const synthetic=await p.evaluate(async()=>{
@@ -185,5 +300,5 @@ try{
  assert.doesNotMatch(JSON.stringify(cup),/PRIVATE LOCAL TOURNAMENT/);
  assert.equal(cup.match??null,null);
  assert.deepEqual(errors,[]);
- console.log('PREMATCH MOBILE '+(chrome?'CHROMIUM':'WEBKIT')+' PASS: tap-through, saved incomplete input and wizard step, locked 50/50 draw, explicit toss and ready hints, one-click start, atomic draft consumption, publication settings round trip and confirmation details, opted-in offline announcement without duplicates; only a separate public tournament label goes to a compatible server.');
+ console.log('PREMATCH MOBILE '+(chrome?'CHROMIUM':'WEBKIT')+' PASS: tap-through, saved incomplete input and wizard step, locked 50/50 draw, explicit toss and ready hints, one-click start, atomic draft consumption, publication settings round trip and confirmation details, opted-in offline announcement without duplicates; only a separate public tournament label goes to a compatible server; coach court at 320px, direct substitution and recorded side switch; judge mode, single score, undo, timeout, recent-history edit and position-first scoring shortcuts.');
 }finally{try{await b?.close();}finally{await new Promise(resolve=>server.close(resolve));}}

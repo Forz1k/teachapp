@@ -1013,8 +1013,8 @@ try{
   assert.equal(await rp.evaluate(()=>JSON.parse(localStorage.getItem('teachapp.live.rehearsal.v1')).events.length),0);
   // Rehearsal exercise for the new mobile bench, libero and historical score editor.
   await rp.locator('.vp-bench-open').click();await rp.locator('[data-sub-out="test-a-1"]').click();
-  await rp.locator('[data-sub-in="test-a-7"]').click();await rp.waitForFunction(()=>JSON.parse(localStorage.getItem('teachapp.live.rehearsal.v1')).events[0]?.in==='test-a-7');
-  await rp.locator('.vp-bench-open').click();await rp.locator('[data-sub-out="test-a-7"]').click();await rp.locator('[data-sub-in="test-a-1"]').click();
+  await rp.locator('[data-sub-in="test-a-7"]').click();await rp.getByRole('button',{name:'Подтвердить замену',exact:true}).click();await rp.waitForFunction(()=>JSON.parse(localStorage.getItem('teachapp.live.rehearsal.v1')).events[0]?.in==='test-a-7');
+  await rp.locator('.vp-bench-open').click();await rp.locator('[data-sub-out="test-a-7"]').click();await rp.locator('[data-sub-in="test-a-1"]').click();await rp.getByRole('button',{name:'Подтвердить замену',exact:true}).click();
   await rp.waitForFunction(()=>JSON.parse(localStorage.getItem('teachapp.live.rehearsal.v1')).events.length===2);
   await rp.locator('.vp-bench-open').click();await rp.locator('[data-libero-action="test-a-9"][data-libero-for="test-a-5"]').click();
   await rp.waitForFunction(()=>JSON.parse(localStorage.getItem('teachapp.live.rehearsal.v1')).events.length===3);
