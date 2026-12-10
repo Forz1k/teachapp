@@ -27,6 +27,9 @@ on:
       - 'firebase-archive-dev.json'
       - 'tools/firebase-archive-emulator.mjs'
       - 'js/public-archive.js'
+      - 'tools/candidates/public-archive-tournaments.js'
+      - 'tools/prepare-archive-tournament-candidate.mjs'
+      - 'tools/firebase-archive-tournament-emulator.mjs'
       - '.github/workflows/firebase-archive.yml'
   workflow_dispatch:
 permissions:
@@ -58,3 +61,7 @@ jobs:
         run: |
           config="$(node tools/prepare-prematch-candidate.mjs "$(mktemp -d)")"
           npx --yes firebase-tools@14.12.1 emulators:exec --project demo-teachapp --config "$config" --only database,auth "node tools/firebase-prematch-emulator.mjs"
+      - name: Verify isolated tournament links and withdrawal
+        run: |
+          config="$(node tools/prepare-archive-tournament-candidate.mjs "$(mktemp -d)")"
+          npx --yes firebase-tools@14.12.1 emulators:exec --project demo-teachapp --config "$config" --only database,auth "node tools/firebase-archive-tournament-emulator.mjs"

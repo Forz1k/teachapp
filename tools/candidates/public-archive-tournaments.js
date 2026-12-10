@@ -1,6 +1,6 @@
 // Candidate metadata projection, separate from the legacy score-only archive.
 // Nothing is inferred from dates, display names, a roster or private match tags.
-import {archiveKey,archiveProjection} from '../../js/public-archive.js';
+import {archiveKey,archiveProjection,archiveTarget} from '../../js/public-archive.js';
 
 const publicId=/^[A-Za-z0-9_-]{1,100}$/;
 const resultKey=/^\d{16}_[A-Za-z0-9_-]{1,100}$/;
@@ -46,4 +46,74 @@ export function tournamentArchiveView(rows,links,{tournament='all'}={}){
   if(tournament==='all'||value?.id===tournament)matches.push({row,tournament:value});
  }
  return {matches,options:[...options.values()].sort((a,b)=>a.name.localeCompare(b.name,'ru')||a.id.localeCompare(b.id))};
+}
+
+function scope(address){
+ // Use the archive URL validator for the same portal binding.
+ return new URL(archiveTarget(address));
+}
+function endpoint(address,id){
+ if(typeof id!=='string'||!publicId.test(id))throw Error('Некорректный ID результата');
+ const u=scope(address);
+ u.pathname=u.pathname.replace('/publicMatchArchive/','/publicMatchTournaments/').replace(/\.json$/,'/'+id+'.json');
+ return u;
+}
+async function request(fetcher,url,options={}){
+ const controller=new AbortController(),timer=setTimeout(()=>controller.abort(),5000);
+ try{
+  const response=await fetcher(url,{...options,signal:controller.signal,cache:'no-store',redirect:'error',referrerPolicy:'no-referrer'});
+  if(!response.ok)throw Object.assign(Error('Связь с турниром: запрос не подтверждён'),{status:response.status});
+  return {value:response.status===204?null:await response.json(),etag:response.headers.get('ETag')};
+ }finally{clearTimeout(timer);}
+}
+function parseLink(raw,id){
+ if(raw===null)return null;
+ if(!fields(raw,['version','resultKey','tournament'])||raw.version!==1||typeof raw.resultKey!=='string'||raw.resultKey.slice(17)!==id)
+  throw Error('Некорректная связь с турниром');
+ const {resultKey,tournament}=raw;
+ const index=archiveTournamentIndex({version:1,links:[{resultKey,tournament}]});
+ return {version:1,resultKey,tournament:index.get(resultKey)};
+}
+export async function supportsArchiveTournamentLinks(address,fetcher=fetch){
+ const url=new URL('/publicPortalCapabilities/archiveTournamentLinks.json',scope(address));
+ try{return (await request(fetcher,url.href)).value===true;}
+ catch{return false;}
+}
+export async function fetchArchiveTournamentLink(address,row,{fetcher=fetch}={}){
+ const value=archiveProjection(row),key=archiveKey(value);
+ if(/^(?:test|rehearsal)[_-]/i.test(value.id)||row.archiveKey!=null&&row.archiveKey!==key)return null;
+ const url=endpoint(address,value.id);
+ try{
+  const link=parseLink((await request(fetcher,url.href)).value,value.id);
+  return link?.resultKey===key?link:null;
+ }catch(error){if([401,403,404].includes(error.status))return null;throw error;}
+}
+const ownerVersions=new WeakMap();
+export async function readArchiveTournamentVersion(address,id,{token,fetcher=fetch}={}){
+ const url=endpoint(address,id);
+ if(typeof token!=='string'||!token)throw Error('Нужен вход владельца');
+ if(!await supportsArchiveTournamentLinks(address,fetcher))return null;
+ url.searchParams.set('auth',token);
+ const {value,etag}=await request(fetcher,url.href,{headers:{'X-Firebase-ETag':'true'}});
+ if(typeof etag!=='string'||!etag)throw Error('Нет подтверждённой версии связи');
+ const link=parseLink(value,id);
+ if(link)Object.freeze(link.tournament),Object.freeze(link);
+ const version=Object.freeze({value:link,etag});
+ url.search='';
+ ownerVersions.set(version,url.href);
+ return version;
+}
+export async function saveArchiveTournamentLink(address,row,tournament,{expected,confirmed=false,token,fetcher=fetch}={}){
+ const {id}=archiveProjection(row),url=endpoint(address,id);
+ if(confirmed!==true||ownerVersions.get(expected)!==url.href||typeof token!=='string'||!token)
+  throw Error('Нужна подтверждённая связь, версия и вход владельца');
+ const next=tournament===null?null:{version:1,...archiveTournamentLink(row,tournament,{confirmed})};
+ if(!await supportsArchiveTournamentLinks(address,fetcher))throw Error('Сервер не поддерживает связи с турнирами');
+ url.searchParams.set('auth',token);
+ const method=next===null?'DELETE':'PUT';
+ await request(fetcher,url.href,{method,headers:{'If-Match':expected.etag,'Content-Type':'application/json'},...(next===null?{}:{body:JSON.stringify(next)})});
+ const received=await readArchiveTournamentVersion(address,id,{token,fetcher});
+ if(!received||JSON.stringify(received.value)!==JSON.stringify(next))
+  throw Object.assign(Error('Не удалось подтвердить связь с турниром'),{status:412});
+ return received;
 }

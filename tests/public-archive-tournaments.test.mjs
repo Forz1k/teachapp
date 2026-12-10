@@ -1,7 +1,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import {archiveKey} from '../js/public-archive.js';
-import {archiveTournamentIndex,archiveTournamentLink,tournamentArchiveView} from '../tools/candidates/public-archive-tournaments.js';
+import {archiveTournamentIndex,archiveTournamentLink,tournamentArchiveView,readArchiveTournamentVersion,saveArchiveTournamentLink,fetchArchiveTournamentLink} from '../tools/candidates/public-archive-tournaments.js';
 
 const when=Date.UTC(2026,11,10),tournament={id:'winter_cup',name:'Зимний кубок'};
 const match=(id,startedAt=when)=>({id,opponent:'Школа',startedAt,setsWon:{ours:1,theirs:0},
@@ -31,4 +31,43 @@ test('same display name can identify two tournaments, duplicate or contradictory
  assert.throws(()=>data([one,publish(b,{...tournament,name:'Другое название'})]),/Неоднозначное/);
  assert.throws(()=>data([{...one,private:true}]),/Неоднозначная/);
  assert.throws(()=>archiveTournamentIndex({version:2,links:[one]}),/Некорректный/);
+});
+
+const address='https://demo-teachapp-default-rtdb.firebaseio.com/publicTeams/coach/team.json';
+const response=(body,code=200,etag=null)=>new Response(JSON.stringify(body),{status:code,headers:etag?{ETag:etag}:{}});
+test('legacy server only gets one public capability read, no token or trial write',async()=>{
+ const calls=[],fetcher=async(url,opts)=>{calls.push({url,opts});return response(null,401);};
+ assert.equal(await readArchiveTournamentVersion(address,'game',{token:'private',fetcher}),null);
+ assert.equal(calls.length,1);
+ assert.match(calls[0].url,/publicPortalCapabilities\/archiveTournamentLinks\.json$/);
+ assert.equal(calls[0].opts.method,undefined);
+ assert.equal(calls[0].opts.redirect,'error');
+ assert.equal(calls[0].opts.referrerPolicy,'no-referrer');
+});
+
+test('owner CAS requires a real version for this exact portal and a separate confirmation',async()=>{
+ const m=match('game'),signed={token:'secret'},calls=[];
+ let wire=null,revision='"0"';
+ const fetcher=async(url,opts)=>{
+  calls.push({url,opts});
+  if(url.includes('Capabilities'))return response(true);
+  if(!opts.method)return response(wire,200,revision);
+  if(opts.headers['If-Match']!==revision)return response(null,412);
+  wire=opts.method==='DELETE'?null:JSON.parse(opts.body);
+  revision=revision==='"0"'?'"1"':'"2"';
+  return response(wire);
+ };
+ const opts={...signed,fetcher},expected=await readArchiveTournamentVersion(address,m.id,opts);
+ await assert.rejects(saveArchiveTournamentLink(address,m,tournament,{...opts,expected}),/подтверждённая/);
+ await assert.rejects(saveArchiveTournamentLink(address.replace('/team.json','/other.json'),m,tournament,{...opts,expected,confirmed:true}),/подтверждённая/);
+ await assert.rejects(saveArchiveTournamentLink(address,m,tournament,{...opts,expected:{...expected},confirmed:true}),/подтверждённая/);
+ assert.equal(calls.length,2);
+ const current=await saveArchiveTournamentLink(address,m,tournament,{...opts,expected,confirmed:true});
+ assert.deepEqual(current.value,{version:1,...publish(m)});
+ assert.deepEqual(await fetchArchiveTournamentLink(address,m,{fetcher}),current.value);
+ assert.doesNotMatch(calls.at(-1).url,/auth|secret/);
+ const moved=match('game',when+10);
+ assert.equal(await fetchArchiveTournamentLink(address,moved,{fetcher}),null);
+ await assert.rejects(saveArchiveTournamentLink(address,m,tournament,{...opts,expected,confirmed:true}),{status:412});
+ assert.equal((await saveArchiveTournamentLink(address,m,null,{...opts,expected:current,confirmed:true})).value,null);
 });
