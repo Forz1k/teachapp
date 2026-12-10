@@ -33,6 +33,17 @@ export function visibleCourtLineup(state,side){
  return (Array.isArray(line)?line:[]).map(id=>side==='ours'&&id===state.liberoFor?state.liberoId:id);
 }
 
+// Referee correction is a permutation of the CURRENT six, never a substitution.
+export function courtCorrectionPlan(state,side,lineup){
+ fail(sides.includes(side),'Выберите команду');
+ fail(!state.finished&&!state.setEnded&&!state.activeTimeout,'Исправление доступно только в активной партии вне тайм-аута');
+ const current=side==='ours'?state.lineup:state.awayLineup;
+ fail(Array.isArray(current)&&current.length===6&&new Set(current).size===6,'На площадке должны быть известны все шесть игроков');
+ fail(Array.isArray(lineup)&&lineup.length===6&&new Set(lineup).size===6&&lineup.every(id=>current.includes(id)),'Можно переставить только шесть текущих игроков; запасные оформляются заменой');
+ if(side==='ours'&&state.liberoFor!==null)fail(lineup.indexOf(state.liberoFor)===current.indexOf(state.liberoFor),'Позиция действующего либеро остаётся прежней');
+ const moved=current.flatMap((id,index)=>id===lineup[index]?[]:[{zone:index+1,from:id,to:lineup[index]}]);
+ return {before:[...current],after:[...lineup],moved};
+}
 export const canPlace=kind=>['ace','kill','tip','receiveError','defenseError'].includes(kind);
 export const isError=k=>errors.includes(k);
 export const rallyActor=(winner,kind)=>isError(kind)?other(winner):winner;
@@ -145,6 +156,14 @@ export function replayDetailed(d,{capturePlayer=null}={}){
   if(ev.type==='timeoutEnd'){
    fail(d.liveTiming&&s.activeTimeout&&Object.keys(ev).every(k=>['type','at'].includes(k)),'Нет активного тайм-аута');
    const {side,resume}=s.activeTimeout;s.activeTimeout=null;if(resume)clockEvent(clock,{type:'clock',running:true});timeline(ev,{side});continue;
+  }
+  if(ev.type==='courtFix'){
+   fail(Object.keys(ev).every(k=>['type','at','side','lineup'].includes(k)),'Некорректная запись исправления расстановки');
+   const {before,after,moved}=courtCorrectionPlan(s,ev.side,ev.lineup);
+   fail(moved.length>0,'Расстановка не изменилась');
+   if(s.serve===ev.side&&before[0]!==after[0])flush(ev.side);
+   if(ev.side==='ours')s.lineup=after;else s.awayLineup=after;
+   timeline(ev,{fromLineup:before,toLineup:[...after],moved});continue;
   }
   if(ev.type==='sub'){
    fail(sides.includes(ev.side),'Выберите команду');
@@ -294,7 +313,7 @@ export function detailEvent(d,event,now=new Date().toISOString()){
  }else{
   const last=events.at(-1)?.at||d.startedAt;
   const at=Date.parse(now)<Date.parse(last)?last:now;
-  events.push({...event,at});
+  events.push({...event,...(event.type==='courtFix'&&Array.isArray(event.lineup)?{lineup:[...event.lineup]}:{}),at});
  }
  const next={...d,events},state=replayDetailed(next);
  // Validate newly recorded complete evidence, but preserve old score logs.

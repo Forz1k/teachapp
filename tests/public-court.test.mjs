@@ -4,9 +4,10 @@ import {readFile} from 'node:fs/promises';
 import {JSDOM} from 'jsdom';
 import {COURT_CANDIDATE,COURT_ANONYMOUS,readPublicCourt} from '../js/public-court-data.js';
 import {mountPublicMatchCourt} from '../js/public-match-court.js';
-import {courtDisplayZones,detailEvent,replayDetailed,visibleCourtLineup} from '../js/match-protocol.js';
+import {courtCorrectionPlan,courtDisplayZones,detailEvent,replayDetailed,scoutSummary,visibleCourtLineup} from '../js/match-protocol.js';
 import {archiveMatch,buildPortal,projectMatch,readPortal,rehearsalProjection,readRehearsalPortal} from '../js/public-portal.js';
 import {withCourtCandidate} from '../tools/prepare-court-candidate.mjs';
+import {courtLayerValues} from '../js/match-tactics.js';
 
 const ourPlayers=Array.from({length:8},(_,i)=>({id:'private_ours_'+i,number:i+1,name:'Private Name '+i}));
 const awayPlayers=Array.from({length:6},(_,i)=>({id:'private_theirs_'+i,number:21+i,name:'Other Private Name '+i}));
@@ -64,6 +65,65 @@ test('one court model covers all six rotations, same-serve points and historical
  assert.equal(projectMatch(undone,capability).court.left,'ours');
  const unknown=replayDetailed(detailEvent({...draft,ourSide:undefined},{type:'rally',side:'ours',kind:'point'}));
  assert.equal(unknown.timeline[0].before.left,null);
+});
+
+test('court correction preserves IDs, historical errors, score, serve, and substitution limits',()=>{
+ let m=draft;
+ const player=ourPlayers[3].id;
+ for(let i=0;i<3;i++)m=detailEvent(m,{type:'rally',side:'theirs',kind:'defenseError',player,placement:4});
+ const old=replayDetailed(m),line=[...old.lineup];
+ [line[3],line[5]]=[line[5],line[3]];
+ assert.deepEqual(courtCorrectionPlan(old,'ours',line).moved.map(x=>x.zone),[4,6]);
+ let fixed=detailEvent(m,{type:'courtFix',side:'ours',lineup:line});
+ line[3]='untrusted later mutation';
+ const corrected=replayDetailed(fixed),latest=corrected.timeline.at(-1);
+ assert.equal(latest.type,'courtFix');assert.equal(latest.fromLineup[3],player);assert.equal(latest.toLineup[5],player);
+ assert.equal(corrected.timeline[0].before.lineups.ours[3],player);
+ assert.deepEqual(corrected.score,old.score);assert.equal(corrected.serve,old.serve);
+ assert.deepEqual(corrected.rotations,old.rotations);assert.deepEqual(corrected.subCounts,old.subCounts);
+ assert.equal(corrected.sides.ours.stats[player].errors,3);
+ const radar=scoutSummary(corrected.timeline,'ours',{active:visibleCourtLineup(corrected,'ours')});
+ assert.equal(radar.rows.find(r=>r.id===player).zone,6);
+ assert.equal(radar.rows.find(r=>r.id===player).misses,3);
+ assert.deepEqual(courtLayerValues(corrected,'errors').values.ours,[null,null,null,null,null,3]);
+ assert.deepEqual(courtLayerValues(corrected,'heat',{set:1}).values.ours,[null,null,null,3,null,null]);
+ assert.equal(courtLayerValues(corrected,'weakness',{set:1}).values.ours[5],null,'small and one-sided sample is not a vulnerability rating');
+ const publicScore=readPortal(wire(projectMatch(fixed,capability))).match;
+ assert.equal(publicScore.court.ours[5],4);
+ assert.equal(publicScore.events.length,3);assert.doesNotMatch(JSON.stringify(publicScore),/courtFix|private_|fromLineup|toLineup/);
+ const restored=replayDetailed(JSON.parse(JSON.stringify(fixed)));
+ assert.deepEqual(restored.lineup,corrected.lineup);
+ assert.deepEqual(replayDetailed(detailEvent(fixed,null)).lineup,old.lineup);
+ fixed=detailEvent(fixed,{type:'sub',side:'ours',out:player,in:ourPlayers[7].id});
+ const replaced=replayDetailed(fixed);
+ const current=scoutSummary(replaced.timeline,'ours',{active:visibleCourtLineup(replaced,'ours')});
+ assert.equal(current.rows.find(r=>r.id===ourPlayers[7].id).misses,0);
+ assert.equal(current.former.find(r=>r.id===player).misses,3);
+});
+
+test('court correction cannot substitute a reserve, invent a lineup, move an active libero, or interrupt a timeout',()=>{
+ const s=replayDetailed(draft),initial=s.lineup;
+ const action=lineup=>({type:'courtFix',side:'ours',lineup});
+ assert.throws(()=>detailEvent(draft,action(initial)),/не изменилась/);
+ assert.throws(()=>detailEvent(draft,action([...initial.slice(0,5),initial[0]])),/шесть текущих/);
+ assert.throws(()=>detailEvent(draft,action([...initial.slice(0,5),ourPlayers[7].id])),/оформляются заменой/);
+ const awayUnknown={...draft,awayPlayers:[],awayLineup:[]};
+ assert.throws(()=>detailEvent(awayUnknown,{type:'courtFix',side:'theirs',lineup:[]}),/известны все шесть/);
+ const swap=[...initial];[swap[4],swap[5]]=[swap[5],swap[4]];
+ const pause=detailEvent({...draft,liveTiming:true},{type:'timeout',side:'ours'});
+ assert.throws(()=>detailEvent(pause,action(swap)),/завершите тайм-аут/);
+ const libero=detailEvent(draft,{type:'libero',for:initial[4]});
+ assert.throws(()=>detailEvent(libero,action(swap)),/либера|либеро/);
+});
+
+test('direction layers plot only marked endings on the receiving half',()=>{
+ let m=detailEvent(draft,{type:'rally',side:'theirs',kind:'ace',player:awayPlayers[0].id,placement:2});
+ m=detailEvent(m,{type:'rally',side:'ours',kind:'kill',player:ourPlayers[2].id,placement:5});
+ const s=replayDetailed(m),serve=courtLayerValues(s,'serve',{set:1}),attack=courtLayerValues(s,'attack',{set:1});
+ assert.deepEqual(serve.values.ours,[null,1,null,null,null,null]);assert.deepEqual(serve.values.theirs,Array(6).fill(null));
+ assert.deepEqual(attack.values.theirs,[null,null,null,null,1,null]);assert.deepEqual(attack.values.ours,Array(6).fill(null));
+ assert.equal(courtLayerValues(s,'points').values.ours[1],1);
+ assert.equal(courtLayerValues(s,'lineup'),null);
 });
 
 test('court wire fails closed unless explicitly enabled, even if a candidate snapshot is adopted',()=>{

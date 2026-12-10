@@ -1,4 +1,4 @@
-import {replayDetailed,scoutSummary,reasons,isError} from './match-protocol.js';
+import {replayDetailed,scoutSummary,reasons,isError,visibleCourtLineup,placementSummary} from './match-protocol.js';
 import {captureIssue} from './match-capture.js';
 const pct=(won,n)=>n?100*won/n:null;
 const blank=()=>({rallies:0,won:0,lost:0,serve:0,serveWon:0,receive:0,receiveWon:0});
@@ -338,4 +338,29 @@ export function opponentPhaseIntelligence(timelines,{side='theirs',set=0,min=10}
  }
  const errors=Object.entries(reasonsCount).map(([kind,count])=>({kind,label:reasons[kind],count})).sort((a,b)=>b.count-a.count||a.kind.localeCompare(b.kind));
  return {side,min,rallies,recordedMatches,unknown,totals:phaseTotals,rows,errors,suggestions};
+}
+
+// Private coach overlay. A person-based measure follows their current ID;
+// a placement measure stays with the marked court zone.
+export const courtLayers=Object.freeze({
+ lineup:'Расстановка',errors:'Ошибки игроков',points:'Результативность',weakness:'Наблюдаемые уязвимости',
+ heat:'Зоны завершений',serve:'Направления подачи',attack:'Направления атаки'
+});
+export function courtLayerValues(state,layer,{set=0}={}){
+ if(!Object.hasOwn(courtLayers,layer)||layer==='lineup')return null;
+ const sides=['ours','theirs'];
+ const values=Object.fromEntries(sides.map(side=>{
+  const active=visibleCourtLineup(state,side),opposite=side==='ours'?'theirs':'ours';
+  if(layer==='heat')return [side,scoutSummary(state.timeline,side,{set}).zones.map(n=>n||null)];
+  if(layer==='serve'||layer==='attack')return [side,placementSummary(state.timeline,opposite,layer==='serve'?'ace':'kill',{set}).zones.map(n=>n||null)];
+  if(layer==='weakness'){
+   const rows=scoutSummary(state.timeline,side,{set,active}).rows;
+   return [side,Array.from({length:6},(_,i)=>{
+    const row=rows.find(x=>x.zone===i+1);
+    return row?.attempts>=5&&row.misses>0&&row.success>0?Math.round(row.errorRate*100):null;
+   })];
+  }
+  return [side,Array.from({length:6},(_,i)=>active[i]==null?null:state.sides[side].stats[active[i]]?.[layer]||null)];
+ }));
+ return {values,max:Math.max(1,...values.ours,...values.theirs)};
 }
