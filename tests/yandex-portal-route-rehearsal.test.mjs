@@ -34,3 +34,30 @@ test('rejects altered snapshots, changed identity, unscoped links and ambiguous 
  assert.throws(()=>store.switchTo('yandex-candidate',{expectedRevision:0,observedDigest:'0'.repeat(64)}),/контрольная сумма/i);
  assert.deepEqual(store.read(),unchanged);
 });
+
+test('two fixture clients respect CAS, site withdrawal and read-only viewer scope',async()=>{
+ const {syntheticPortalApi}=await import('../tools/candidates/yandex-portal-cas-rehearsal.mjs');
+ const route=syntheticPortalRoute(options);
+ const initial={id:'synthetic_match',startedAt:1700000000000,opponent:'Synthetic Guests',setsWon:{ours:1,theirs:0},sets:[{ours:25,theirs:21}]};
+ const token='fixture:synthetic_only_token';
+ const {execute,moveBackend}=syntheticPortalApi({route,initial,owner:options.owner,ownerFixtureToken:token});
+ const pinned=viewer+'?match=synthetic_match',archiveLink=viewer+'?archive='+archive;
+ const first=execute(viewer),oldTag=first.headers.get('ETag');
+ assert.deepEqual(await execute(pinned).json(),initial);
+ assert.deepEqual(await execute(archiveLink).json(),initial);
+ assert.equal(execute(viewer,{method:'DELETE',ifMatch:oldTag}).status,403);
+ moveBackend('yandex-candidate',{expectedRevision:0,observedDigest:route.read().sha256});
+ assert.equal(execute(viewer,{method:'DELETE',token,ifMatch:oldTag}).status,412);
+ const candidate=execute(viewer).headers.get('ETag');
+ const correct={...initial,sets:[{ours:25,theirs:23}],privateNote:'test fixture never public'};
+ assert.equal(execute(viewer,{method:'PUT',token,ifMatch:candidate,body:correct}).status,204);
+ assert.equal(execute(viewer,{method:'PUT',token,ifMatch:candidate,body:initial}).status,412);
+ const fresh=execute(pinned);
+ assert.equal((await fresh.json()).sets[0].theirs,23);
+ assert.equal('privateNote' in await execute(pinned).json(),false);
+ const removed=execute(viewer,{method:'DELETE',token,ifMatch:fresh.headers.get('ETag')});
+ assert.equal(removed.status,204);
+ assert.equal(execute(pinned).status,404);
+ assert.equal(execute(archiveLink).status,404);
+ assert.throws(()=>moveBackend('firebase',{expectedRevision:1,observedDigest:route.read().sha256}),/Копии разошлись/);
+});
