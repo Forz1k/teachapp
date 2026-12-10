@@ -128,6 +128,53 @@ try{
  assert.ok((await theirs.boundingBox()).x<(await ours.boundingBox()).x);
  assert.deepEqual(await p.locator('.vp-board-score .vp-score-number').allTextContents(),['0','0']);
  assert.deepEqual(await p.evaluate(async id=>(await (await import('/js/coach.js')).readLiveMatch(id)).events.map(e=>e.type),matches[0].id),['sub','changeEnds']);
+ // Judge view is display-only until a real scoring action. Rapid repeat
+ // records once, undo and timeout work, and detailed scoring stays available.
+ await tap('Быстрый');
+ await tap('Режим судьи');
+ const judge=p.getByRole('button',{name:'Режим судьи',exact:true});
+ const matchState=()=>p.evaluate(async id=>(await (await import('/js/coach.js')).readLiveMatch(id)),matches[0].id);
+ assert.equal(await judge.getAttribute('aria-pressed'),'true');
+ assert.equal(await p.getByRole('button',{name:'Статистика',exact:true}).isVisible(),false);
+ assert.deepEqual((await matchState()).events.map(e=>e.type),['sub','changeEnds']);
+ assert.deepEqual(await p.locator('.vp-board-points button').evaluateAll(nodes=>nodes.map(el=>el.getAttribute('aria-label'))),['Очко Команда гостей','Отменить последнее событие','Очко Демо команда']);
+ const judgePoint=p.getByRole('button',{name:'Очко Демо команда',exact:true});
+ await judgePoint.evaluate(el=>{el.click();el.click();});
+ await p.waitForFunction(()=>document.querySelector('[data-score-side="ours"]')?.textContent==='1');
+ assert.equal((await matchState()).events.filter(e=>e.type==='rally').length,1);
+ await tap('Отменить последнее событие');
+ await p.waitForFunction(()=>document.querySelector('[data-score-side="ours"]')?.textContent==='0');
+ await tap('Тайм-аут Команда гостей');
+ const timeout=p.getByRole('dialog',{name:'Тайм-аут',exact:true});await timeout.waitFor();
+ await timeout.getByRole('button',{name:'Закончить тайм-аут',exact:true}).tap();
+ await timeout.waitFor({state:'detached'});
+ assert.deepEqual((await matchState()).events.map(e=>e.type),['sub','changeEnds','timeout','timeoutEnd']);
+ await p.getByText('Дополнительные действия',{exact:true}).tap();
+ await tap('Очко с причиной: Демо команда');
+ const rally=p.getByRole('dialog',{name:'Новое очко',exact:true});await rally.waitFor();
+ await rally.getByRole('button',{name:'Без детализации',exact:true}).tap();
+ await p.waitForFunction(()=>document.querySelector('[data-score-side="ours"]')?.textContent==='1');
+ assert.equal((await matchState()).events.at(-1).captureMode,'standard');
+ await tap('Режим судьи');
+ assert.equal(await judge.getAttribute('aria-pressed'),'false');
+ assert.match(await p.getByRole('button',{name:'Быстрый',exact:true}).getAttribute('class'),/primary/);
+ assert.equal(await p.getByRole('button',{name:'Статистика',exact:true}).isVisible(),true);
+ assert.equal(await ours.locator('[data-score-side="ours"]').innerText(),'1');
+ const recent=p.getByRole('region',{name:'Последние события',exact:true});
+ assert.equal(await recent.locator('li').count(),3);
+ await recent.getByRole('button',{name:'Уточнить розыгрыш при счёте 1:0',exact:true}).tap();
+ await p.getByRole('heading',{name:'Редактирование · сет 1 · 1:0',exact:true}).waitFor();
+ await p.getByLabel('Причина розыгрыша',{exact:true}).selectOption('block');
+ await tap('Сохранить уточнение');
+ await p.waitForFunction(()=>document.querySelector('.vp-history-row[data-event-index="4"]')?.textContent.includes('Блок'));
+ assert.deepEqual((await matchState()).events.map(e=>e.type),['sub','changeEnds','timeout','timeoutEnd','rally']);
+ assert.equal((await matchState()).events.at(-1).kind,'block');
+ await tap('Матч');
+ assert.equal(await recent.locator('li').count(),3);
+ assert.match(await recent.locator('li').first().innerText(),/Блок/);
+ await tap('Отменить последнее событие');
+ await p.waitForFunction(()=>document.querySelector('[data-score-side="ours"]')?.textContent==='0');
+ assert.equal(await recent.getByRole('button',{name:/Уточнить розыгрыш/}).count(),0);
  await p.setViewportSize({width:390,height:844});
  // An enabled synthetic portal can queue a private draft's opted-in ad
  // while offline. No external URL can be reached by this context.
@@ -219,5 +266,5 @@ try{
  assert.doesNotMatch(JSON.stringify(cup),/PRIVATE LOCAL TOURNAMENT/);
  assert.equal(cup.match??null,null);
  assert.deepEqual(errors,[]);
- console.log('PREMATCH MOBILE '+(chrome?'CHROMIUM':'WEBKIT')+' PASS: tap-through, saved incomplete input and wizard step, locked 50/50 draw, explicit toss and ready hints, one-click start, atomic draft consumption, publication settings round trip and confirmation details, opted-in offline announcement without duplicates; only a separate public tournament label goes to a compatible server; coach court at 320px, direct substitution and recorded side switch.');
+ console.log('PREMATCH MOBILE '+(chrome?'CHROMIUM':'WEBKIT')+' PASS: tap-through, saved incomplete input and wizard step, locked 50/50 draw, explicit toss and ready hints, one-click start, atomic draft consumption, publication settings round trip and confirmation details, opted-in offline announcement without duplicates; only a separate public tournament label goes to a compatible server; coach court at 320px, direct substitution and recorded side switch; judge mode, single score, undo, timeout and detailed capture.');
 }finally{try{await b?.close();}finally{await new Promise(resolve=>server.close(resolve));}}

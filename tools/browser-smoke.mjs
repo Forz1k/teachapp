@@ -231,7 +231,7 @@ try{
  await click('.vp-author-grid [data-player]');await clickText('.sheet button','Без ассиста');await click('[data-ending="unknown"]');await clickText('.sheet button','Начислить очко');await ready('.vp-points');
  assert.equal(await evalJs('document.querySelector(".vp-score-side.ours strong").textContent'),'1');
  await clickText('.sheet summary','Детали последнего очка');await click('[data-zone="4"]');
- await wait(()=>evalJs('document.querySelector(".vp-last-event")?.textContent.includes("зона 4")'),'placement saved');
+ await wait(()=>evalJs('document.querySelector(".vp-recent-history li")?.textContent.includes("зона 4")'),'placement saved');
  await clickText('.vp-tabs button','Статистика');await ready('.vp-heat-grid');
  assert.equal(await evalJs('Array.from(document.querySelectorAll(".vp-heat-cell")).some(n=>n.getAttribute("aria-label")==="Зона 4: 1")'),true);
  assert.ok(await evalJs('document.querySelector(".sheet.show")?.textContent.includes("Связка передачи и атаки")&&document.querySelector(".sheet.show")?.textContent.includes("До и после замен")&&document.querySelector(".sheet.show")?.textContent.includes("На приёме")'));
