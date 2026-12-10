@@ -1,6 +1,6 @@
 import {createCourtClock,clockAdvance,clockEvent,clockPause,clockRally,clockNext,clockSummary} from './court-time.js';
 import {validateCapture,captureIssue} from './match-capture.js';
-import {validMatchFormat,regulationOf,isSetWon} from './match-rules.js';
+import {validMatchFormat,regulationOf,isSetWon,targetForSet} from './match-rules.js';
 /* TeachApp — detailed event-sourced indoor match. No external service. */
 const fail=(ok,msg)=>{if(!ok)throw Error(msg);};
 const sides=['ours','theirs'],other=s=>s==='ours'?'theirs':'ours';
@@ -43,6 +43,60 @@ export function courtCorrectionPlan(state,side,lineup){
  if(side==='ours'&&state.liberoFor!==null)fail(lineup.indexOf(state.liberoFor)===current.indexOf(state.liberoFor),'Позиция действующего либеро остаётся прежней');
  const moved=current.flatMap((id,index)=>id===lineup[index]?[]:[{zone:index+1,from:id,to:lineup[index]}]);
  return {before:[...current],after:[...lineup],moved};
+}
+// Preview the exact next point under the same rules that finish a real set.
+ // Only the coach's known regulation can generate pressure markers.
+export function matchPressure(d,state){
+ if(!state||state.finished||state.setEnded||!validMatchFormat(d))return null;
+ const played=state.sets.length,target=targetForSet(d,played),need=Math.floor(d.bestOf/2)+1;
+ const ourWins=state.sets.filter(set=>set.ours>set.theirs).length;
+ const wins={ours:ourWins,theirs:played-ourWins};
+ const setPoint=sides.filter(side=>{
+  const next={...state.score,[side]:state.score[side]+1};
+  return next[side]>next[other(side)]&&isSetWon(d,played,next);
+ });
+ const matchPoint=setPoint.filter(side=>wins[side]===need-1);
+ const lead=Math.max(state.score.ours,state.score.theirs),gap=Math.abs(state.score.ours-state.score.theirs);
+ const near=Math.max(1,Math.min(3,Math.floor(target/4)));
+ return {target,setPoint,matchPoint,closeFinish:lead>0&&lead>=target-near&&gap<=2,
+  decider:d.bestOf>1&&played===d.bestOf-1};
+}
+/** Understand only a consecutive, observed set from 0:0. A missing or
+ * contradictory row cannot create a comeback, a streak, or a record. */
+export function setStory(timeline,{set=1,target}={}){
+ if(!Array.isArray(timeline)||!Number.isInteger(set)||set<1||!Number.isInteger(target)||target<1||target>99)return null;
+ const threshold=Math.max(3,Math.min(5,Math.round(target/5))),sides=['ours','theirs'];
+ const score={ours:0,theirs:0},maxLead={ours:0,theirs:0},maxRun={ours:0,theirs:0},recovered={ours:0,theirs:0};
+ const attempts={ours:null,theirs:null};
+ let run={side:null,length:0},point=0;
+ for(const row of timeline){
+  if(!row||typeof row!=='object')return null;
+  if(row.type!=='rally'||row.set!==set)continue;
+  if(!sides.includes(row.side))return null;
+  score[row.side]++;
+  if(row.score!==score.ours+':'+score.theirs)return null;
+  point++;
+  run=run.side===row.side?{side:row.side,length:run.length+1}:{side:row.side,length:1};
+  maxRun[row.side]=Math.max(maxRun[row.side],run.length);
+  for(const side of sides){
+   const other=side==='ours'?'theirs':'ours',margin=score[side]-score[other],deficit=-margin;
+   maxLead[side]=Math.max(maxLead[side],margin);
+   let story=attempts[side];
+   if(deficit>=threshold&&(!story||story.phase==='ahead'||deficit>story.deficit)){
+    story={side,from:point,deficit,phase:'behind',changedAt:point};attempts[side]=story;
+   }
+   if(!story)continue;
+   if(story.phase==='ahead')continue;
+   const phase=margin>0?'ahead':margin===0?'level':story.deficit-deficit>=2?'closing':'behind';
+   if(phase!==story.phase){story.phase=phase;story.changedAt=point;}
+   if(phase==='ahead')recovered[side]=Math.max(recovered[side],story.deficit);
+  }
+ }
+ if(!point)return null;
+ const marker=Object.values(attempts).filter(x=>x&&x.phase!=='behind'&&point-x.changedAt<=2&&(x.phase!=='ahead'||score[x.side]>score[x.side==='ours'?'theirs':'ours']))
+  .sort((a,b)=>b.changedAt-a.changedAt||b.deficit-a.deficit)[0];
+ return {threshold,point,run,maxLead,maxRun,recovered,
+  comeback:marker?{...marker,key:[set,marker.side,marker.from,marker.phase].join('/')}:null};
 }
 export const canPlace=kind=>['ace','kill','tip','receiveError','defenseError'].includes(kind);
 export const isError=k=>errors.includes(k);

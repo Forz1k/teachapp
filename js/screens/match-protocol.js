@@ -1,12 +1,12 @@
 import {courtTimeLabel} from '../court-time.js';
-import {defaultRegulation,regulationOf,validMatchFormat,saveMatchRegulation} from '../match-rules.js';
+import {defaultRegulation,regulationOf,validMatchFormat,saveMatchRegulation,targetForSet} from '../match-rules.js';
 import {listWork,deleteWork} from '../workbench.js';
 import {captureModes,touchActions,touchQuality,touchResults,captureSummary,captureZoneSummary} from '../match-capture.js';
 import {animateOnce,scoreChanges,recentRallies,rallyStreak,capturePositions,animatePositions} from '../motion.js';
 import * as C from '../coach.js';
 import {rehearsalStore,rememberLive,clearLiveResume} from '../volleyball.js';
 import * as V from '../match-protocol.js';
-import {matchTactics,rotationPerformance,recordedConnections,substitutionWindows,setterAnalysis,orderedLineups,rallyStreaks,tacticalIntelligence,courtLayers,courtLayerValues} from '../match-tactics.js';
+import {matchTactics,rotationPerformance,recordedConnections,substitutionWindows,setterAnalysis,orderedLineups,rallyStreaks,tacticalIntelligence,courtLayers,courtLayerValues,setStory} from '../match-tactics.js';
 import {postMatchMaterials} from '../public-media-drafts.js';
 import {openMediaCenter} from './public-media.js';
 import {openPublicPortal} from './public-portal.js';
@@ -734,6 +734,22 @@ export function openDetailedMatch(initial,back,refresh,rehearsal=null){
    judgeMode=!judgeMode;section='match';historyEdit=null;draw();
    body.querySelector('[data-judge-toggle]')?.focus({preventScroll:true});
   }});
+  const pressure=active&&!s.activeTimeout?V.matchPressure(d,s):null;
+  if(pressure){
+   const key=pressure.matchPoint.length?'match':pressure.setPoint.length?'set':pressure.closeFinish?'close':pressure.decider?'decider':null;
+   const teams=(key==='match'?pressure.matchPoint:pressure.setPoint).map(side=>sideName(d,side));
+   if(key)body.querySelector('.vp-match-head').append(el('p',{class:'vp-pressure-note','data-match-pressure':key,text:
+    key==='match'?'Матчбол · '+teams.join(' / '):key==='set'?'Сетбол · '+teams.join(' / '):key==='close'?'Напряжённая концовка':'Решающая партия · до '+pressure.target}));
+   if(!judgeMode&&key!=='match'&&key!=='set'){
+    const story=setStory(s.timeline,{set,target:pressure.target}),comeback=story?.comeback,run=story?.run;
+    let message=null;
+    if(comeback){
+     const phase={closing:'Отставание сократилось',level:'Счёт сравняли',ahead:'Вышли вперёд'}[comeback.phase];
+     message=sideName(d,comeback.side)+' · '+phase+' после −'+comeback.deficit;
+    }else if(run?.length>=4)message=sideName(d,run.side)+' · очков подряд: '+run.length;
+    if(message)body.querySelector('.vp-match-head').append(el('p',{class:'vp-pressure-note','data-match-story':comeback?.phase||'streak',text:message}));
+   }
+  }
   body.querySelector('.vp-match-head').append(liveStatus,judgeToggle);updateSaveStatus();
   if(rehearsal){
    const controls=el('div',{class:'vp-stack vp-live-status-strip'},[p('Тестовый эфир отделён от настоящего матча и результатов команды.')]);
@@ -939,7 +955,7 @@ export function openDetailedMatch(initial,back,refresh,rehearsal=null){
      area.append(btn('Отмена',cancel,'wide'));showOverlay(area);return;
     }
     const momentum=V.setMomentum(s.timeline,set);
-    if(!judgeMode&&momentum.run>=4&&momentum.runSide==='theirs')body.append(el('div',{class:'vp-run-note',role:'status',text:'Соперник выиграл '+momentum.run+' розыгрыша подряд. '+(s.timeouts.ours<V.matchLimits(d).timeouts?'Можно рассмотреть тайм-аут.':'Лимит тайм-аутов исчерпан.')}));
+    if(!judgeMode&&!body.querySelector('[data-match-story]')&&momentum.run>=4&&momentum.runSide==='theirs')body.append(el('div',{class:'vp-run-note',role:'status',text:'Соперник выиграл '+momentum.run+' розыгрыша подряд. '+(s.timeouts.ours<V.matchLimits(d).timeouts?'Можно рассмотреть тайм-аут.':'Лимит тайм-аутов исчерпан.')}));
     if(selected){
      const {side,id:out}=selected,zone=courtState[side].indexOf(out)+1;
      const candidates=V.legalSubstitutions(d,s,side,out),reserve=candidates.find(p=>p.id===selected.reserve);
@@ -1172,13 +1188,17 @@ function scoutPanel(d,s,options,change,close){
 }
 function liveOverviewPanel(d,s){
  const overview=V.liveMatchOverview(s);
+ const story=setStory(s.timeline,{set:overview.set,target:targetForSet(d,overview.set-1)});
  const metric=x=>x.won+'/'+x.total+(x.percent===null?'':' · '+x.percent+'%');
  return el('section',{class:'vp-live-overview card-block vp-stack','aria-label':'Сводка партии'},[
   el('div',{class:'vp-overview-heading'},[el('h3',{text:'Партия '+overview.set+' · сводка'}),el('small',{text:'Детализация '+overview.detailed+'/'+overview.rallies})]),
   el('div',{class:'vp-overview-grid'},V.courtOrder(d,s).map(side=>{
    const t=overview.teams[side];return el('article',{class:'vp-overview-team '+side},[el('strong',{text:sideName(d,side)}),...[
     ['На подаче',metric(t.serve)],['На приёме',metric(t.receive)],['Последние '+overview.window,metric(t.recent)],['Лучшая серия',String(t.maxRun)]
-   ].map(([label,value])=>el('div',{class:'vp-overview-metric'},[el('small',{text:label}),el('strong',{text:value})])),el('small',{text:'Лидеры по отмеченным очкам / ассистам'}),...t.leaders.map(x=>el('div',{class:'vp-overview-metric'},[el('span',{text:name(d,side,x.id)}),el('strong',{text:x.points+' / '+x.assists})]))]);
+   ].map(([label,value])=>el('div',{class:'vp-overview-metric'},[el('small',{text:label}),el('strong',{text:value})])),
+    ...(story?[[story.maxLead[side],'Максимальный отрыв'],[story.recovered[side],'Отыграно до выхода вперёд']].filter(([n])=>n>0).map(([n,label])=>
+     el('div',{class:'vp-overview-metric'},[el('small',{text:label}),el('strong',{text:n})])):[]),
+    el('small',{text:'Лидеры по отмеченным очкам / ассистам'}),...t.leaders.map(x=>el('div',{class:'vp-overview-metric'},[el('span',{text:name(d,side,x.id)}),el('strong',{text:x.points+' / '+x.assists})]))]);
   })),
   p('Проценты — от 5 записанных розыгрышей в фазе. Неотмеченные действия не считаются ошибками. Ассисты не добавляют очков команде.')
  ]);

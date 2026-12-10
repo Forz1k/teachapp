@@ -1,4 +1,4 @@
-import {localDay} from './public-portal.js';
+import {liveDrama, localDay} from './public-portal.js';
 import {archiveSeason, opponentHistory, resultLink} from './public-archive.js';
 
 export function homeEdition(state, now) {
@@ -116,14 +116,12 @@ export function homeMoment(match, team) {
   if (winners.length) return {key:match.id+'/mvp', title:'MVP матча', detail:winners.map(([name,n])=>name+' · №'+n).join(' / ')};
  }
  if (match.status !== 'live') return null;
- if (mark?.kind === 'point') {
-  const sides=[mark.ours&&team, mark.theirs&&match.opponent].filter(Boolean);
-  return {key:[match.id,match.set,'point',mark.at].join('/'), title:'Матчбол', detail:sides.join(' / ')};
- }
+ const drama=liveDrama(match,team);
+ if(drama)return drama;
  // Five is the maximum published match length. Earlier deciding sets require the official format.
  if (mark?.kind === 'decider' || (match.set===5 && match.setsWon.ours===2 && match.setsWon.theirs===2 &&
      match.sets.length===4 && match.sets.every(s=>s.ours!==s.theirs) && match.sets.filter(s=>s.ours>s.theirs).length===2)) {
-  return {key:match.id+'/'+match.set+'/decider', title:'Решающая партия', detail:'Партия '+match.set};
+  return {key:match.id+'/'+match.set+'/decider', title:'Решающая партия', detail:'Партия '+match.set+(mark?.kind==='decider'&&mark.target?' · цель '+mark.target:'')};
  }
  return null;
 }

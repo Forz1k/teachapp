@@ -1,5 +1,7 @@
 /* Read-only spectator LIVE enhancements: validated scoreboard, no private data. */
-import {liveFeedback} from './public-portal.js';
+import {createLiveFeedbackGate,liveDrama,liveFeedback} from './public-portal.js';
+
+import {rallyCommentaryVariant} from './live-commentary-lines.js';
 
 const sides=['ours','theirs'];
 const other=side=>side==='ours'?'theirs':'ours';
@@ -91,39 +93,34 @@ export function publicBeginnerPanel(document){
 export function createPublicLiveVoice({document,window,synthesis=window?.speechSynthesis,Utterance=window?.SpeechSynthesisUtterance}={}){
  const supported=typeof synthesis?.speak==='function'&&typeof Utterance==='function';
  let enabled=false,volume=.65,previous=null,active=null;
- const monotonic=new Map();
+ const advance=createLiveFeedbackGate(),phases=new Set();
  function stop(){
   if(!active)return;
   active=null;
   try{synthesis.cancel();}catch{}
  }
- function remember(match){
-  const key=match.id;
-  const seen=monotonic.get(key);
-  const old=seen?.set===match.set?seen.total:seen?.set>match.set?Infinity:-1;
-  if(match.set>(seen?.set??0)||match.set===seen?.set&&tally(match.score)>seen.total){
-   monotonic.delete(key);monotonic.set(key,{set:match.set,total:tally(match.score)});
-   if(monotonic.size>12)monotonic.delete(monotonic.keys().next().value);
-  }
-  return old;
- }
- function update({match,team,fresh=false,incremental=false}={}){
+ function update({match,team,fresh=false,incremental=false,audible=true}={}){
   if(!fresh||!validBoard(match)){previous=null;stop();return false;}
   const prior=previous;
   previous=match;
-  const old=remember(match);
+  const advanced=advance(match),drama=liveDrama(match,team);
+  const knownPhase=drama&&phases.has(drama.key);
+  if(drama&&!knownPhase){phases.add(drama.key);if(phases.size>256)phases.delete(phases.values().next().value);}
+  if(!audible){stop();return false;}
   if(!enabled||volume===0)return false;
   if(!incremental||!prior||prior.id!==match.id||prior.set!==match.set){stop();return false;}
-  if(tally(match.score)<=old)return false;
+  if(!advanced)return false;
   const feedback=liveFeedback(prior,match,team);
-  if(!feedback)return false;
+  if(!feedback||feedback.drama&&knownPhase)return false;
   // Do not queue stale commentary behind older speech, or cut off a clip
   // from a different feature using the browser's global speech queue.
   if(!active&&synthesis.speaking)return false;
   stop();
   try{
    const spoken=feedback.score.split(':').join(' — ');
-   const utterance=new Utterance(feedback.headline+'. '+feedback.detail+'. Счёт '+spoken+'.');
+   const event=match.events?.at(-1);
+   const variation=['set','match'].includes(feedback.kind)?rallyCommentaryVariant({matchId:match.id,...feedback,eventKind:event?.kind,actor:event?.actor}):null;
+   const utterance=new Utterance([feedback.headline+'.',variation||feedback.detail+'.','Счёт '+spoken+'.'].join(' '));
    utterance.lang='ru-RU';utterance.volume=volume;
    const done=()=>{if(active===utterance)active=null;};
    utterance.onend=utterance.onerror=done;

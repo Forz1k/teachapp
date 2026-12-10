@@ -96,7 +96,7 @@ test('speech only emits opted-in, fresh single-rally updates and never replays s
 });
 
 test('actual live entry connects voice and momentum to the viewer stream',async()=>{
- const {window}=new JSDOM('<header id="connection"></header><nav id="portal-nav"></nav><main id="portal"></main>',{url:'https://example.com/live/'});
+ const {window}=new JSDOM('<header id="connection"></header><nav id="portal-nav"></nav><main id="portal"></main>',{url:'https://example.com/live/',pretendToBeVisual:true});
  const restore={document:globalThis.document,window:globalThis.window,location:globalThis.location,EventSource:globalThis.EventSource};
  const spoken=[];
  Object.assign(window,{speechSynthesis:{speak:x=>spoken.push(x),cancel:()=>{}},SpeechSynthesisUtterance:class{constructor(text){this.text=text;}}});
