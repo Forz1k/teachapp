@@ -22,7 +22,7 @@ try{
   const C=await import('/js/coach.js'), UI=await import('/js/screens/match-protocol.js'), M=await import('/js/model.js'), profile=await C.loadCoach();
   let team=profile.coachTeams[0];if(!team){
    team=await C.saveTeam({name:'Демо команда'});
-   for(let i=1;i<=7;i++)await C.savePlayer({teamId:team.id,name:'Игрок '+i,number:i,position:'universal'});
+   for(let i=1;i<=8;i++)await C.savePlayer({teamId:team.id,name:'Игрок '+i,number:i,position:'universal'});
   }
   const players=(await C.loadCoachTeamScope(team.id,'setup')).data.coachPlayers;
   const base={teamId:team.id,lineup:players.slice(0,6).map(x=>x.id),scheme:'5-1',libero:players[6].id};
@@ -95,6 +95,30 @@ try{
  assert.equal(await disk(),null);
  const matches=await p.evaluate(async()=>{const C=await import('/js/coach.js');return C.listLiveMatches();});
  assert.equal(matches.length,1);assert.equal(matches[0].competition,'Лига');assert.equal(matches[0].firstServe,winner);assert.equal(matches[0].ourSide,'left');assert.equal(matches[0].awayLineup.length,6);
+ // Coach LIVE: a numbered, named, touch-sized player card still opens
+ // ordinary substitution. A side switch moves both cards and score together.
+ await p.setViewportSize({width:320,height:740});
+ const halves=p.locator('.vp-board-score [data-court-half]');
+ const ours=p.locator('.vp-board-score .vp-score-side.ours'), theirs=p.locator('.vp-board-score .vp-score-side.theirs');
+ assert.deepEqual(await halves.evaluateAll(nodes=>nodes.map(el=>el.classList.contains('ours'))),[true,false]);
+ assert.ok((await ours.boundingBox()).x<(await theirs.boundingBox()).x);
+ const starter=ours.getByRole('button',{name:/зона [1-6], №1 · Игрок 1$/});
+ assert.equal(await starter.locator('.vp-mini-number').innerText(),'1');
+ assert.equal(await starter.locator('.vp-mini-name').innerText(),'Игрок 1');
+ assert.ok((await starter.boundingBox()).height>=44);
+ assert.equal(await p.locator('.vp-board-score .vp-mini-player').count(),12);
+ assert.ok(await p.locator('.vp-board-score').evaluate(n=>n.scrollWidth<=n.clientWidth+1));
+ await starter.tap();
+ const playerPanel=p.getByRole('dialog',{name:'Действия игрока',exact:true});
+ await playerPanel.getByRole('heading',{name:'#1 Игрок 1',exact:true}).waitFor();
+ await playerPanel.locator('[data-sub-in]').filter({hasText:'Игрок 8'}).tap();
+ await ours.getByRole('button',{name:/зона [1-6], №8 · Игрок 8$/}).waitFor();
+ await tap('↔ Сменить стороны');
+ await p.locator('.vp-board-score .vp-score-side.ours[data-court-half="right"]').waitFor();
+ assert.deepEqual(await halves.evaluateAll(nodes=>nodes.map(el=>el.classList.contains('ours'))),[false,true]);
+ assert.ok((await theirs.boundingBox()).x<(await ours.boundingBox()).x);
+ assert.deepEqual(await p.locator('.vp-board-score .vp-score-number').allTextContents(),['0','0']);
+ await p.setViewportSize({width:390,height:844});
  // An enabled synthetic portal can queue a private draft's opted-in ad
  // while offline. No external URL can be reached by this context.
  const synthetic=await p.evaluate(async()=>{
@@ -185,5 +209,5 @@ try{
  assert.doesNotMatch(JSON.stringify(cup),/PRIVATE LOCAL TOURNAMENT/);
  assert.equal(cup.match??null,null);
  assert.deepEqual(errors,[]);
- console.log('PREMATCH MOBILE '+(chrome?'CHROMIUM':'WEBKIT')+' PASS: tap-through, saved incomplete input and wizard step, locked 50/50 draw, explicit toss and ready hints, one-click start, atomic draft consumption, publication settings round trip and confirmation details, opted-in offline announcement without duplicates; only a separate public tournament label goes to a compatible server.');
+ console.log('PREMATCH MOBILE '+(chrome?'CHROMIUM':'WEBKIT')+' PASS: tap-through, saved incomplete input and wizard step, locked 50/50 draw, explicit toss and ready hints, one-click start, atomic draft consumption, publication settings round trip and confirmation details, opted-in offline announcement without duplicates; only a separate public tournament label goes to a compatible server; coach court at 320px, direct substitution and recorded side switch.');
 }finally{try{await b?.close();}finally{await new Promise(resolve=>server.close(resolve));}}

@@ -685,10 +685,11 @@ export function openDetailedMatch(initial,back,refresh,rehearsal=null){
    const zones=index===0?[5,4,6,3,1,2]:[2,1,3,6,4,5];
    const mini=active?el('div',{class:'vp-court vp-mini-court','aria-label':'Расстановка '+sideName(d,side)},zones.map(z=>{
     const id=ids[z-1],pl=roster(d,side).find(p=>p.id===id);
-    return el('button',{type:'button',class:'vp-mini-player'+(z===1&&serving?' serving':'')+(side==='ours'&&V.liberoIds(d).includes(id)?' libero':''),'data-motion-player':pl?side+':'+pl.id:null,disabled:!pl||!!pointDraft,onclick:()=>choose(side,id),'aria-label':sideName(d,side)+', зона '+z+', '+(pl?playerLabel(pl):'нет игрока')},[
-     el('span',{class:'vp-mini-number',text:pl?.number??(pl?'•':'—')}),el('small',{text:'P'+z})]);
+    return el('button',{type:'button',class:'vp-mini-player'+(z===1&&serving?' serving':'')+(side==='ours'&&V.liberoIds(d).includes(id)?' libero':''),'data-motion-player':pl?side+':'+pl.id:null,'data-court-zone':String(z),disabled:!pl||!!pointDraft,onclick:()=>choose(side,id),'aria-label':sideName(d,side)+', зона '+z+', '+(pl?playerLabel(pl):'нет игрока'),title:pl?.name||null},[
+     el('span',{class:'vp-mini-token'},[el('span',{class:'vp-mini-number',text:pl?.number??'—'}),el('small',{text:'P'+z})]),
+     el('span',{class:'vp-mini-name',text:pl?.name||'—'})]);
    })):null;
-   return el('div',{class:'vp-score-side '+side+(serving?' score-serving':'')},[
+   return el('div',{class:'vp-score-side '+side+(serving?' score-serving':''),'data-court-half':index===0?'left':'right'},[
     teamEmblem(d,side),el('span',{text:sideName(d,side)}),el('strong',{class:'vp-score-number','data-score-side':side,text:String(s.score[side])}),
     el('small',{text:'Партии '+(side==='ours'?won:s.sets.length-won)}),mini,
     active?el('div',{class:'vp-board-indicators'},[
