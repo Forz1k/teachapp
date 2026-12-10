@@ -28,19 +28,7 @@ def run_probe(*, send, await_op, pilot, live_id, run_id, package, approved_sha):
                    "resources": {"memory": "268435456"}, "executionTimeout": "3s",
                    "content": base64.b64encode(package).decode("ascii")}
         await_op(send("POST", "/functions/v1/versions", version))
-        status, _, _ = send("INVOKE_ANONYMOUS", key, None)
-        if status not in (401, 403):
-            raise RuntimeError("anonymous access was not explicitly denied")
-        status, headers, body = send("INVOKE_AUTHORIZED", key, None)
-        tag = headers.get("etag", "")
-        result = json.loads(body) if status == 200 else {}
-        if result.get("id") != "synthetic_match" or result.get("setScore") != [3, 2]:
-            raise RuntimeError("unexpected synthetic score")
-        if not re.fullmatch(r'"[0-9a-f]{64}"', tag):
-            raise RuntimeError("missing or invalid score validator")
-        status, _, body = send("INVOKE_AUTHORIZED", key, {"if-none-match": tag})
-        if status != 304 or body:
-            raise RuntimeError("fixture did not return 304")
+        verify_invocation(send, key)
     finally:
         current = send("GET", path, None)
         if not current or current.get("id") != key or not identity_matches(current, subject, marker):
@@ -54,3 +42,19 @@ def run_probe(*, send, await_op, pilot, live_id, run_id, package, approved_sha):
 def identity_matches(candidate, subject, marker):
     return (all(candidate.get(k) == v for k, v in subject.items())
             and candidate.get("labels") == marker)
+
+
+def verify_invocation(send, key):
+    status, _, _ = send("INVOKE_ANONYMOUS", key, None)
+    if status not in (401, 403):
+        raise RuntimeError("anonymous access was not explicitly denied")
+    status, headers, body = send("INVOKE_AUTHORIZED", key, None)
+    tag = headers.get("etag", "")
+    result = json.loads(body) if status == 200 else {}
+    if result.get("id") != "synthetic_match" or result.get("setScore") != [3, 2]:
+        raise RuntimeError("unexpected synthetic score")
+    if not re.fullmatch(r'"[0-9a-f]{64}"', tag):
+        raise RuntimeError("missing or invalid score validator")
+    status, _, body = send("INVOKE_AUTHORIZED", key, {"if-none-match": tag})
+    if status != 304 or body:
+        raise RuntimeError("fixture did not return 304")

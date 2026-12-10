@@ -6,6 +6,8 @@ import sys
 import urllib.parse
 import urllib.request
 
+from oidc_exchange import exchange
+
 from bundle import build
 
 FOLDER_API = "https://resource-manager.api.cloud.yandex.net/resource-manager/v1/folders/"
@@ -17,14 +19,18 @@ def checked_context(env, head, intent="review-private-probe"):
     if any(env.get(k) != v for k, v in expected.items()) or env.get("GITHUB_SHA") != head:
         raise ValueError("unexpected dispatch context")
     ids = [env.get(k, "") for k in ("YC_SERVICE_ACCOUNT_ID", "YC_FOLDER_ID", "YC_PILOT_FOLDER_ID")]
-    if not all(re.fullmatch(r"[a-z0-9]{20}", value) for value in ids) or ids[1] == ids[2]:
-        raise ValueError("invalid pilot folder")
+    if intent == "apply-existing-function":
+        ids[2] = ids[1]
+    if not all(re.fullmatch(r"[a-z0-9]{20}", v) for v in ids):
+        raise ValueError("invalid IDs")
+    if ids[1] == ids[2] and intent != "apply-existing-function":
+        raise ValueError("pilot equals working folder")
     return ids
 
 
-def verified_folder(folder, pilot_id):
-    if (folder.get("id"), folder.get("name"), folder.get("status")) != (pilot_id, "teachapp-13-pilot", "ACTIVE"):
-        raise ValueError("folder response does not match the pilot")
+def verified_folder(folder, pilot_id, name="teachapp-13-pilot"):
+    if (folder.get("id"), folder.get("name"), folder.get("status")) != (pilot_id, name, "ACTIVE"):
+        raise ValueError("unexpected folder")
     return folder
 
 
@@ -36,19 +42,10 @@ def request_json(url, headers, form=None):
 
 def authenticate(env, head, intent, request):
     account, live_id, pilot_id = checked_context(env, head, intent)
-    base = env["ACTIONS_ID_TOKEN_REQUEST_URL"]
-    if urllib.parse.urlsplit(base).scheme != "https":
-        raise ValueError("invalid OIDC endpoint")
-    query = urllib.parse.urlencode({"audience": "https://github.com/Forz1k"})
-    auth = {"Authorization": "Bearer " + env["ACTIONS_ID_TOKEN_REQUEST_TOKEN"]}
-    token = request(base + ("&" if "?" in base else "?") + query, auth)["value"]
-    form = {"grant_type": "urn:ietf:params:oauth:grant-type:token-exchange",
-            "requested_token_type": "urn:ietf:params:oauth:token-type:access_token",
-            "subject_token_type": "urn:ietf:params:oauth:token-type:id_token",
-            "subject_token": token, "audience": account}
-    iam = request("https://auth.yandex.cloud/oauth/token",
-                  {"Content-Type": "application/x-www-form-urlencoded"}, form)["access_token"]
-    folder = verified_folder(request(FOLDER_API + pilot_id, {"Authorization": "Bearer " + iam}), pilot_id)
+    iam = exchange(env, account, request)
+    info = request(FOLDER_API + pilot_id, {"Authorization": "Bearer " + iam})
+    name = "teachapp" if intent == "apply-existing-function" else "teachapp-13-pilot"
+    folder = verified_folder(info, pilot_id, name)
     return iam, live_id, folder
 
 
@@ -65,4 +62,4 @@ if __name__ == "__main__":
         head = subprocess.check_output(["git", "rev-parse", "HEAD"], text=True).strip()
         print(json.dumps(plan(os.environ, head, Path.cwd()), indent=2))
     except Exception:
-        sys.exit("Probe plan failed.")
+        sys.exit("Plan failed.")
