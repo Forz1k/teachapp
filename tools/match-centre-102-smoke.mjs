@@ -49,7 +49,12 @@ export async function checkMatchCentre102(context,origin){
  assert.equal(await heart.getAttribute('aria-pressed'),'true');
  assert.equal(await heart.evaluate(n=>document.activeElement===n),true);
  assert.equal(await page.locator('.rally-score').textContent(),'1:1','new LIVE score must not move replay selection');
- await page.reload();await page.waitForFunction(()=>window.__matchStream);await feed(snapshot(rotated));
+ // A cache-busting, same-tab navigation exercises a fresh viewer document
+ // while preserving sessionStorage. The public route canonicalizer drops it.
+ const restored=await page.goto(origin+'/live/index.html?check=restore-match-tab');
+ assert.ok(restored?.ok(),'reload receives the viewer document');
+ await page.waitForFunction(()=>typeof window.__matchStream?.feed==='function');
+ await feed(snapshot(rotated));
  assert.equal(await detail('Ход матча').getAttribute('aria-selected'),'true');
  const reopened=await context.newPage();
  try{
