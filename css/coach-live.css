@@ -108,3 +108,13 @@
   content: ""; pointer-events: none; position: absolute; inset-block: 10px; left: 50%;
   border-inline-start: 1px dashed var(--text-2); opacity: .48;
 }
+.coach-live-console .vp-shortcut-sides { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 7px; padding-block: 4px; }
+.coach-live-console .vp-shortcut-side { min-width: 0; display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 4px; }
+.coach-live-console .vp-shortcut-team { grid-column: 1 / -1; color: var(--text-2); overflow-wrap: anywhere; font-size: .75rem; }
+.coach-live-console .vp-shortcut-side .btn {
+ min-width: 0; min-height: 44px; padding: 3px; white-space: normal; overflow-wrap: anywhere; font-size: .69rem;
+}
+@media (min-width: 700px) {
+ .coach-live-console .vp-shortcut-side { grid-template-columns: repeat(4, minmax(0, 1fr)); }
+ .coach-live-console .vp-shortcut-side .btn { font-size: .8rem; }
+}

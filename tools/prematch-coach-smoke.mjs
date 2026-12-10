@@ -22,9 +22,9 @@ try{
   const C=await import('/js/coach.js'), UI=await import('/js/screens/match-protocol.js'), M=await import('/js/model.js'), profile=await C.loadCoach();
   let team=profile.coachTeams[0];if(!team){
    team=await C.saveTeam({name:'Демо команда'});
-   for(let i=1;i<=8;i++)await C.savePlayer({teamId:team.id,name:'Игрок '+i,number:i,position:'universal'});
+   for(let i=1;i<=8;i++)await C.savePlayer({teamId:team.id,name:i===2?'Александрова-Максимова Александра':'Игрок '+i,number:i===3?null:i,position:'universal'});
   }
-  const players=(await C.loadCoachTeamScope(team.id,'setup')).data.coachPlayers;
+  const players=(await C.loadCoachTeamScope(team.id,'setup')).data.coachPlayers.sort((a,b)=>(a.number??3)-(b.number??3));
   const base={teamId:team.id,lineup:players.slice(0,6).map(x=>x.id),scheme:'5-1',libero:players[6].id};
   const serve={...base,id:'serve-demo',name:'Подача демо',purpose:'serve'},receive={...base,id:'receive-demo',name:'Приём демо',purpose:'receive',lineup:[...base.lineup].reverse()};
   const fixture={id:'synthetic-fixture',opponent:'Команда гостей',startAt:Date.now()};
@@ -175,6 +175,40 @@ try{
  await tap('Отменить последнее событие');
  await p.waitForFunction(()=>document.querySelector('[data-score-side="ours"]')?.textContent==='0');
  assert.equal(await recent.getByRole('button',{name:/Уточнить розыгрыш/}).count(),0);
+ await tap('Стандартный');
+ const quickReasons=p.locator('.vp-reason-shortcuts');
+ assert.equal(await quickReasons.evaluate(n=>n.open),true);
+ assert.deepEqual(await quickReasons.locator('.vp-shortcut-side').evaluateAll(nodes=>nodes.map(el=>el.classList.contains('ours'))),[false,true]);
+ const serviceTeam=winner==='ours'?'Демо команда':'Команда гостей',receiveTeam=winner==='ours'?'Команда гостей':'Демо команда';
+ assert.equal(await quickReasons.getByRole('button',{name:'Эйс · очко '+serviceTeam,exact:true}).isVisible(),true);
+ assert.equal(await quickReasons.getByRole('button',{name:'Ошибка приёма · очко '+serviceTeam,exact:true}).isVisible(),true);
+ assert.equal(await quickReasons.getByRole('button',{name:'Ошибка подачи · очко '+receiveTeam,exact:true}).isVisible(),true);
+ assert.equal(await quickReasons.getByRole('button',{name:'Ошибка подачи · очко '+serviceTeam,exact:true}).count(),0);
+ const attack=quickReasons.getByRole('button',{name:'Атака · очко Демо команда',exact:true});
+ await attack.focus();await attack.press('Enter');
+ await rally.waitFor();
+ assert.equal(await playerPanel.count(),0);
+ const chosen=rally.locator('[data-player][data-position-zone="'+originalZone+'"]');
+ assert.match(await chosen.getAttribute('aria-label'),/№8 · Игрок 8/);
+ await rally.getByRole('button',{name:'Отмена',exact:true}).tap();
+ assert.equal((await matchState()).events.filter(e=>e.type==='rally').length,0);
+ await quickReasons.locator('summary').tap();
+ await p.waitForFunction(()=>localStorage.getItem('teachapp:coach-live:reason-shortcuts')==='hidden');
+ await tap('Стандартный');
+ assert.equal(await quickReasons.evaluate(n=>n.open),false);
+ const longCard=ours.getByRole('button',{name:/№2 · Александрова-Максимова Александра$/});
+ assert.equal(await longCard.getAttribute('title'),'Александрова-Максимова Александра');
+ assert.equal(await ours.getByRole('button',{name:/зона [1-6], Игрок 3$/}).locator('.vp-mini-number').innerText(),'—');
+ for(const [width,height] of [[320,740],[768,1024],[1280,900]]){
+  await p.setViewportSize({width,height});
+  assert.ok((await theirs.boundingBox()).x<(await ours.boundingBox()).x);
+  assert.ok(await p.locator('.vp-board-score').evaluate(n=>n.scrollWidth<=n.clientWidth+1));
+ }
+ await tap('Статистика');
+ assert.equal(await p.locator('.vp-mini-player').count(),0);
+ assert.equal(await playerPanel.count(),0);
+ assert.deepEqual((await matchState()).events.map(e=>e.type),['sub','changeEnds','timeout','timeoutEnd']);
+ await tap('Матч');
  await p.setViewportSize({width:390,height:844});
  // An enabled synthetic portal can queue a private draft's opted-in ad
  // while offline. No external URL can be reached by this context.
@@ -266,5 +300,5 @@ try{
  assert.doesNotMatch(JSON.stringify(cup),/PRIVATE LOCAL TOURNAMENT/);
  assert.equal(cup.match??null,null);
  assert.deepEqual(errors,[]);
- console.log('PREMATCH MOBILE '+(chrome?'CHROMIUM':'WEBKIT')+' PASS: tap-through, saved incomplete input and wizard step, locked 50/50 draw, explicit toss and ready hints, one-click start, atomic draft consumption, publication settings round trip and confirmation details, opted-in offline announcement without duplicates; only a separate public tournament label goes to a compatible server; coach court at 320px, direct substitution and recorded side switch; judge mode, single score, undo, timeout and detailed capture.');
+ console.log('PREMATCH MOBILE '+(chrome?'CHROMIUM':'WEBKIT')+' PASS: tap-through, saved incomplete input and wizard step, locked 50/50 draw, explicit toss and ready hints, one-click start, atomic draft consumption, publication settings round trip and confirmation details, opted-in offline announcement without duplicates; only a separate public tournament label goes to a compatible server; coach court at 320px, direct substitution and recorded side switch; judge mode, single score, undo, timeout, recent-history edit and position-first scoring shortcuts.');
 }finally{try{await b?.close();}finally{await new Promise(resolve=>server.close(resolve));}}
