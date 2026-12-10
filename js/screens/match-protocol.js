@@ -727,7 +727,7 @@ export function openDetailedMatch(initial,back,refresh,rehearsal=null){
   const pre=pointDraft?.before;
   const begin=(side,editing=false,kind=null)=>{
    if(busy||stopped||blocked||s.activeTimeout&&!editing||drawEpoch!==renderEpoch||kind&&!V.rallyReasonOptions(side,s.serve).includes(kind))return;
-   pointDraft={side,editing,kind,before:editing?last?.before:{lineups:shown(d,s),serve:s.serve}};selected=null;draw();if(body.closest('.sheet'))body.closest('.sheet').scrollTop=0;};
+   pointDraft={side,editing,kind,before:editing?last?.before:{lineups:shown(d,s),serve:s.serve,set,score:{...s.score}}};selected=null;draw();if(body.closest('.sheet'))body.closest('.sheet').scrollTop=0;};
   const cancel=()=>{pointDraft=null;selected=null;scoutOpen=false;benchOpen=false;courtFix=null;draw();};
   const courtState=pre?.lineups??shown(d,s),serve=pre?.serve??s.serve;
   const active=section==='match'&&!s.setEnded&&!s.finished;
@@ -863,6 +863,7 @@ export function openDetailedMatch(initial,back,refresh,rehearsal=null){
     const afterAuthor=(k,player=null)=>{if(player&&V.canAssist(k)&&rallyMode==='standard'){pointDraft={...pointDraft,author:player,assist:pointDraft.assist===player?null:pointDraft.assist,assistEntry:true};draw();return;}if(player&&pointDraft.assist===player){toast('Автор атаки и передачи должны быть разными игроками');return;}finishAuthor(k,player);};
     const options=V.rallyReasonOptions(winner,serve).filter(k=>k!=='point');
     const area=el('section',{class:'vp-attribution match-attribution coach-live-capture','aria-label':editing?'Уточнение очка':'Новое очко'},[
+     !editing&&before?.score?el('p',{class:'vp-rally-context','data-rally-context':'',text:'Партия '+before.set+' · до розыгрыша '+score(before.score)+' · подаёт '+sideName(d,before.serve)}):null,
       el('div',{class:'vp-rally-heading '+winner},[el('div',{},[el('small',{text:editing?'Исправление протокола':'Запись розыгрыша'}),el('strong',{text:sideName(d,winner)})]),el('span',{class:'vp-rally-heading-score',text:editing?last?.score:'+1'})]),
       el('small',{class:'vp-rally-step',text:pointDraft.touchEntry?'Последовательность касаний':pointDraft.extra?'Завершение розыгрыша':pointDraft.assistEntry?'Передача · необязательно':kind?'Игрок на площадке':'Причина очка'})]);
     if(pointDraft.assistEntry){

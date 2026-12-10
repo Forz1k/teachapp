@@ -192,6 +192,7 @@ try{
  const attack=quickReasons.getByRole('button',{name:'Атака · очко Демо команда',exact:true});
  await attack.focus();await attack.press('Enter');
  await rally.waitFor();
+ assert.match(await rally.locator('[data-rally-context]').innerText(),/Партия 1 · до розыгрыша 0 : 0 · подаёт /);
  assert.equal(await playerPanel.count(),0);
  const chosen=rally.locator('[data-player][data-position-zone="'+originalZone+'"]');
  assert.match(await chosen.getAttribute('aria-label'),/№8 · Игрок 8/);
