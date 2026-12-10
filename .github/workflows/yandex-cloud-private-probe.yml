@@ -20,6 +20,7 @@ jobs:
       PILOT_APPROVED_ZIP_SHA256: ${{ vars.PILOT_APPROVED_ZIP_SHA256 }}
       YC_SERVICE_ACCOUNT_ID: ${{ vars.YC_SERVICE_ACCOUNT_ID }}
       YC_FOLDER_ID: ${{ vars.YC_FOLDER_ID }}
+      PILOT_DISPOSAL_APPROVED_ID: ${{ vars.PILOT_DISPOSAL_APPROVED_ID }}
       PILOT_FUNCTION_ID: ${{ vars.PILOT_FUNCTION_ID }}
     steps:
       - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683

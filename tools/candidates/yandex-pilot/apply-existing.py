@@ -19,14 +19,17 @@ INTENT = "apply-existing-function"
 def apply(env, head, repo):
     guard.checked_context(env, head, INTENT)
     key = env.get("PILOT_FUNCTION_ID", "")
-    if not ID.fullmatch(key):
+    delete_id = env.get("PILOT_DISPOSAL_APPROVED_ID", "")
+    if not ID.fullmatch(key) or key != delete_id:
         raise ValueError("missing exact approved function ID")
     package, manifest = build(repo, head)
     approved = env.get("PILOT_APPROVED_ZIP_SHA256", "")
     if manifest["zipSha256"] != approved:
         raise ValueError("no matching owner-reviewed ZIP digest")
+    print("Probe: approved target and ZIP digest", flush=True)
     token, folder_id, folder = guard.authenticate(env, head, INTENT, guard.request_json)
-    client = ExistingTransport(token, key)
+    print("Probe: OIDC and folder verified", flush=True)
+    client = ExistingTransport(token, key, delete_id)
 
     def await_op(op):
         response = wait_one(op, client.read_operation)
@@ -35,7 +38,8 @@ def apply(env, head, repo):
         return response
 
     return run_existing(send=client.send, await_op=await_op, folder=folder,
-                        approved_folder_id=folder_id, key=key, package=package, approved_sha=approved)
+                        approved_folder_id=folder_id, key=key, package=package, approved_sha=approved,
+                        approved_delete_id=delete_id, report=lambda step: print("Probe: " + step, flush=True))
 
 
 if __name__ == "__main__":
