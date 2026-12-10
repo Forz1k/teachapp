@@ -374,6 +374,7 @@ export function setStory(timeline,{set=1,target}={}){
  const attempts={ours:null,theirs:null};
  let run={side:null,length:0},point=0;
  for(const row of timeline){
+  if(!row||typeof row!=='object')return null;
   if(row.type!=='rally'||row.set!==set)continue;
   if(!sides.includes(row.side))return null;
   score[row.side]++;

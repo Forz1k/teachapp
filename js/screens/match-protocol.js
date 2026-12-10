@@ -1,5 +1,5 @@
 import {courtTimeLabel} from '../court-time.js';
-import {defaultRegulation,regulationOf,validMatchFormat,saveMatchRegulation} from '../match-rules.js';
+import {defaultRegulation,regulationOf,validMatchFormat,saveMatchRegulation,targetForSet} from '../match-rules.js';
 import {listWork,deleteWork} from '../workbench.js';
 import {captureModes,touchActions,touchQuality,touchResults,captureSummary,captureZoneSummary} from '../match-capture.js';
 import {animateOnce,scoreChanges,recentRallies,rallyStreak,capturePositions,animatePositions} from '../motion.js';
@@ -1188,13 +1188,17 @@ function scoutPanel(d,s,options,change,close){
 }
 function liveOverviewPanel(d,s){
  const overview=V.liveMatchOverview(s);
+ const story=setStory(s.timeline,{set:overview.set,target:targetForSet(d,overview.set-1)});
  const metric=x=>x.won+'/'+x.total+(x.percent===null?'':' · '+x.percent+'%');
  return el('section',{class:'vp-live-overview card-block vp-stack','aria-label':'Сводка партии'},[
   el('div',{class:'vp-overview-heading'},[el('h3',{text:'Партия '+overview.set+' · сводка'}),el('small',{text:'Детализация '+overview.detailed+'/'+overview.rallies})]),
   el('div',{class:'vp-overview-grid'},V.courtOrder(d,s).map(side=>{
    const t=overview.teams[side];return el('article',{class:'vp-overview-team '+side},[el('strong',{text:sideName(d,side)}),...[
     ['На подаче',metric(t.serve)],['На приёме',metric(t.receive)],['Последние '+overview.window,metric(t.recent)],['Лучшая серия',String(t.maxRun)]
-   ].map(([label,value])=>el('div',{class:'vp-overview-metric'},[el('small',{text:label}),el('strong',{text:value})])),el('small',{text:'Лидеры по отмеченным очкам / ассистам'}),...t.leaders.map(x=>el('div',{class:'vp-overview-metric'},[el('span',{text:name(d,side,x.id)}),el('strong',{text:x.points+' / '+x.assists})]))]);
+   ].map(([label,value])=>el('div',{class:'vp-overview-metric'},[el('small',{text:label}),el('strong',{text:value})])),
+    ...(story?[[story.maxLead[side],'Максимальный отрыв'],[story.recovered[side],'Отыграно до выхода вперёд']].filter(([n])=>n>0).map(([n,label])=>
+     el('div',{class:'vp-overview-metric'},[el('small',{text:label}),el('strong',{text:n})])):[]),
+    el('small',{text:'Лидеры по отмеченным очкам / ассистам'}),...t.leaders.map(x=>el('div',{class:'vp-overview-metric'},[el('span',{text:name(d,side,x.id)}),el('strong',{text:x.points+' / '+x.assists})]))]);
   })),
   p('Проценты — от 5 записанных розыгрышей в фазе. Неотмеченные действия не считаются ошибками. Ассисты не добавляют очков команде.')
  ]);
