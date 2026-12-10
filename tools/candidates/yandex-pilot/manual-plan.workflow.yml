@@ -1,0 +1,25 @@
+# Inert review template. Do not copy into .github/workflows without approval.
+name: TeachApp Yandex private probe plan
+on:
+  workflow_dispatch:
+permissions: {}
+jobs:
+  plan:
+    if: github.event_name == 'workflow_dispatch' && github.repository_id == '1456225721' && github.ref == 'refs/heads/main'
+    environment: teachapp-yandex-pilot
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    permissions:
+      contents: read
+      id-token: write
+    env:
+      PILOT_INTENT: review-private-probe
+      YC_SERVICE_ACCOUNT_ID: ${{ vars.YC_SERVICE_ACCOUNT_ID }}
+      YC_FOLDER_ID: ${{ vars.YC_FOLDER_ID }}
+      YC_PILOT_FOLDER_ID: ${{ vars.YC_PILOT_FOLDER_ID }}
+    steps:
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+        with:
+          ref: ${{ github.sha }}
+          persist-credentials: false
+      - run: python3 tools/candidates/yandex-pilot/manual-plan.py
