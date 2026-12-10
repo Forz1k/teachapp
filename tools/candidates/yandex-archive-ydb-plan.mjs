@@ -7,7 +7,7 @@ const columns='owner,slug,revision,archive_key,withdrawn,payload';
 const headFields='owner,slug,revision,sha256,visible_count,withdrawn_count';
 export const archiveQueries=Object.freeze({
  head:key+' SELECT '+headFields+' FROM synthetic_archive_head WHERE '+scopeWhere+';',
- read:key+' DECLARE $revision AS Uint64; SELECT '+columns+' FROM synthetic_archive_revision WHERE '+scopeWhere+' AND revision=$revision;',
+ read:key+' DECLARE $revision AS Uint64; SELECT '+columns+' FROM synthetic_archive_revision WHERE '+scopeWhere+' AND revision=$revision LIMIT 201;',
  insert:'DECLARE $rows AS List<Struct<owner:Utf8,slug:Utf8,revision:Uint64,archive_key:Utf8,withdrawn:Bool,payload:Utf8?>>; INSERT INTO synthetic_archive_revision ('+columns+') SELECT '+columns+' FROM AS_TABLE($rows);',
  publish:key+' DECLARE $revision AS Uint64; DECLARE $sha256 AS Utf8; DECLARE $visible_count AS Uint32; DECLARE $withdrawn_count AS Uint32; UPSERT INTO synthetic_archive_head ('+headFields+') VALUES ($owner,$slug,$revision,$sha256,$visible_count,$withdrawn_count);'
 });
