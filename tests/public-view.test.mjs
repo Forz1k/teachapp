@@ -52,7 +52,16 @@ test('Spectator can open a previously unknown season and ignores an older pendin
  const dom=new JSDOM('<header id="connection"></header><nav id="portal-nav"></nav><main id="portal"></main>',{url:'https://example.com/live/'});
  const w=dom.window,originalFetch=globalThis.fetch;Object.assign(globalThis,{document:w.document,window:w,location:w.location});let stream;
  globalThis.EventSource=class{constructor(){this.listeners={};stream=this;}addEventListener(type,fn){this.listeners[type]=fn;}close(){}emit(data){this.listeners.put({type:'put',data:JSON.stringify({path:'/',data})});}};
- const pending=[];globalThis.fetch=url=>url.includes('/archiveMigration/')?Promise.resolve(new Response('null')):new Promise(resolve=>pending.push({url,resolve}));
+ const pending=[],capabilityRequests=[];
+ globalThis.fetch=(url,options)=>{
+  if(url.includes('/publicPortalCapabilities/')){
+   capabilityRequests.push({url,options});
+   return Promise.resolve(new Response('null',{status:401}));
+  }
+  if(url.includes('/archiveMigration/'))return Promise.resolve(new Response('null'));
+  assert.match(new URL(url).pathname,/^\/publicMatchArchive\//);
+  return new Promise(resolve=>pending.push({url,resolve}));
+ };
  const wait=()=>new Promise(resolve=>setImmediate(resolve));
  const row=(year,id)=>({id,opponent:'Соперник '+year,startedAt:Date.UTC(year,9,1),setsWon:{ours:1,theirs:0},sets:[{ours:25,theirs:21}]});
  const reply=(i,r)=>pending[i].resolve(new Response(JSON.stringify({[String(r.startedAt).padStart(16,'0')+'_'+r.id]:r})));
@@ -62,6 +71,9 @@ test('Spectator can open a previously unknown season and ignores an older pendin
   document.querySelector('[data-tab=results]').click();
   const choose=year=>{document.querySelector('.archive-season-year').value=String(year);[...document.querySelectorAll('button')].find(n=>n.textContent==='Загрузить сезон').click();};
   choose(2023);await wait();choose(2024);await wait();assert.equal(pending.length,2);
+  assert.equal(capabilityRequests.length,1);assert.equal(new URL(capabilityRequests[0].url).search,'');
+  assert.equal(capabilityRequests[0].options.method,undefined);
+  assert.doesNotMatch(document.querySelector('.results-panel').textContent,/Проверить связи с турнирами/);
   assert.equal(JSON.parse(new URL(pending[1].url).searchParams.get('startAt')),String(Date.UTC(2024,8,1)).padStart(16,'0')+'_');
   reply(1,row(2024,'old24'));await wait();
   assert.match(document.querySelector('.result-card').textContent,/Соперник 2024/);assert.equal(document.querySelector('.season-filter').value,'2024');
