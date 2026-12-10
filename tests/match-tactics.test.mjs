@@ -162,3 +162,19 @@ test('Substitution comparisons preserve the score, phase sample and exact pre/po
  assert.deepEqual(c.phases.after.serve,{won:1,total:1,rate:100});
  assert.equal(substitutionWindows(replayDetailed(detailEvent(d,null)).timeline,{window:2})[0].delta,null);
 });
+
+test('Contribution separates explicit role, terminal credits and complete denominators',async()=>{
+ const {playerInfluenceEvidence}=await import('../js/match-tactics.js');
+ const draft={...base,libero:'a6'},before={lineups:{ours:['a0','a1','a2','a3','a4','a6'],theirs:[]},serve:'ours'};
+ const point={type:'rally',set:1,before,side:'ours',actor:'ours',kind:'kill',player:'a2',assist:'a1',score:'1:0'};
+ const ace={...point,kind:'ace',player:'a0',assist:null,captureComplete:true,touches:[{side:'ours',player:'a0',action:'serve',result:'point'}],score:'2:0'};
+ const r=playerInfluenceEvidence(draft,[point,ace],{side:'ours',set:1});
+ assert.equal(r.complete,1);
+ assert.equal(r.rows.find(x=>x.id==='a6').role,'libero');
+ assert.equal(r.rows.find(x=>x.id==='a0').role,null);
+ assert.equal(r.rows.find(x=>x.id==='a1').actions.set.namedGain,1);
+ const server=r.rows.find(x=>x.id==='a0').actions.serve;
+ assert.deepEqual(server,{attempts:1,points:1,errors:0,continued:0,namedGain:1,namedErrors:null,errorRate:null});
+ assert.equal(r.rows.find(x=>x.id==='a2').actions.attack.attempts,0);
+ assert.equal(r.rows.find(x=>x.id==='a5'),undefined);
+});

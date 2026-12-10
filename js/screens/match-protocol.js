@@ -8,7 +8,7 @@ import {animateOnce,scoreChanges,recentRallies,rallyStreak,capturePositions,anim
 import * as C from '../coach.js';
 import {rehearsalStore,rememberLive,clearLiveResume} from '../volleyball.js';
 import * as V from '../match-protocol.js';
-import {matchTactics,rotationPerformance,recordedConnections,substitutionWindows,setterAnalysis,orderedLineups,rallyStreaks,tacticalIntelligence,courtLayers,courtLayerValues,setStory,tacticalVulnerabilities} from '../match-tactics.js';
+import {matchTactics,rotationPerformance,recordedConnections,substitutionWindows,setterAnalysis,orderedLineups,rallyStreaks,tacticalIntelligence,courtLayers,courtLayerValues,setStory,tacticalVulnerabilities,playerInfluenceEvidence,influenceActions,matchDebrief} from '../match-tactics.js';
 import {postMatchMaterials} from '../public-media-drafts.js';
 import {openMediaCenter} from './public-media.js';
 import {openPublicPortal} from './public-portal.js';
@@ -1352,6 +1352,27 @@ function liveOverviewPanel(d,s){
   p('Проценты — от 5 записанных розыгрышей в фазе. Неотмеченные действия не считаются ошибками. Ассисты не добавляют очков команде.')
  ]);
 }
+function influencePanel(d,s,side,set,min){
+ const evidence=playerInfluenceEvidence(d,s.timeline,{side,set,min});
+ const output=el('div',{class:'vp-stack'}),filter=select(Object.entries(influenceActions),'serve');
+ filter.setAttribute('aria-label','Действие для разбора вклада');
+ const gain={serve:'Эйсы',receive:'—',set:'Ассисты',attack:'Результативные атаки',block:'Результативные блоки',defense:'—'};
+ const draw=()=>{
+  const action=filter.value;
+  const show=n=>n===null?'—':n;
+  output.replaceChildren(p('Полных записей в периоде: '+evidence.complete+'/'+evidence.rallies+'. Доля ошибок только от '+evidence.min+' полных попыток игрока.'),
+   table(['Игрок','Амплуа известно','На площадке',gain[action]==='—'?'Отмеченные очки/ассисты':gain[action],'Отмеченные ошибки','Полные попытки','Ошибки в полных попытках'],
+    evidence.rows.map(r=>{
+     const x=r.actions[action];
+     return [name(d,side,r.id),r.role==='libero'?'Либеро':'—',r.played,show(x.namedGain),show(x.namedErrors),x.attempts||'—',
+      x.attempts?(x.errors+'/'+x.attempts+(x.errorRate===null?' · мало данных':' · '+Math.round(x.errorRate*100)+'%')):'—'];
+    })),
+   !evidence.rows.length?p('Нет данных о выходе игроков в этом периоде.'):null,
+   p('Терминальные отметки и полные попытки не складываются. Ассист не добавляет очко команде. Амплуа не угадывается по зоне, игроки не ранжируются.'));
+ };
+ filter.onchange=draw;draw();
+ return el('details',{class:'vp-match-more'},[el('summary',{text:'Вклад по действиям · '+sideName(d,side)}),field('Действие',filter),output]);
+}
 function liveAnalysis(d,s){
  const current=s.setEnded?s.sets.length:s.sets.length+1;
  const period=select([[0,'Весь матч'],...Array.from({length:current},(_,i)=>[i+1,'Партия '+(i+1)])],0);
@@ -1413,7 +1434,7 @@ function liveAnalysis(d,s){
     lineups.slice(0,20).map(x=>[x.players.map((id,i)=>'P'+(i+1)+' '+name(d,side,id)).join(' · '),x.won+'–'+x.lost,phaseRate(x.won,x.rallies,x.eligible),phaseRate(x.serveWon,x.serve,x.serveEligible),phaseRate(x.receiveWon,x.receive,x.receiveEligible),
      x.attackWins?(x.attackers.map(row=>name(d,side,row.id)+' · '+row.points).join('; ')||'Авторы не указаны')+' · с автором '+x.attackers.reduce((n,row)=>n+row.points,0)+'/'+x.attackWins:'—'])),
    lineups.length>20?p('Показаны 20 расстановок; покрытие рассчитано по всем.'):null,!lineups.length?p('Нет записанных полных составов.'):null);
-  output.replaceChildren(...rows,setterCard,heat,...rotationRows,ordered,connectionCard,subCard,combo('Сочетания двух игроков',tactical.pairs),combo('Фактические шестёрки',tactical.six));
+  output.replaceChildren(...rows,setterCard,influencePanel(d,s,side,set,min),heat,...rotationRows,ordered,connectionCard,subCard,combo('Сочетания двух игроков',tactical.pairs),combo('Фактические шестёрки',tactical.six));
  }
  playerOptions();sidePicker.addEventListener('change',()=>{playerOptions();draw();});for(const control of [period,mode,player,sample])control.addEventListener('change',draw);draw();
  return section('Аналитика розыгрышей',field('Период',period),field('Команда для карты',sidePicker),field('Вид завершения',mode),field('Игрок для карты',player),field('Минимум выборки для сравнения',sample),output);
@@ -1454,6 +1475,12 @@ function courtTimeBlock(d,s,live=false){
 }
 export function buildMatchReport(m){
  const d=m.detail,{state:s,sets,duration}=V.reportData(d),wins=s.sets.filter(x=>x.ours>x.theirs).length;
+ const debrief=matchDebrief(d),stories=sets.map(x=>{
+  const a=setStory(s.timeline,{set:x.set,target:targetForSet(d,x.set-1)});
+  if(!a)return null;
+  const line=side=>sideName(d,side)+': серия '+a.maxRun[side]+', максимальный отрыв '+a.maxLead[side]+(a.recovered[side]?' · отыграли '+a.recovered[side]+' до лидерства':'');
+  return p('Партия '+x.set+' · '+line('ours')+'; '+line('theirs')+'.');
+ }).filter(Boolean);
  return el('article',{class:'vp-report'},[el('div',{class:'vp-report-brand'},[el('strong',{text:'TeachApp'}),el('span',{text:'Тренерский протокол'})]),
   el('h1',{text:'Протокол матча'}),el('div',{class:'vp-report-score'},[el('div',{},[teamEmblem(d,'ours'),p(d.teamName)]),el('strong',{text:wins+' : '+(s.sets.length-wins)}),el('div',{},[teamEmblem(d,'theirs'),p(d.opponent)])]),
   p('Волейбол · '+regulationOf(d).name+' · до '+d.bestOf+' партий · '+d.date+' · '+(d.competition||'Без турнира')+' · '+(d.venue||'Место не указано')+' · '+seconds(duration)),
@@ -1464,13 +1491,16 @@ export function buildMatchReport(m){
    return p(sideName(d,side)+': '+label);
   })):null,
   section('Результаты партий',table(['Сет',d.teamName,d.opponent,'Длительность'],sets.map(x=>[x.set,x.ours,x.theirs,seconds(x.seconds)]))),
+  stories.length?section('Ключевые отрезки партий',...stories):null,
+  section('Что видно из протокола',p('Детализировано '+debrief.detailed+' из '+debrief.rallies+' розыгрышей. Это наблюдения по записанным событиям.'),
+   ...(debrief.notes.length?debrief.notes.map(x=>el('div',{class:'vp-stack'},[el('strong',{text:x.title}),p(x.text)])):[p('Выраженных закономерностей на этой выборке не подтверждено.')])),
   section('Стартовые расстановки',...sets.map(x=>section('Сет '+x.set,table(['Команда','P1','P2','P3','P4','P5','P6'],sides.map(side=>[sideName(d,side),...Array.from({length:6},(_,i)=>x.lineups[side][i]?name(d,side,x.lineups[side][i]):'—')]))))),
   section('Замены и либеро',table(['Сет','Счёт','Действие'],s.timeline.filter(x=>x.type==='sub'||x.type==='libero').map(x=>[x.set,x.score,eventText(d,x)]))),
   section('Смена сторон',table(['Сет','Счёт','Действие'],s.timeline.filter(x=>x.type==='changeEnds').map(x=>[x.set,x.score,eventText(d,x)]))),
   s.timeline.some(x=>x.type==='courtFix')?section('Уточнения расстановки',table(['Сет','Счёт','До и после'],s.timeline.filter(x=>x.type==='courtFix').map(x=>[x.set,x.score,eventText(d,x)]))):null,
   section('Судейские санкции (записанные решения)',table(['Сет','Счёт','Санкция'],s.timeline.filter(x=>x.type==='sanction').map(x=>[x.set,x.score,eventText(d,x)]))),
   section('Тайм-ауты',table(['Сет','Счёт','Команда','№'],s.timeline.filter(x=>x.type==='timeout').map(x=>[x.set,x.score,sideName(d,x.side),x.number]))),
-  courtTimeBlock(d,s),...summaryBlocks(d,s),...sides.map(side=>{const a=setterAnalysis([s.timeline],{side});return section('Результативные связки (ассисты) · '+sideName(d,side),p('Отмечено '+a.assists+' из '+a.kills+' результативных атак и скидок. Не процент эффективности.'),table(['Связующая','Нападающая','Ассисты'],a.pairs.map(x=>[name(d,side,x.setter),name(d,side,x.attacker),x.assists])));}),captureBlock(d,s),
+  courtTimeBlock(d,s),...summaryBlocks(d,s),...sides.map(side=>influencePanel(d,s,side,0,5)),...sides.map(side=>{const a=setterAnalysis([s.timeline],{side});return section('Результативные связки (ассисты) · '+sideName(d,side),p('Отмечено '+a.assists+' из '+a.kills+' результативных атак и скидок. Не процент эффективности.'),table(['Связующая','Нападающая','Ассисты'],a.pairs.map(x=>[name(d,side,x.setter),name(d,side,x.attacker),x.assists])));}),captureBlock(d,s),
   section('Детали очка',table(['Сет','Счёт','Команда','Причина','Автор','Ассист','Зона','Доп. ошибка'],s.timeline.filter(x=>x.type==='rally').map(x=>[x.set,x.score,sideName(d,x.side),V.reasons[x.kind],name(d,x.actor,x.player),x.assist?name(d,x.side,x.assist):'—',x.placement??'—',x.secondary?V.reasons[x.secondary.kind]+' · '+name(d,x.side==='ours'?'theirs':'ours',x.secondary.player):'—']))),
   section('Подписи',p('Первый судья __________________________'),p('Капитан '+d.teamName+' __________________________'),p('Капитан '+d.opponent+' __________________________'))]);
 }

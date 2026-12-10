@@ -215,6 +215,12 @@ try{
  await p.getByText(/^До замены: P1 /).waitFor();await p.getByText(/^После замены: P1 /).waitFor();
  await p.getByText('На приёме: 0/0 до → 0/0 после.',{exact:true}).waitFor();
  console.log('SUBSTITUTION CONTEXT PASS: actual lineups and visible incomplete phase denominators');
+ await p.getByText('Вклад по действиям · Демо команда',{exact:true}).tap();
+ const influence=p.getByLabel('Действие для разбора вклада');
+ await influence.selectOption('receive');
+ await p.getByText('Полных записей в периоде: 0/0. Доля ошибок только от 10 полных попыток игрока.',{exact:true}).waitFor();
+ await p.getByText('Нет данных о выходе игроков в этом периоде.',{exact:true}).waitFor();
+
  assert.equal(await p.locator('.vp-mini-player').count(),0);
  assert.equal(await playerPanel.count(),0);
  assert.deepEqual((await matchState()).events.map(e=>e.type),['sub','changeEnds','timeout','timeoutEnd']);
@@ -523,7 +529,10 @@ try{
    let draft=await C.startDetailedMatch({teamId:team.id,teamName:team.name,date,opponent:'Команда со сменой состава',ourPlayers:players,
     awayPlayers,roster:lineup,lineup,awayLineup:awayPlayers.map(x=>x.id),libero:null,scheme:'5-1',bestOf:1,target:3,decider:3,firstServe:'ours',regulation:R.legacyRegulation});
    for(let i=0;i<3;i++)draft=await C.changeLiveMatch(draft.id,draft.revision,{type:'rally',side:'ours',kind:'point'});
-   ids.push((await C.finishLiveMatch(draft.id,draft.revision)).id);
+   const saved=await C.finishLiveMatch(draft.id,draft.revision);
+   const report=(await import('/js/screens/match-protocol.js')).buildMatchReport(saved).textContent;
+   if(!report.includes('Ключевые отрезки партий')||!report.includes('Что видно из протокола')||!report.includes('Детализировано 0 из 3'))throw Error('Missing evidence in the coach report');
+   ids.push(saved.id);
   }
   await UI.openPreMatchDossier(team,undefined,'Команда со сменой состава',M.todayIso());return ids;
  });
