@@ -1,12 +1,12 @@
 import {courtTimeLabel} from '../court-time.js';
 import {defaultRegulation,regulationOf,validMatchFormat,saveMatchRegulation,targetForSet} from '../match-rules.js';
 import {listWork,deleteWork} from '../workbench.js';
-import {captureModes,touchActions,touchQuality,touchResults,captureSummary,captureZoneSummary} from '../match-capture.js';
+import {captureModes,attackDirections,touchActions,touchQuality,touchResults,captureSummary,captureZoneSummary} from '../match-capture.js';
 import {animateOnce,scoreChanges,recentRallies,rallyStreak,capturePositions,animatePositions} from '../motion.js';
 import * as C from '../coach.js';
 import {rehearsalStore,rememberLive,clearLiveResume} from '../volleyball.js';
 import * as V from '../match-protocol.js';
-import {matchTactics,rotationPerformance,recordedConnections,substitutionWindows,setterAnalysis,orderedLineups,rallyStreaks,tacticalIntelligence,courtLayers,courtLayerValues,setStory} from '../match-tactics.js';
+import {matchTactics,rotationPerformance,recordedConnections,substitutionWindows,setterAnalysis,orderedLineups,rallyStreaks,tacticalIntelligence,courtLayers,courtLayerValues,setStory,tacticalVulnerabilities} from '../match-tactics.js';
 import {postMatchMaterials} from '../public-media-drafts.js';
 import {openMediaCenter} from './public-media.js';
 import {openPublicPortal} from './public-portal.js';
@@ -1122,10 +1122,14 @@ function historyRallyEditor(d,event,index,save,close,correct){
 }
 function touchEditor(d,event,save){
  const items=structuredClone(event.touches||[]),side=select(sides.map(x=>[x,sideName(d,x)]),event.before.serve),player=select([],''),action=select(Object.entries(touchActions),'serve'),quality=select(Object.entries(touchQuality),'unknown'),result=select(Object.entries(touchResults),'continue'),zone=select([['','Не указана'],...Array.from({length:6},(_,i)=>[i+1,'P'+(i+1)])],'');
+ const direction=select([['','Не указано'],...Object.entries(attackDirections)],''),originZone=select([['','Не указана'],...Array.from({length:6},(_,i)=>[i+1,'P'+(i+1)])],'');
+ const directionField=field('Тип направления атаки',direction),originField=field('Исходная зона атаки',originZone);
+ action.onchange=()=>{directionField.hidden=originField.hidden=action.value!=='attack';};
+ action.onchange();
  const complete=el('input',{type:'checkbox'});complete.checked=event.captureComplete===true;
- const rows=el('div',{class:'vp-stack'});const draw=()=>rows.replaceChildren(...items.map((t,i)=>el('div',{class:'vp-observed-row'},[p((i+1)+'. '+name(d,t.side,t.player)+' · '+touchActions[t.action]+' · '+touchQuality[t.quality]+' · '+touchResults[t.result]+(t.zone?' · P'+t.zone:'')),btn('Удалить',()=>{items.splice(i,1);complete.checked=false;draw();})])));
+ const rows=el('div',{class:'vp-stack'});const draw=()=>rows.replaceChildren(...items.map((t,i)=>el('div',{class:'vp-observed-row'},[p((i+1)+'. '+name(d,t.side,t.player)+' · '+touchActions[t.action]+' · '+touchQuality[t.quality]+' · '+touchResults[t.result]+(t.originZone?' · старт P'+t.originZone:'')+(t.zone?' · цель P'+t.zone:'')+(t.direction?' · '+attackDirections[t.direction]:'')),btn('Удалить',()=>{items.splice(i,1);complete.checked=false;draw();})])));
  const fill=()=>player.replaceChildren(el('option',{value:'',text:'Выберите игрока'}),...positionedPlayers(d,event.before.lineups,side.value).map(p=>el('option',{value:p.id,text:positionLabel(p)})));side.onchange=fill;fill();draw();
- return section('Последовательность касаний',p('Только фактически наблюдаемые действия. Полную запись отметьте, если записаны все действия от подачи до окончания розыгрыша. Незавершённая запись не участвует в процентах эффективности.'),field('Команда',side),field('Игрок',player),field('Элемент',action),field('Качество',quality),field('Результат',result),field('Зона направления (сторона получателя)',zone),btn('+ Добавить действие',()=>{if(!player.value||items.length>=60)return toast('Выберите игрока; максимум 60 действий');items.push({side:side.value,player:player.value,action:action.value,quality:quality.value,result:result.value,zone:zone.value?Number(zone.value):null});complete.checked=false;draw();},'wide'),rows,el('label',{class:'field'},[complete,el('span',{text:'Все действия записаны полностью'})]),btn('Сохранить последовательность',()=>save(structuredClone(items),complete.checked),'primary wide'));
+ return section('Последовательность касаний',p('Только фактически наблюдаемые действия. Полную запись отметьте, если записаны все действия от подачи до окончания розыгрыша. Незавершённая запись не участвует в процентах эффективности.'),field('Команда',side),field('Игрок',player),field('Элемент',action),field('Качество',quality),field('Результат',result),field('Зона направления (сторона получателя)',zone),directionField,originField,btn('+ Добавить действие',()=>{if(!player.value||items.length>=60)return toast('Выберите игрока; максимум 60 действий');items.push({side:side.value,player:player.value,action:action.value,quality:quality.value,result:result.value,zone:zone.value?Number(zone.value):null,...(action.value==='attack'&&direction.value?{direction:direction.value}:{}),...(action.value==='attack'&&originZone.value?{originZone:Number(originZone.value)}:{})});direction.value=originZone.value='';complete.checked=false;draw();},'wide'),rows,el('label',{class:'field'},[complete,el('span',{text:'Все действия записаны полностью'})]),btn('Сохранить последовательность',()=>save(structuredClone(items),complete.checked),'primary wide'));
 }
 function captureBlock(d,s){
  const side=select(sides.map(x=>[x,sideName(d,x)]),'ours'),set=select([[0,'Весь матч'],...Array.from({length:d.bestOf},(_,i)=>[i+1,'Партия '+(i+1)])],0),action=select(Object.entries(touchActions),'serve'),player=select([['','Все игроки']],'');
@@ -1146,18 +1150,43 @@ function observationEditor(d,event,save){
  return node;
 }
 export function tacticalDirectionPanel(timelines,side='theirs',set=0){
+ const originSide=select([['ours','Наша команда'],['theirs','Соперник']],side==='theirs'?'ours':'theirs');
  const kind=select([['serve','Подача'],['attack','Атака']],'serve'),min=select([[5,'5 попыток'],[10,'10 попыток'],[20,'20 попыток']],5),out=el('div',{class:'vp-stack'});
+ originSide.setAttribute('aria-label','Подаёт или атакует');kind.setAttribute('aria-label','Элемент');
  const draw=()=>{
-  const a=tacticalIntelligence(timelines,{side,set,kind:kind.value,min:Number(min.value)});
+  const a=tacticalIntelligence(timelines,{side:originSide.value==='ours'?'theirs':'ours',set,kind:kind.value,min:Number(min.value)});
   const max=Math.max(1,...a.rows.map(z=>z.terminal));
   out.replaceChildren(p('Полных записей: '+a.complete+'/'+a.rallies+' · противоречивых: '+a.conflicting),p('Направление отмечено: '+(a.attempts-a.unknown)+'/'+a.attempts+' попыток. Завершений с зоной: '+(a.terminal-a.terminalUnknown)+'/'+a.terminal),
    el('div',{class:'vp-heat-net',text:'СЕТКА'}),el('div',{class:'vp-heat-grid ti-zone-grid'},[4,3,2,5,6,1].map(n=>{const z=a.rows[n-1];return el('div',{class:'vp-heat-cell',style:'--heat:'+(z.terminal/max),'aria-label':'Зона '+n},[el('small',{text:'P'+n}),el('strong',{text:z.rate===null?'—':Math.round(z.rate)+'%'}),el('small',{text:z.points+' оч. / '+z.errors+' ош. / '+z.attempts+' поп.'}),el('small',{text:'Завершений: '+z.terminal})]);})),
-   ...a.suggestions.map(x=>el('div',{class:'vp-scout-tip'},[el('strong',{text:x.zones.map(z=>'P'+z).join(', ')}),p(x.text)])),
+   ...(a.directions?[
+    p('Тип направления: известно '+(a.attempts-a.unknownDirection)+' из '+a.attempts+'. Исходная зона: известно '+(a.attempts-a.unknownOrigin)+' из '+a.attempts+'.'),
+    table(['Записанное направление','Попытки','Очки','Ошибки','Эффективность'],a.directions.map(r=>[attackDirections[r.key],r.attempts,r.points,r.errors,r.rate===null?'—':Math.round(r.rate)+'%'])),
+    a.origins.some(r=>r.attempts)?table(['Исходная зона атаки','Попытки','Очки','Ошибки','Эффективность'],a.origins.filter(r=>r.attempts).map(r=>['P'+r.zone,r.attempts,r.points,r.errors,r.rate===null?'—':Math.round(r.rate)+'%'])):null,
+    p('Исходная и конечная зоны независимы. Тип направления не выводится из зоны или расстановки.')
+   ]:[]),
+   ...a.suggestions.map(x=>el('div',{class:'vp-scout-tip'},x.type==='directionDefense'?
+    [el('strong',{text:'Защита · '+attackDirections[x.direction]}),p(x.attempts+' из '+x.total+' полных атак соперника в этой выборке.'),p(x.text)]:
+    [el('strong',{text:x.zones.map(z=>'P'+z).join(', ')}),p(x.text),p(a.rows.filter(r=>x.zones.includes(r.zone)).map(r=>'P'+r.zone+': '+(x.type==='observed'?r.terminal+' завершений':r.points+' оч. / '+r.errors+' ош. / '+r.attempts+' попыток')).join(' · '))])),
    !a.suggestions.length?p('Недостаточно оснований для рекомендации. Продолжайте запись попыток.'):null,
    p('Эффективность = (очки − ошибки) / попытки. Только полные непротиворечивые записи; цвет показывает количество завершений, не вероятность успеха. Зоны — направления на стороне получателя.'));
  };
- kind.onchange=min.onchange=draw;draw();
- return el('section',{class:'vp-stack ti-direction-panel','aria-label':'Тактические направления'},[el('h3',{text:'Тактические направления'}),field('Элемент',kind),field('Минимум выборки',min),out]);
+ originSide.onchange=kind.onchange=min.onchange=draw;draw();
+ return el('section',{class:'vp-stack ti-direction-panel','aria-label':'Тактические направления'},[el('h3',{text:'Тактические направления'}),field('Подаёт или атакует',originSide),field('Элемент',kind),field('Минимум выборки',min),out]);
+}
+function tacticalVulnerabilityPanel(d,timeline,side,set,active){
+ const evidence=tacticalVulnerabilities(timeline,{side,set,active});
+ const labels={receive:'Приём',defense:'Защита',attack:'Атака',serve:'Подача'};
+ const fraction=r=>!r.attempts?'—':r.errors+'/'+r.attempts+(r.rate===null?' · мало данных':' · '+Math.round(r.rate*100)+'%');
+ const counts=Object.entries(evidence.totals);
+ return el('details',{class:'vp-stack vp-vulnerability', 'aria-label':'Ошибки и попытки'},[
+  el('summary',{text:'Ошибки и попытки · '+evidence.rallies+' розыгрышей'}),
+  p('Полных записей: '+evidence.complete+'/'+evidence.rallies+' · спорных: '+evidence.conflicting+'. Доля только по полным записям от '+evidence.min+' попыток. Ошибки без известного знаменателя показаны отдельно.'),
+  table(['Действие','Отмечено ошибок','Без автора','Ошибки / полные попытки'],counts.map(([action,r])=>[labels[action],r.observedErrors,r.unattributedErrors,fraction(r)])),
+  ...Object.entries(evidence.playersByAction).filter(([,rows])=>rows.length).map(([action,rows])=>el('div',{class:'vp-stack'},[
+   el('strong',{text:labels[action]}),
+   table(['Игрок','Сейчас','Отмечено ошибок','Ошибки / полные попытки'],rows.map(r=>[name(d,side,r.id),r.zone?'P'+r.zone:'Вне площадки',r.observedErrors,fraction(r)]))
+  ]))
+ ]);
 }
 function scoutPanel(d,s,options,change,close){
  const side=options.side,kind=options.kind,active=shown(d,s)[side],current=s.setEnded?s.sets.length:s.sets.length+1;
@@ -1177,7 +1206,7 @@ function scoutPanel(d,s,options,change,close){
  return el('section',{class:'vp-attribution vp-scout-panel','aria-label':'Тактическая разведка'},[
   el('h3',{text:'Тактическая разведка'}),el('div',{class:'vp-tabs'},[['theirs','Соперник'],['ours','Наша команда']].map(([id,label])=>btn(label,()=>change({side:id}),side===id?'primary':''))),field('Период',period),field('Тип действия',types),
   p('Розыгрышей: '+a.rallies+' · пропущенных завершений выбранного типа: '+a.total),p('С автором ошибки: '+a.knownPlayers+' из '+a.total+' · с зоной: '+a.knownZones+' из '+a.total),
-  tacticalDirectionPanel([s.timeline],side,options.set),ranked,observed?el('div',{class:'vp-scout-tip'},[el('strong',{text:'По записанным попыткам: '+name(d,side,observed.id)}),p(Math.round(observed.errorRate*100)+'% ошибок · '+observed.misses+' из '+observed.attempts+' отмеченных действий. Выборка может быть неполной.')]):null,zoneTip,el('strong',{text:'Игроки в текущей расстановке'}),el('div',{class:'vp-heat-net',text:'СЕТКА'}),grid(true),p('P1–P6 — текущие позиции по расстановке, не фактическое место игрока в розыгрыше. Цвет показывает число отмеченных ошибок, а не качество игры.'),
+  tacticalDirectionPanel([s.timeline],side,options.set),tacticalVulnerabilityPanel(d,s.timeline,side,options.set,active),ranked,observed?el('div',{class:'vp-scout-tip'},[el('strong',{text:'По записанным попыткам: '+name(d,side,observed.id)}),p(Math.round(observed.errorRate*100)+'% ошибок · '+observed.misses+' из '+observed.attempts+' отмеченных действий. Выборка может быть неполной.')]):null,zoneTip,el('strong',{text:'Игроки в текущей расстановке'}),el('div',{class:'vp-heat-net',text:'СЕТКА'}),grid(true),p('P1–P6 — текущие позиции по расстановке, не фактическое место игрока в розыгрыше. Цвет показывает число отмеченных ошибок, а не качество игры.'),
   el('strong',{text:'Карта пропущенных завершений'}),el('div',{class:'vp-heat-net',text:'СЕТКА'}),grid(false),detail,
   table(['Игрок на площадке','Розыгрыши¹','Ошибки','Успешно','Попытки','Доля²','Приём','Атака','Скидка'],[...a.rows].sort((x,y)=>y.misses-x.misses||x.zone-y.zone).map(r=>[name(d,side,r.id),r.onCourt,r.misses,r.success,r.attempts,r.attempts>=5&&r.success>0?Math.round(r.errorRate*100)+'%':'—',r.serve,r.attack,r.tip])),
   a.former.length?el('details',{},[el('summary',{text:'Игроки вне площадки · '+a.former.length}),...a.former.map(r=>p(name(d,side,r.id)+' · '+r.misses+' отмеченных ошибок'))]):null,
@@ -1247,7 +1276,12 @@ function liveAnalysis(d,s){
   const setterCard=section('Связующие · '+sideName(d,side),p('Отмеченные ассисты: '+passing.assists+' из '+passing.kills+' результативных атак и скидок; с автором атаки '+passing.attributed+'. Это полнота регистрации, не эффективность передачи.'),p('Попытки и проценты — только из полных непротиворечивых записей PRO ('+passing.complete+'/'+passing.rallies+' розыгрышей). Прочерк — нет данных.'),
    table(['Игрок','Ассисты','Передачи PRO','Ошибки PRO','Положительные PRO'],passing.rows.map(x=>[name(d,side,x.id),x.assists||'—',x.attempts||'—',rate(x.errorRate,x.eligible),rate(x.positiveRate,x.positiveEligible)])),!passing.rows.length?p('Нет зарегистрированных передач.'):null,
    section('Результативные связки (ассисты)',table(['Связующая','Нападающая','Ассисты'],passing.pairs.slice(0,30).map(x=>[name(d,side,x.setter),name(d,side,x.attacker),x.assists])),!passing.pairs.length?p('Укажите автора передачи в обычном LIVE, чтобы появилась связка.'):null));
-  const ordered=section('Фактический порядок P1–P6 · '+sideName(d,side),p('Игроки до розыгрыша, включая либеро. Доля побед и фазы только при минимуме '+min+' розыгрышей в соответствующей выборке.'),table(['P1–P6','Розыгрыши','+/−','Победы','Подача','Приём'],lineups.slice(0,20).map(x=>[x.players.map((id,i)=>'P'+(i+1)+' '+name(d,side,id)).join(' · '),x.rallies,x.plusMinus,phaseRate(x.won,x.rallies,x.eligible),phaseRate(x.serveWon,x.serve,x.serveEligible),phaseRate(x.receiveWon,x.receive,x.receiveEligible)])),!lineups.length?p('Нет записанных составов.'):null);
+  const orderedTotal=lineups.reduce((n,r)=>n+r.rallies,0),selectedRallies=s.timeline.filter(e=>e.type==='rally'&&(!set||e.set===set)).length;
+  const ordered=section('Фактический порядок P1–P6 · '+sideName(d,side),p('Полных шестёрок до розыгрыша: '+orderedTotal+'/'+selectedRallies+'. Учитывается либеро; неполные записи показаны только в знаменателе покрытия. Доля выводится от '+min+' наблюдений в каждой фазе.'),
+   table(['P1–P6','В–П','Победы','Подача','Съём','Отмеченные результативные атакующие'],
+    lineups.slice(0,20).map(x=>[x.players.map((id,i)=>'P'+(i+1)+' '+name(d,side,id)).join(' · '),x.won+'–'+x.lost,phaseRate(x.won,x.rallies,x.eligible),phaseRate(x.serveWon,x.serve,x.serveEligible),phaseRate(x.receiveWon,x.receive,x.receiveEligible),
+     x.attackWins?(x.attackers.map(row=>name(d,side,row.id)+' · '+row.points).join('; ')||'Авторы не указаны')+' · с автором '+x.attackers.reduce((n,row)=>n+row.points,0)+'/'+x.attackWins:'—'])),
+   lineups.length>20?p('Показаны 20 расстановок; покрытие рассчитано по всем.'):null,!lineups.length?p('Нет записанных полных составов.'):null);
   output.replaceChildren(...rows,setterCard,heat,...rotationRows,ordered,connectionCard,subCard,combo('Сочетания двух игроков',tactical.pairs),combo('Фактические шестёрки',tactical.six));
  }
  playerOptions();sidePicker.addEventListener('change',()=>{playerOptions();draw();});for(const control of [period,mode,player,sample])control.addEventListener('change',draw);draw();

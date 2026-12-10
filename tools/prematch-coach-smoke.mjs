@@ -256,6 +256,54 @@ try{
  assert.equal(await playerPanel.count(),0);
  await layer.selectOption('lineup');assert.equal(await zone2.isDisabled(),false);
  assert.equal((await matchState()).events.at(-1).type,'timeoutEnd');
+ // Radar separates a known terminal error from an unmeasured denominator.
+ const radarFixture=await p.evaluate(async id=>{
+  const C=await import('/js/coach.js'),UI=await import('/js/screens/match-protocol.js'),V=await import('/js/match-protocol.js'),P=await import('/js/public-portal.js');
+  const {closeSheet}=await import('/js/ui.js');closeSheet();
+  const saved=await C.readLiveMatch(id);
+  const state=V.replayDetailed(saved);
+  const player=V.visibleCourtLineup(state,'theirs')[2];
+  const draft=V.detailEvent(saved,{type:'rally',side:'ours',kind:'attackError',player});
+  UI.openDetailedMatch(draft,()=>{},()=>{});
+  return {name:draft.awayPlayers.find(x=>x.id===player)?.name,serialized:JSON.stringify(P.projectMatch(draft,{numbers:false}))};
+ },matches[0].id);
+ assert.ok(radarFixture.name);
+ assert.ok(!radarFixture.serialized.includes(radarFixture.name),'private actor name absent from public projection');
+ await p.locator('.vp-scout-open').first().tap();
+ const radar=p.getByRole('dialog',{name:'Тактическая разведка',exact:true});
+ const vulnerability=radar.locator('.vp-vulnerability');
+ await vulnerability.locator('summary').tap();
+ assert.deepEqual(await vulnerability.getByRole('row',{name:/^Атака /}).locator('td').allTextContents(),['Атака','1','0','—']);
+ const actor=vulnerability.getByRole('row').filter({hasText:radarFixture.name});
+ assert.equal(await actor.count(),1);
+ assert.equal(await actor.locator('td').last().textContent(),'—');
+ await tap('Вернуться к матчу');
+ // Open a separate local fixture with a fully captured attack and no target zone.
+ const flow=await p.evaluate(async id=>{
+  const C=await import('/js/coach.js'),UI=await import('/js/screens/match-protocol.js'),V=await import('/js/match-protocol.js'),P=await import('/js/public-portal.js');
+  const {closeSheet}=await import('/js/ui.js');closeSheet();
+  const saved=await C.readLiveMatch(id),state=V.replayDetailed(saved);
+  const own=V.visibleCourtLineup(state,'ours'),away=V.visibleCourtLineup(state,'theirs'),scoring=state.serve;
+  const receive=scoring==='ours'?'theirs':'ours';
+  const touch=(side,player,action,result,more={})=>({side,player,action,result,quality:'unknown',zone:null,...more});
+  const first=scoring==='ours'?own:away,second=receive==='ours'?own:away;
+  const touches=[touch(scoring,first[0],'serve','continue'),touch(receive,second[4],'receive','continue')];
+  if(receive==='ours')touches.push(touch('ours',own[2],'attack','continue'),touch('theirs',away[4],'defense','continue'));
+  const player=away[2];
+  touches.push(touch('theirs',player,'attack','error',{direction:'diagonal',originZone:2}));
+  const draft=V.detailEvent(saved,{type:'rally',side:'ours',kind:'attackError',player,captureMode:'pro',touches,captureComplete:true});
+  UI.openDetailedMatch(draft,()=>{},()=>{});
+  return JSON.stringify(P.projectMatch(draft,{numbers:false}));
+ },matches[0].id);
+ assert.doesNotMatch(flow,/diagonal|originZone|touches/);
+ await p.locator('.vp-scout-open').first().tap();
+ const directions=radar.getByRole('region',{name:'Тактические направления'});
+ await directions.getByLabel('Подаёт или атакует').selectOption('theirs');
+ await directions.getByLabel('Элемент',{exact:true}).selectOption('attack');
+ assert.deepEqual(await directions.getByRole('row',{name:/^Диагональ /}).locator('td').allTextContents(),['Диагональ','1','0','1','—']);
+ assert.match(await directions.textContent(),/Исходная зона: известно 1 из 1/);
+ await tap('Вернуться к матчу');
+ console.log('TACTICAL RADAR PASS: recorded attack error, explicit direction isolated from destination, and no private details published');
  await p.setViewportSize({width:390,height:844});
  // An enabled synthetic portal can queue a private draft's opted-in ad
  // while offline. No external URL can be reached by this context.
@@ -376,6 +424,59 @@ try{
  await tap('Матч');
  await tap('Отменить последнее событие');
  await p.locator('[data-match-story=level]').getByText('Демо команда камбэка · Счёт сравняли после −5',{exact:true}).waitFor();
+ const archive=await p.evaluate(async()=>{
+  const C=await import('/js/coach.js'),UI=await import('/js/screens/coach-opponents.js'),M=await import('/js/model.js');
+  const team=await C.saveTeam({name:'Демо команда досье'}),players=[];
+  for(let i=1;i<=6;i++)players.push(await C.savePlayer({teamId:team.id,name:'Игрок '+i,number:i,position:'universal'}));
+  const date=M.addDays(M.todayIso(),-1);
+  const old=await C.saveMatch({teamId:team.id,date,opponent:'Раннее название гостей',sets:[{ours:25,theirs:20}],roster:players.map(p=>p.id),stats:{}});
+  await UI.openPreMatchDossier(team,undefined,'Текущее название гостей',M.todayIso());
+  return old.id;
+ });
+ await p.getByRole('heading',{name:'Предматчевое досье',exact:true}).waitFor();
+ await p.getByLabel('Глубина истории').selectOption('all');
+ await p.getByText('Встреч в этой выборке нет.',{exact:true}).waitFor();
+ await p.getByText('Сопоставить встречи вручную · 0',{exact:true}).tap();
+ await p.getByLabel('Связать встречу соперника').selectOption(archive);
+ await tap('Добавить в это досье');
+ await p.getByText('Матчей: 1 из 1 · В 1 / П 0 / Н 0 · партии 1:0',{exact:true}).waitFor();
+ await p.getByText('Сопоставить встречи вручную · 1',{exact:true}).tap();
+ await p.getByLabel('Связать встречу соперника').selectOption(archive);
+ await tap('Сбросить правило для встречи');
+ await p.getByText('Встреч в этой выборке нет.',{exact:true}).waitFor();
+ const identities=await p.evaluate(async()=>{
+  const C=await import('/js/coach.js'),UI=await import('/js/screens/coach-opponents.js'),M=await import('/js/model.js'),R=await import('/js/match-rules.js');
+  const team=await C.saveTeam({name:'Демо команда двух встреч'}),players=[];
+  for(let i=1;i<=6;i++)players.push(await C.savePlayer({teamId:team.id,name:'Игрок '+i,number:i,position:'universal'}));
+  const lineup=players.map(x=>x.id),ids=[];
+  for(let m=0;m<2;m++){
+   const awayPlayers=Array.from({length:6},(_,i)=>({id:'away'+m+'_'+i,name:i?'Соперник '+i:'Седьмой номер',number:i===0?7:i}));
+   const date=M.addDays(M.todayIso(),-m-1);
+   let draft=await C.startDetailedMatch({teamId:team.id,teamName:team.name,date,opponent:'Команда со сменой состава',ourPlayers:players,
+    awayPlayers,roster:lineup,lineup,awayLineup:awayPlayers.map(x=>x.id),libero:null,scheme:'5-1',bestOf:1,target:3,decider:3,firstServe:'ours',regulation:R.legacyRegulation});
+   for(let i=0;i<3;i++)draft=await C.changeLiveMatch(draft.id,draft.revision,{type:'rally',side:'ours',kind:'point'});
+   ids.push((await C.finishLiveMatch(draft.id,draft.revision)).id);
+  }
+  await UI.openPreMatchDossier(team,undefined,'Команда со сменой состава',M.todayIso());return ids;
+ });
+ const manual=p.getByText('Сопоставить игроков вручную',{exact:true});
+ const chooseSource=async(i)=>{
+  await manual.tap();
+  await p.getByLabel('Матч для сопоставления игрока',{exact:true}).selectOption(identities[i]);
+  await p.getByLabel('Игрок из записи матча',{exact:true}).selectOption('away'+i+'_0');
+ };
+ await chooseSource(0);
+ await p.getByLabel('Подпись нового игрока',{exact:true}).fill('Игрок досье А');
+ await tap('Подтвердить сопоставление');
+ await p.getByText('Сопоставление игрока обновлено',{exact:true}).waitFor();
+ await chooseSource(1);
+ const existing=p.getByLabel('Игрок досье',{exact:true});
+ assert.equal(await existing.inputValue(),'','same jersey and name do not preselect a match');
+ await existing.selectOption({label:'Игрок досье А'});
+ await tap('Подтвердить сопоставление');
+ await manual.tap();
+ await p.getByText('В выбранном периоде: 2 из 2 связей.',{exact:true}).waitFor();
+ console.log('PRIVATE DOSSIER PASS: all-history scope, manual match link and reset, explicit player links without jersey merging');
  assert.deepEqual(errors,[]);
  console.log('PREMATCH MOBILE '+(chrome?'CHROMIUM':'WEBKIT')+' PASS: tap-through, saved incomplete input and wizard step, locked 50/50 draw, explicit toss and ready hints, one-click start, atomic draft consumption, publication settings round trip and confirmation details, opted-in offline announcement without duplicates; only a separate public tournament label goes to a compatible server; coach court at 320px, direct substitution and recorded side switch; judge mode, single score, undo, timeout, recent-history edit and position-first scoring shortcuts; court correction with cancel, saved reopen, undo and read-only layers; match point, comeback milestones, and undo.');
 }finally{try{await b?.close();}finally{await new Promise(resolve=>server.close(resolve));}}
