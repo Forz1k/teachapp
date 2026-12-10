@@ -15,7 +15,7 @@ const shellFiles=[
  'icons/fan-court.png','icons/fan-crest.svg','icons/fan-brand.svg','icons/fan-pwa-192.png','icons/fan-pwa-512.png',
  'js/court-time.js','js/db.js','js/live-commentary-lines.js','js/match-capture.js',
  'js/match-protocol.js','js/match-rules.js','js/media-studio.js','js/model.js',
- 'js/motion.js','js/public-archive.js','js/public-court-data.js','js/public-fan.js','js/public-fan-card.js',
+ 'js/motion.js','js/public-archive.js','js/public-archive-tournaments.js','js/public-court-data.js','js/public-fan.js','js/public-fan-card.js',
  'js/public-match-analytics.js','js/public-live-insight.js','js/public-match-court.js','js/public-match-scoreboard.js','js/public-media.js',
  'js/public-portal.js','js/public-prediction.js','js/public-view.js','js/public-viewer-pwa.js',
 ];

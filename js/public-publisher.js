@@ -1,3 +1,4 @@
+import {archiveTournamentLink,readArchiveTournamentVersion,saveArchiveTournamentLink,supportsArchiveTournamentLinks} from './public-archive-tournaments.js';
 import {mediaTarget,readMediaVersion,writePublicMedia,removePublicMedia,mediaProjection} from './public-media.js';
 import {archiveTarget,archiveKey,equalArchiveResult,queueArchiveResult,archiveProjection,resolveArchiveRoute,routedArchivePage,routedArchiveVersion,routedArchiveFind,routedArchiveWrite,requireWritableArchive,inspectArchiveV3Control,transitionArchiveV3,capturePublicMigrationBundle,preparePublicMigrationBundle,copyPublicMigrationBundle,activatePublicMigrationBundle} from './public-archive.js';
 /* Team portal state is separate from school/coach records. Opt-in publishing only. */
@@ -656,6 +657,33 @@ async function withArchiveMutation(id,task){
  const e=entry(id);if(e.archiveSending)throw Error('Завершите текущую операцию архива');
  e.archiveSending=true;notify(e);
  try{return await task();}finally{e.archiveSending=false;notify(e);}
+}
+export async function canLinkArchiveTournament(id,{fetcher=fetch}={}){
+ const access=archiveSession(id),supported=await supportsArchiveTournamentLinks(access.portal,fetcher);
+ access.stillAllowed();return supported;
+}
+export async function changeArchiveTournament(id,result,{choose,confirm,fetcher=fetch}={}){
+ return withArchiveMutation(id,async()=>{
+  const access=archiveSession(id),route=await resolvePublisherArchive(access,fetcher,true);
+  const score=await routedArchiveVersion(route,result,fetcher);access.stillAllowed();
+  if(!score.value||!equalArchiveResult(score.value,result))throw Error('Результат изменился. Обновите список архива.');
+  const token=await access.session.getToken();access.stillAllowed();
+  const version=await readArchiveTournamentVersion(access.portal,result.id,{token,fetcher});access.stillAllowed();
+  if(!version)throw Error('Связи с турниром пока не настроены на сервере');
+  const choice=await choose?.(version.value);access.stillAllowed();
+  if(choice===undefined||choice===null&&!version.value)return false;
+  const planned=choice===null?null:archiveTournamentLink(result,choice,{confirmed:true});
+  if(!await confirm?.(planned,version.value))return false;
+  access.stillAllowed();
+  const latestRoute=await resolvePublisherArchive(access,fetcher,true);
+  if(latestRoute.key!==route.key)throw Error('Маршрут архива изменился. Обновите список.');
+  const latest=await routedArchiveVersion(latestRoute,result,fetcher);access.stillAllowed();
+  if(!latest.value||latest.etag!==score.etag||!equalArchiveResult(latest.value,result))throw Error('Результат изменился. Обновите список архива.');
+  const currentToken=await access.session.getToken();access.stillAllowed();
+  const guardedFetch=(url,options)=>{access.stillAllowed();return fetcher(url,options);};
+  await saveArchiveTournamentLink(access.portal,result,planned?.tournament??null,{expected:version,confirmed:true,token:currentToken,fetcher:guardedFetch});
+  access.stillAllowed();return true;
+ });
 }
 export async function publishExtendedResult(id,result,options={}){
  return withArchiveMutation(id,()=>publishExtendedResultCore(id,result,options));

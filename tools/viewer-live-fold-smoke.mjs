@@ -213,6 +213,13 @@ try{
      assert.equal(r.request().method(),'GET');
      return r.fulfill({json:value,headers:{'Access-Control-Allow-Origin':origin}});
     };
+    let tournamentCapability=false,tournamentLink=null,tournamentReads=0;
+    await ctx.route(host+'/publicPortalCapabilities/archiveTournamentLinks.json',r=>readJSON(r,tournamentCapability));
+    await ctx.route(url=>url.origin===host&&url.pathname.startsWith('/publicMatchTournaments/demo/team/'),r=>{
+     assert.equal(new URL(r.request().url()).search,'','viewer must not send a token');
+     tournamentReads++;
+     return readJSON(r,r.request().url().endsWith('/archived_fixture.json')?tournamentLink:null);
+    });
     await ctx.route(host+'/archiveMigration/demo/team.json',r=>readJSON(r,null));
     await ctx.route(url=>url.origin===host&&url.pathname==='/publicMatchArchive/demo/team.json',r=>readJSON(r,null));
     const start=now-120000,id='archived_fixture';
@@ -244,6 +251,33 @@ try{
     await page.getByText('Результат не найден или снят с публикации.',{exact:true}).waitFor();
     assert.equal(await page.locator('.historical-score').count(),0);
     console.log('VIEWER ARCHIVE PASS: scheduled → LIVE → final → score-only archive → withdrawn on fresh link');
+    assert.equal(tournamentReads,0,'legacy archive makes no link reads');
+    tournamentCapability=true;
+    tournamentLink={version:1,resultKey:String(start).padStart(16,'0')+'_'+id,tournament:{id:'all',name:'Зимний кубок'}};
+    const unrelated={...result,id:'unrelated',opponent:'Другая школа'};
+    await page.goto(origin+'/live/?db='+encodeURIComponent(host)+'&owner=demo&team=team');
+    await page.waitForFunction(()=>typeof window.__feedScore==='function');
+    await feed({...archived,archive:[result,unrelated]});
+    await page.locator('[data-tab=results]').click();
+    await page.getByRole('button',{name:'Проверить связи с турнирами',exact:true}).click();
+    const choose=page.getByRole('combobox',{name:'Турнир',exact:true});
+    await choose.selectOption('all');
+    assert.equal(await page.locator('.results-panel .result-card').count(),1);
+    assert.match(await page.locator('.results-panel .result-card').innerText(),/Команда гостей/);
+    const search=page.getByRole('searchbox',{name:'Поиск по сопернику'});
+    await search.fill('Другая школа');
+    assert.equal(await page.locator('.results-panel .result-card').count(),0);
+    await search.fill('');
+    await choose.selectOption('');
+    assert.equal(await page.locator('.results-panel .result-card').count(),2);
+    assert.equal(tournamentReads,2,'only exact loaded records checked');
+    tournamentLink=null;
+    await page.getByRole('button',{name:'Обновить связи с турнирами',exact:true}).click();
+    await page.getByText('Среди проверенных матчей нет подтверждённых связей с турнирами.',{exact:true}).waitFor();
+    assert.equal(await choose.count(),0,'removed link cannot leave a stale filter');
+    assert.equal(await page.locator('.results-panel .result-card').count(),2,'score archive stays intact');
+    console.log('VIEWER TOURNAMENT PASS: legacy no reads, exact filter, combined search, association withdrawal');
+
    }
    assert.deepEqual(errors,[]);
    console.log(width+'×'+height,JSON.stringify({...first,...work}));

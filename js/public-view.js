@@ -1,3 +1,4 @@
+import {archiveTournamentLimit,fetchArchiveTournamentLinks,supportsArchiveTournamentLinks,tournamentArchiveView} from './public-archive-tournaments.js';
 import {homeEdition, dressHomeHero, editionNews, homeMoment} from './public-matchday.js';
 import {mediaTarget,fetchPublicMedia,newsTypes} from './public-media.js';
 import {resolveArchiveRoute,routedArchivePage,routedArchiveRecord,resultLink,fixtureCalendar,teamCalendar,archiveSeasons,archiveSeason,archiveSeasonBounds,filterArchiveSeason,searchArchive,mergeLoadedArchive,publicResultCard,archiveMatchSummary,opponentHistory,seasonRecords,seasonRecordMinMatches} from './public-archive.js';
@@ -75,6 +76,7 @@ let data=null,connected=false,awaitingSnapshot=true,received=false,problem='',in
 let paintedDay='',liveHeroMemo=null;
 const seenSpotlights=new Set(),advanceFeedback=createLiveFeedbackGate();
 let resultFilter='all',resultQuery='',resultLimit=40,primaryPage=false,lastStreakKey='',archiveRowsExtra=[],archiveCursor=null,archiveLoaded=false,archiveBusy=false,archiveMessage='',archiveAddress='',archiveRoute=null,directResult=null,directBusy=false,seasonFilter='all',archiveEpoch=0,archiveScope='all',archivePageEpoch=0,directError='',opponentFilter='';
+let archiveTournamentSupported=null,tournamentLinks=null,tournamentFilter='',tournamentCheck=null,tournamentLoading=false,tournamentGeneration=0,tournamentExpiry=null,tournamentStatusMessage='';
 let testId=null;
 let mediaAddress='',media=null,mediaBusy=false,mediaError='',mediaEpoch=0,mediaLastRead=0,reconnectViewer=null;
 let scheduleFilter='all',tournamentStatus='all',tournamentTeam='',tournamentGroup='all',newsType='all',newsQuery='';
@@ -82,7 +84,7 @@ const playerSelections=new Map(),seenPublicNews=new Set();
 const mediaVisible=()=>!testId&&(tab==='news'||tab==='tournaments');
 const statSort={ours:'points',theirs:'points'};
 const tabs=[['news','Новости'],['overview','Главная'],['schedule','Расписание'],['tournaments','Турниры'],['results','Результаты']];
-function renderNav(){if(!nav)return;nav.hidden=!data||!!testId;if(!data||testId)return;if(!nav.childElementCount){for(const [key,label] of tabs){const b=el('button','',label);b.type='button';b.dataset.tab=key;b.setAttribute('aria-controls','portal');b.onclick=()=>{tab=key;if(key!=='overview')liveVoice.stop();draw();if(mediaVisible())void loadMedia();};nav.append(b);}}for(const b of nav.children){const active=b.dataset.tab===tab;b.setAttribute('aria-pressed',String(active));if(active)b.setAttribute('aria-current','page');else b.removeAttribute('aria-current');}}
+function renderNav(){if(!nav)return;nav.hidden=!data||!!testId;if(!data||testId)return;if(!nav.childElementCount){for(const [key,label] of tabs){const b=el('button','',label);b.type='button';b.dataset.tab=key;b.setAttribute('aria-controls','portal');b.onclick=()=>{if(tab==='results'&&key!=='results')forgetTournamentLinks();tab=key;if(key!=='overview')liveVoice.stop();draw();if(mediaVisible())void loadMedia();};nav.append(b);}}for(const b of nav.children){const active=b.dataset.tab===tab;b.setAttribute('aria-pressed',String(active));if(active)b.setAttribute('aria-current','page');else b.removeAttribute('aria-current');}}
 function scoreNode(match,side){const n=el('strong','team-score',match.status==='finished'?match.setsWon[side]:match.score[side]);n.dataset.scoreSide=side;return n;}
 function teams(team,opponent,match,logos=match?.logos,{fresh=true}={}){
  function item(name,side){
@@ -170,9 +172,39 @@ function teamCalendarButton(items){
  return el('div','fan-calendar',null,b,p('Копия ближайших встреч с напоминаниями. После переноса матча скачайте расписание заново.'));
 }
 function fixtureDownload(x){const b=el('button','archive-link','Афиша PNG');b.type='button';b.onclick=async()=>{if(b.disabled)return;b.disabled=true;const canvas=document.createElement('canvas');try{paintStudio(canvas,fixturePoster(teamName(),x));const blob=await canvasPng(canvas);if(!b.isConnected||!data)return;const u=URL.createObjectURL(blob),a=el('a');a.href=u;a.download='teachapp-fixture.png';a.click();setTimeout(()=>URL.revokeObjectURL(u),30000);}catch{b.textContent='Афиша недоступна';}finally{canvas.width=canvas.height=1;b.disabled=false;}};return b;}
-async function loadMoreArchive(refresh=false){if(archiveBusy||!data)return;const epoch=archivePageEpoch,scope=archiveScope;archiveBusy=true;archiveMessage='Загрузка…';draw();try{const route=await resolveArchiveRoute(archiveAddress,{previous:archiveRoute});if(epoch!==archivePageEpoch||!data)return;const changed=archiveRoute?.key!==route.key;if(changed){archiveRowsExtra=[];archiveCursor=null;archiveLoaded=false;}archiveRoute=route;const page=await routedArchivePage(route,{cursor:refresh||changed?null:archiveCursor,season:scope});if(epoch!==archivePageEpoch||!data)return;archiveRowsExtra=[...new Map([...(refresh||changed?[]:archiveRowsExtra),...page.rows].map(r=>[r.archiveKey,r])).values()];archiveCursor=page.cursor;archiveLoaded=true;archiveMessage=archiveCursor?'':scope==='all'?'Весь доступный архив загружен':'Все доступные записи выбранного сезона загружены';}catch(e){if(epoch===archivePageEpoch){archiveMessage=e.message;if(e.status===401||e.status===403){archiveRowsExtra=[];archiveCursor=null;archiveLoaded=false;}}}finally{if(epoch===archivePageEpoch){archiveBusy=false;draw();}}}
+function forgetTournamentLinks(){
+ tournamentGeneration++;clearTimeout(tournamentExpiry);tournamentLinks=null;tournamentFilter='';tournamentLoading=false;tournamentStatusMessage='';
+}
+function tournamentOnline(){return Boolean(data&&!testId&&connected&&!awaitingSnapshot&&tab==='results');}
+function checkTournamentSupport(){
+ if(!tournamentOnline()||archiveTournamentSupported!==null||tournamentCheck)return;
+ const epoch=archiveEpoch;
+ const check=supportsArchiveTournamentLinks(archiveAddress);tournamentCheck=check;
+ void check.then(supported=>{
+  if(tournamentCheck!==check)return;
+  tournamentCheck=null;
+  if(epoch!==archiveEpoch||!tournamentOnline())return;
+  archiveTournamentSupported=supported;if(supported)draw();
+ });
+}
+async function loadTournamentLinks(rows){
+ if(!tournamentOnline()||tournamentLoading||!archiveTournamentSupported)return;
+ forgetTournamentLinks();const revision=tournamentGeneration;
+ tournamentLoading=true;draw();
+ try{
+  if(!await supportsArchiveTournamentLinks(archiveAddress)){if(revision===tournamentGeneration)archiveTournamentSupported=false;return;}
+  if(revision!==tournamentGeneration||!tournamentOnline())return;
+  const links=await fetchArchiveTournamentLinks(archiveAddress,rows);
+  if(revision!==tournamentGeneration||!tournamentOnline())return;
+  tournamentLinks=links;
+  tournamentStatusMessage=links.size?'Фильтр учитывает до '+archiveTournamentLimit+' последних загруженных матчей.':'Среди проверенных матчей нет подтверждённых связей с турнирами.';
+  tournamentExpiry=setTimeout(()=>{if(revision!==tournamentGeneration)return;forgetTournamentLinks();if(tournamentOnline())draw();},60000);
+ }catch{if(revision===tournamentGeneration)tournamentStatusMessage='Связи с турнирами не удалось проверить.';}
+ finally{if(revision===tournamentGeneration){tournamentLoading=false;if(tournamentOnline())draw();}}
+}
+async function loadMoreArchive(refresh=false){if(archiveBusy||!data)return;forgetTournamentLinks();const epoch=archivePageEpoch,scope=archiveScope;archiveBusy=true;archiveMessage='Загрузка…';draw();try{const route=await resolveArchiveRoute(archiveAddress,{previous:archiveRoute});if(epoch!==archivePageEpoch||!data)return;const changed=archiveRoute?.key!==route.key;if(changed){archiveRowsExtra=[];archiveCursor=null;archiveLoaded=false;}archiveRoute=route;const page=await routedArchivePage(route,{cursor:refresh||changed?null:archiveCursor,season:scope});if(epoch!==archivePageEpoch||!data)return;archiveRowsExtra=[...new Map([...(refresh||changed?[]:archiveRowsExtra),...page.rows].map(r=>[r.archiveKey,r])).values()];archiveCursor=page.cursor;archiveLoaded=true;archiveMessage=archiveCursor?'':scope==='all'?'Весь доступный архив загружен':'Все доступные записи выбранного сезона загружены';}catch(e){if(epoch===archivePageEpoch){archiveMessage=e.message;if(e.status===401||e.status===403){archiveRowsExtra=[];archiveCursor=null;archiveLoaded=false;}}}finally{if(epoch===archivePageEpoch){archiveBusy=false;draw();}}}
  function selectArchiveSeason(value){archiveSeasonBounds(value);seasonFilter=value;resultLimit=40;if(value!==archiveScope){archivePageEpoch++;archiveScope=value;archiveRowsExtra=[];archiveCursor=null;archiveLoaded=false;archiveBusy=false;archiveMessage='';}void loadMoreArchive(true);}
-function resetArchive(){scheduleFilter='all';tournamentStatus='all';tournamentTeam='';tournamentGroup='all';newsType='all';newsQuery='';playerSelections.clear();seenPublicNews.clear();mediaEpoch++;mediaLastRead=0;media=null;mediaBusy=false;mediaError='';archiveEpoch++;archivePageEpoch++;archiveScope='all';seasonFilter='all';archiveRowsExtra=[];archiveCursor=null;archiveLoaded=false;archiveBusy=false;archiveMessage='';archiveRoute=null;directResult=null;directBusy=false;directError='';opponentFilter='';resultQuery='';resultLimit=40;}
+function resetArchive(){forgetTournamentLinks();archiveTournamentSupported=null;tournamentCheck=null;scheduleFilter='all';tournamentStatus='all';tournamentTeam='';tournamentGroup='all';newsType='all';newsQuery='';playerSelections.clear();seenPublicNews.clear();mediaEpoch++;mediaLastRead=0;media=null;mediaBusy=false;mediaError='';archiveEpoch++;archivePageEpoch++;archiveScope='all';seasonFilter='all';archiveRowsExtra=[];archiveCursor=null;archiveLoaded=false;archiveBusy=false;archiveMessage='';archiveRoute=null;directResult=null;directBusy=false;directError='';opponentFilter='';resultQuery='';resultLimit=40;}
 async function loadDirectArchive(){const params=new URL(shareLink).searchParams,k=params.get('archive'),id=params.get('match');if((!k&&!id)||!data||directBusy)return;if(!k&&(data.match?.id===id||fanResults(data).some(x=>x.id===id)))return;const epoch=archiveEpoch;directBusy=true;directError='';draw();try{const route=await resolveArchiveRoute(archiveAddress,{previous:archiveRoute});if(epoch!==archiveEpoch||!data)return;const row=await routedArchiveRecord(route,{archiveKey:k,matchId:id});if(epoch===archiveEpoch&&data){archiveRoute=route;directResult=row;}}catch(e){if(epoch===archiveEpoch){directResult=null;directError=e.status===401||e.status===403?'Постоянный архив недоступен.':'Не удалось прочитать архивную запись.';}}finally{if(epoch===archiveEpoch){directBusy=false;draw();}}}
  function archiveControls(){
   const b=el('button','archive-link',archiveLoaded?'Загрузить ещё':'Загрузить расширенный архив');b.type='button';b.disabled=archiveBusy||archiveLoaded&&!archiveCursor;b.onclick=()=>void loadMoreArchive();
@@ -521,7 +553,8 @@ function resultsPanel(rows,full=false){
  const panel=card(head(full?'Результаты':'Последние результаты',full?'Загружено: '+rows.length:'Опубликованные матчи'));panel.classList.add('results-panel');
  const list=el('div','result-list'),count=p(''),more=el('button','archive-link','Показать ещё результаты');more.type='button';
  const renderRows=()=>{
-  const chosen=full?searchArchive(rows,{query:resultQuery,season:seasonFilter,outcome:resultFilter}):rows;
+  const found=full?searchArchive(rows,{query:resultQuery,season:seasonFilter,outcome:resultFilter}):rows;
+  const chosen=full&&tournamentOnline()&&tournamentLinks&&tournamentFilter?tournamentArchiveView(found,tournamentLinks,{tournament:tournamentFilter}).matches.map(x=>x.row):found;
   count.textContent='Найдено '+chosen.length+' из '+rows.length+' загруженных матчей.';
   list.replaceChildren(...(chosen.length?archiveRows(chosen.slice(0,full?resultLimit:5)):[p('Нет результатов по выбранному фильтру.')]));
   more.hidden=chosen.length<=resultLimit;
@@ -540,6 +573,24 @@ function resultsPanel(rows,full=false){
   const clear=el('button','archive-link','Очистить поиск');clear.type='button';clear.onclick=()=>{resultQuery='';resultLimit=40;search.value='';renderRows();search.focus();};
   search.oninput=()=>{resultQuery=search.value;resultLimit=40;renderRows();};count.setAttribute('role','status');
   more.onclick=()=>{resultLimit+=40;renderRows();};
+  if(tournamentOnline()&&archiveTournamentSupported){
+   const action=el('button','archive-link',tournamentLoading?'Проверяем связи…':tournamentLinks?'Обновить связи с турнирами':'Проверить связи с турнирами');
+   action.type='button';action.disabled=tournamentLoading;action.onclick=()=>void loadTournamentLinks(filterArchiveSeason(rows,seasonFilter));
+   panel.append(action);
+   const options=tournamentLinks?tournamentArchiveView(filterArchiveSeason(rows,seasonFilter),tournamentLinks).options:[];
+   if(options.length){
+    const select=el('select','season-filter');select.setAttribute('aria-label','Турнир');
+    const all=el('option','','Все турниры');all.value='';select.append(all);
+    for(const t of options){
+     const label=options.filter(x=>x.name===t.name).length>1?t.name+' · '+t.id:t.name;
+     const item=el('option','',label);item.value=t.id;select.append(item);
+    }
+    select.value=tournamentFilter;
+    select.onchange=()=>{tournamentFilter=select.value;resultLimit=40;renderRows();};
+    panel.append(select);
+   }
+   if(tournamentStatusMessage)panel.append(p(tournamentStatusMessage));
+  }
   panel.append(filters,season,el('div','archive-search-row',null,search,clear),count,p('Поиск по загруженным матчам. Сезон: сентябрь — август. Сводка выше относится к загруженным матчам выбранного сезона.'));
  }
  renderRows();panel.append(list);if(full)panel.append(more);
@@ -848,7 +899,7 @@ function draw({celebrate=null,spotlightKey=null}={}){
  const params=new URL(shareLink).searchParams,requested=params.get('archive')||params.get('match');if(requested&&tab==='overview'){const detailed=data.match?.id===requested&&!params.has('archive')?data.match:null;const row=params.has('archive')?directResult:detailed||past.find(x=>x.id===requested)||directResult;const back=el('a','archive-link','← Все матчи');const u=new URL(shareLink);back.href=viewerPageLink(u.href);const retry=el('button','archive-link','Проверить архивную запись');retry.type='button';retry.disabled=directBusy;retry.onclick=()=>void loadDirectArchive();parts.push(back,fanTimeoutPanel(detailed,fresh,now),row?(detailed?matchHero({match:detailed},null,fresh,false):historicalMatchPanel(row,past)):card(p(directBusy?'Загрузка результата…':directError||'Результат не найден или снят с публикации.')));if(!detailed&&(params.has('archive')||!past.some(x=>x.id===requested)))parts.push(retry);if(fresh&&reactionMatch(detailed))parts.push(reactionPanel(detailed));if(detailed){if(celebrate===detailed.id)appendFinalCelebration(parts,detailed);const comment=commentaryPanel(detailed,fresh);if(comment)parts.push(comment);parts.push(...matchDetails(detailed,fresh));}if(detailed?.stats.length)parts.push(...[statTable(detailed.stats,'ours',teamName(),detailed.id),statTable(detailed.stats,'theirs',detailed.opponent,detailed.id)].filter(Boolean));if(fresh&&detailed?.status==='finished'){const poll=mvpPanel(detailed);if(poll)parts.push(poll);}mount(parts);return;}
  if(mediaVisible()){parts.push(mediaPanel());mount(parts);return;}
  if(tab==='schedule'){parts.push(schedulePanel());mount(parts);return;}
- if(tab==='results'){if(past.length||archiveScope!=='all')parts.push(seasonCentre(past,seasonFilter),resultsOverview(filterArchiveSeason(past,seasonFilter)),resultsPanel(past,true),opponentsPanel(filterArchiveSeason(past,seasonFilter)));else parts.push(el('section','card empty',null,el('h2','','Результаты'),p('Опубликованных результатов пока нет.')));parts.push(archiveControls());mount(parts);return;}
+ if(tab==='results'){checkTournamentSupport();if(past.length||archiveScope!=='all')parts.push(seasonCentre(past,seasonFilter),resultsOverview(filterArchiveSeason(past,seasonFilter)),resultsPanel(past,true),opponentsPanel(filterArchiveSeason(past,seasonFilter)));else parts.push(el('section','card empty',null,el('h2','','Результаты'),p('Опубликованных результатов пока нет.')));parts.push(archiveControls());mount(parts);return;}
  if(pinned){const back=el('a','archive-link','← Все матчи');back.href=viewerPageLink(shareLink);parts.push(back);if(state.mode==='unavailable'){parts.push(card(head('Встреча недоступна'),p('Эта встреча больше не опубликована в расписании или текущем матче. Проверьте общий раздел результатов.')));mount(parts);return;}}
  const homeState=latest?{...state,match:null,result:latest}:state;
  const edition=homeEdition(homeState,now);
@@ -970,7 +1021,7 @@ try{
      if(event.type==='put')assign(path,value);else for(const [key,v] of Object.entries(value||{}))assign(path+'/'+key,v);
     }
     const next=testId?readRehearsalPortal(current,testId):readPortal(current);if(current!==null&&!next)throw Error('Invalid public snapshot');
-    const previous=data,wasFresh=viewerFreshness(previous,{connected,awaitingSnapshot});const same=JSON.stringify(data&&{...data,updatedAt:0})===JSON.stringify(next&&{...next,updatedAt:0}),wasConnected=connected&&!awaitingSnapshot,hadData=!!data;data=next;summary=null;if(summaryAllowed)writeViewerSummary(viewerStorage,next);if(!next)resetArchive();received=true;connected=true;awaitingSnapshot=false;
+    const previous=data,wasFresh=viewerFreshness(previous,{connected,awaitingSnapshot});const same=JSON.stringify(data&&{...data,updatedAt:0})===JSON.stringify(next&&{...next,updatedAt:0}),wasConnected=connected&&!awaitingSnapshot,hadData=!!data;data=next;summary=null;if(wasConnected&&previous&&next&&JSON.stringify(fanResults(previous))!==JSON.stringify(fanResults(next)))forgetTournamentLinks();if(summaryAllowed)writeViewerSummary(viewerStorage,next);if(!next)resetArchive();received=true;connected=true;awaitingSnapshot=false;
     const noticeFresh=viewerFreshness(next,{connected,awaitingSnapshot});if(!next)hideFanNotice();else if(!testId&&wasConnected&&wasFresh.fresh&&!wasFresh.clockMismatch&&noticeFresh.fresh&&!noticeFresh.clockMismatch)showFanNotices(fanNoticeEvents(previous,next));checkFanReminder();
     settleFanCard(next,!next||noticeFresh.transport&&!noticeFresh.clockMismatch&&(!next.match||noticeFresh.fresh));
     const requested=new URL(shareLink).searchParams;
@@ -1009,12 +1060,12 @@ try{
    }catch{connected=false;awaitingSnapshot=true;problem='Не удалось прочитать обновление. Ожидаем повторного подключения.';useOfflineSummary();source.close();generation++;draw();retryTimer=setTimeout(startStream,2000);}
   }
   source.addEventListener('put',receive);source.addEventListener('patch',receive);
-  source.onerror=()=>{if(!active())return;liveVoice.stop();clearRallyBanner();connected=false;awaitingSnapshot=true;current=null;problem='Не удалось подключиться. Проверьте ссылку или интернет.';useOfflineSummary();draw();};
+  source.onerror=()=>{if(!active())return;liveVoice.stop();clearRallyBanner();connected=false;awaitingSnapshot=true;forgetTournamentLinks();current=null;problem='Не удалось подключиться. Проверьте ссылку или интернет.';useOfflineSummary();draw();};
   const revoked=message=>{if(!active())return;liveVoice.stop();settleFanCard(null,true);source.close();generation++;connected=false;awaitingSnapshot=true;current=null;data=null;summary=null;if(summaryAllowed)clearViewerSummary(viewerStorage);resetArchive();hideFanNotice();received=true;problem=message;draw();};
   source.addEventListener('cancel',()=>revoked('Страница недоступна'));source.addEventListener('auth_revoked',()=>revoked('Доступ отозван'));
  }
  reconnectViewer=startStream;startStream();
- const offline=()=>{clearRetry();stream?.close();generation++;current=null;connected=false;awaitingSnapshot=true;problem='Нет интернета';useOfflineSummary();draw();};
+ const offline=()=>{clearRetry();stream?.close();generation++;current=null;connected=false;awaitingSnapshot=true;forgetTournamentLinks();problem='Нет интернета';useOfflineSummary();draw();};
  const onSummaryChange=e=>{
   if(!summaryAllowed||data||e.storageArea!==viewerStorage||e.key!==viewerSummaryKey&&e.key!==null)return;
   summary=readViewerSummary(viewerStorage);draw();

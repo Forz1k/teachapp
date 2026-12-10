@@ -1,6 +1,6 @@
 // Candidate metadata projection, separate from the legacy score-only archive.
 // Nothing is inferred from dates, display names, a roster or private match tags.
-import {archiveKey,archiveProjection,archiveTarget} from '../../js/public-archive.js';
+import {archiveKey,archiveProjection,archiveTarget} from './public-archive.js';
 
 const publicId=/^[A-Za-z0-9_-]{1,100}$/;
 const resultKey=/^\d{16}_[A-Za-z0-9_-]{1,100}$/;
@@ -34,7 +34,7 @@ export function archiveTournamentIndex(raw){
  }
  return links;
 }
-export function tournamentArchiveView(rows,links,{tournament='all'}={}){
+export function tournamentArchiveView(rows,links,{tournament=null}={}){
  const options=new Map(),matches=[];
  for(const row of rows){
   let value=null;
@@ -43,7 +43,7 @@ export function tournamentArchiveView(rows,links,{tournament='all'}={}){
    if(row.archiveKey==null||row.archiveKey===key)value=links.get(key)??null;
   }catch{}
   if(value)options.set(value.id,value);
-  if(tournament==='all'||value?.id===tournament)matches.push({row,tournament:value});
+  if(tournament===null||value?.id===tournament)matches.push({row,tournament:value});
  }
  return {matches,options:[...options.values()].sort((a,b)=>a.name.localeCompare(b.name,'ru')||a.id.localeCompare(b.id))};
 }
@@ -116,4 +116,19 @@ export async function saveArchiveTournamentLink(address,row,tournament,{expected
  if(!received||JSON.stringify(received.value)!==JSON.stringify(next))
   throw Object.assign(Error('Не удалось подтвердить связь с турниром'),{status:412});
  return received;
+}
+
+export const archiveTournamentLimit=40;
+/** Read a bounded set of exact public result IDs, with no background polling. */
+export async function fetchArchiveTournamentLinks(address,rows,{fetcher=fetch}={}){
+ const batch=[...new Map(rows.map(row=>[row.id,row])).values()].slice(0,archiveTournamentLimit);
+ const links=[];
+ let cursor=0;
+ await Promise.all(Array.from({length:Math.min(4,batch.length)},async()=>{
+  while(cursor<batch.length){
+   const recorded=await fetchArchiveTournamentLink(address,batch[cursor++],{fetcher});
+   if(recorded){const {resultKey,tournament}=recorded;links.push({resultKey,tournament});}
+  }
+ }));
+ return archiveTournamentIndex({version:1,links});
 }

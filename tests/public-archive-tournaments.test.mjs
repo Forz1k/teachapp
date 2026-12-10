@@ -1,7 +1,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import {archiveKey} from '../js/public-archive.js';
-import {archiveTournamentIndex,archiveTournamentLink,tournamentArchiveView,readArchiveTournamentVersion,saveArchiveTournamentLink,fetchArchiveTournamentLink} from '../tools/candidates/public-archive-tournaments.js';
+import {archiveTournamentIndex,archiveTournamentLink,tournamentArchiveView,readArchiveTournamentVersion,saveArchiveTournamentLink,fetchArchiveTournamentLink,fetchArchiveTournamentLinks} from '../js/public-archive-tournaments.js';
 
 const when=Date.UTC(2026,11,10),tournament={id:'winter_cup',name:'Зимний кубок'};
 const match=(id,startedAt=when)=>({id,opponent:'Школа',startedAt,setsWon:{ours:1,theirs:0},
@@ -70,4 +70,19 @@ test('owner CAS requires a real version for this exact portal and a separate con
  assert.equal(await fetchArchiveTournamentLink(address,moved,{fetcher}),null);
  await assert.rejects(saveArchiveTournamentLink(address,m,tournament,{...opts,expected,confirmed:true}),{status:412});
  assert.equal((await saveArchiveTournamentLink(address,m,null,{...opts,expected:current,confirmed:true})).value,null);
+});
+
+test('viewer link reads are bounded and concurrent only in small groups',async()=>{
+ const rows=Array.from({length:55},(_,i)=>match('game'+i)),seen=[];
+ let active=0,peak=0;
+ const index=await fetchArchiveTournamentLinks(address,rows,{fetcher:async(url,options)=>{
+  active++;peak=Math.max(active,peak);
+  const target=new URL(url);assert.equal(target.search,'');assert.equal(options.method,undefined);
+  seen.push(target.pathname);
+  await new Promise(resolve=>setTimeout(resolve,1));active--;
+  return response(null);
+ }});
+ assert.equal(index.size,0);
+ assert.equal(seen.length,40);
+ assert.ok(peak>1&&peak<=4);
 });

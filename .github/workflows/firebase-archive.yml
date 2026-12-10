@@ -27,7 +27,7 @@ on:
       - 'firebase-archive-dev.json'
       - 'tools/firebase-archive-emulator.mjs'
       - 'js/public-archive.js'
-      - 'tools/candidates/public-archive-tournaments.js'
+      - 'js/public-archive-tournaments.js'
       - 'tools/prepare-archive-tournament-candidate.mjs'
       - 'tools/firebase-archive-tournament-emulator.mjs'
       - '.github/workflows/firebase-archive.yml'
