@@ -134,7 +134,16 @@ try{
  await clickText('.sheet button','Сохранить локально');await wait(()=>evalJs('document.querySelector(".sheet.show")?.textContent.includes("Демо-новость")'),'saved media draft');
  assert.equal(await evalJs('Array.from(document.querySelectorAll(".sheet button")).find(b=>b.textContent==="Предпросмотр и публикация").disabled'),true);
  assert.equal(await evalJs('(async()=>{const W=await import("./js/workbench.js");return (await W.listWork("publicNewsDraft")).some(x=>x.title==="Демо-новость")})()'),true);
- await capture('390-media-draft');await closeSheet();
+ await capture('390-media-draft');
+ await clickText('.sheet button','Материалы завершённых матчей');
+ await wait(()=>evalJs('[...document.querySelectorAll(".sheet button")].some(b=>b.textContent==="Редактировать черновик обзора")'),'recap action');
+ await clickText('.sheet button','Редактировать черновик обзора');await ready('[aria-label="Текст новости"]');
+ assert.match(await evalJs(`document.querySelector('[aria-label="Текст новости"]').value`),/Демо-соперник: 2:0 по партиям[\s\S]*25:19[\s\S]*25:21/);
+ await evalJs(`document.querySelector('[aria-label="Текст новости"]').value+=String.fromCharCode(10)+'Проверено тренером.'`);
+ await clickText('.sheet button','Сохранить локально');
+ await wait(()=>evalJs('document.querySelector(".sheet.show")?.textContent.includes("Проверено тренером.")'),'local recap saved');
+ assert.deepEqual(await evalJs('[...document.querySelectorAll(".sheet button")].filter(b=>b.textContent==="Предпросмотр и публикация").map(b=>b.disabled)'),[true,true]);
+ await capture('390-media-recap');await closeSheet();
  await nav('Матчи');await ready('.match-history');await capture('390-match-history');
  await expandCoach('Разбор матчей');await clickText('button','TeachAI · Анализ матчей');await ready('.teach-ai');await capture('390-teachai-hub');
  await clickText('.sheet button','Сравнение матчей');await ready('.teach-ai');await capture('390-teachai-compare');await clickText('.sheet button','Назад');await clickText('.sheet button','Тактическая разведка');await ready('.teach-ai');await capture('390-teachai-scout');await clickText('.sheet button','Назад');
