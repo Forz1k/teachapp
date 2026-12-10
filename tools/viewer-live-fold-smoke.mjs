@@ -153,6 +153,58 @@ try{
     assert.equal(await ribbon.getAttribute('role'),null);
     assert.equal((await speech()).length,3);
     console.log('VIEWER DRAMA PASS: confirmed comeback, undo and reconnect fence, match point and final priority, opt-in speech, reduced motion and confirmed MVP');
+
+    // Both endpoints are fixtures: the EventSource above and one intercepted, read-only media URL.
+    const news=(publicId,title)=>({publicId,title,type:'news',date:'2026-12-10',body:'Синтетическая публикация'});
+    const old=news('previous','Первая публикация'),added=news('added','Новый обзор встречи');
+    let rows=[old],reads=0;
+    await ctx.route('https://notices-demo.firebaseio.com/publicMedia/demo/team.json',r=>{
+     assert.equal(r.request().method(),'GET');
+     reads++;
+     return r.fulfill({json:{schema:1,news:rows},headers:{'Access-Control-Allow-Origin':origin}});
+    });
+    await page.goto(origin+'/live/?db=https%3A%2F%2Fnotices-demo.firebaseio.com&owner=demo&team=team');
+    await page.waitForFunction(()=>typeof window.__feedScore==='function');
+    const idle={...data,match:null};
+    await feed(idle);
+    await page.locator('#fan-notices > summary').click();
+    const optNews=page.getByLabel('Новые публикации',{exact:true}),optSchedule=page.getByLabel('Изменения расписания',{exact:true});
+    const notice=page.locator('#fan-notice');
+    assert.equal(await optNews.isChecked(),false);
+    assert.equal(await optSchedule.isChecked(),false);
+    await optNews.check();await optSchedule.check();
+    await page.locator('[data-tab=news]').click();
+    await page.getByText(old.title,{exact:true}).waitFor();
+    assert.equal(await notice.isVisible(),false,'opt-in is not a replay of existing news');
+    const refresh=async(next,title)=>{
+     rows=next;
+     const before=reads;
+     await page.getByRole('button',{name:'Обновить',exact:true}).click();
+     await page.getByText(title,{exact:true}).waitFor();
+     assert.ok(reads>before);
+    };
+    await refresh([old,added],added.title);
+    assert.equal(await notice.innerText(),'Новая публикация · '+added.title);
+    await optNews.uncheck();await optNews.check();
+    assert.equal(await notice.isVisible(),false);
+    await refresh([old,{...added,title:'Отредактированный обзор'}],'Отредактированный обзор');
+    assert.equal(await notice.isVisible(),false,'edits are not newly published news');
+    await refresh([old],old.title);
+    await refresh([old,added],added.title);
+    assert.equal(await notice.isVisible(),false,'restoring an already seen item does not repeat the notice');
+
+    const fixture={id:'notice_fixture',opponent:'Команда гостей',startAt:now+3600000};
+    await feed({...idle,updatedAt:now+1,schedule:[fixture]});
+    assert.equal(await notice.innerText(),'Новая встреча в расписании · Команда гостей');
+    await optSchedule.uncheck();await optSchedule.check();
+    await feed({...idle,updatedAt:now+2,schedule:[fixture]});
+    assert.equal(await notice.isVisible(),false,'same fixture does not repeat');
+    await feed({...idle,updatedAt:now+3,schedule:[{...fixture,startAt:now+7200000}]});
+    assert.equal(await notice.innerText(),'Изменилось время встречи · Команда гостей');
+    await optSchedule.uncheck();
+    await feed({...idle,updatedAt:now+4,schedule:[]});
+    assert.equal(await notice.isVisible(),false,'opting out suppresses later schedule changes');
+    console.log('VIEWER NOTICE PASS: real controls, first-news silence, read-only refresh, no repeats, schedule opt-out');
    }
    assert.deepEqual(errors,[]);
    console.log(width+'×'+height,JSON.stringify({...first,...work}));
