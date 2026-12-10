@@ -1164,7 +1164,9 @@ export function tacticalDirectionPanel(timelines,side='theirs',set=0){
     a.origins.some(r=>r.attempts)?table(['Исходная зона атаки','Попытки','Очки','Ошибки','Эффективность'],a.origins.filter(r=>r.attempts).map(r=>['P'+r.zone,r.attempts,r.points,r.errors,r.rate===null?'—':Math.round(r.rate)+'%'])):null,
     p('Исходная и конечная зоны независимы. Тип направления не выводится из зоны или расстановки.')
    ]:[]),
-   ...a.suggestions.map(x=>el('div',{class:'vp-scout-tip'},[el('strong',{text:x.zones.map(z=>'P'+z).join(', ')}),p(x.text),p(a.rows.filter(r=>x.zones.includes(r.zone)).map(r=>'P'+r.zone+': '+(x.type==='observed'?r.terminal+' завершений':r.points+' оч. / '+r.errors+' ош. / '+r.attempts+' попыток')).join(' · '))])),
+   ...a.suggestions.map(x=>el('div',{class:'vp-scout-tip'},x.type==='directionDefense'?
+    [el('strong',{text:'Защита · '+attackDirections[x.direction]}),p(x.attempts+' из '+x.total+' полных атак соперника в этой выборке.'),p(x.text)]:
+    [el('strong',{text:x.zones.map(z=>'P'+z).join(', ')}),p(x.text),p(a.rows.filter(r=>x.zones.includes(r.zone)).map(r=>'P'+r.zone+': '+(x.type==='observed'?r.terminal+' завершений':r.points+' оч. / '+r.errors+' ош. / '+r.attempts+' попыток')).join(' · '))])),
    !a.suggestions.length?p('Недостаточно оснований для рекомендации. Продолжайте запись попыток.'):null,
    p('Эффективность = (очки − ошибки) / попытки. Только полные непротиворечивые записи; цвет показывает количество завершений, не вероятность успеха. Зоны — направления на стороне получателя.'));
  };
@@ -1274,7 +1276,12 @@ function liveAnalysis(d,s){
   const setterCard=section('Связующие · '+sideName(d,side),p('Отмеченные ассисты: '+passing.assists+' из '+passing.kills+' результативных атак и скидок; с автором атаки '+passing.attributed+'. Это полнота регистрации, не эффективность передачи.'),p('Попытки и проценты — только из полных непротиворечивых записей PRO ('+passing.complete+'/'+passing.rallies+' розыгрышей). Прочерк — нет данных.'),
    table(['Игрок','Ассисты','Передачи PRO','Ошибки PRO','Положительные PRO'],passing.rows.map(x=>[name(d,side,x.id),x.assists||'—',x.attempts||'—',rate(x.errorRate,x.eligible),rate(x.positiveRate,x.positiveEligible)])),!passing.rows.length?p('Нет зарегистрированных передач.'):null,
    section('Результативные связки (ассисты)',table(['Связующая','Нападающая','Ассисты'],passing.pairs.slice(0,30).map(x=>[name(d,side,x.setter),name(d,side,x.attacker),x.assists])),!passing.pairs.length?p('Укажите автора передачи в обычном LIVE, чтобы появилась связка.'):null));
-  const ordered=section('Фактический порядок P1–P6 · '+sideName(d,side),p('Игроки до розыгрыша, включая либеро. Доля побед и фазы только при минимуме '+min+' розыгрышей в соответствующей выборке.'),table(['P1–P6','Розыгрыши','+/−','Победы','Подача','Приём'],lineups.slice(0,20).map(x=>[x.players.map((id,i)=>'P'+(i+1)+' '+name(d,side,id)).join(' · '),x.rallies,x.plusMinus,phaseRate(x.won,x.rallies,x.eligible),phaseRate(x.serveWon,x.serve,x.serveEligible),phaseRate(x.receiveWon,x.receive,x.receiveEligible)])),!lineups.length?p('Нет записанных составов.'):null);
+  const orderedTotal=lineups.reduce((n,r)=>n+r.rallies,0),selectedRallies=s.timeline.filter(e=>e.type==='rally'&&(!set||e.set===set)).length;
+  const ordered=section('Фактический порядок P1–P6 · '+sideName(d,side),p('Полных шестёрок до розыгрыша: '+orderedTotal+'/'+selectedRallies+'. Учитывается либеро; неполные записи показаны только в знаменателе покрытия. Доля выводится от '+min+' наблюдений в каждой фазе.'),
+   table(['P1–P6','В–П','Победы','Подача','Съём','Отмеченные результативные атакующие'],
+    lineups.slice(0,20).map(x=>[x.players.map((id,i)=>'P'+(i+1)+' '+name(d,side,id)).join(' · '),x.won+'–'+x.lost,phaseRate(x.won,x.rallies,x.eligible),phaseRate(x.serveWon,x.serve,x.serveEligible),phaseRate(x.receiveWon,x.receive,x.receiveEligible),
+     x.attackWins?(x.attackers.map(row=>name(d,side,row.id)+' · '+row.points).join('; ')||'Авторы не указаны')+' · с автором '+x.attackers.reduce((n,row)=>n+row.points,0)+'/'+x.attackWins:'—'])),
+   lineups.length>20?p('Показаны 20 расстановок; покрытие рассчитано по всем.'):null,!lineups.length?p('Нет записанных полных составов.'):null);
   output.replaceChildren(...rows,setterCard,heat,...rotationRows,ordered,connectionCard,subCard,combo('Сочетания двух игроков',tactical.pairs),combo('Фактические шестёрки',tactical.six));
  }
  playerOptions();sidePicker.addEventListener('change',()=>{playerOptions();draw();});for(const control of [period,mode,player,sample])control.addEventListener('change',draw);draw();

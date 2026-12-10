@@ -4,7 +4,7 @@ import {clearAll,put,getAll} from '../js/db.js';
 import {makeBackup,restoreBackup} from '../js/store.js';
 import {validateWorkRecord} from '../js/workbench.js';
 import test from 'node:test';import assert from 'node:assert/strict';
-import {opponentProfiles,trainingOverview,validateOpponentNote,preMatchDossier,parseOpponentRoster,validateOpponentRoster,savedOpponentRoster,loadSavedOpponentRoster,loadSavedOpponentRosters,saveOpponentProfile} from '../js/coach-opponents.js';
+import {opponentProfiles,trainingOverview,validateOpponentNote,preMatchDossier,parseOpponentRoster,validateOpponentRoster,savedOpponentRoster,loadSavedOpponentRoster,loadSavedOpponentRosters,saveOpponentProfile,saveOpponentHistoryLink} from '../js/coach-opponents.js';
 import {validMatchLimits,matchLimits} from '../js/match-protocol.js';
 test('private opponent profiles are team scoped and group exact normalized names',()=>{
  const matches=[{teamId:'a',opponent:'Тест',date:'2026-02-01',sets:[{ours:25,theirs:20}]},{teamId:'a',opponent:' тест ',date:'2026-01-01',sets:[{ours:20,theirs:25}]},{teamId:'b',opponent:'Тест',date:'2026-02-01',sets:[{ours:25,theirs:10}]}];
@@ -72,4 +72,41 @@ test('private roster reuses existing opponent card and does not erase notes or c
  assert.deepEqual(await loadSavedOpponentRosters(a.id),[]);
  assert.deepEqual(await loadSavedOpponentRoster(b.id,'Гости'),[{number:77,name:''}]);
  await assert.rejects(saveOpponentProfile('foreign','Гости',{roster}),/недоступна/);
+});
+
+test('Dossier uses stable saved matches for explicit aliases, exclusions and all-history filter',()=>{
+ const old={teamId:'a',opponent:'Старое название',date:'2026-02-01',sets:[{ours:25,theirs:20}]};
+ const matches=[{...old,id:'linked'},...Array.from({length:12},(_,i)=>({...old,id:'ordinary_'+i,opponent:'Команда'})),
+  {...old,id:'wrong',opponent:'Команда'},{...old,id:'future',date:'2026-02-03'},{...old,id:'foreign',teamId:'b'}];
+ const card={teamId:'a',opponent:'Команда',updatedAt:'2026-02-02T00:00:00Z',historyLinks:[
+  {matchId:'linked',include:true},{matchId:'wrong',include:false},{matchId:'future',include:true},{matchId:'foreign',include:true}]};
+ const view={matches,players:[],trainings:[]},args={opponent:'Команда',date:'2026-02-03',today:'2026-02-03',notes:[card]};
+ const a=preMatchDossier('a',view,{...args,limit:'all'});
+ assert.equal(a.history.length,13);
+ assert.equal(a.available,13);
+ assert.equal(a.totals.wins,13);
+ assert.equal(a.history.filter(x=>x.id==='linked').length,1);
+ assert.ok(!a.history.some(x=>['wrong','future','foreign'].includes(x.id)));
+ assert.equal(preMatchDossier('a',view,{...args,limit:3}).history.length,3);
+ const conflict={...card,opponent:'Другая запись',historyLinks:[{matchId:'linked',include:true}]};
+ assert.ok(!preMatchDossier('a',view,{...args,notes:[card,conflict],limit:'all'}).history.some(x=>x.id==='linked'));
+ matches[0].opponent='Ещё одно название';
+ assert.equal(opponentProfiles('a',matches,[card]).find(g=>g.name==='Команда').matches.filter(x=>x.id==='linked').length,1);
+});
+
+test('manual link merges only one private archive decision, rejects cross-team or duplicate assignment',async()=>{
+ await clearAll();
+ const a=await saveTeam({name:'Дома'}),b=await saveTeam({name:'Другая'});
+ await put('coachMatches',{id:'m1',teamId:a.id,date:'2026-02-01',opponent:'Старое название',sets:[{ours:25,theirs:20}]});
+ await saveOpponentProfile(a.id,'Гости',{roster:[{number:7,name:'Тест'}]});
+ await saveOpponentProfile(a.id,'Гости',{notes:'Приватные заметки'});
+ const linked=await saveOpponentHistoryLink(a.id,'Гости','m1',true);
+ validateWorkRecord(linked);
+ assert.deepEqual(linked.historyLinks,[{matchId:'m1',include:true}]);
+ assert.equal(linked.notes,'Приватные заметки');
+ await assert.rejects(saveOpponentHistoryLink(b.id,'Гости','m1',true),/не относится/);
+ await assert.rejects(saveOpponentHistoryLink(a.id,'Другие гости','m1',true),/уже явно связана/);
+ await saveOpponentProfile(a.id,'Гости',{notes:'Заметки изменились'});
+ assert.deepEqual((await getAll('workRecords'))[0].historyLinks,linked.historyLinks);
+ assert.deepEqual((await saveOpponentHistoryLink(a.id,'Гости','m1',null)).historyLinks,[]);
 });

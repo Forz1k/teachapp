@@ -39,3 +39,13 @@ test('Radar never infers direction or attack origin from the target zone, roster
  assert.equal(r.rows[3].attempts,1);
  assert.equal(tacticalIntelligence([rows],{set:2,kind:'attack'}).attempts,0);
 });
+
+test('defensive direction tip requires at least five observations and includes untagged attacks in its sample',async()=>{
+ const {tacticalIntelligence}=await import('../js/match-tactics.js');
+ const row=tag=>({...full,touches:full.touches.map(t=>t.side==='theirs'&&t.action==='attack'?{...t,...(tag?{direction:'line'}:{})}:t)});
+ const tip=(known,unknown)=>tacticalIntelligence([[...Array.from({length:known},()=>row(true)),...Array.from({length:unknown},()=>row(false))]],{side:'ours',kind:'attack'}).suggestions.find(x=>x.type==='directionDefense');
+ assert.equal(tip(4,0),undefined);
+ assert.equal(tip(5,5),undefined);
+ assert.equal(tip(5,3)?.direction,'line');
+ assert.equal(tip(5,3)?.total,8);
+});

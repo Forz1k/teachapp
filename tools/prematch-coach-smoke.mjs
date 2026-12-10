@@ -424,6 +424,27 @@ try{
  await tap('Матч');
  await tap('Отменить последнее событие');
  await p.locator('[data-match-story=level]').getByText('Демо команда камбэка · Счёт сравняли после −5',{exact:true}).waitFor();
+ const archive=await p.evaluate(async()=>{
+  const C=await import('/js/coach.js'),UI=await import('/js/screens/coach-opponents.js'),M=await import('/js/model.js');
+  const team=await C.saveTeam({name:'Демо команда досье'}),players=[];
+  for(let i=1;i<=6;i++)players.push(await C.savePlayer({teamId:team.id,name:'Игрок '+i,number:i,position:'universal'}));
+  const date=M.addDays(M.todayIso(),-1);
+  const old=await C.saveMatch({teamId:team.id,date,opponent:'Раннее название гостей',sets:[{ours:25,theirs:20}],roster:players.map(p=>p.id),stats:{}});
+  await UI.openPreMatchDossier(team,undefined,'Текущее название гостей',M.todayIso());
+  return old.id;
+ });
+ await p.getByRole('heading',{name:'Предматчевое досье',exact:true}).waitFor();
+ await p.getByLabel('Глубина истории').selectOption('all');
+ await p.getByText('Встреч в этой выборке нет.',{exact:true}).waitFor();
+ await p.getByText('Сопоставить встречи вручную · 0',{exact:true}).tap();
+ await p.getByLabel('Связать встречу соперника').selectOption(archive);
+ await tap('Добавить в это досье');
+ await p.getByText('Матчей: 1 из 1 · В 1 / П 0 / Н 0 · партии 1:0',{exact:true}).waitFor();
+ await p.getByText('Сопоставить встречи вручную · 1',{exact:true}).tap();
+ await p.getByLabel('Связать встречу соперника').selectOption(archive);
+ await tap('Сбросить правило для встречи');
+ await p.getByText('Встреч в этой выборке нет.',{exact:true}).waitFor();
+ console.log('PRIVATE DOSSIER PASS: all-history scope, manual match link, original record unchanged and reset');
  assert.deepEqual(errors,[]);
  console.log('PREMATCH MOBILE '+(chrome?'CHROMIUM':'WEBKIT')+' PASS: tap-through, saved incomplete input and wizard step, locked 50/50 draw, explicit toss and ready hints, one-click start, atomic draft consumption, publication settings round trip and confirmation details, opted-in offline announcement without duplicates; only a separate public tournament label goes to a compatible server; coach court at 320px, direct substitution and recorded side switch; judge mode, single score, undo, timeout, recent-history edit and position-first scoring shortcuts; court correction with cancel, saved reopen, undo and read-only layers; match point, comeback milestones, and undo.');
 }finally{try{await b?.close();}finally{await new Promise(resolve=>server.close(resolve));}}

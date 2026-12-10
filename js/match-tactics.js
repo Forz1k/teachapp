@@ -232,11 +232,18 @@ export function orderedLineups(timelines,{side='ours',set=0,min=10}={}){
  const map=new Map();
  for(const timeline of timelines){const seen=new Set();for(const e of timeline){
   if(e.type!=='rally'||set&&e.set!==set)continue;
-  const ids=e.before.lineups[side];if(ids.length!==6||new Set(ids).size!==6)continue;
-  const key=JSON.stringify(ids);if(!map.has(key))map.set(key,{key,players:[...ids],...blank(),matches:0});
+  const ids=e.before?.lineups?.[side];
+  if(!Array.isArray(ids)||ids.length!==6||!ids.every(id=>typeof id==='string'&&id.length>0)||new Set(ids).size!==6||
+   !['ours','theirs'].includes(e.before.serve)||!['ours','theirs'].includes(e.side))continue;
+  const key=JSON.stringify(ids);if(!map.has(key))map.set(key,{key,players:[...ids],...blank(),matches:0,attackWins:0,attackers:new Map()});
   const r=map.get(key),phase=e.before.serve===side?'serve':'receive';r.rallies++;r.won+=Number(e.side===side);r.lost+=Number(e.side!==side);r[phase]++;r[phase+'Won']+=Number(e.side===side);seen.add(key);
+  if(e.side===side&&['kill','tip'].includes(e.kind)){
+   r.attackWins++;
+   if(e.actor===side&&ids.includes(e.player))r.attackers.set(e.player,(r.attackers.get(e.player)||0)+1);
+  }
  }for(const key of seen)map.get(key).matches++;}
- return sortedRows(map,min).map(r=>({...r,serveEligible:r.serve>=min,receiveEligible:r.receive>=min}));
+ return sortedRows(map,min).map(({attackers,...r})=>({...r,serveEligible:r.serve>=min,receiveEligible:r.receive>=min,
+  attackers:[...attackers].map(([id,points])=>({id,points})).sort((a,b)=>b.points-a.points||a.id.localeCompare(b.id))}));
 }
 /** Consecutive winning runs reset at each set, including an unfinished last run. */
 export function rallyStreaks(timeline,{set=0}={}){
@@ -311,6 +318,11 @@ export function tacticalIntelligence(timelines,{side='theirs',set=0,min=5,kind='
  const max=Math.max(0,...rows.map(z=>z.terminal));
  if(max>=3)suggestions.push({type:'observed',zones:rows.filter(z=>z.terminal===max).map(z=>z.zone),text:'Повторяющиеся результативные завершения: проверьте видео и соберите полные попытки, прежде чем менять тактику.'});
  const rateFor=row=>({...row,rate:row.attempts>=min&&row.resultUnknown===0?100*(row.points-row.errors)/row.attempts:null});
+ if(kind==='attack'&&source==='theirs'){
+  const dominant=Object.values(directions).find(r=>r.attempts>=min&&r.attempts*5>=attempts*3);
+  if(dominant)suggestions.push({type:'directionDefense',direction:dominant.key,attempts:dominant.attempts,total:attempts,
+   text:'Проверьте, как закрыто это направление. Считаются все полные атаки соперника, в том числе без разметки направления. Это наблюдение, не прогноз.'});
+ }
  return {side,source,kind,min,rallies,complete,conflicting,attempts,unknown,terminal,terminalUnknown,rows,suggestions,
   ...(kind==='attack'?{directions:Object.values(directions).map(rateFor),origins:origins.map(rateFor),unknownDirection,unknownOrigin}:{})};
 }
