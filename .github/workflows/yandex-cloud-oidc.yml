@@ -1,0 +1,83 @@
+name: Yandex Cloud OIDC smoke test
+
+# Manual, read-only verification; does not provision or migrate resources.
+on:
+  workflow_dispatch:
+    inputs:
+      service_account_id:
+        description: Yandex Cloud service account ID (or repository variable YC_SERVICE_ACCOUNT_ID)
+        required: false
+        type: string
+      folder_id:
+        description: Yandex Cloud folder ID (or repository variable YC_FOLDER_ID)
+        required: false
+        type: string
+
+permissions: {}
+
+jobs:
+  verify:
+    if: github.repository_id == '1456225721' && github.ref == 'refs/heads/main'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    permissions:
+      id-token: write
+    env:
+      YC_SERVICE_ACCOUNT_ID: ${{ inputs.service_account_id || vars.YC_SERVICE_ACCOUNT_ID }}
+      YC_FOLDER_ID: ${{ inputs.folder_id || vars.YC_FOLDER_ID }}
+    steps:
+      - name: Exchange GitHub OIDC token and read TeachApp folder
+        shell: bash
+        run: |
+          python3 - <<'PY'
+          import json
+          import os
+          import re
+          import urllib.parse
+          import urllib.request
+          import urllib.error
+
+          def request_json(stage, url, headers, data=None):
+              req = urllib.request.Request(url, data=data, headers=headers)
+              try:
+                  with urllib.request.urlopen(req, timeout=30) as response:
+                      return json.load(response)
+              except urllib.error.HTTPError as error:
+                  raise SystemExit(f"{stage}: HTTP {error.code}") from None
+              except (urllib.error.URLError, ValueError):
+                  raise SystemExit(f"{stage}: request or JSON response failed") from None
+
+          sa = os.environ.get("YC_SERVICE_ACCOUNT_ID", "")
+          folder = os.environ.get("YC_FOLDER_ID", "")
+          if not re.fullmatch(r"[a-z0-9]{20}", sa) or not re.fullmatch(r"[a-z0-9]{20}", folder):
+              raise SystemExit("Set valid YC_SERVICE_ACCOUNT_ID and YC_FOLDER_ID inputs or repository variables.")
+
+          oidc_url = os.environ["ACTIONS_ID_TOKEN_REQUEST_URL"]
+          sep = "&" if "?" in oidc_url else "?"
+          oidc_url += sep + urllib.parse.urlencode({"audience": "https://github.com/Forz1k"})
+          oidc = request_json(
+              "GitHub OIDC", oidc_url,
+              {"Authorization": "Bearer " + os.environ["ACTIONS_ID_TOKEN_REQUEST_TOKEN"]},
+          )["value"]
+
+          payload = urllib.parse.urlencode({
+              "grant_type": "urn:ietf:params:oauth:grant-type:token-exchange",
+              "requested_token_type": "urn:ietf:params:oauth:token-type:access_token",
+              "audience": sa,
+              "subject_token": oidc,
+              "subject_token_type": "urn:ietf:params:oauth:token-type:id_token",
+          }).encode()
+          iam = request_json(
+              "Yandex Cloud token exchange", "https://auth.yandex.cloud/oauth/token",
+              {"Content-Type": "application/x-www-form-urlencoded"}, payload,
+          )["access_token"]
+
+          result = request_json(
+              "Read folder",
+              "https://resource-manager.api.cloud.yandex.net/resource-manager/v1/folders/" + folder,
+              {"Authorization": "Bearer " + iam},
+          )
+          if result.get("id") != folder or result.get("name") != "teachapp" or result.get("status") != "ACTIVE":
+              raise SystemExit("Unexpected folder identity, name, or status.")
+          print("OK: OIDC authentication and read-only access to the active teachapp folder verified.")
+          PY
