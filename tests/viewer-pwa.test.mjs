@@ -45,6 +45,9 @@ test('per-kind preferences are opt-in, migrate legacy selection, ignore unknown 
  s.setItem('teachapp:viewer-notices','on');assert.equal(readViewerNotices(s).length,5);
  writeViewerNotices(s,['result','weird','set','set']);assert.deepEqual(readViewerNotices(s),['set','result']);
  assert.equal(noticeKind({key:'removed:1:2'}),'schedule');assert.equal(noticeKind(null),undefined);
+ assert.equal(noticeKind({key:'scheduled:1:2'}),'schedule');
+ assert.equal(noticeKind({key:'news:public-id'}),'news');
+ writeViewerNotices(s,['news','bogus']);assert.deepEqual(readViewerNotices(s),['news']);
  writeViewerNotices(s,[]);assert.deepEqual(readViewerNotices(s),[]);
 });
 test('calendar subscription uses stable scoped event identities, escaping, and no expired matches',()=>{
