@@ -205,6 +205,45 @@ try{
     await feed({...idle,updatedAt:now+4,schedule:[]});
     assert.equal(await notice.isVisible(),false,'opting out suppresses later schedule changes');
     console.log('VIEWER NOTICE PASS: real controls, first-news silence, read-only refresh, no repeats, schedule opt-out');
+
+    // Same match moves from schedule to LIVE, final and then the public archive.
+    // A withdrawn result must not remain visible on a previously shared link.
+    const host='https://notices-demo.firebaseio.com';
+    const readJSON=(r,value)=>{
+     assert.equal(r.request().method(),'GET');
+     return r.fulfill({json:value,headers:{'Access-Control-Allow-Origin':origin}});
+    };
+    await ctx.route(host+'/archiveMigration/demo/team.json',r=>readJSON(r,null));
+    await ctx.route(url=>url.origin===host&&url.pathname==='/publicMatchArchive/demo/team.json',r=>readJSON(r,null));
+    const start=now-120000,id='archived_fixture';
+    const match={id,scheduledId:fixture.id,opponent:fixture.opponent,startedAt:start,status:'live',set:1,sets:[],setsWon:{ours:0,theirs:0},score:{ours:7,theirs:5},serve:'ours'};
+    await page.locator('[data-tab=overview]').click();
+    await feed({...idle,updatedAt:now+5,schedule:[fixture]});
+    assert.equal(await page.getByText('LIVE',{exact:true}).count(),0,'a fixture alone is not LIVE');
+    await feed({...idle,updatedAt:now+6,schedule:[fixture],match});
+    await page.getByText('LIVE',{exact:true}).waitFor();
+    const result={id,opponent:match.opponent,startedAt:start,setsWon:{ours:1,theirs:0},sets:[{ours:8,theirs:5}]};
+    await feed({...idle,updatedAt:now+7,match:{...match,...result,status:'finished',score:result.sets[0]},archive:[result]});
+    await page.locator('.fan-final').waitFor();
+    const archived={...idle,updatedAt:now+8,archive:[result]};
+    await feed(archived);
+    await page.locator('[data-tab=results]').click();
+    const open=page.locator('.result-card a',{hasText:fixture.opponent});
+    const href=await open.getAttribute('href');
+    assert.equal(new URL(href,origin).searchParams.get('match'),id);
+    await page.goto(href);
+    await page.waitForFunction(()=>typeof window.__feedScore==='function');
+    await feed(archived);
+    await page.locator('.historical-score').waitFor();
+    assert.match(await page.locator('.historical-sets').innerText(),/8 : 5/);
+    await feed({...idle,updatedAt:now+9});
+    await page.getByText('Результат не найден или снят с публикации.',{exact:true}).waitFor();
+    assert.equal(await page.locator('.historical-score').count(),0);
+    await page.reload();await page.waitForFunction(()=>typeof window.__feedScore==='function');
+    await feed({...idle,updatedAt:now+10});
+    await page.getByText('Результат не найден или снят с публикации.',{exact:true}).waitFor();
+    assert.equal(await page.locator('.historical-score').count(),0);
+    console.log('VIEWER ARCHIVE PASS: scheduled → LIVE → final → score-only archive → withdrawn on fresh link');
    }
    assert.deepEqual(errors,[]);
    console.log(width+'×'+height,JSON.stringify({...first,...work}));
