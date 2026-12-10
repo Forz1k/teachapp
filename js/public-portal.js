@@ -1,6 +1,5 @@
 /* Public portal: explicit, bounded projection. Never serialize private match objects. */
-import {replayDetailed,confirmedMatchMvp,matchPressure,reasons,defaultBoardColors,validBoardColors,validBoardLogos,matchLimits,timeoutDurationMs} from './match-protocol.js';
-import {setStory} from './match-tactics.js';
+import {replayDetailed,confirmedMatchMvp,matchPressure,setStory,reasons,defaultBoardColors,validBoardColors,validBoardLogos,matchLimits,timeoutDurationMs} from './match-protocol.js';
 import {COURT_CANDIDATE,projectPublicCourt,readPublicCourt} from './public-court-data.js';
 export const PORTAL_SCHEMA=1;
 export const primaryPortal=Object.freeze({
