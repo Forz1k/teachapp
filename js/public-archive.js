@@ -467,15 +467,20 @@ export function seasonRecords(rows){
   if(/^(?:test|rehearsal)[_-]/.test(row.id))continue;
   let match;try{match=archiveProjection(row);}catch{continue;}
   const year=archiveSeason(match.startedAt);
-  if(!seasons.has(year))seasons.set(year,{year,played:0,wins:0,losses:0,draws:0,setsWon:0,setsPlayed:0,bestSet:null,months:new Map()});
+  if(!seasons.has(year))seasons.set(year,{year,played:0,wins:0,losses:0,draws:0,setsWon:0,setsPlayed:0,bestSet:null,bestSetCount:0,mostTeamPoints:null,months:new Map()});
   const season=seasons.get(year), outcome=resultOutcome(match);
   season.played++;season[{win:'wins',loss:'losses',draw:'draws'}[outcome]]++;
   season.setsWon+=match.setsWon.ours;season.setsPlayed+=match.sets.length;
   for(const set of match.sets){
    const lead=set.ours-set.theirs;
-   if(lead>0 && (!season.bestSet || lead>season.bestSet.lead))
-    season.bestSet={lead,ours:set.ours,theirs:set.theirs,opponent:match.opponent};
+   if(lead>0){
+    if(!season.bestSet||lead>season.bestSet.lead){season.bestSet={lead,ours:set.ours,theirs:set.theirs,opponent:match.opponent};season.bestSetCount=1;}
+    else if(lead===season.bestSet.lead)season.bestSetCount++;
+   }
   }
+  const points=match.sets.reduce((sum,set)=>sum+set.ours,0),record=season.mostTeamPoints;
+  if(!record||points>record.points)season.mostTeamPoints={points,count:1,opponent:match.opponent};
+  else if(points===record.points)record.count++;
   const month=new Date(match.startedAt).toISOString().slice(0,7);
   const bucket=season.months.get(month)||{month,played:0,wins:0};
   bucket.played++;if(outcome==='win')bucket.wins++;season.months.set(month,bucket);

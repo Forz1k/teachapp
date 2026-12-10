@@ -8,6 +8,16 @@ test('season records deduplicate pages and respect September boundary, rates and
  assert.deepEqual(seasonRecords([]),[]);
 });
 import {playoffOutlook} from '../js/public-fan.js';
+test('season records count ties without choosing a unique winner and exclude rehearsals',()=>{
+ const games=[row('a','2026-09-10',25,20),row('b','2026-11-15',25,20),
+  row('loss','2026-10-12',24,26),row('test_demo','2026-09-01',99,1),
+  row('old','2025-11-15',30,20)];
+ const [current,previous]=seasonRecords([...games,games[1]]);
+ assert.equal(current.played,3);
+ assert.equal(current.bestSet.lead,5);assert.equal(current.bestSetCount,2);
+ assert.deepEqual(current.mostTeamPoints,{points:25,count:2,opponent:'Гости'});
+ assert.equal(previous.bestSetCount,1);assert.equal(previous.mostTeamPoints.points,30);
+});
 test('manual groups and exhibition teams never receive invented qualification scenarios',()=>{
  const t={system:'groups',format:'volleyball',rows:[{name:'Дом',own:true,group:1,points:5,place:0}],games:[]};
  assert.match(playoffOutlook(t,'Дом'),/вне зачёта/);

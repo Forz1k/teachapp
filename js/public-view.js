@@ -507,9 +507,14 @@ function seasonCentre(rows,year){
  comparison.append(el('thead','',null,el('tr','',null,...['Сезон','Матчи','В–П','Победы','Партии выиграны'].map(label=>{const cell=el('th','',label);cell.scope='col';return cell;}))),
   el('tbody','',null,...seasons.map(s=>el('tr',s===current?'own-team':'',null,...[s.year+'/'+String(s.year+1).slice(-2),s.played,s.wins+'–'+s.losses,pct(s.wins,s.played),pct(s.setsWon,s.setsPlayed)].map(v=>el('td','',v))))));
  const best=current.played>=seasonRecordMinMatches?current.bestSet:null;
+ const points=current.played>=seasonRecordMinMatches?current.mostTeamPoints:null;
  const trend=el('ul','season-months',null,...current.months.map(m=>el('li','',null,el('span','',format(Date.parse(m.month+'-15T12:00Z'),{month:'long',year:'numeric'})),el('strong','',m.wins+' из '+m.played),el('meter','',pct(m.wins,m.played)))));
  [...trend.querySelectorAll('meter')].forEach((m,i)=>{m.min=0;m.max=current.months[i].played;m.value=current.months[i].wins;m.setAttribute('aria-label','Победы за месяц');});
- return card(head('Центр сезона',current.year+' / '+(current.year+1)),p('По загруженным результатам. Для сравнения сезонов загрузите их в архиве.'),el('div','table-wrap',null,comparison),el('h3','','Победы по месяцам'),trend,best?p('Наибольший перевес среди загруженных партий: +'+best.lead+' · '+best.ours+':'+best.theirs+' против '+best.opponent):null,formPanel(filterArchiveSeason(rows,String(current.year))));
+ return card(head('Центр сезона',current.year+' / '+(current.year+1)),p('По загруженным результатам. Для сравнения сезонов загрузите их в архиве.'),el('div','table-wrap',null,comparison),el('h3','','Победы по месяцам'),trend,
+  points?el('h3','','Рекорды по загруженным матчам'):null,
+  best?p('Наибольший перевес в партии: +'+best.lead+' · '+(current.bestSetCount>1?'одинаковый перевес в '+current.bestSetCount+' партиях':best.ours+':'+best.theirs+' против '+best.opponent)):null,
+  points?p('Больше всего очков нашей команды за матч: '+points.points+' · '+(points.count>1?'одинаковый итог в '+points.count+' матчах':'против '+points.opponent)):null,
+  formPanel(filterArchiveSeason(rows,String(current.year))));
 }
 function resultsOverview(rows){const s=resultSummary(rows),key=rows[0]?.id+':'+s.streak,animate=key!==lastStreakKey;lastStreakKey=key;return el('div','fan-record',null,...[['Матчи',s.total],['Победы',s.win],...(s.total?[['Доля побед',Math.round(100*s.win/s.total)+'%']]:[]),['Поражения',s.loss],...(s.draw?[['Ничьи',s.draw]]:[])].map(([label,n])=>el('div','record-stat',null,el('strong','',n),el('small','',label))),s.streak>=2?el('div','record-streak'+(animate?' streak-enter':''),null,glyph('flame'),el('div','',null,el('strong','',s.streak+' подряд'),el('small','','Серия побед · по архиву'))):null);}
 function resultsPanel(rows,full=false){
