@@ -1307,7 +1307,7 @@ try{
  const live={id:'viewer-live',opponent:'Гости',startedAt:Date.now(),status:'live',set:1,score:{ours:8,theirs:6},setsWon:{ours:0,theirs:0},sets:[],serve:'ours',colors:{ours:'blue',theirs:'red'},events:[],stats:[{side:'ours',number:1,points:5,attack:4,tip:0,ace:1,block:0},{side:'ours',number:2,points:3,attack:0,tip:0,ace:3,block:0}]};
  await fan.evaluate(x=>window.__fanPush(x),{...future,match:live,updatedAt:Date.now()-95000});await fan.getByText('Счёт не обновляется',{exact:true}).waitFor();assert.equal(await fan.locator('.status-pill').textContent(),'ПОСЛЕДНИЙ СЧЁТ');
  await fan.getByRole('button',{name:'Обновить соединение',exact:true}).click();await fan.evaluate(()=>window.__fanOpen());await fan.evaluate(()=>window.__fanPatch('/match/score/ours',99));assert.equal(await fan.locator('[data-score-side=ours]').textContent(),'8');
- await fan.evaluate(x=>window.__fanPush(x),{...future,match:live,updatedAt:Date.now()});await fan.getByText('LIVE',{exact:true}).waitFor();assert.match(await fan.locator('#score-announcement').textContent(),/Партия 1: .* 8, Гости 6/);await fan.locator('.fan-stat-sort').selectOption('ace');assert.equal(await fan.locator('.fan-stat-lead').textContent(),'Эйсы: 3 · №2');
+ await fan.evaluate(x=>window.__fanPush(x),{...future,match:live,updatedAt:Date.now()});await fan.getByText('LIVE',{exact:true}).waitFor();assert.match(await fan.locator('#score-announcement').textContent(),/Партия 1: .* 8, Гости 6/);await fan.getByRole('tab',{name:'Статистика',exact:true}).click();await fan.locator('.fan-stat-sort').selectOption('ace');assert.equal(await fan.locator('.fan-stat-lead').textContent(),'Эйсы: 3 · №2');
  await fan.evaluate(()=>window.__fanError());await fan.getByText('Нет актуальной связи',{exact:true}).waitFor();assert.equal(await fan.locator('.status-pill').textContent(),'ПОСЛЕДНИЙ СЧЁТ');
  await fan.evaluate(x=>{window.__fanOpen();window.__fanPush(x);},{...future,match:live,updatedAt:Date.now()});await fan.getByText('LIVE',{exact:true}).waitFor();assert.equal(await fan.locator('.fan-stat-sort').inputValue(),'ace');
  await fan.evaluate(x=>window.__fanPush(x),future);await fan.locator('.clock').waitFor();
@@ -1332,6 +1332,7 @@ try{
  await liveStatus.waitFor();
  const indicatorAnimation=()=>liveStatus.evaluate(n=>getComputedStyle(n,'::before').animationName);
  assert.equal(await indicatorAnimation(),'on-air');
+ await fan.getByRole('tab',{name:'Ход матча',exact:true}).click();
  await fan.locator('.rally-slider').waitFor();
  assert.equal(await fan.locator('.rally-score').textContent(),'8:6');
  await fan.locator('.rally-slider').press('ArrowLeft');

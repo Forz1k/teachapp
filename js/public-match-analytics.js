@@ -185,7 +185,7 @@ export function publicMatchAnalyticsPanel(match,teamName,options={}){
  const key=(options.rehearsal?'test:':'match:')+String(match.id??'');
  let saved=choices.get(key)??null;
  const panel=el('section','card match-flow-panel');
- const sectionTitle=el('h2','','Ход матча и статистика');
+ const sectionTitle=el('h2','',options.compact?'График счёта':'Ход матча и статистика');
  panel.append(sectionTitle);
  const summaries=el('ol','match-flow-sets'),summaryTitle=el('h3','','Счёт по партиям');
  for(const s of data.sets){
@@ -198,7 +198,7 @@ export function publicMatchAnalyticsPanel(match,teamName,options={}){
  if(match.status==='live'||match.status==='break'){
   const estimate=publicVictoryEstimate(match,options);
   const note=estimate?'Оценка победы '+names.ours+': около '+estimate.percent+'% (диапазон '+estimate.low+'–'+estimate.high+'%; '+estimate.matches+' матчей, '+estimate.sample+' розыгрышей). Оценка зависит от модели и не гарантирует результат.':MISSING_FORECAST;
-  forecastNote=el('p','match-flow-note match-flow-forecast',note);
+  if(estimate||!options.compact)forecastNote=el('p','match-flow-note match-flow-forecast',note);
   if(estimate){panel.append(forecastNote);forecastNote=null;}
  }
  const available=data.sets.filter(s=>s.rows.length);
