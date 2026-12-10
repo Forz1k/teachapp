@@ -444,7 +444,39 @@ try{
  await p.getByLabel('Связать встречу соперника').selectOption(archive);
  await tap('Сбросить правило для встречи');
  await p.getByText('Встреч в этой выборке нет.',{exact:true}).waitFor();
- console.log('PRIVATE DOSSIER PASS: all-history scope, manual match link, original record unchanged and reset');
+ const identities=await p.evaluate(async()=>{
+  const C=await import('/js/coach.js'),UI=await import('/js/screens/coach-opponents.js'),M=await import('/js/model.js'),R=await import('/js/match-rules.js');
+  const team=await C.saveTeam({name:'Демо команда двух встреч'}),players=[];
+  for(let i=1;i<=6;i++)players.push(await C.savePlayer({teamId:team.id,name:'Игрок '+i,number:i,position:'universal'}));
+  const lineup=players.map(x=>x.id),ids=[];
+  for(let m=0;m<2;m++){
+   const awayPlayers=Array.from({length:6},(_,i)=>({id:'away'+m+'_'+i,name:i?'Соперник '+i:'Седьмой номер',number:i===0?7:i}));
+   const date=M.addDays(M.todayIso(),-m-1);
+   let draft=await C.startDetailedMatch({teamId:team.id,teamName:team.name,date,opponent:'Команда со сменой состава',ourPlayers:players,
+    awayPlayers,roster:lineup,lineup,awayLineup:awayPlayers.map(x=>x.id),libero:null,scheme:'5-1',bestOf:1,target:3,decider:3,firstServe:'ours',regulation:R.legacyRegulation});
+   for(let i=0;i<3;i++)draft=await C.changeLiveMatch(draft.id,draft.revision,{type:'rally',side:'ours',kind:'point'});
+   ids.push((await C.finishLiveMatch(draft.id,draft.revision)).id);
+  }
+  await UI.openPreMatchDossier(team,undefined,'Команда со сменой состава',M.todayIso());return ids;
+ });
+ const manual=p.getByText('Сопоставить игроков вручную',{exact:true});
+ const chooseSource=async(i)=>{
+  await manual.tap();
+  await p.getByLabel('Матч для сопоставления игрока',{exact:true}).selectOption(identities[i]);
+  await p.getByLabel('Игрок из записи матча',{exact:true}).selectOption('away'+i+'_0');
+ };
+ await chooseSource(0);
+ await p.getByLabel('Подпись нового игрока',{exact:true}).fill('Игрок досье А');
+ await tap('Подтвердить сопоставление');
+ await p.getByText('Сопоставление игрока обновлено',{exact:true}).waitFor();
+ await chooseSource(1);
+ const existing=p.getByLabel('Игрок досье',{exact:true});
+ assert.equal(await existing.inputValue(),'','same jersey and name do not preselect a match');
+ await existing.selectOption({label:'Игрок досье А'});
+ await tap('Подтвердить сопоставление');
+ await manual.tap();
+ await p.getByText('В выбранном периоде: 2 из 2 связей.',{exact:true}).waitFor();
+ console.log('PRIVATE DOSSIER PASS: all-history scope, manual match link and reset, explicit player links without jersey merging');
  assert.deepEqual(errors,[]);
  console.log('PREMATCH MOBILE '+(chrome?'CHROMIUM':'WEBKIT')+' PASS: tap-through, saved incomplete input and wizard step, locked 50/50 draw, explicit toss and ready hints, one-click start, atomic draft consumption, publication settings round trip and confirmation details, opted-in offline announcement without duplicates; only a separate public tournament label goes to a compatible server; coach court at 320px, direct substitution and recorded side switch; judge mode, single score, undo, timeout, recent-history edit and position-first scoring shortcuts; court correction with cancel, saved reopen, undo and read-only layers; match point, comeback milestones, and undo.');
 }finally{try{await b?.close();}finally{await new Promise(resolve=>server.close(resolve));}}

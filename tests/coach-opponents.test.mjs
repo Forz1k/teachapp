@@ -4,7 +4,7 @@ import {clearAll,put,getAll} from '../js/db.js';
 import {makeBackup,restoreBackup} from '../js/store.js';
 import {validateWorkRecord} from '../js/workbench.js';
 import test from 'node:test';import assert from 'node:assert/strict';
-import {opponentProfiles,trainingOverview,validateOpponentNote,preMatchDossier,parseOpponentRoster,validateOpponentRoster,savedOpponentRoster,loadSavedOpponentRoster,loadSavedOpponentRosters,saveOpponentProfile,saveOpponentHistoryLink} from '../js/coach-opponents.js';
+import {opponentProfiles,trainingOverview,validateOpponentNote,preMatchDossier,parseOpponentRoster,validateOpponentRoster,savedOpponentRoster,loadSavedOpponentRoster,loadSavedOpponentRosters,saveOpponentProfile,saveOpponentHistoryLink,saveOpponentPlayerLink} from '../js/coach-opponents.js';
 import {validMatchLimits,matchLimits} from '../js/match-protocol.js';
 test('private opponent profiles are team scoped and group exact normalized names',()=>{
  const matches=[{teamId:'a',opponent:'Тест',date:'2026-02-01',sets:[{ours:25,theirs:20}]},{teamId:'a',opponent:' тест ',date:'2026-01-01',sets:[{ours:20,theirs:25}]},{teamId:'b',opponent:'Тест',date:'2026-02-01',sets:[{ours:25,theirs:10}]}];
@@ -109,4 +109,25 @@ test('manual link merges only one private archive decision, rejects cross-team o
  await saveOpponentProfile(a.id,'Гости',{notes:'Заметки изменились'});
  assert.deepEqual((await getAll('workRecords'))[0].historyLinks,linked.historyLinks);
  assert.deepEqual((await saveOpponentHistoryLink(a.id,'Гости','m1',null)).historyLinks,[]);
+});
+
+test('opponent identity links use exact match/player pairs, not duplicate jersey numbers',async()=>{
+ await clearAll();
+ const team=await saveTeam({name:'Дома'}),foreign=await saveTeam({name:'Другая'});
+ const first={id:'a',name:'Один',number:7},sameNumber={id:'b',name:'Другой',number:7};
+ const fixture=(id,teamId,awayPlayers)=>({id,teamId,date:'2026-02-01',opponent:'Гости',sets:[{ours:25,theirs:20}],detail:{awayPlayers}});
+ await put('coachMatches',fixture('m1',team.id,[first,{id:'spare',name:'Запасной',number:8}]));
+ await put('coachMatches',fixture('m2',team.id,[sameNumber]));
+ await put('coachMatches',fixture('foreign',foreign.id,[sameNumber]));
+ const firstLink=await saveOpponentPlayerLink(team.id,'Гости',{matchId:'m1',playerId:'a',label:'Подтверждённый игрок'});
+ const [identity]=firstLink.playerIdentities;
+ assert.equal(identity.refs.length,1);
+ await assert.rejects(saveOpponentPlayerLink(team.id,'Гости',{matchId:'m1',playerId:'spare',identityId:identity.id}),/из одной встречи/);
+ await assert.rejects(saveOpponentPlayerLink(team.id,'Гости',{matchId:'foreign',playerId:'b',identityId:identity.id}),/связанной архивной/);
+ await assert.rejects(saveOpponentPlayerLink(team.id,'Гости',{matchId:'m2',playerId:'a',identityId:identity.id}),/связанной архивной/);
+ const confirmed=await saveOpponentPlayerLink(team.id,'Гости',{matchId:'m2',playerId:'b',identityId:identity.id});
+ validateWorkRecord(confirmed);
+ assert.deepEqual(confirmed.playerIdentities[0].refs,[{matchId:'m1',playerId:'a'},{matchId:'m2',playerId:'b'}]);
+ const removed=await saveOpponentPlayerLink(team.id,'Гости',{matchId:'m2',playerId:'b',remove:true});
+ assert.deepEqual(removed.playerIdentities[0].refs,[{matchId:'m1',playerId:'a'}]);
 });

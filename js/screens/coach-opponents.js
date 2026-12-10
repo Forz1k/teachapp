@@ -1,7 +1,7 @@
 import {openTrainingDynamics} from './training-dynamics.js';
 import * as ui from '../ui.js';
 import {listWork} from '../workbench.js';
-import {opponentProfiles,trainingOverview,preMatchDossier,opponentKey,parseOpponentRoster,saveOpponentProfile,saveOpponentHistoryLink} from '../coach-opponents.js';
+import {opponentProfiles,trainingOverview,preMatchDossier,opponentKey,parseOpponentRoster,saveOpponentProfile,saveOpponentHistoryLink,saveOpponentPlayerLink} from '../coach-opponents.js';
 import {matchScore,loadCoachTeamScope,teamView} from '../coach.js';
 import {catalog,types} from '../health.js';
 import {todayIso,fmtFull} from '../model.js';
@@ -68,6 +68,43 @@ function historyLinkPanel(team,name,dossier,onSaved){
  return el('details',{class:'card-block vp-stack'},[el('summary',{text:'Сопоставить встречи вручную · '+linked.size}),p('Выберите конкретную встречу, если команда переименована или в архиве есть тёзки. Счёт, история и исходное название матча не изменятся. Номера игроков между матчами не связываются.'),
   ...(!team.archived&&sorted.length?[match,el('div',{class:'actions'},[btn('Добавить в это досье',()=>set(true)),btn('Исключить из досье',()=>set(false)),btn('Сбросить правило для встречи',()=>set(null))]),status]:[])]);
 }
+function confirmedPlayerPanel(team,name,dossier,onSaved){
+ const matches=dossier.history.filter(m=>m.id&&m.detail?.awayPlayers?.length);
+ const block=el('details',{class:'card-block vp-stack'},[el('summary',{text:'Сопоставить игроков вручную'}),
+  p('Выберите конкретную запись из матча. Даже одинаковые имена и номера не объединяются автоматически. Подтверждённые записи остаются в приватном досье.'),
+  ...dossier.confirmedPlayers.map(x=>el('div',{class:'card-block'},[el('strong',{text:x.label}),p('В выбранном периоде: '+x.refs.length+' из '+x.sourceMatches+' связей.'),
+   ...x.refs.map(ref=>p(fmtFull(ref.date)+' · '+(ref.number==null?'':'№'+ref.number+' · ')+ref.name))]))]);
+ if(team.archived||!matches.length)return block;
+ const field=(title,n)=>el('label',{class:'field'},[el('span',{text:title}),n]);
+ const option=(value,text)=>el('option',{value,text});
+ const match=el('select',{'aria-label':'Матч для сопоставления игрока'},[option('','Выберите матч'),...matches.map(m=>option(m.id,fmtFull(m.date)+' · '+m.opponent+' · '+matchScore(m).ours+':'+matchScore(m).theirs))]);
+ const player=el('select',{'aria-label':'Игрок из записи матча'},[option('','Сначала выберите матч')]);
+ const identity=el('select',{'aria-label':'Игрок досье'},[option('','Создать отдельного игрока'),...dossier.confirmedPlayers.map(x=>option(x.id,x.label))]);
+ const label=el('input',{type:'text',maxlength:100,'aria-label':'Подпись нового игрока'});
+ const status=el('p',{role:'status',text:''});let busy=false;
+ const selected=m=>m.detail.awayPlayers.map(r=>option(r.id,(r.number==null?'':'№'+r.number+' · ')+r.name));
+ const sync=()=>{
+  const existing=dossier.confirmedPlayers.find(x=>x.refs.some(r=>r.matchId===match.value&&r.playerId===player.value));
+  identity.value=existing?.id||'';label.disabled=identity.value!=='';
+ };
+ match.onchange=()=>{
+  const m=matches.find(x=>x.id===match.value);
+  player.replaceChildren(option('',m?'Выберите запись':'Сначала выберите матч'),...(m?selected(m):[]));sync();
+ };
+ player.onchange=sync;
+ identity.onchange=()=>{label.disabled=identity.value!=='';};
+ const save=async remove=>{
+  if(busy||!match.value||!player.value){status.textContent='Выберите матч и игрока из записи.';return;}
+  busy=true;status.textContent='';
+  try{
+   const next=await saveOpponentPlayerLink(team.id,name,{matchId:match.value,playerId:player.value,identityId:identity.value||null,label:label.value.trim(),remove});
+   if(next)onSaved(next);
+  }catch(e){status.textContent=e.message;}finally{busy=false;}
+ };
+ block.append(field('Матч',match),field('Запись игрока',player),field('Игрок досье',identity),field('Новая подпись',label),
+  btn('Подтвердить сопоставление',()=>save(false),'wide'),btn('Отвязать запись игрока',()=>save(true),'wide'),status);
+ return block;
+}
 export async function openPreMatchDossier(team,back=closeSheet,initialOpponent='',initialDate=todayIso()){
  try{
   const {data}=await loadCoachTeamScope(team.id,'dossier'),view=teamView(data,team.id),[notes,goals]=await Promise.all([listWork('opponentNote'),listWork('coachGoal')]),groups=opponentProfiles(team.id,view.matches,notes);
@@ -78,8 +115,11 @@ export async function openPreMatchDossier(team,back=closeSheet,initialOpponent='
    if(!opponent.value.trim()){out.replaceChildren(p('Укажите соперника, включая нового без истории.'));return;}
    const a=preMatchDossier(team.id,view,{opponent:opponent.value,date:date.value,limit:limit.value==='all'?'all':Number(limit.value),notes,goals}),t=a.totals,max=Math.max(1,...t.zones);
    const timelines=a.timelines;
+   const updateRecord=(record,message)=>{const i=notes.findIndex(n=>n.id===record.id);if(i<0)notes.push(record);else notes[i]=record;draw();toast(message);};
+   const profile=a.note?.opponent||opponent.value.trim();
    out.replaceChildren(card('История встреч',[p('Матчей: '+a.history.length+' из '+a.available+' · В '+t.wins+' / П '+t.losses+' / Н '+t.draws+' · партии '+t.setsFor+':'+t.setsAgainst),p('История до '+fmtFull(a.asOf)+' включительно; матчи в дату подготовки не предполагаются завершёнными.'),...a.history.slice(0,12).map(m=>p(fmtFull(m.date)+' · '+matchScore(m).ours+':'+matchScore(m).theirs+(m.detail?' · подробный протокол':' · без журнала розыгрышей'))),a.history.length>12?p('Показаны 12 последних встреч. Итоги включают все '+a.history.length+' выбранных матчей.'):null,!a.history.length?p('Встреч в этой выборке нет.'):null]),
-    historyLinkPanel(team,a.note?.opponent||opponent.value.trim(),a,record=>{const i=notes.findIndex(n=>n.id===record.id);if(i<0)notes.push(record);else notes[i]=record;draw();toast('Связь с архивной встречей обновлена');}),
+    historyLinkPanel(team,profile,a,record=>updateRecord(record,'Связь с архивной встречей обновлена')),
+    confirmedPlayerPanel(team,profile,a,record=>updateRecord(record,'Сопоставление игрока обновлено')),
     card('Игра против соперника',[p('Подробных протоколов: '+t.detailed+' из '+a.history.length+' · розыгрышей: '+t.rallies),p('Выиграно на своей подаче: '+pct(t.serveWon,t.serve)),p('Выиграно на приёме: '+pct(t.receiveWon,t.receive)),p('Зоны соперника при наших отмеченных результативных завершениях: известно '+t.knownZones+' из '+t.zoneTotal+'. Не показатель слабости или всех попыток.'),
      el('div',{class:'vp-heat-grid'},[4,3,2,5,6,1].map(z=>el('div',{class:'vp-heat-cell',style:'--heat:'+(t.zones[z-1]/max)},[el('small',{text:'P'+z}),el('strong',{text:String(t.zones[z-1])})]))),t.rallies<30?p('Малая выборка: не делайте устойчивых тактических выводов.'):null]),
     tacticalDirectionPanel(timelines),opponentPhasePanel(timelines),
