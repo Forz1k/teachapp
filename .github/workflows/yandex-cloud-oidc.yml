@@ -4,6 +4,10 @@ name: Yandex Cloud OIDC smoke test
 on:
   workflow_dispatch:
     inputs:
+      pilot:
+        description: Check only the isolated teachapp-13-pilot folder
+        type: boolean
+        default: false
       service_account_id:
         description: Yandex Cloud service account ID (or repository variable YC_SERVICE_ACCOUNT_ID)
         required: false
@@ -17,7 +21,7 @@ permissions: {}
 
 jobs:
   verify:
-    if: github.repository_id == '1456225721' && github.ref == 'refs/heads/main'
+    if: github.event_name == 'workflow_dispatch' && github.repository_id == '1456225721' && github.ref == 'refs/heads/main'
     runs-on: ubuntu-24.04
     timeout-minutes: 5
     permissions:
@@ -25,6 +29,10 @@ jobs:
     env:
       YC_SERVICE_ACCOUNT_ID: ${{ inputs.service_account_id || vars.YC_SERVICE_ACCOUNT_ID }}
       YC_FOLDER_ID: ${{ inputs.folder_id || vars.YC_FOLDER_ID }}
+      YC_PILOT: ${{ inputs.pilot && 'yes' || 'no' }}
+      YC_PILOT_FOLDER_ID: ${{ vars.YC_PILOT_FOLDER_ID }}
+      YC_WORKING_FOLDER_ID: ${{ vars.YC_FOLDER_ID }}
+      YC_DEFAULT_ACCOUNT: ${{ vars.YC_SERVICE_ACCOUNT_ID }}
     steps:
       - name: Exchange GitHub OIDC token and read TeachApp folder
         shell: bash
@@ -49,6 +57,14 @@ jobs:
 
           sa = os.environ.get("YC_SERVICE_ACCOUNT_ID", "")
           folder = os.environ.get("YC_FOLDER_ID", "")
+          expected_name = "teachapp"
+          if os.environ.get("YC_PILOT") == "yes":
+              sa = os.environ.get("YC_DEFAULT_ACCOUNT", "")
+              folder = os.environ.get("YC_PILOT_FOLDER_ID", "")
+              working = os.environ.get("YC_WORKING_FOLDER_ID", "")
+              expected_name = "teachapp-13-pilot"
+              if not re.fullmatch(r"[a-z0-9]{20}", working) or folder == working:
+                  raise SystemExit("Pilot folder must differ from the working folder.")
           if not re.fullmatch(r"[a-z0-9]{20}", sa) or not re.fullmatch(r"[a-z0-9]{20}", folder):
               raise SystemExit("Set valid YC_SERVICE_ACCOUNT_ID and YC_FOLDER_ID inputs or repository variables.")
 
@@ -77,7 +93,7 @@ jobs:
               "https://resource-manager.api.cloud.yandex.net/resource-manager/v1/folders/" + folder,
               {"Authorization": "Bearer " + iam},
           )
-          if result.get("id") != folder or result.get("name") != "teachapp" or result.get("status") != "ACTIVE":
+          if result.get("id") != folder or result.get("name") != expected_name or result.get("status") != "ACTIVE":
               raise SystemExit("Unexpected folder identity, name, or status.")
-          print("OK: OIDC authentication and read-only access to the active teachapp folder verified.")
+          print(f"OK: OIDC read-only access to active {expected_name} verified.")
           PY
