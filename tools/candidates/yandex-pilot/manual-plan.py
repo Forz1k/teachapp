@@ -1,4 +1,3 @@
-"""Protected read-only plan. No provisioning calls."""
 from pathlib import Path
 import json
 import re
@@ -12,14 +11,14 @@ from bundle import build
 FOLDER_API = "https://resource-manager.api.cloud.yandex.net/resource-manager/v1/folders/"
 
 
-def checked_context(env, head):
+def checked_context(env, head, intent="review-private-probe"):
     expected = {"GITHUB_EVENT_NAME": "workflow_dispatch", "GITHUB_REPOSITORY_ID": "1456225721",
-                "GITHUB_REF": "refs/heads/main", "PILOT_INTENT": "review-private-probe"}
+                "GITHUB_REF": "refs/heads/main", "PILOT_INTENT": intent}
     if any(env.get(k) != v for k, v in expected.items()) or env.get("GITHUB_SHA") != head:
         raise ValueError("unexpected dispatch context")
     ids = [env.get(k, "") for k in ("YC_SERVICE_ACCOUNT_ID", "YC_FOLDER_ID", "YC_PILOT_FOLDER_ID")]
     if not all(re.fullmatch(r"[a-z0-9]{20}", value) for value in ids) or ids[1] == ids[2]:
-        raise ValueError("expected separate pilot folder")
+        raise ValueError("invalid pilot folder")
     return ids
 
 
@@ -35,11 +34,11 @@ def request_json(url, headers, form=None):
         return json.load(result)
 
 
-def plan(env, head, repo, request=request_json):
-    account, _, pilot_id = checked_context(env, head)
+def authenticate(env, head, intent, request):
+    account, live_id, pilot_id = checked_context(env, head, intent)
     base = env["ACTIONS_ID_TOKEN_REQUEST_URL"]
     if urllib.parse.urlsplit(base).scheme != "https":
-        raise ValueError("expected HTTPS OIDC endpoint")
+        raise ValueError("invalid OIDC endpoint")
     query = urllib.parse.urlencode({"audience": "https://github.com/Forz1k"})
     auth = {"Authorization": "Bearer " + env["ACTIONS_ID_TOKEN_REQUEST_TOKEN"]}
     token = request(base + ("&" if "?" in base else "?") + query, auth)["value"]
@@ -49,7 +48,12 @@ def plan(env, head, repo, request=request_json):
             "subject_token": token, "audience": account}
     iam = request("https://auth.yandex.cloud/oauth/token",
                   {"Content-Type": "application/x-www-form-urlencoded"}, form)["access_token"]
-    verified_folder(request(FOLDER_API + pilot_id, {"Authorization": "Bearer " + iam}), pilot_id)
+    folder = verified_folder(request(FOLDER_API + pilot_id, {"Authorization": "Bearer " + iam}), pilot_id)
+    return iam, live_id, folder
+
+
+def plan(env, head, repo, request=request_json):
+    authenticate(env, head, "review-private-probe", request)
     _, manifest = build(repo, head)
     return {"mode": "review-only", "folder": "teachapp-13-pilot", "function": "teachapp-13-private-probe",
             "source": manifest, "createsResources": False}
@@ -61,4 +65,4 @@ if __name__ == "__main__":
         head = subprocess.check_output(["git", "rev-parse", "HEAD"], text=True).strip()
         print(json.dumps(plan(os.environ, head, Path.cwd()), indent=2))
     except Exception:
-        sys.exit("Private probe plan failed: check dispatch, folder access, and source revision.")
+        sys.exit("Probe plan failed.")
