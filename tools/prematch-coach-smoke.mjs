@@ -256,6 +256,43 @@ try{
  assert.equal(await playerPanel.count(),0);
  await layer.selectOption('lineup');assert.equal(await zone2.isDisabled(),false);
  assert.equal((await matchState()).events.at(-1).type,'timeoutEnd');
+ // An enabled key follows displayed sides, reuses score validation, and cannot
+ // write a second rally during auto-repeat, text entry or an open dialog.
+ const leftScore=p.locator('[data-court-half="left"] [data-score-side]');
+ const left=await leftScore.getAttribute('data-score-side');
+ await p.keyboard.press('KeyA');assert.equal(await leftScore.innerText(),'0');
+ await p.getByText('Горячие клавиши LIVE',{exact:true}).tap();
+ const enableKeys=p.getByLabel('Включить горячие клавиши матча');
+ const leftKey=p.getByLabel('Клавиша: Очко слева',{exact:true});
+ await enableKeys.check();
+ await leftKey.selectOption('KeyL');assert.equal(await leftKey.inputValue(),'KeyA');
+ await leftKey.selectOption('KeyG');await leftKey.focus();
+ await p.keyboard.press('KeyG');assert.equal(await leftScore.innerText(),'0');
+ await tap('Быстрый');
+ await p.keyboard.down('KeyG');await p.keyboard.down('KeyG');await p.keyboard.up('KeyG');
+ await p.waitForFunction(()=>document.querySelector('[data-court-half=left] [data-score-side]')?.textContent==='1');
+ assert.equal((await matchState()).events.filter(x=>x.type==='rally').length,1);
+ assert.equal((await matchState()).events.at(-1).side,left);
+ await p.keyboard.press('KeyZ');await p.waitForFunction(()=>document.querySelector('[data-court-half=left] [data-score-side]')?.textContent==='0');
+ await tap('↔ Сменить стороны');
+ await p.waitForFunction(side=>document.querySelector('[data-court-half=left] [data-score-side]')?.dataset.scoreSide!==side,left);
+ const swappedLeft=await leftScore.getAttribute('data-score-side');
+ assert.notEqual(swappedLeft,left);
+ await p.waitForTimeout(360); // the identical on-screen quick-score debounce
+ await p.keyboard.press('KeyG');await p.waitForFunction(()=>document.querySelector('[data-court-half=left] [data-score-side]')?.textContent==='1');
+ assert.equal((await matchState()).events.at(-1).side,swappedLeft);
+ await p.keyboard.press('KeyZ');await p.waitForFunction(()=>document.querySelector('[data-court-half=left] [data-score-side]')?.textContent==='0');
+ await p.keyboard.press('KeyZ');await p.waitForFunction(side=>document.querySelector('[data-court-half=left] [data-score-side]')?.dataset.scoreSide===side,left);
+ await p.keyboard.press('KeyH');await p.getByRole('heading',{name:'История матча',exact:true}).waitFor();
+ await p.keyboard.press('KeyH');await p.locator('.vp-board-points').waitFor();
+ await tap('Исправить расстановку');await correction.waitFor();
+ await p.keyboard.press('KeyG');assert.equal((await matchState()).events.filter(x=>x.type==='rally').length,0);
+ await correction.getByRole('button',{name:'Отмена',exact:true}).tap();
+ await p.getByText('Горячие клавиши LIVE',{exact:true}).waitFor();
+ if(!await enableKeys.isVisible())await p.getByText('Горячие клавиши LIVE',{exact:true}).tap();
+ await enableKeys.uncheck();
+ assert.equal((await matchState()).events.at(-1).type,'timeoutEnd');
+ console.log('LIVE KEYBOARD PASS: displayed left side, opt-in and remap, duplicate protection, edits/dialogs, history and undo');
  // Radar separates a known terminal error from an unmeasured denominator.
  const radarFixture=await p.evaluate(async id=>{
   const C=await import('/js/coach.js'),UI=await import('/js/screens/match-protocol.js'),V=await import('/js/match-protocol.js'),P=await import('/js/public-portal.js');
