@@ -1,7 +1,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import {detailEvent,replayDetailed} from '../js/match-protocol.js';
-import {setStory,matchTactics,teamTactics,matchDebrief,trainingRecommendations,rotationPerformance,recordedConnections,substitutionWindows} from '../js/match-tactics.js';
+import {tacticalVulnerabilities,setStory,matchTactics,teamTactics,matchDebrief,trainingRecommendations,rotationPerformance,recordedConnections,substitutionWindows} from '../js/match-tactics.js';
 const p=Array.from({length:7},(_,i)=>({id:'a'+i,name:'Игрок '+i,number:i}));
 const base={mode:'dual',teamName:'Наши',opponent:'Гости',competition:'',venue:'',startedAt:'2026-01-01T12:00:00Z',ourPlayers:p,awayPlayers:[],roster:p.map(p=>p.id),lineup:p.slice(0,6).map(p=>p.id),awayLineup:[],libero:null,scheme:'5-1',bestOf:3,target:15,decider:15,firstServe:'theirs',events:[]};
 const append=(d,side)=>detailEvent(d,{type:'rally',side,kind:'point'});
@@ -118,4 +118,31 @@ test('set story rejects partial or contradictory event windows and resets each s
  assert.equal(setStory([...set1,score(1,'theirs','1:2')],{set:1,target}),null);
  assert.deepEqual(setStory([...set1,...set2],{set:2,target}).run,{side:'theirs',length:1});
  assert.deepEqual(setStory([...set1,...set2],{set:2,target}).maxLead,{ours:0,theirs:1});
+});
+
+test('Tactical Radar keeps recorded errors, verified attempts and actor positions separate',()=>{
+ const player='opp34',other='opp13',before={serve:'theirs',lineups:{theirs:[player,other],ours:['our1']}};
+ const r=(more)=>({type:'rally',set:1,before,side:'ours',actor:'theirs',kind:'serveError',player,...more});
+ const serve=(result)=>({side:'theirs',action:'serve',player,result});
+ const success=r({side:'theirs',kind:'ace',captureComplete:true,touches:[serve('point')]});
+ const complete=r({captureComplete:true,touches:[serve('error')]});
+ const conflicting=r({captureComplete:true,touches:[serve('point')]});
+ const attack=r({kind:'attackError',player:other});
+ const unidentified=r({kind:'defenseError',player:null});
+ const timeline=[r(),complete,conflicting,unidentified,attack,...Array.from({length:4},()=>success),r({set:2,kind:'receiveError'})];
+ const options={side:'theirs',set:1,active:[other,null,null,null,null,player]};
+ const result=tacticalVulnerabilities(timeline,options);
+ assert.equal(result.rallies,9);
+ assert.equal(result.complete,5);
+ assert.equal(result.conflicting,1);
+ assert.deepEqual(result.totals.serve,{observedErrors:3,unattributedErrors:0,attempts:5,errors:1,rate:.2});
+ assert.equal(result.totals.defense.unattributedErrors,1);
+ assert.equal(result.totals.receive.observedErrors,0);
+ assert.equal(result.playersByAction.serve[0].zone,6);
+ assert.equal(result.playersByAction.attack[0].zone,1);
+ assert.equal(tacticalVulnerabilities(timeline,{...options,active:[other]}).playersByAction.serve[0].zone,null);
+ assert.equal(tacticalVulnerabilities(timeline,{...options,active:[player]}).playersByAction.serve[0].zone,1);
+ assert.equal(tacticalVulnerabilities([complete,success],options).totals.serve.rate,null);
+ assert.equal(tacticalVulnerabilities([],options).totals.serve.attempts,0);
+ assert.equal(tacticalVulnerabilities(timeline.slice(0,1),options).totals.serve.observedErrors,1);
 });

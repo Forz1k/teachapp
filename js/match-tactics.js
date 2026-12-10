@@ -402,3 +402,59 @@ export function setStory(timeline,{set=1,target}={}){
  return {threshold,point,run,maxLead,maxRun,recovered,
   comeback:marker?{...marker,key:[set,marker.side,marker.from,marker.phase].join('/')}:null};
 }
+
+/** Private, single-match action evidence. The denominator comes exclusively
+ * from full, consistent logs; a known terminal error is not an attempt rate.
+ * Live positions are indexed by stable match-local ID, not jersey number. */
+export function tacticalVulnerabilities(timeline,{side='theirs',set=0,active=[],min=5}={}){
+ const actions=['receive','defense','attack','serve'];
+ if(!Array.isArray(timeline)||!['ours','theirs'].includes(side)||!Number.isSafeInteger(set)||set<0||
+  !Array.isArray(active)||!Number.isSafeInteger(min)||min<5||min>100)throw Error('Проверьте параметры уязвимостей');
+ const terminal={receiveError:'receive',defenseError:'defense',attackError:'attack',serveError:'serve'};
+ const outcomes=new Set(['point','error','continue']);
+ const blank=()=>({observedErrors:0,unattributedErrors:0,attempts:0,errors:0});
+ const totals=Object.fromEntries(actions.map(action=>[action,blank()]));
+ const players=new Map();
+ let rallies=0,complete=0,conflicting=0;
+ const row=(id,action)=>{
+  if(!players.has(id))players.set(id,Object.fromEntries(actions.map(a=>[a,blank()])));
+  return players.get(id)[action];
+ };
+ for(const e of timeline){
+  if(e?.type!=='rally'||set&&e.set!==set)continue;
+  rallies++;
+  const lineup=e.before?.lineups?.[side]||[];
+  const known=id=>typeof id==='string'&&id!==''&&lineup.includes(id);
+  const ownError=Object.hasOwn(terminal,e.kind)&&e.side!==side&&(e.actor===undefined||e.actor===side);
+  const action=ownError?terminal[e.kind]:null;
+  const valid=e.captureComplete&&Array.isArray(e.touches)&&e.touches.length&&!captureIssue(e);
+  if(e.captureComplete&&!valid)conflicting++;
+  if(action){
+   totals[action].observedErrors++;
+   if(known(e.player))row(e.player,action).observedErrors++;
+   else if(!valid)totals[action].unattributedErrors++;
+  }
+  if(!valid)continue;
+  complete++;
+  for(const t of e.touches){
+   if(t.side!==side||!actions.includes(t.action)||!outcomes.has(t.result))continue;
+   const aggregate=totals[t.action],personal=known(t.player)?row(t.player,t.action):null;
+   aggregate.attempts++;
+   if(personal)personal.attempts++;
+   if(t.result!=='error')continue;
+   aggregate.errors++;
+   if(personal)personal.errors++;
+   if(action!==t.action)aggregate.observedErrors++;
+   // The terminal reason and its PRO touch may identify the same person.
+   if(personal&&(action!==t.action||t.player!==e.player))personal.observedErrors++;
+   if(!personal)aggregate.unattributedErrors++;
+  }
+ }
+ const measured=r=>({...r,rate:r.attempts>=min?r.errors/r.attempts:null});
+ const playersByAction=Object.fromEntries(actions.map(action=>[action,[...players].flatMap(([id,stats])=>{
+  const r=stats[action];if(!r.observedErrors&&!r.attempts)return [];
+  const zone=active.indexOf(id)+1;
+  return [{id,zone:zone||null,...measured(r)}];
+ }).sort((a,b)=>a.zone===null&&b.zone!==null?1:b.zone===null&&a.zone!==null?-1:(a.zone??0)-(b.zone??0)||a.id.localeCompare(b.id))]));
+ return {rallies,complete,conflicting,min,totals:Object.fromEntries(actions.map(a=>[a,measured(totals[a])])),playersByAction};
+}

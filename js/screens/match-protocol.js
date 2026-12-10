@@ -6,7 +6,7 @@ import {animateOnce,scoreChanges,recentRallies,rallyStreak,capturePositions,anim
 import * as C from '../coach.js';
 import {rehearsalStore,rememberLive,clearLiveResume} from '../volleyball.js';
 import * as V from '../match-protocol.js';
-import {matchTactics,rotationPerformance,recordedConnections,substitutionWindows,setterAnalysis,orderedLineups,rallyStreaks,tacticalIntelligence,courtLayers,courtLayerValues,setStory} from '../match-tactics.js';
+import {matchTactics,rotationPerformance,recordedConnections,substitutionWindows,setterAnalysis,orderedLineups,rallyStreaks,tacticalIntelligence,courtLayers,courtLayerValues,setStory,tacticalVulnerabilities} from '../match-tactics.js';
 import {postMatchMaterials} from '../public-media-drafts.js';
 import {openMediaCenter} from './public-media.js';
 import {openPublicPortal} from './public-portal.js';
@@ -1159,6 +1159,21 @@ export function tacticalDirectionPanel(timelines,side='theirs',set=0){
  kind.onchange=min.onchange=draw;draw();
  return el('section',{class:'vp-stack ti-direction-panel','aria-label':'Тактические направления'},[el('h3',{text:'Тактические направления'}),field('Элемент',kind),field('Минимум выборки',min),out]);
 }
+function tacticalVulnerabilityPanel(d,timeline,side,set,active){
+ const evidence=tacticalVulnerabilities(timeline,{side,set,active});
+ const labels={receive:'Приём',defense:'Защита',attack:'Атака',serve:'Подача'};
+ const fraction=r=>!r.attempts?'—':r.errors+'/'+r.attempts+(r.rate===null?' · мало данных':' · '+Math.round(r.rate*100)+'%');
+ const counts=Object.entries(evidence.totals);
+ return el('details',{class:'vp-stack vp-vulnerability', 'aria-label':'Ошибки и попытки'},[
+  el('summary',{text:'Ошибки и попытки · '+evidence.rallies+' розыгрышей'}),
+  p('Полных записей: '+evidence.complete+'/'+evidence.rallies+' · спорных: '+evidence.conflicting+'. Доля только по полным записям от '+evidence.min+' попыток. Ошибки без известного знаменателя показаны отдельно.'),
+  table(['Действие','Отмечено ошибок','Без автора','Ошибки / полные попытки'],counts.map(([action,r])=>[labels[action],r.observedErrors,r.unattributedErrors,fraction(r)])),
+  ...Object.entries(evidence.playersByAction).filter(([,rows])=>rows.length).map(([action,rows])=>el('div',{class:'vp-stack'},[
+   el('strong',{text:labels[action]}),
+   table(['Игрок','Сейчас','Отмечено ошибок','Ошибки / полные попытки'],rows.map(r=>[name(d,side,r.id),r.zone?'P'+r.zone:'Вне площадки',r.observedErrors,fraction(r)]))
+  ]))
+ ]);
+}
 function scoutPanel(d,s,options,change,close){
  const side=options.side,kind=options.kind,active=shown(d,s)[side],current=s.setEnded?s.sets.length:s.sets.length+1;
  const a=V.scoutSummary(s.timeline,side,{kind,set:options.set,active});
@@ -1177,7 +1192,7 @@ function scoutPanel(d,s,options,change,close){
  return el('section',{class:'vp-attribution vp-scout-panel','aria-label':'Тактическая разведка'},[
   el('h3',{text:'Тактическая разведка'}),el('div',{class:'vp-tabs'},[['theirs','Соперник'],['ours','Наша команда']].map(([id,label])=>btn(label,()=>change({side:id}),side===id?'primary':''))),field('Период',period),field('Тип действия',types),
   p('Розыгрышей: '+a.rallies+' · пропущенных завершений выбранного типа: '+a.total),p('С автором ошибки: '+a.knownPlayers+' из '+a.total+' · с зоной: '+a.knownZones+' из '+a.total),
-  tacticalDirectionPanel([s.timeline],side,options.set),ranked,observed?el('div',{class:'vp-scout-tip'},[el('strong',{text:'По записанным попыткам: '+name(d,side,observed.id)}),p(Math.round(observed.errorRate*100)+'% ошибок · '+observed.misses+' из '+observed.attempts+' отмеченных действий. Выборка может быть неполной.')]):null,zoneTip,el('strong',{text:'Игроки в текущей расстановке'}),el('div',{class:'vp-heat-net',text:'СЕТКА'}),grid(true),p('P1–P6 — текущие позиции по расстановке, не фактическое место игрока в розыгрыше. Цвет показывает число отмеченных ошибок, а не качество игры.'),
+  tacticalDirectionPanel([s.timeline],side,options.set),tacticalVulnerabilityPanel(d,s.timeline,side,options.set,active),ranked,observed?el('div',{class:'vp-scout-tip'},[el('strong',{text:'По записанным попыткам: '+name(d,side,observed.id)}),p(Math.round(observed.errorRate*100)+'% ошибок · '+observed.misses+' из '+observed.attempts+' отмеченных действий. Выборка может быть неполной.')]):null,zoneTip,el('strong',{text:'Игроки в текущей расстановке'}),el('div',{class:'vp-heat-net',text:'СЕТКА'}),grid(true),p('P1–P6 — текущие позиции по расстановке, не фактическое место игрока в розыгрыше. Цвет показывает число отмеченных ошибок, а не качество игры.'),
   el('strong',{text:'Карта пропущенных завершений'}),el('div',{class:'vp-heat-net',text:'СЕТКА'}),grid(false),detail,
   table(['Игрок на площадке','Розыгрыши¹','Ошибки','Успешно','Попытки','Доля²','Приём','Атака','Скидка'],[...a.rows].sort((x,y)=>y.misses-x.misses||x.zone-y.zone).map(r=>[name(d,side,r.id),r.onCourt,r.misses,r.success,r.attempts,r.attempts>=5&&r.success>0?Math.round(r.errorRate*100)+'%':'—',r.serve,r.attack,r.tip])),
   a.former.length?el('details',{},[el('summary',{text:'Игроки вне площадки · '+a.former.length}),...a.former.map(r=>p(name(d,side,r.id)+' · '+r.misses+' отмеченных ошибок'))]):null,
