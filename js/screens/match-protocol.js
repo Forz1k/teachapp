@@ -686,8 +686,8 @@ export function openDetailedMatch(initial,back,refresh,rehearsal=null){
    const mini=active?el('div',{class:'vp-court vp-mini-court','aria-label':'Расстановка '+sideName(d,side)},zones.map(z=>{
     const id=ids[z-1],pl=roster(d,side).find(p=>p.id===id);
     return el('button',{type:'button',class:'vp-mini-player'+(z===1&&serving?' serving':'')+(side==='ours'&&V.liberoIds(d).includes(id)?' libero':''),'data-motion-player':pl?side+':'+pl.id:null,'data-court-zone':String(z),disabled:!pl||!!pointDraft,onclick:()=>choose(side,id),'aria-label':sideName(d,side)+', зона '+z+', '+(pl?playerLabel(pl):'нет игрока'),title:pl?.name||null},[
-     el('span',{class:'vp-mini-token'},[el('span',{class:'vp-mini-number',text:pl?.number??'—'}),el('small',{text:'P'+z})]),
-     el('span',{class:'vp-mini-name',text:pl?.name||'—'})]);
+     el('span',{class:'vp-mini-number',text:pl?.number??'—'}),el('small',{text:'P'+z}),
+     pl?.name?el('span',{class:'vp-mini-name',text:pl.name}):null]);
    })):null;
    return el('div',{class:'vp-score-side '+side+(serving?' score-serving':''),'data-court-half':index===0?'left':'right'},[
     teamEmblem(d,side),el('span',{text:sideName(d,side)}),el('strong',{class:'vp-score-number','data-score-side':side,text:String(s.score[side])}),
@@ -852,15 +852,21 @@ export function openDetailedMatch(initial,back,refresh,rehearsal=null){
     const momentum=V.setMomentum(s.timeline,set);
     if(momentum.run>=4&&momentum.runSide==='theirs')body.append(el('div',{class:'vp-run-note',role:'status',text:'Соперник выиграл '+momentum.run+' розыгрыша подряд. '+(s.timeouts.ours<V.matchLimits(d).timeouts?'Можно рассмотреть тайм-аут.':'Лимит тайм-аутов исчерпан.')}));
     if(selected){
-     const side=selected.side;
-     const candidates=V.legalSubstitutions(d,s,side,selected.id);
-     const pair=d.substitutionMode==='paired'?s.substitutionState[side].pairs.find(p=>p.reserve===selected.id&&!p.returned):null;
-     const playerStats=s.sides[side].stats[selected.id]||{};
+     const {side,id:out}=selected,zone=courtState[side].indexOf(out)+1;
+     const candidates=V.legalSubstitutions(d,s,side,out),reserve=candidates.find(p=>p.id===selected.reserve);
+     const pair=d.substitutionMode==='paired'?s.substitutionState[side].pairs.find(p=>p.reserve===out&&!p.returned):null;
+     const playerStats=s.sides[side].stats[out]||{},limit=V.matchLimits(d).substitutions;
+     const reason=s.subCounts[side]>=limit?'Лимит обычных замен исчерпан.':V.liberoIds(d).includes(out)?'Замену либеро оформите отдельно по регламенту.':'По текущему составу и регламенту подходящих запасных нет.';
      const area=el('section',{class:'vp-attribution vp-player-overlay','aria-label':'Действия игрока'},[
-      el('h3',{text:name(d,side,selected.id)}),
-      p('Очки: '+(playerStats.points||0)+' · Ассисты: '+(playerStats.assists??'—')+' · Баллы: '+((playerStats.points||0)+(playerStats.assists||0))+' · Ошибки: '+(playerStats.errors||0)),el('p',{},['На площадке: ',el('strong',{'data-court-time':selected.id,'data-court-side':side,text:courtTimeLabel(V.courtTime(s,Date.now()).measured?V.courtTime(s,Date.now()).players[side][selected.id]||0:null)})]),
-      p('Атаки: '+(playerStats.attackKills||0)+' · Скидки: '+(playerStats.tipKills||0)+' · Блоки: '+(playerStats.blocks||0)+' · Эйсы: '+(playerStats.aces||0)),
-      p('Обычные замены: '+s.subCounts[side]+'/'+V.matchLimits(d).substitutions),candidates.length?el('div',{class:'vp-actions vp-author-grid vp-sub-grid'},candidates.map(p=>el('button',{type:'button',class:'btn','data-sub-in':p.id,onclick:()=>{if(drawEpoch!==renderEpoch)return;perform({type:'sub',side,out:selected.id,in:p.id},()=>{selected=null;benchOpen=false;});}},[el('strong',{text:p.number==null?'—':'№'+p.number}),el('span',{text:p.name}),el('small',{text:pair?'Вернуть стартового':'Выпустить'})]))):p('Допустимых обычных замен нет.')]);
+      el('h3',{text:name(d,side,out)}),
+      zone?p(sideName(d,side)+' · Зона P'+zone):null,
+      p('Обычные замены: '+s.subCounts[side]+'/'+limit),
+      candidates.length?el('div',{class:'vp-actions vp-author-grid vp-sub-grid'},candidates.map(p=>el('button',{type:'button',class:'btn'+(reserve?.id===p.id?' primary':''),'data-sub-in':p.id,'aria-pressed':String(reserve?.id===p.id),onclick:()=>{
+       if(busy||blocked||drawEpoch!==renderEpoch)return;
+       selected={side,id:out,reserve:p.id};draw();
+      }},[el('strong',{text:p.number==null?'—':'№'+p.number}),el('span',{text:p.name}),el('small',{text:pair?'Вернуть стартового':'Выпустить'})]))):p(reason),
+      reserve?el('div',{class:'vp-stack'},[p(name(d,side,out)+' → '+playerLabel(reserve)+(zone?' · P'+zone:'')),btn('Подтвердить замену',()=>{if(drawEpoch===renderEpoch)perform({type:'sub',side,out,in:reserve.id},()=>{selected=null;benchOpen=false;});},'primary wide')]):null,
+      el('details',{class:'vp-match-more'},[el('summary',{text:'Статистика игрока'}),p('Очки: '+(playerStats.points||0)+' · Ассисты: '+(playerStats.assists??'—')+' · Баллы: '+((playerStats.points||0)+(playerStats.assists||0))+' · Ошибки: '+(playerStats.errors||0)),el('p',{},['На площадке: ',el('strong',{'data-court-time':out,'data-court-side':side,text:courtTimeLabel(V.courtTime(s,Date.now()).measured?V.courtTime(s,Date.now()).players[side][out]||0:null)})]),p('Атаки: '+(playerStats.attackKills||0)+' · Скидки: '+(playerStats.tipKills||0)+' · Блоки: '+(playerStats.blocks||0)+' · Эйсы: '+(playerStats.aces||0))])]);
      if(side==='ours'&&V.liberoIds(d).length){
       const actions=libre.filter(a=>selected.id===s.liberoId||a.event.for===selected.id&&s.liberoFor===null);
       if(actions.length&&V.liberoIntervalPending(d,s))area.append(p('До следующего розыгрыша требуется судейское исключение.'));

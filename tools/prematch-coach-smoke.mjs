@@ -108,16 +108,26 @@ try{
  assert.ok((await starter.boundingBox()).height>=44);
  assert.equal(await p.locator('.vp-board-score .vp-mini-player').count(),12);
  assert.ok(await p.locator('.vp-board-score').evaluate(n=>n.scrollWidth<=n.clientWidth+1));
+ const originalZone=await starter.getAttribute('data-court-zone');
  await starter.tap();
  const playerPanel=p.getByRole('dialog',{name:'Действия игрока',exact:true});
  await playerPanel.getByRole('heading',{name:'#1 Игрок 1',exact:true}).waitFor();
- await playerPanel.locator('[data-sub-in]').filter({hasText:'Игрок 8'}).tap();
- await ours.getByRole('button',{name:/зона [1-6], №8 · Игрок 8$/}).waitFor();
+ const reserve=playerPanel.locator('[data-sub-in]').filter({hasText:'Игрок 8'});
+ await reserve.tap();
+ await playerPanel.getByRole('button',{name:'Отмена',exact:true}).tap();
+ assert.equal(await starter.isVisible(),true);
+ assert.equal(await p.evaluate(async id=>(await (await import('/js/coach.js')).readLiveMatch(id)).events.length,matches[0].id),0);
+ await starter.tap();await reserve.tap();
+ await playerPanel.getByRole('button',{name:'Подтвердить замену',exact:true}).tap();
+ const replacement=ours.getByRole('button',{name:/зона [1-6], №8 · Игрок 8$/});
+ await replacement.waitFor();
+ assert.equal(await replacement.getAttribute('data-court-zone'),originalZone);
  await tap('↔ Сменить стороны');
  await p.locator('.vp-board-score .vp-score-side.ours[data-court-half="right"]').waitFor();
  assert.deepEqual(await halves.evaluateAll(nodes=>nodes.map(el=>el.classList.contains('ours'))),[false,true]);
  assert.ok((await theirs.boundingBox()).x<(await ours.boundingBox()).x);
  assert.deepEqual(await p.locator('.vp-board-score .vp-score-number').allTextContents(),['0','0']);
+ assert.deepEqual(await p.evaluate(async id=>(await (await import('/js/coach.js')).readLiveMatch(id)).events.map(e=>e.type),matches[0].id),['sub','changeEnds']);
  await p.setViewportSize({width:390,height:844});
  // An enabled synthetic portal can queue a private draft's opted-in ad
  // while offline. No external URL can be reached by this context.

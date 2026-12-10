@@ -15,18 +15,17 @@
 .coach-live-console .vp-board-score .vp-mini-court { background: rgb(0 0 0 / .17); border-color: rgb(255 255 255 / .48); }
 .coach-live-console .vp-board-score .vp-mini-player {
   background: rgb(255 255 255 / .11); border: 1px solid rgb(255 255 255 / .26);
-  min-height: 57px; display: grid; grid-template-rows: 27px minmax(0, 1fr);
+  min-height: 57px; display: grid; grid-template-rows: 25px auto; grid-auto-rows: auto;
   justify-content: stretch; justify-items: center; align-items: start; gap: 2px;
 }
-.coach-live-console .vp-mini-token { display: flex; align-items: center; justify-content: center; gap: 3px; }
-.coach-live-console .vp-board-score .vp-mini-player .vp-mini-number { background: #fff; color: #162238; }
+.coach-live-console .vp-board-score .vp-mini-player .vp-mini-number { width: 25px; height: 25px; background: #fff; color: #162238; }
 .coach-live-console .vp-mini-name {
   color: inherit; max-width: 100%; font-size: clamp(9px, 2.5vw, 12px); line-height: 1.15;
   overflow: hidden; overflow-wrap: anywhere; display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 2;
 }
 .coach-live-console .vp-board-score .vp-mini-player.serving { background: #fff; color: #162238; }
 .coach-live-console .vp-board-score .vp-mini-player.serving small { color: #162238; }
-.coach-live-console .vp-board-score .vp-mini-player.serving .vp-mini-number { background: #ffda73; outline: 1px solid #865c01; }
+.coach-live-console .vp-board-score .vp-mini-player.serving .vp-mini-number { background: #fff; outline: 2px solid #ad7200; }
 .coach-live-console .vp-board-score .vp-mini-player.libero { border-style: dashed; }
 .coach-live-console .vp-board-points { border-radius: 17px; box-shadow: 0 8px 26px rgb(10 20 38 / .16); }
 .coach-live-console .vp-board-points .vp-undo { background: var(--card-2); }
