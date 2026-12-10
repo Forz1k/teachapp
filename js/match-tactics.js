@@ -77,13 +77,26 @@ export function substitutionWindows(timeline,{set=0,window=5}={}){
  for(const e of timeline){if(set&&e.set!==set)continue;if(!bySet.has(e.set))bySet.set(e.set,[]);bySet.get(e.set).push(e);}
  const rows=[];
  for(const [party,events] of bySet){
-  const rallies=events.filter(e=>e.type==='rally');let index=0;
-  for(const e of events){
+  const rallyPositions=events.flatMap((e,i)=>e.type==='rally'?[i]:[]);
+  const rallies=rallyPositions.map(i=>events[i]);let index=0;
+  for(const [position,e] of events.entries()){
    if(e.type==='rally'){index++;continue;}if(e.type!=='sub')continue;
    const before=rallies.slice(Math.max(0,index-window),index),after=rallies.slice(index,index+window);
    const count=items=>{const won=items.filter(r=>r.side===e.side).length;return {won,total:items.length,rate:pct(won,items.length)};};
+   const phases=items=>{
+    const groups={serve:[],receive:[],unknown:[]};
+    for(const r of items){const serve=r.before?.serve;groups[serve===e.side?'serve':serve==='ours'||serve==='theirs'?'receive':'unknown'].push(r);}
+    return Object.fromEntries(Object.entries(groups).map(([k,rs])=>[k,count(rs)]));
+   };
    const a=count(before),b=count(after);
-   rows.push({set:party,side:e.side,score:e.score,out:e.out,in:e.in,zone:e.zone,before:a,after:b,delta:a.total===window&&b.total===window?b.rate-a.rate:null});
+   const from=Math.min(position,rallyPositions[Math.max(0,index-window)]??position);
+   const to=after.length?rallyPositions[index+after.length-1]:position;
+   const overlap=events.slice(from,to+1).filter((x,i)=>from+i!==position&&['sub','libero','courtFix','timeout','changeEnds'].includes(x.type)).length;
+   const context={window,scoreBefore:before[0]?.score??null,scoreAt:e.score,scoreAfter:after.at(-1)?.score??null,overlap,
+    fromLineup:Array.isArray(e.fromLineup)?[...e.fromLineup]:null,toLineup:Array.isArray(e.toLineup)?[...e.toLineup]:null,
+    phases:{before:phases(before),after:phases(after)}};
+   rows.push({set:party,side:e.side,score:e.score,out:e.out,in:e.in,zone:e.zone,before:a,after:b,context,
+    delta:a.total===window&&b.total===window?b.rate-a.rate:null});
   }
  }
  return rows;

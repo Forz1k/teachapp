@@ -146,3 +146,19 @@ test('Tactical Radar keeps recorded errors, verified attempts and actor position
  assert.equal(tacticalVulnerabilities([],options).totals.serve.attempts,0);
  assert.equal(tacticalVulnerabilities(timeline.slice(0,1),options).totals.serve.observedErrors,1);
 });
+
+test('Substitution comparisons preserve the score, phase sample and exact pre/post lineup',()=>{
+ let d={...base,target:25,firstServe:'ours'};
+ d=append(d,'ours');d=append(d,'theirs');
+ d=detailEvent(d,{type:'sub',side:'ours',out:'a0',in:'a6'});
+ d=append(d,'ours');d=detailEvent(d,{type:'timeout',side:'theirs'});d=append(d,'ours');
+ const row=substitutionWindows(replayDetailed(d).timeline,{window:2})[0];
+ const c=row.context;
+ assert.deepEqual([c.scoreBefore,c.scoreAt,c.scoreAfter],['1:0','1:1','3:1']);
+ assert.equal(c.fromLineup[0],'a0');assert.equal(c.toLineup[0],'a6');
+ assert.equal(c.overlap,1);
+ assert.deepEqual(c.phases.before.serve,{won:1,total:2,rate:50});
+ assert.deepEqual(c.phases.after.receive,{won:1,total:1,rate:100});
+ assert.deepEqual(c.phases.after.serve,{won:1,total:1,rate:100});
+ assert.equal(substitutionWindows(replayDetailed(detailEvent(d,null)).timeline,{window:2})[0].delta,null);
+});

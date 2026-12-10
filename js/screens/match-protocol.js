@@ -1216,7 +1216,27 @@ function historyRallyEditor(d,event,index,save,close,correct){
  const correction=el('details',{class:'vp-match-more'},[el('summary',{text:'Исправить команду, получившую очко'}),p('Меняет счёт и переходы. Детали только выбранного розыгрыша будут сброшены до очка без автора. Остальные события не переписываются.')]);
  const preview=el('div',{class:'vp-stack','data-rally-correction':'',role:'status'}),winner=event.side==='ours'?'theirs':'ours';
  correction.append(btn('Предпросмотр: очко '+sideName(d,winner),()=>{preview.replaceChildren();try{const {before,after}=V.previewRallyCorrection(d,index,winner);const fmt=x=>x.sets.map(score).join(', ')||'—';preview.append(p('Текущий счёт: '+score(before.score)+' → '+score(after.score)+' · завершённые партии: '+fmt(before)+' → '+fmt(after)),p('Подача: '+sideName(d,before.serve)+' → '+sideName(d,after.serve)+'. Проверьте фактические переходы и составы.'),...sides.map(side=>p(sideName(d,side)+': '+shown(d,after)[side].map((id,i)=>'P'+(i+1)+' '+name(d,side,id)).join(' · '))),btn('Подтвердить исправление счёта',()=>correct(winner),'primary wide'));}catch(e){preview.append(p(e.message));}},'wide'),preview);
- const node=section('Редактирование · сет '+event.set+' · '+event.score,p('Команда, получившая очко: '+sideName(d,event.side)+'. Позиции показаны по расстановке на момент этого розыгрыша. Уточнение не меняет счёт.'),field('Причина',reason),field('Автор',player),field('Ассист · автор передачи',assist),field('Зона завершения',zone),field('Завершение розыгрыша',ending),field('Дополнительная ошибка соперника',defender),btn('Сохранить уточнение',()=>save({kind:reason.value,player:player.value||null,assist:!assist.disabled&&assist.value?assist.value:null,placement:!zone.disabled&&zone.value?Number(zone.value):null,ending:ending.disabled?null:ending.value,secondary:!defender.disabled&&defender.value?{kind:V.secondaryKind(reason.value),player:defender.value}:null}),'primary wide'),
+ const patch=()=>({kind:reason.value,player:player.value||null,assist:!assist.disabled&&assist.value?assist.value:null,
+  placement:!zone.disabled&&zone.value?Number(zone.value):null,ending:ending.disabled?null:ending.value,
+  secondary:!defender.disabled&&defender.value?{kind:V.secondaryKind(reason.value),player:defender.value}:null});
+ const attribution=el('div',{class:'vp-stack','data-rally-attribution-preview':'',role:'status'});
+ const apply=btn('Сохранить уточнение',()=>{if(!apply.disabled)save(patch());},'primary wide');
+ const explain=()=>{
+  try{
+   const r=V.previewRallyAttribution(d,index,patch());
+   const counts=x=>x.points+' оч. / '+x.assists+' асс. / '+x.errors+' ош.';
+   const effectiveEnding=x=>x.ending??(x.secondary?'error':'unknown');
+   const changed=r.before.kind!==r.after.kind||(r.before.player??null)!==(r.after.player??null)||(r.before.assist??null)!==(r.after.assist??null)||
+    (r.before.placement??null)!==(r.after.placement??null)||effectiveEnding(r.before)!==effectiveEnding(r.after)||r.before.secondary?.player!==r.after.secondary?.player;
+   apply.disabled=!changed;
+   attribution.replaceChildren(p(changed?'Предпросмотр: '+V.reasons[r.before.kind]+' → '+V.reasons[r.after.kind]+'. Счёт '+score(r.score)+' и подача не меняются.':'Пока без изменений.'),
+    ...r.changes.map(x=>p(name(d,x.side,x.id)+': '+counts(x.from)+' → '+counts(x.to))));
+  }catch(e){apply.disabled=true;attribution.replaceChildren(p('Уточнение не сохранено: '+e.message));}
+ };
+ for(const control of [reason,player,zone,defender,assist,ending])control.addEventListener('change',explain);
+ explain();
+ const node=section('Редактирование · сет '+event.set+' · '+event.score,p('Команда, получившая очко: '+sideName(d,event.side)+'. Позиции показаны по расстановке на момент этого розыгрыша. Уточнение не меняет счёт.'),
+  field('Причина',reason),field('Автор',player),field('Ассист · автор передачи',assist),field('Зона завершения',zone),field('Завершение розыгрыша',ending),field('Дополнительная ошибка соперника',defender),attribution,apply,
  correction,observationEditor(d,event,items=>save({observations:items})),touchEditor(d,event,(touches,captureComplete)=>save({touches,captureComplete})),btn('Отмена',close,'wide'));
  return node;
 }
@@ -1369,8 +1389,19 @@ function liveAnalysis(d,s){
   const links=recordedConnections([s.timeline],{side,set,min:Number(sample.value)}),subs=substitutionWindows(s.timeline,{set,window:5});
   const connectionCard=section('Связка передачи и атаки · '+sideName(d,side),p('Полностью зарегистрировано '+links.complete+'/'+links.rallies+' розыгрышей; связки найдены в '+links.linkedRallies+'. Только соседние записанные действия передачи и атаки разных игроков одной команды; не предполагаемые ассисты.'),
     table(['Передающая','Атакующая','Попытки','Очки','Ошибки','Эфф.'],links.rows.slice(0,30).map(x=>[name(d,side,x.setter),name(d,side,x.attacker),x.attempts,x.points,x.errors,x.eligible?Math.round(x.efficiency)+'%':'Мало данных'])),!links.rows.length?p('Нет подходящих полных записей действий.'):null);
-  const subCard=section('До и после замен',p('До 5 розыгрышей с каждой стороны события, только в той же партии; окна могут пересекаться. Разница не доказывает вклад заменённого игрока.'),
-    table(['Сет · счёт','Команда','Ушла / вышла','До','После','Разница'],subs.map(x=>[x.set+' · '+x.score,sideName(d,x.side),name(d,x.side,x.out)+' / '+name(d,x.side,x.in),x.before.won+'/'+x.before.total,x.after.won+'/'+x.after.total,x.delta===null?'Неполное окно':Math.round(x.delta)+' п.п.'])),!subs.length?p('Замен в выбранном периоде нет.'):null);
+  const subCard=section('До и после замен',p('Соперник: '+d.opponent+'. До 5 розыгрышей с обеих сторон замены, только в той же партии. Счёт, фазу и состав учитывайте вместе: разница не доказывает вклад заменённого игрока.'),
+    table(['Сет · счёт','Команда','Ушла / вышла','До','После','Разница'],subs.map(x=>[x.set+' · '+x.score,sideName(d,x.side),name(d,x.side,x.out)+' / '+name(d,x.side,x.in),x.before.won+'/'+x.before.total,x.after.won+'/'+x.after.total,x.delta===null?'Неполное окно':Math.round(x.delta)+' п.п.'])),
+    ...subs.map(x=>{
+     const c=x.context,fmt=v=>v.won+'/'+v.total;
+     const lineup=list=>list?.map((id,i)=>'P'+(i+1)+' '+name(d,x.side,id)).join(' · ')||'Не записано';
+     const phase=(label,key)=>p(label+': '+fmt(c.phases.before[key])+' до → '+fmt(c.phases.after[key])+' после.');
+     return el('details',{class:'vp-match-more'},[el('summary',{text:'Контекст · партия '+x.set+' · '+x.score+' · '+name(d,x.side,x.in)}),
+      p('Первый мяч выборки '+(c.scoreBefore||'—')+' · замена '+c.scoreAt+' · последний мяч '+(c.scoreAfter||'—')),
+      phase('На своей подаче','serve'),phase('На приёме','receive'),
+      c.phases.before.unknown.total||c.phases.after.unknown.total?phase('Подача не указана','unknown'):null,
+      p('До замены: '+lineup(c.fromLineup)),p('После замены: '+lineup(c.toLineup)),
+      c.overlap?p('В окне других изменений, остановок или смен сторон: '+c.overlap+'. Не приписывайте разницу одной замене.'):null]);
+    }),!subs.length?p('Замен в выбранном периоде нет.'):null);
   const passing=setterAnalysis([s.timeline],{side,set,min:Number(sample.value)}),lineups=orderedLineups([s.timeline],{side,set,min:Number(sample.value)}),min=Number(sample.value);
   const rate=(x,eligible)=>x==null?'—':eligible?Math.round(x*10)/10+'%':'Мало данных';
   const setterCard=section('Связующие · '+sideName(d,side),p('Отмеченные ассисты: '+passing.assists+' из '+passing.kills+' результативных атак и скидок; с автором атаки '+passing.attributed+'. Это полнота регистрации, не эффективность передачи.'),p('Попытки и проценты — только из полных непротиворечивых записей PRO ('+passing.complete+'/'+passing.rallies+' розыгрышей). Прочерк — нет данных.'),

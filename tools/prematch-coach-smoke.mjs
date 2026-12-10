@@ -169,6 +169,7 @@ try{
  await recent.getByRole('button',{name:'Уточнить розыгрыш при счёте 1:0',exact:true}).tap();
  await p.getByRole('heading',{name:'Редактирование · сет 1 · 1:0',exact:true}).waitFor();
  await p.getByLabel('Причина розыгрыша',{exact:true}).selectOption('block');
+ assert.match(await p.locator('[data-rally-attribution-preview]').innerText(),/Предпросмотр: .*Блок.*Счёт 1 : 0/);
  await tap('Сохранить уточнение');
  await p.waitForFunction(()=>document.querySelector('.vp-history-row[data-event-index="4"]')?.textContent.includes('Блок'));
  assert.deepEqual((await matchState()).events.map(e=>e.type),['sub','changeEnds','timeout','timeoutEnd','rally']);
@@ -209,6 +210,11 @@ try{
   assert.ok(await p.locator('.vp-board-score').evaluate(n=>n.scrollWidth<=n.clientWidth+1));
  }
  await tap('Статистика');
+ const replacementContext=p.getByText(/^Контекст · партия 1 · 0:0/);
+ await replacementContext.tap();
+ await p.getByText(/^До замены: P1 /).waitFor();await p.getByText(/^После замены: P1 /).waitFor();
+ await p.getByText('На приёме: 0/0 до → 0/0 после.',{exact:true}).waitFor();
+ console.log('SUBSTITUTION CONTEXT PASS: actual lineups and visible incomplete phase denominators');
  assert.equal(await p.locator('.vp-mini-player').count(),0);
  assert.equal(await playerPanel.count(),0);
  assert.deepEqual((await matchState()).events.map(e=>e.type),['sub','changeEnds','timeout','timeoutEnd']);
