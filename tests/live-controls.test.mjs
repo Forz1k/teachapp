@@ -44,3 +44,15 @@ test('LIVE overview derives phase totals, recent form and leaders only from reco
  assert.throws(()=>liveMatchOverview(s,{window:0}),/выборка/);
  const undone=liveMatchOverview(replayDetailed(detailEvent(d,null)));assert.equal(undone.rallies,5);
 });
+
+test('attribution preview uses a cloned edit and shows exactly the computed player changes',async()=>{
+ const {previewRallyAttribution}=await import('../js/match-protocol.js');
+ const draft=detailEvent(base(),rally('ours','kill','test-a-1','test-a-2')),prior=structuredClone(draft);
+ const preview=previewRallyAttribution(draft,0,{kind:'kill',player:'test-a-1',assist:null});
+ assert.deepEqual(draft,prior);
+ assert.deepEqual(preview.score,{ours:1,theirs:0});
+ assert.equal(preview.after.assist,undefined);
+ assert.deepEqual(preview.changes,[{side:'ours',id:'test-a-2',from:{points:0,assists:1,errors:0},to:{points:0,assists:0,errors:0}}]);
+ assert.throws(()=>previewRallyAttribution(draft,0,{player:'no_such_player'}));
+ assert.deepEqual(draft,prior);
+});

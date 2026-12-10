@@ -230,8 +230,9 @@ export function replayDetailed(d,{capturePlayer=null}={}){
     if(state.starters.includes(ev.out))state.pairs.push({starter:ev.out,reserve:ev.in,returned:false});
     else state.pairs.find(p=>p.reserve===ev.out).returned=true;
    }
+   const fromLineup=visible(ev.side);
    if(s.serve===ev.side&&i===0)flush(ev.side);
-   l[i]=ev.in;s.subCounts[ev.side]++;timeline(ev,{zone:i+1});continue;
+   l[i]=ev.in;s.subCounts[ev.side]++;timeline(ev,{zone:i+1,fromLineup:[...fromLineup],toLineup:[...visible(ev.side)]});continue;
   }
   if(ev.type==='libero'){
    const previous=s.liberoId,blocked=liberoIntervalPending(d,s);
@@ -376,6 +377,21 @@ export function detailEvent(d,event,now=new Date().toISOString()){
   const rawIndex=events.slice(0,changed+1).filter(e=>e.type==='rally').length-1,row=state.timeline.filter(e=>e.type==='rally')[rawIndex];const issue=captureIssue(row);if(issue)throw Error(issue);
  }
  return next;
+}
+// Preview exactly the same attribution patch that the persisted edit uses.
+export function previewRallyAttribution(d,index,patch){
+ const next=detailEvent(d,{type:'editRally',index,patch}),before=replayDetailed(d),after=replayDetailed(next);
+ const rally=d.events.slice(0,index+1).filter(e=>e.type==='rally').length-1;
+ const pick=s=>s.timeline.filter(e=>e.type==='rally')[rally];
+ const changes=sides.flatMap(side=>{
+  const a=before.sides[side].stats,b=after.sides[side].stats;
+  return [...new Set([...Object.keys(a),...Object.keys(b)])].flatMap(id=>{
+   const counts=x=>({points:x[id]?.points||0,assists:x[id]?.assists||0,errors:x[id]?.errors||0});
+   const from=counts(a),to=counts(b);
+   return Object.keys(from).some(k=>from[k]!==to[k])?[{side,id,from,to}]:[];
+  });
+ });
+ return {before:pick(before),after:pick(after),score:{...after.score},serve:after.serve,changes};
 }
 export function courtTime(state,asOf=state.courtClock.lastAt){
  const lineups={ours:state.lineup.map(id=>id===state.liberoFor?state.liberoId:id),theirs:state.awayLineup};

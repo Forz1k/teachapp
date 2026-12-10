@@ -169,6 +169,7 @@ try{
  await recent.getByRole('button',{name:'Уточнить розыгрыш при счёте 1:0',exact:true}).tap();
  await p.getByRole('heading',{name:'Редактирование · сет 1 · 1:0',exact:true}).waitFor();
  await p.getByLabel('Причина розыгрыша',{exact:true}).selectOption('block');
+ assert.match(await p.locator('[data-rally-attribution-preview]').innerText(),/Предпросмотр: .*Блок.*Счёт 1 : 0/);
  await tap('Сохранить уточнение');
  await p.waitForFunction(()=>document.querySelector('.vp-history-row[data-event-index="4"]')?.textContent.includes('Блок'));
  assert.deepEqual((await matchState()).events.map(e=>e.type),['sub','changeEnds','timeout','timeoutEnd','rally']);
@@ -191,6 +192,7 @@ try{
  const attack=quickReasons.getByRole('button',{name:'Атака · очко Демо команда',exact:true});
  await attack.focus();await attack.press('Enter');
  await rally.waitFor();
+ assert.match(await rally.locator('[data-rally-context]').innerText(),/Партия 1 · до розыгрыша 0 : 0 · подаёт /);
  assert.equal(await playerPanel.count(),0);
  const chosen=rally.locator('[data-player][data-position-zone="'+originalZone+'"]');
  assert.match(await chosen.getAttribute('aria-label'),/№8 · Игрок 8/);
@@ -209,6 +211,17 @@ try{
   assert.ok(await p.locator('.vp-board-score').evaluate(n=>n.scrollWidth<=n.clientWidth+1));
  }
  await tap('Статистика');
+ const replacementContext=p.getByText(/^Контекст · партия 1 · 0:0/);
+ await replacementContext.tap();
+ await p.getByText(/^До замены: P1 /).waitFor();await p.getByText(/^После замены: P1 /).waitFor();
+ await p.getByText('На приёме: 0/0 до → 0/0 после.',{exact:true}).waitFor();
+ console.log('SUBSTITUTION CONTEXT PASS: actual lineups and visible incomplete phase denominators');
+ await p.getByText('Вклад по действиям · Демо команда',{exact:true}).tap();
+ const influence=p.getByLabel('Действие для разбора вклада');
+ await influence.selectOption('receive');
+ await p.getByText('Полных записей в периоде: 0/0. Доля ошибок только от 10 полных попыток игрока.',{exact:true}).waitFor();
+ await p.getByText('Нет данных о выходе игроков в этом периоде.',{exact:true}).waitFor();
+
  assert.equal(await p.locator('.vp-mini-player').count(),0);
  assert.equal(await playerPanel.count(),0);
  assert.deepEqual((await matchState()).events.map(e=>e.type),['sub','changeEnds','timeout','timeoutEnd']);
@@ -256,6 +269,43 @@ try{
  assert.equal(await playerPanel.count(),0);
  await layer.selectOption('lineup');assert.equal(await zone2.isDisabled(),false);
  assert.equal((await matchState()).events.at(-1).type,'timeoutEnd');
+ // An enabled key follows displayed sides, reuses score validation, and cannot
+ // write a second rally during auto-repeat, text entry or an open dialog.
+ const leftScore=p.locator('[data-court-half="left"] [data-score-side]');
+ const left=await leftScore.getAttribute('data-score-side');
+ await p.keyboard.press('KeyA');assert.equal(await leftScore.innerText(),'0');
+ await p.getByText('Горячие клавиши LIVE',{exact:true}).tap();
+ const enableKeys=p.getByLabel('Включить горячие клавиши матча');
+ const leftKey=p.getByLabel('Клавиша: Очко слева',{exact:true});
+ await enableKeys.check();
+ await leftKey.selectOption('KeyL');assert.equal(await leftKey.inputValue(),'KeyA');
+ await leftKey.selectOption('KeyG');await leftKey.focus();
+ await p.keyboard.press('KeyG');assert.equal(await leftScore.innerText(),'0');
+ await tap('Быстрый');
+ await p.keyboard.down('KeyG');await p.keyboard.down('KeyG');await p.keyboard.up('KeyG');
+ await p.waitForFunction(()=>document.querySelector('[data-court-half=left] [data-score-side]')?.textContent==='1');
+ assert.equal((await matchState()).events.filter(x=>x.type==='rally').length,1);
+ assert.equal((await matchState()).events.at(-1).side,left);
+ await p.keyboard.press('KeyZ');await p.waitForFunction(()=>document.querySelector('[data-court-half=left] [data-score-side]')?.textContent==='0');
+ await tap('↔ Сменить стороны');
+ await p.waitForFunction(side=>document.querySelector('[data-court-half=left] [data-score-side]')?.dataset.scoreSide!==side,left);
+ const swappedLeft=await leftScore.getAttribute('data-score-side');
+ assert.notEqual(swappedLeft,left);
+ await p.waitForTimeout(360); // the identical on-screen quick-score debounce
+ await p.keyboard.press('KeyG');await p.waitForFunction(()=>document.querySelector('[data-court-half=left] [data-score-side]')?.textContent==='1');
+ assert.equal((await matchState()).events.at(-1).side,swappedLeft);
+ await p.keyboard.press('KeyZ');await p.waitForFunction(()=>document.querySelector('[data-court-half=left] [data-score-side]')?.textContent==='0');
+ await p.keyboard.press('KeyZ');await p.waitForFunction(side=>document.querySelector('[data-court-half=left] [data-score-side]')?.dataset.scoreSide===side,left);
+ await p.keyboard.press('KeyH');await p.getByRole('heading',{name:'История матча',exact:true}).waitFor();
+ await p.keyboard.press('KeyH');await p.locator('.vp-board-points').waitFor();
+ await tap('Исправить расстановку');await correction.waitFor();
+ await p.keyboard.press('KeyG');assert.equal((await matchState()).events.filter(x=>x.type==='rally').length,0);
+ await correction.getByRole('button',{name:'Отмена',exact:true}).tap();
+ await p.getByText('Горячие клавиши LIVE',{exact:true}).waitFor();
+ if(!await enableKeys.isVisible())await p.getByText('Горячие клавиши LIVE',{exact:true}).tap();
+ await enableKeys.uncheck();
+ assert.equal((await matchState()).events.at(-1).type,'timeoutEnd');
+ console.log('LIVE KEYBOARD PASS: displayed left side, opt-in and remap, duplicate protection, edits/dialogs, history and undo');
  // Radar separates a known terminal error from an unmeasured denominator.
  const radarFixture=await p.evaluate(async id=>{
   const C=await import('/js/coach.js'),UI=await import('/js/screens/match-protocol.js'),V=await import('/js/match-protocol.js'),P=await import('/js/public-portal.js');
@@ -480,7 +530,10 @@ try{
    let draft=await C.startDetailedMatch({teamId:team.id,teamName:team.name,date,opponent:'Команда со сменой состава',ourPlayers:players,
     awayPlayers,roster:lineup,lineup,awayLineup:awayPlayers.map(x=>x.id),libero:null,scheme:'5-1',bestOf:1,target:3,decider:3,firstServe:'ours',regulation:R.legacyRegulation});
    for(let i=0;i<3;i++)draft=await C.changeLiveMatch(draft.id,draft.revision,{type:'rally',side:'ours',kind:'point'});
-   ids.push((await C.finishLiveMatch(draft.id,draft.revision)).id);
+   const saved=await C.finishLiveMatch(draft.id,draft.revision);
+   const report=(await import('/js/screens/match-protocol.js')).buildMatchReport(saved).textContent;
+   if(!report.includes('Ключевые отрезки партий')||!report.includes('Что видно из протокола')||!report.includes('Детализировано 0 из 3'))throw Error('Missing evidence in the coach report');
+   ids.push(saved.id);
   }
   await UI.openPreMatchDossier(team,undefined,'Команда со сменой состава',M.todayIso());return ids;
  });

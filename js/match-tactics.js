@@ -1,4 +1,4 @@
-import {replayDetailed,scoutSummary,reasons,isError,visibleCourtLineup,placementSummary} from './match-protocol.js';
+import {replayDetailed,scoutSummary,reasons,isError,visibleCourtLineup,placementSummary,rallySummary,liberoIds} from './match-protocol.js';
 import {captureIssue,attackDirections} from './match-capture.js';
 const pct=(won,n)=>n?100*won/n:null;
 const blank=()=>({rallies:0,won:0,lost:0,serve:0,serveWon:0,receive:0,receiveWon:0});
@@ -77,13 +77,26 @@ export function substitutionWindows(timeline,{set=0,window=5}={}){
  for(const e of timeline){if(set&&e.set!==set)continue;if(!bySet.has(e.set))bySet.set(e.set,[]);bySet.get(e.set).push(e);}
  const rows=[];
  for(const [party,events] of bySet){
-  const rallies=events.filter(e=>e.type==='rally');let index=0;
-  for(const e of events){
+  const rallyPositions=events.flatMap((e,i)=>e.type==='rally'?[i]:[]);
+  const rallies=rallyPositions.map(i=>events[i]);let index=0;
+  for(const [position,e] of events.entries()){
    if(e.type==='rally'){index++;continue;}if(e.type!=='sub')continue;
    const before=rallies.slice(Math.max(0,index-window),index),after=rallies.slice(index,index+window);
    const count=items=>{const won=items.filter(r=>r.side===e.side).length;return {won,total:items.length,rate:pct(won,items.length)};};
+   const phases=items=>{
+    const groups={serve:[],receive:[],unknown:[]};
+    for(const r of items){const serve=r.before?.serve;groups[serve===e.side?'serve':serve==='ours'||serve==='theirs'?'receive':'unknown'].push(r);}
+    return Object.fromEntries(Object.entries(groups).map(([k,rs])=>[k,count(rs)]));
+   };
    const a=count(before),b=count(after);
-   rows.push({set:party,side:e.side,score:e.score,out:e.out,in:e.in,zone:e.zone,before:a,after:b,delta:a.total===window&&b.total===window?b.rate-a.rate:null});
+   const from=Math.min(position,rallyPositions[Math.max(0,index-window)]??position);
+   const to=after.length?rallyPositions[index+after.length-1]:position;
+   const overlap=events.slice(from,to+1).filter((x,i)=>from+i!==position&&['sub','libero','courtFix','timeout','changeEnds'].includes(x.type)).length;
+   const context={window,scoreBefore:before[0]?.score??null,scoreAt:e.score,scoreAfter:after.at(-1)?.score??null,overlap,
+    fromLineup:Array.isArray(e.fromLineup)?[...e.fromLineup]:null,toLineup:Array.isArray(e.toLineup)?[...e.toLineup]:null,
+    phases:{before:phases(before),after:phases(after)}};
+   rows.push({set:party,side:e.side,score:e.score,out:e.out,in:e.in,zone:e.zone,before:a,after:b,context,
+    delta:a.total===window&&b.total===window?b.rate-a.rate:null});
   }
  }
  return rows;
@@ -441,4 +454,48 @@ export function tacticalVulnerabilities(timeline,{side='theirs',set=0,active=[],
   return [{id,zone:zone||null,...measured(r)}];
  }).sort((a,b)=>a.zone===null&&b.zone!==null?1:b.zone===null&&a.zone!==null?-1:(a.zone??0)-(b.zone??0)||a.id.localeCompare(b.id))]));
  return {rallies,complete,conflicting,min,totals:Object.fromEntries(actions.map(a=>[a,measured(totals[a])])),playersByAction};
+}
+
+export const influenceActions=Object.freeze({
+ serve:'Подача',receive:'Приём',set:'Передача',attack:'Атака',block:'Блок',defense:'Защита'
+});
+/** No universal player score, inferred role or publication. Explicit match
+ * roles and complete action samples remain separate from terminal annotations. */
+export function playerInfluenceEvidence(d,timeline,{side='ours',set=0,min=5}={}){
+ if(!d||!Array.isArray(timeline)||!['ours','theirs'].includes(side)||!Number.isInteger(set)||set<0||
+  !Number.isInteger(min)||min<5||min>100)throw Error('Проверьте параметры вклада');
+ const roster=side==='ours'?d.ourPlayers:d.awayPlayers;
+ const roles=side==='ours'?new Set(liberoIds(d)):new Set(),actions=Object.keys(influenceActions);
+ const fromRallies=rallySummary(timeline,set)[side].stats;
+ const byPlayer=new Map(roster.map(p=>[p.id,{id:p.id,role:roles.has(p.id)?'libero':null,played:0,
+  actions:Object.fromEntries(actions.map(k=>[k,{attempts:0,points:0,errors:0,continued:0}]))}]));
+ let rallies=0,complete=0;
+ for(const e of timeline){
+  if(e?.type!=='rally'||set&&e.set!==set)continue;
+  rallies++;
+  const active=new Set(e.before.lineups[side].filter(Boolean));
+  for(const id of active)if(byPlayer.has(id))byPlayer.get(id).played++;
+  if(!e.captureComplete||captureIssue(e))continue;
+  complete++;
+  for(const t of e.touches||[]){
+   if(t.side!==side||!active.has(t.player)||!Object.hasOwn(influenceActions,t.action)||!['point','error','continue'].includes(t.result))continue;
+   const cell=byPlayer.get(t.player)?.actions[t.action];if(!cell)continue;
+   cell.attempts++;
+   cell[t.result==='point'?'points':t.result==='error'?'errors':'continued']++;
+  }
+ }
+ const observed=(r,key)=>key&&r&&Object.hasOwn(r,key)?r[key]:null;
+ const named={
+  serve:['aces','serveErrors'],receive:[null,'receiveErrors'],set:['assists','setErrors'],
+  attack:['attackKills','attackErrors'],block:['blocks',null],defense:[null,'defenseErrors']
+ };
+ const rows=[...byPlayer.values()].filter(r=>r.played).map(r=>{
+  const stats=fromRallies[r.id];
+  return {...r,actions:Object.fromEntries(actions.map(k=>{
+   const [gain,loss]=named[k],a=r.actions[k];
+   return [k,{...a,namedGain:observed(stats,gain),namedErrors:observed(stats,loss),
+    errorRate:a.attempts>=min?a.errors/a.attempts:null}];
+  }))};
+ });
+ return {rallies,complete,min,rows};
 }
