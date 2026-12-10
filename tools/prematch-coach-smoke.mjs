@@ -101,6 +101,10 @@ try{
  const halves=p.locator('.vp-board-score [data-court-half]');
  const ours=p.locator('.vp-board-score .vp-score-side.ours'), theirs=p.locator('.vp-board-score .vp-score-side.theirs');
  assert.deepEqual(await halves.evaluateAll(nodes=>nodes.map(el=>el.classList.contains('ours'))),[true,false]);
+ const hasServe=winner==='ours'?ours:theirs;
+ assert.equal(await hasServe.locator('[data-court-zone="1"] .vp-service-ball').innerText(),'🏐');
+ assert.deepEqual(await ours.locator('[data-court-zone]').evaluateAll(nodes=>nodes.map(el=>Number(el.dataset.courtZone))),[5,4,6,3,1,2]);
+ assert.deepEqual(await theirs.locator('[data-court-zone]').evaluateAll(nodes=>nodes.map(el=>Number(el.dataset.courtZone))),[2,1,3,6,4,5]);
  assert.ok((await ours.boundingBox()).x<(await theirs.boundingBox()).x);
  const starter=ours.getByRole('button',{name:/зона [1-6], №1 · Игрок 1$/});
  assert.equal(await starter.locator('.vp-mini-number').innerText(),'1');
@@ -209,6 +213,49 @@ try{
  assert.equal(await playerPanel.count(),0);
  assert.deepEqual((await matchState()).events.map(e=>e.type),['sub','changeEnds','timeout','timeoutEnd']);
  await tap('Матч');
+ // Court correction is not a substitution. It can be previewed, cancelled,
+ // saved once, read back from disk, and undone with the previous score intact.
+ const zone2=ours.locator('[data-court-zone="2"]'),zone5=ours.locator('[data-court-zone="5"]');
+ const oldZone2=await zone2.getAttribute('data-motion-player'),oldZone5=await zone5.getAttribute('data-motion-player');
+ const correction=p.getByRole('dialog',{name:'Исправление расстановки',exact:true});
+ const prepareCorrection=async()=>{
+  await tap('Исправить расстановку');await correction.waitFor();
+  await correction.getByLabel('Команда для исправления').selectOption('ours');
+  const second=correction.getByLabel('Исправление P2',{exact:true}),fifth=correction.getByLabel('Исправление P5',{exact:true});
+  await second.selectOption(await fifth.inputValue());
+  assert.match(await correction.locator('[data-court-fix-preview]').innerText(),/P2:.+→/);
+ };
+ await prepareCorrection();await correction.getByRole('button',{name:'Отмена',exact:true}).tap();
+ assert.equal(await zone2.getAttribute('data-motion-player'),oldZone2);
+ assert.equal((await matchState()).events.at(-1).type,'timeoutEnd');
+ await prepareCorrection();await correction.getByRole('button',{name:'Подтвердить расстановку',exact:true}).tap();
+ await correction.waitFor({state:'detached'});
+ assert.equal(await zone2.getAttribute('data-motion-player'),oldZone5);
+ assert.equal(await zone5.getAttribute('data-motion-player'),oldZone2);
+ const corrected=await matchState();
+ assert.equal(corrected.events.at(-1).type,'courtFix');
+ assert.equal(corrected.events.filter(e=>e.type==='sub').length,1);
+ assert.match(await recent.locator('li').first().innerText(),/исправление расстановки/);
+ assert.deepEqual(await p.locator('.vp-board-score .vp-score-number').allTextContents(),['0','0']);
+ await p.evaluate(async id=>{
+  const C=await import('/js/coach.js'),UI=await import('/js/screens/match-protocol.js');
+  const {closeSheet}=await import('/js/ui.js');closeSheet();
+  UI.openDetailedMatch(await C.readLiveMatch(id),()=>{},()=>{});
+ },matches[0].id);
+ await zone2.waitFor();assert.equal(await zone2.getAttribute('data-motion-player'),oldZone5);
+ await tap('Отменить последнее событие');
+ await p.waitForFunction(id=>document.querySelector('.vp-score-side.ours [data-court-zone="2"]')?.dataset.motionPlayer===id,oldZone2);
+ assert.equal((await matchState()).events.at(-1).type,'timeoutEnd');
+ // Layers are read-only and an unobserved action is not shown as zero.
+ const layer=p.getByLabel('Слой площадки',{exact:true});
+ await layer.selectOption('errors');
+ const board=p.locator('.vp-board-score');
+ assert.equal(await board.getAttribute('data-court-layer'),'errors');
+ assert.equal(await board.locator('[data-court-measure="unknown"]').count(),12);
+ assert.equal(await zone2.isDisabled(),true);
+ assert.equal(await playerPanel.count(),0);
+ await layer.selectOption('lineup');assert.equal(await zone2.isDisabled(),false);
+ assert.equal((await matchState()).events.at(-1).type,'timeoutEnd');
  await p.setViewportSize({width:390,height:844});
  // An enabled synthetic portal can queue a private draft's opted-in ad
  // while offline. No external URL can be reached by this context.
@@ -300,5 +347,5 @@ try{
  assert.doesNotMatch(JSON.stringify(cup),/PRIVATE LOCAL TOURNAMENT/);
  assert.equal(cup.match??null,null);
  assert.deepEqual(errors,[]);
- console.log('PREMATCH MOBILE '+(chrome?'CHROMIUM':'WEBKIT')+' PASS: tap-through, saved incomplete input and wizard step, locked 50/50 draw, explicit toss and ready hints, one-click start, atomic draft consumption, publication settings round trip and confirmation details, opted-in offline announcement without duplicates; only a separate public tournament label goes to a compatible server; coach court at 320px, direct substitution and recorded side switch; judge mode, single score, undo, timeout, recent-history edit and position-first scoring shortcuts.');
+ console.log('PREMATCH MOBILE '+(chrome?'CHROMIUM':'WEBKIT')+' PASS: tap-through, saved incomplete input and wizard step, locked 50/50 draw, explicit toss and ready hints, one-click start, atomic draft consumption, publication settings round trip and confirmation details, opted-in offline announcement without duplicates; only a separate public tournament label goes to a compatible server; coach court at 320px, direct substitution and recorded side switch; judge mode, single score, undo, timeout, recent-history edit and position-first scoring shortcuts; court correction with cancel, saved reopen, undo and read-only layers.');
 }finally{try{await b?.close();}finally{await new Promise(resolve=>server.close(resolve));}}

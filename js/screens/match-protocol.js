@@ -6,7 +6,7 @@ import {animateOnce,scoreChanges,recentRallies,rallyStreak,capturePositions,anim
 import * as C from '../coach.js';
 import {rehearsalStore,rememberLive,clearLiveResume} from '../volleyball.js';
 import * as V from '../match-protocol.js';
-import {matchTactics,rotationPerformance,recordedConnections,substitutionWindows,setterAnalysis,orderedLineups,rallyStreaks,tacticalIntelligence} from '../match-tactics.js';
+import {matchTactics,rotationPerformance,recordedConnections,substitutionWindows,setterAnalysis,orderedLineups,rallyStreaks,tacticalIntelligence,courtLayers,courtLayerValues} from '../match-tactics.js';
 import {postMatchMaterials} from '../public-media-drafts.js';
 import {openMediaCenter} from './public-media.js';
 import {openPublicPortal} from './public-portal.js';
@@ -436,7 +436,7 @@ function positionPicker(d,side,players,{attribute,selected=null,choose,positions
   }))
  ]);
 }
-function shown(d,s){return {ours:s.lineup.map(id=>s.liberoFor===id?s.liberoId:id),theirs:s.awayLineup};}
+function shown(d,s){return {ours:V.visibleCourtLineup(s,'ours'),theirs:V.visibleCourtLineup(s,'theirs')};}
 // A local, read-only scoreboard in a separate same-device window. No network or player data.
 export function renderSpectatorBoard(doc,snapshot,connected=true){
  const make=(tag,cls,text)=>{const n=doc.createElement(tag);if(cls)n.className=cls;if(text!=null)n.textContent=String(text);return n;};
@@ -512,7 +512,7 @@ export function openDetailedMatch(initial,back,refresh,rehearsal=null){
  if(initial.teamId==='test-rehearsal'&&!rehearsal)throw Error('Откройте матч в тестовом режиме');
  let d=initial,busy=false,selected=null,pointDraft=null,section='match',nextDraft=null,quick=false,captureMode='standard',swapped=false,scoutOpen=false,scoutSide='theirs',scoutKind='all',scoutSet=0,scoutEntry=false,historySet=0,historyEdit=null,historyLimit=80,historyType='all',historyQuery='',benchOpen=false,detailOpen=false,observationOpen=false;
  const body=el('div',{class:'vp-stack vp-live vp-live-studio coach-live-console'});
- let judgeMode=false,judgeToolsOpen=false,showReasonShortcuts=true;
+ let judgeMode=false,judgeToolsOpen=false,showReasonShortcuts=true,courtFix=null,courtLayer='lineup';
  const shortcutPref='teachapp:coach-live:reason-shortcuts';
  try{showReasonShortcuts=localStorage.getItem(shortcutPref)!=='hidden';}catch{}
  let mvpDraft={revision:null};
@@ -592,13 +592,13 @@ export function openDetailedMatch(initial,back,refresh,rehearsal=null){
  const stop=(preserve=false)=>{if(stopped)return;stopped=true;closeTimeoutView(false);if(!preserve)clearLiveResume(marker);window.clearInterval(heartbeat);window.clearInterval(clockTicker);unwatch();if(spectator&&!spectator.closed)spectatorUpdate(V.replayDetailed(d),false);spectator=null;wake.stop();observer?.disconnect();window.removeEventListener('pagehide',pagehide);window.removeEventListener('online',online);window.removeEventListener('offline',offline);window.removeEventListener('teachapp:account-changed',accountChanged);window.removeEventListener('teachapp:privacy-visibility',visibility);document.removeEventListener('visibilitychange',visibility);};
  const pagehide=()=>stop(true);window.addEventListener('pagehide',pagehide);
  const readCurrent=async()=>rehearsal?rehearsal.read():C.readLiveMatch(d.id);
- const recover=async()=>{if(busy||stopped)return;busy=true;try{const current=await readCurrent();if(!current||current.id!==d.id){stop();await back();toast('Черновик отсутствует: возможно, матч уже завершён на другом экране.');return;}V.replayDetailed(current);d=current;blocked=false;timeoutAutoFailed=false;saveFailure='';savedScreenFailure=false;pointDraft=null;selected=null;nextDraft=null;historyEdit=null;benchOpen=false;section='match';requireVerification();draw();queueMicrotask(()=>void reconnect(true));toast('Восстановлена сохранённая ревизия '+d.revision);}catch(e){blocked=true;saveFailure=e.message||'Не удалось прочитать черновик';updateSaveStatus();toast(saveFailure);}finally{busy=false;}};
+ const recover=async()=>{if(busy||stopped)return;busy=true;try{const current=await readCurrent();if(!current||current.id!==d.id){stop();await back();toast('Черновик отсутствует: возможно, матч уже завершён на другом экране.');return;}V.replayDetailed(current);d=current;blocked=false;timeoutAutoFailed=false;saveFailure='';savedScreenFailure=false;pointDraft=null;selected=null;nextDraft=null;historyEdit=null;benchOpen=false;courtFix=null;section='match';requireVerification();draw();queueMicrotask(()=>void reconnect(true));toast('Восстановлена сохранённая ревизия '+d.revision);}catch(e){blocked=true;saveFailure=e.message||'Не удалось прочитать черновик';updateSaveStatus();toast(saveFailure);}finally{busy=false;}};
  const perform=async(event,after)=>{
   if(busy||stopped||blocked)return;busy=true;saving=true;saveFailure='';savedScreenFailure=false;updateSaveStatus();
   const buttons=[...body.querySelectorAll('button')].filter(x=>!x.disabled);buttons.forEach(x=>x.disabled=true);
   try{
    let next;try{next=await (rehearsal?rehearsal.change(d.id,d.revision,event):C.changeLiveMatch(d.id,d.revision,event));}
-   catch(e){saveFailure=e.message||'Неизвестная ошибка';try{const current=await readCurrent();blocked=!current||current.id!==d.id||current.revision!==d.revision;}catch{blocked=true;}if(blocked){pointDraft=null;selected=null;scoutOpen=false;benchOpen=false;historyEdit=null;draw();}toast(saveFailure);return;}
+   catch(e){saveFailure=e.message||'Неизвестная ошибка';try{const current=await readCurrent();blocked=!current||current.id!==d.id||current.revision!==d.revision;}catch{blocked=true;}if(blocked){pointDraft=null;selected=null;scoutOpen=false;benchOpen=false;courtFix=null;historyEdit=null;draw();}toast(saveFailure);return;}
    d=next;saving=false;if(stopped)return;
    try{if(event?.type!=='clock')publish();after?.();draw();}catch(e){blocked=true;savedScreenFailure=true;saveFailure='Событие сохранено (рев. '+d.revision+'), но экран не обновился: '+e.message;toast(saveFailure);}
   }finally{saving=false;busy=false;buttons.forEach(x=>x.disabled=false);updateSaveStatus();}
@@ -673,7 +673,7 @@ export function openDetailedMatch(initial,back,refresh,rehearsal=null){
   const changes=scoreChanges(previousBoard,snapshot),newSetEnd=previousBoard&&(!previousBoard.ended&&s.setEnded||!previousBoard.finished&&s.finished),rotation=previousBoard&&previousBoard.set===set&&previousBoard.order===displaySwapped&&previousBoard.section==='match'&&section==='match'&&Object.keys(changes).length>0;
   previousBoard=snapshot;
   const navigateSection=(id,edit=null)=>{
-   if(busy||stopped||pointDraft||selected||benchOpen||scoutOpen||s.activeTimeout||drawEpoch!==renderEpoch)return;
+   if(busy||stopped||pointDraft||selected||benchOpen||scoutOpen||courtFix||s.activeTimeout||drawEpoch!==renderEpoch)return;
    section=id;historyEdit=edit;
    if(edit!==null){historySet=0;historyType='all';historyQuery='';historyLimit=80;}
    draw();
@@ -683,24 +683,29 @@ export function openDetailedMatch(initial,back,refresh,rehearsal=null){
   const begin=(side,editing=false,kind=null)=>{
    if(busy||stopped||blocked||s.activeTimeout&&!editing||drawEpoch!==renderEpoch||kind&&!V.rallyReasonOptions(side,s.serve).includes(kind))return;
    pointDraft={side,editing,kind,before:editing?last?.before:{lineups:shown(d,s),serve:s.serve}};selected=null;draw();if(body.closest('.sheet'))body.closest('.sheet').scrollTop=0;};
-  const cancel=()=>{pointDraft=null;selected=null;scoutOpen=false;benchOpen=false;draw();};
+  const cancel=()=>{pointDraft=null;selected=null;scoutOpen=false;benchOpen=false;courtFix=null;draw();};
   const courtState=pre?.lineups??shown(d,s),serve=pre?.serve??s.serve;
   const active=section==='match'&&!s.setEnded&&!s.finished;
+  const layer=active&&!judgeMode?courtLayer:'lineup',layerData=courtLayerValues(s,layer,{set});
+  const layerText={errors:'Ошибки',points:'Очки',weakness:'Ошибки, %',heat:'Завершения',serve:'Эйсы в зону',attack:'Атаки в зону'};
+
   const palette=d.boardColors||V.defaultBoardColors;
   for(const side of sides){const c=V.boardPalette[palette[side]];body.style.setProperty('--vp-'+side+'-start',c.start);body.style.setProperty('--vp-'+side+'-end',c.end);}
   body.classList.toggle('vp-live-board',active);
   body.classList.toggle('coach-live-judge',judgeMode);
   const order=displaySwapped?[...sides].reverse():sides;
   const choose=(side,id)=>{if(!busy&&!blocked&&!stopped&&drawEpoch===renderEpoch){benchOpen=false;selected={side,id};draw();}};
-  const displayScore=el('div',{class:'vp-scoreboard'+(active?' vp-board-score':'')},order.map((side,index)=>{
-   const ids=shown(d,s)[side],serving=s.serve===side,server=ids[0];
+  const displayScore=el('div',{class:'vp-scoreboard'+(active?' vp-board-score':''),'data-court-layer':active?layer:null},order.map((side,index)=>{
+   const ids=V.visibleCourtLineup(s,side),serving=s.serve===side&&!s.activeTimeout,server=ids[0];
    const player=roster(d,side).find(p=>p.id===server);
-   const zones=index===0?[5,4,6,3,1,2]:[2,1,3,6,4,5];
+   const zones=V.courtDisplayZones(index);
    const mini=active?el('div',{class:'vp-court vp-mini-court','aria-label':'Расстановка '+sideName(d,side)},zones.map(z=>{
     const id=ids[z-1],pl=roster(d,side).find(p=>p.id===id);
-    return el('button',{type:'button',class:'vp-mini-player'+(z===1&&serving?' serving':'')+(side==='ours'&&V.liberoIds(d).includes(id)?' libero':''),'data-motion-player':pl?side+':'+pl.id:null,'data-court-zone':String(z),disabled:!pl||!!pointDraft,onclick:()=>choose(side,id),'aria-label':sideName(d,side)+', зона '+z+', '+(pl?playerLabel(pl):'нет игрока'),title:pl?.name||null},[
+    const measure=layerData?.values[side][z-1]??null,caption=layerData?layerText[layer]+': '+(measure===null?'—':measure+(layer==='weakness'?'%':'')):null;
+    return el('button',{type:'button',class:'vp-mini-player'+(z===1&&serving?' serving':'')+(side==='ours'&&V.liberoIds(d).includes(id)?' libero':''),'data-motion-player':pl?side+':'+pl.id:null,'data-court-zone':String(z),'aria-description':[z===1&&serving?'Подача':null,caption].filter(Boolean).join(' · ')||null,style:layerData?'--vp-layer-heat:'+(measure===null?0:measure/layerData.max):null,disabled:!pl||!!pointDraft||!!layerData,onclick:()=>choose(side,id),'aria-label':sideName(d,side)+', зона '+z+', '+(pl?playerLabel(pl):'нет игрока'),title:pl?.name||null},[
      el('span',{class:'vp-mini-number',text:pl?.number??'—'}),el('small',{text:'P'+z}),
-     pl?.name?el('span',{class:'vp-mini-name',text:pl.name}):null]);
+     z===1&&serving?el('span',{class:'vp-service-ball','aria-hidden':'true',text:'🏐'}):null,
+     pl?.name?el('span',{class:'vp-mini-name',text:pl.name}):null,caption?el('span',{class:'vp-layer-value','data-court-measure':measure===null?'unknown':String(measure),text:caption}):null]);
    })):null;
    return el('div',{class:'vp-score-side '+side+(serving?' score-serving':''),'data-court-half':index===0?'left':'right'},[
     teamEmblem(d,side),el('span',{text:sideName(d,side)}),el('strong',{class:'vp-score-number','data-score-side':side,text:String(s.score[side])}),
@@ -725,7 +730,7 @@ export function openDetailedMatch(initial,back,refresh,rehearsal=null){
    el('button',{type:'button',class:'btn wide','data-live-recovery':'',hidden:true,text:'Восстановить сохранённый черновик',onclick:async()=>{if(busy)return;if(pointDraft&&!await ui.confirmDialog({title:'Восстановить черновик?',text:'Незаписанное уточнение очка будет закрыто. Сохранённые события останутся.',ok:'Восстановить'}))return;await recover();}})
   ]);
   const judgeToggle=el('button',{type:'button',class:'btn vp-judge-toggle'+(judgeMode?' primary':''),'data-judge-toggle':'','aria-pressed':String(judgeMode),text:'Режим судьи',onclick:()=>{
-   if(busy||stopped||blocked||pointDraft||selected||scoutOpen||benchOpen||s.activeTimeout||drawEpoch!==renderEpoch)return;
+   if(busy||stopped||blocked||pointDraft||selected||scoutOpen||benchOpen||courtFix||s.activeTimeout||drawEpoch!==renderEpoch)return;
    judgeMode=!judgeMode;section='match';historyEdit=null;draw();
    body.querySelector('[data-judge-toggle]')?.focus({preventScroll:true});
   }});
@@ -741,7 +746,7 @@ export function openDetailedMatch(initial,back,refresh,rehearsal=null){
   if(rotation&&!pointDraft&&!scoutOpen)animatePositions(displayScore,oldPositions);
   if(newSetEnd)animateOnce(body.querySelector('.vp-match-title'),'enter',{duration:360});
   if(section==='match'&&!s.finished&&!pointDraft&&!scoutOpen&&!s.activeTimeout&&s.changeDue){const change=btn('Зафиксировать смену сторон',()=>perform({type:'changeEnds'},()=>{selected=null;swapped=false;}),'wide');body.append(el('div',{class:'card-block vp-stack'},[p(s.changeDue?'По выбранному регламенту пора проверить смену сторон. Подтвердите только фактическую смену.':'Фактическая смена сторон записывается в историю. Переворот табло не меняет счёт.'),change]));}
-  if(!pointDraft&&!scoutOpen)previousOverlay='';
+  if(!pointDraft&&!scoutOpen&&!courtFix)previousOverlay='';
   let clockPanel=null;
   if(section==='match'&&!pointDraft&&!scoutOpen){const t=V.courtTime(s,Date.now());clockPanel=el('section',{class:'card-block vp-stack court-time-panel','aria-label':'Игровое время'},[el('div',{class:'court-time-head'},[el('div',{},[el('small',{text:s.setEnded?'Измерено за матч':t.running?'Идёт учёт · время матча':'Учёт игрового времени'}),el('strong',{'data-court-time':'',text:courtTimeLabel(t.measured?t.elapsedMs:null)}),el('span',{class:'court-time-set'},['Партия '+set+': ',el('span',{'data-court-time':'','data-court-set':set,text:courtTimeLabel(t.sets[set-1]?.started?t.sets[set-1].elapsedMs:null)})])]),!s.setEnded&&!s.finished&&!s.activeTimeout?btn(t.running?'Пауза времени':t.measured?'Возобновить время':'Запустить время',()=>perform({type:'clock',running:!t.running}),'primary'):null]),p(s.activeTimeout?'Игровое время остановлено на тайм-аут.':s.setEnded?'Время остановлено до запуска следующей партии.':t.running?'Тайм-аут и смена сторон остановят учёт. Время продолжается при блокировке экрана.':d.liveTiming?'Возобновите время по свистку.':'Запустите по свистку. После тайм-аута, смены сторон и начала следующей партии возобновите вручную.'),t.untrackedRallies?p((t.measured?'Частичный замер: ':'Учёт ещё не запускался: ')+'розыгрышей вне измерения '+t.untrackedRallies+'.'):null]);}
   if(clockPanel&&(!judgeMode||!active))body.append(clockPanel);
@@ -756,7 +761,7 @@ export function openDetailedMatch(initial,back,refresh,rehearsal=null){
   else if(section==='events'){
    const entries=liveHistoryEntries(d.events,s.timeline);
    const filter=select([[0,'Все партии'],...Array.from({length:set},(_,i)=>[i+1,'Партия '+(i+1)])],historySet);filter.onchange=()=>{historySet=Number(filter.value);historyEdit=null;historyLimit=80;draw();};
-   const types=select([['all','Все действия'],['rally','Розыгрыши'],['sub','Замены'],['libero','Либеро'],['timeout','Тайм-ауты'],['other','Прочее']],historyType);types.onchange=()=>{historyType=types.value;historyEdit=null;historyLimit=80;draw();};
+   const types=select([['all','Все действия'],['rally','Розыгрыши'],['sub','Замены'],['courtFix','Расстановка'],['libero','Либеро'],['timeout','Тайм-ауты'],['other','Прочее']],historyType);types.onchange=()=>{historyType=types.value;historyEdit=null;historyLimit=80;draw();};
    const query=el('input',{type:'search',value:historyQuery,placeholder:'Счёт, игрок, причина','aria-label':'Поиск события'});
    body.append(el('h3',{class:'vp-history-title',tabindex:'-1',text:'История матча'}),p('Событий: '+d.events.length),field('Партия',filter),field('Тип события',types),query,btn('Найти события',()=>{historyQuery=query.value.trim();historyEdit=null;historyLimit=80;draw();},'wide'));query.onkeydown=e=>{if(e.key==='Enter'){historyQuery=query.value.trim();historyEdit=null;historyLimit=80;draw();}};
    if(historyEdit!==null){const e=entries.find(r=>r.index===historyEdit);if(e)body.append(historyRallyEditor(d,e.x,e.index,patch=>perform({type:'editRally',index:e.index,patch},()=>{historyEdit=null;}),()=>{historyEdit=null;draw();},side=>{if(drawEpoch!==renderEpoch)return;perform({type:'correctRally',index:e.index,side},()=>{historyEdit=null;});}));}
@@ -765,13 +770,25 @@ export function openDetailedMatch(initial,back,refresh,rehearsal=null){
    const controls=el('div',{class:'vp-board-controls'},[
     ...(!judgeMode?Object.entries(captureModes).map(([id,label])=>btn(label,()=>{captureMode=id;quick=id==='quick';if(quick)scoutEntry=false;selected=null;draw();},captureMode===id?'primary':'')):[]),
     btn('↔ Сменить стороны',()=>{if(s.activeTimeout)return;if(d.ourSide!==undefined)perform({type:'changeEnds'},()=>{selected=null;swapped=false;});else{swapped=!swapped;selected=null;draw();}})]);
-   if(!pointDraft)body.append(controls);
+   if(!pointDraft){
+    if(active&&!judgeMode){
+     const layerPick=select(Object.entries(courtLayers),layer);
+     layerPick.setAttribute('aria-label','Слой площадки');layerPick.disabled=!!s.activeTimeout;
+     layerPick.onchange=()=>{
+      if(busy||blocked||stopped||drawEpoch!==renderEpoch)return;
+      courtLayer=layerPick.value;draw();body.querySelector('[aria-label="Слой площадки"]')?.focus({preventScroll:true});
+     };
+     const help=layerData?p((['heat','serve','attack'].includes(layer)?'Зоны завершения текущей партии, не траектории и не все попытки. ':layer==='weakness'?'Доля ошибок среди отмеченных наблюдений текущей партии: от пяти попыток и с успешными действиями. ':'Отмеченные действия за матч следуют за игроком. ')+'«—» означает отсутствие отметки. Для замен вернитесь к расстановке.'):null;
+     controls.append(el('div',{class:'vp-court-layer-control'},[field('Слой площадки',layerPick),help]));
+    }
+    body.append(controls);
+   }
    if(!active&&!pointDraft)body.append(court(d,courtState,serve,selected,choose,order));
    const showOverlay=area=>{
     for(const child of [...body.children]){child.inert=true;child.setAttribute('inert','');}
     const overlay=el('div',{class:'vp-rally-overlay',onkeydown:e=>{if(e.key==='Escape'&&!busy){e.stopPropagation();cancel();}}},[area]);
     body.append(overlay);
-    const key=benchOpen?'bench':scoutOpen?'scout':pointDraft?'point:'+String(pointDraft.kind)+':'+String(!!pointDraft.extra):'player';if(previousOverlay!==key){animateOnce(area,'enter',{duration:180});previousOverlay=key;}
+    const key=courtFix?'court-fix':benchOpen?'bench':scoutOpen?'scout':pointDraft?'point:'+String(pointDraft.kind)+':'+String(!!pointDraft.extra):'player';if(previousOverlay!==key){animateOnce(area,'enter',{duration:180});previousOverlay=key;}
     area.setAttribute('tabindex','-1');area.setAttribute('role','dialog');area.setAttribute('aria-modal','true');area.focus({preventScroll:true});
    };
    if(scoutOpen){
@@ -879,12 +896,19 @@ export function openDetailedMatch(initial,back,refresh,rehearsal=null){
      };
      body.append(shortcut);
     }
+    const legalCourtSides=order.filter(side=>V.visibleCourtLineup(s,side).length===6);
+    const openCourtFix=btn('Исправить расстановку',()=>{
+     if(busy||blocked||stopped||s.activeTimeout||!legalCourtSides.length||drawEpoch!==renderEpoch)return;
+     const side=legalCourtSides[0];courtFix={side,lineup:[...(side==='ours'?s.lineup:s.awayLineup)]};draw();
+    },'wide vp-court-fix-open');
+    openCourtFix.disabled=!legalCourtSides.length||!!s.activeTimeout;
     const tools=el('div',{class:'coach-live-quick-tools'},judgeMode?[]:[el('button',{type:'button',class:'btn wide vp-scout-open',onclick:()=>{if(busy)return;selected=null;scoutOpen=true;draw();if(body.closest('.sheet'))body.closest('.sheet').scrollTop=0;},text:'◎ Тактическая разведка'})]);
     body.append(tools);
+    if(!judgeMode)tools.append(openCourtFix);
     if(judgeMode){
      const extra=el('details',{class:'vp-match-more vp-judge-more'},[el('summary',{text:'Дополнительные действия'}),
       el('div',{class:'vp-judge-sides'},order.map(side=>el('button',{type:'button',class:'btn vp-'+side,disabled:!!s.activeTimeout,
-       'aria-label':'Очко с причиной: '+sideName(d,side),text:'Очко с причиной · '+sideName(d,side),onclick:()=>begin(side)}))),sanctions,clockPanel]);
+       'aria-label':'Очко с причиной: '+sideName(d,side),text:'Очко с причиной · '+sideName(d,side),onclick:()=>begin(side)}))),openCourtFix,sanctions,clockPanel]);
      extra.open=judgeToolsOpen;extra.ontoggle=()=>{if(extra.isConnected)judgeToolsOpen=extra.open;};body.append(extra);
     }else body.append(sanctions);
     if(last&&judgeMode)body.append(el('div',{class:'vp-last-event',role:'status',text:'Последнее: '+eventText(d,last)}));
@@ -899,6 +923,15 @@ export function openDetailedMatch(initial,back,refresh,rehearsal=null){
     }
     const libre=V.legalLiberoActions(d,s);
     tools.prepend(btn('Замены / либеро · '+s.subCounts.ours+'/'+V.matchLimits(d).substitutions,()=>{if(busy||blocked)return;benchOpen=true;selected=null;draw();if(body.closest('.sheet'))body.closest('.sheet').scrollTop=0;},'wide vp-bench-open'));
+    if(courtFix){
+     const current=courtFix;
+     showOverlay(courtCorrectionPanel(d,s,current,legalCourtSides,side=>{
+      courtFix={side,lineup:[...(side==='ours'?s.lineup:s.awayLineup)]};draw();
+     },lineup=>{
+      if(drawEpoch===renderEpoch&&courtFix===current)perform({type:'courtFix',side:current.side,lineup},()=>{courtFix=null;});
+     },cancel));
+     return;
+    }
     if(benchOpen){
      const area=el('section',{class:'vp-attribution vp-player-overlay','aria-label':'Замены и либеро'},[el('h3',{text:'Замены и либеро'}),p('Выберите уходящего игрока, затем допустимого запасного. Счёт не меняется.')]);
      for(const side of sides){const line=side==='ours'?s.lineup:s.awayLineup;const choices=line.map((id,i)=>({id,zone:i+1,n:V.legalSubstitutions(d,s,side,id).length})).filter(x=>x.n);area.append(el('strong',{text:sideName(d,side)+' · '+s.subCounts[side]+'/'+V.matchLimits(d).substitutions}),choices.length?el('div',{class:'vp-actions vp-author-grid'},choices.map(x=>el('button',{type:'button',class:'btn','data-sub-out':x.id,onclick:()=>choose(side,x.id)},[el('strong',{text:name(d,side,x.id)}),el('small',{text:'P'+x.zone+' · '+x.n+' вариант(а)'})]))):p('Допустимых обычных замен нет.'));}
@@ -999,6 +1032,36 @@ export function liveHistoryEntries(events,timeline){
  let rally=0;
  return timeline.map(x=>({x,index:x.type==='rally'?rallyIndexes[rally++]??null:null}));
 }
+function courtCorrectionPanel(d,s,draft,allowed,changeSide,save,close){
+ const {side}=draft,fixed=side==='ours'&&s.liberoFor!==null?s.lineup.indexOf(s.liberoFor):-1;
+ const options=draft.lineup.map(id=>[id,name(d,side,id)]);
+ const sidePick=select(allowed.map(k=>[k,sideName(d,k)]),side);sidePick.setAttribute('aria-label','Команда для исправления');
+ sidePick.onchange=()=>changeSide(sidePick.value);
+ const report=el('div',{class:'vp-stack','data-court-fix-preview':'',role:'status'});
+ const ok=btn('Подтвердить расстановку',()=>{if(!ok.disabled)save([...draft.lineup]);},'primary wide');
+ const cells=draft.lineup.map((id,index)=>{
+  const pick=select(options.filter(([key])=>fixed===index||fixed<0||key!==s.liberoFor),id);pick.disabled=fixed===index;
+  pick.setAttribute('aria-label','Исправление P'+(index+1));
+  pick.onchange=()=>{
+   const other=draft.lineup.indexOf(pick.value);
+   if(other>=0&&other!==fixed&&index!==fixed)[draft.lineup[index],draft.lineup[other]]=[draft.lineup[other],draft.lineup[index]];
+   fill();
+  };
+  return pick;
+ });
+ function fill(){
+  cells.forEach((pick,index)=>{pick.value=draft.lineup[index];});
+  try{
+   const {moved}=V.courtCorrectionPlan(s,side,draft.lineup);ok.disabled=!moved.length;
+   report.replaceChildren(...(moved.length?moved.map(({zone,from,to})=>p('P'+zone+': '+name(d,side,from)+' → '+name(d,side,to))):[p('Расстановка пока не менялась.')]));
+  }catch(error){ok.disabled=true;report.replaceChildren(p(error.message));}
+ }
+ fill();
+ return el('section',{class:'vp-attribution vp-court-fix','aria-label':'Исправление расстановки'},[
+  el('h3',{text:'Исправить расстановку'}),p('Переставьте игроков, которые уже на площадке. Выбор занятого места меняет двух игроков местами. Счёт, подача и лимит замен не меняются.'),
+  field('Команда',sidePick),fixed>=0?p('Игрок в зоне P'+(fixed+1)+' сейчас заменён либеро; эту зону нельзя переставить.'):null,
+  el('div',{class:'vp-court-fix-zones'},cells.map((pick,i)=>field('P'+(i+1),pick))),report,ok,btn('Отмена',close,'wide')]);
+}
 function eventText(d,x){
  if(x.type==='clock')return x.running?'Запуск / возобновление времени':'Пауза игрового времени';
  if(x.type==='rally')return sideName(d,x.side)+' · '+V.reasons[x.kind]+' · '+name(d,x.actor,x.player)+(x.assist?' · ассист: '+name(d,x.side,x.assist):'')+(x.placement?' · зона '+x.placement:'')+(x.ending==='clean'?' · в чистое поле':x.ending==='error'&&!x.secondary?' · '+V.reasons[V.secondaryKind(x.kind)]+' (игрок неизвестен)':'')+(x.secondary?' · '+V.reasons[x.secondary.kind]+': '+name(d,x.side==='ours'?'theirs':'ours',x.secondary.player):'')+(x.observations?.length?' · успешных действий: '+x.observations.length:'');
@@ -1007,6 +1070,7 @@ function eventText(d,x){
  if(x.type==='timeoutEnd')return sideName(d,x.side)+' · тайм-аут завершён';
  if(x.type==='libero')return d.teamName+' · '+(x.for?'Либеро '+name(d,'ours',x.player||d.libero)+' вместо '+name(d,'ours',x.for):'Возвращение основного игрока')+(x.exception?' · исключение: '+x.exception:'');
  if(x.type==='changeEnds')return 'Фактическая смена сторон';
+ if(x.type==='courtFix')return sideName(d,x.side)+' · исправление расстановки · '+x.moved.map(({zone,from,to})=>'P'+zone+': '+name(d,x.side,from)+' → '+name(d,x.side,to)).join('; ');
  if(x.type==='sanction')return sideName(d,x.side)+' · '+V.sanctionTypes[x.category]+(x.player?' · '+name(d,x.side,x.player):'')+(x.note?' · '+x.note:'');
  return x.type;
 }
@@ -1218,6 +1282,7 @@ export function buildMatchReport(m){
   section('Стартовые расстановки',...sets.map(x=>section('Сет '+x.set,table(['Команда','P1','P2','P3','P4','P5','P6'],sides.map(side=>[sideName(d,side),...Array.from({length:6},(_,i)=>x.lineups[side][i]?name(d,side,x.lineups[side][i]):'—')]))))),
   section('Замены и либеро',table(['Сет','Счёт','Действие'],s.timeline.filter(x=>x.type==='sub'||x.type==='libero').map(x=>[x.set,x.score,eventText(d,x)]))),
   section('Смена сторон',table(['Сет','Счёт','Действие'],s.timeline.filter(x=>x.type==='changeEnds').map(x=>[x.set,x.score,eventText(d,x)]))),
+  s.timeline.some(x=>x.type==='courtFix')?section('Уточнения расстановки',table(['Сет','Счёт','До и после'],s.timeline.filter(x=>x.type==='courtFix').map(x=>[x.set,x.score,eventText(d,x)]))):null,
   section('Судейские санкции (записанные решения)',table(['Сет','Счёт','Санкция'],s.timeline.filter(x=>x.type==='sanction').map(x=>[x.set,x.score,eventText(d,x)]))),
   section('Тайм-ауты',table(['Сет','Счёт','Команда','№'],s.timeline.filter(x=>x.type==='timeout').map(x=>[x.set,x.score,sideName(d,x.side),x.number]))),
   courtTimeBlock(d,s),...summaryBlocks(d,s),...sides.map(side=>{const a=setterAnalysis([s.timeline],{side});return section('Результативные связки (ассисты) · '+sideName(d,side),p('Отмечено '+a.assists+' из '+a.kills+' результативных атак и скидок. Не процент эффективности.'),table(['Связующая','Нападающая','Ассисты'],a.pairs.map(x=>[name(d,side,x.setter),name(d,side,x.attacker),x.assists])));}),captureBlock(d,s),
