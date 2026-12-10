@@ -1,8 +1,9 @@
 """Single-function rehearsal. Requires a reviewed, separately supplied transport."""
 import base64
 import hashlib
-import json
 import re
+
+from invoke_checks import verify_invocation
 
 ID = re.compile(r"[a-z0-9]{20}")
 
@@ -42,19 +43,3 @@ def run_probe(*, send, await_op, pilot, live_id, run_id, package, approved_sha):
 def identity_matches(candidate, subject, marker):
     return (all(candidate.get(k) == v for k, v in subject.items())
             and candidate.get("labels") == marker)
-
-
-def verify_invocation(send, key):
-    status, _, _ = send("INVOKE_ANONYMOUS", key, None)
-    if status not in (401, 403):
-        raise RuntimeError("anonymous access was not explicitly denied")
-    status, headers, body = send("INVOKE_AUTHORIZED", key, None)
-    tag = headers.get("etag", "")
-    result = json.loads(body) if status == 200 else {}
-    if result.get("id") != "synthetic_match" or result.get("setScore") != [3, 2]:
-        raise RuntimeError("unexpected synthetic score")
-    if not re.fullmatch(r'"[0-9a-f]{64}"', tag):
-        raise RuntimeError("missing or invalid score validator")
-    status, _, body = send("INVOKE_AUTHORIZED", key, {"if-none-match": tag})
-    if status != 304 or body:
-        raise RuntimeError("fixture did not return 304")
