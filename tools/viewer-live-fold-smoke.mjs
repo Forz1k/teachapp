@@ -317,6 +317,22 @@ try{
       return localRehearsalLink(base,match.id);
      },{now,base:origin+'/'});
      assert.ok((await page.goto(deviceHref))?.ok(),'device test fixture must load at the actual viewer path');
+     const liveCourt=page.locator('.live-court');
+     await liveCourt.waitFor();
+     assert.equal(await liveCourt.locator('.live-court-player').count(),12);
+     assert.equal(await liveCourt.locator('.live-court-player.is-serving').count(),1);
+     assert.ok(await liveCourt.evaluate(node=>document.querySelector('.hero').nextElementSibling===node),'court is directly below the score');
+     assert.ok(await liveCourt.evaluate(node=>node.getBoundingClientRect().right<=innerWidth),'court fits at 320 px');
+     await writer.evaluate(async()=>{
+      const {rehearsalKey}=await import('/js/volleyball.js');
+      const {detailEvent}=await import('/js/match-protocol.js');
+      const match=JSON.parse(localStorage.getItem(rehearsalKey));
+      const next=detailEvent(match,{type:'rally',side:'ours',kind:'ace',player:'test-a-1',placement:6});
+      localStorage.setItem(rehearsalKey,JSON.stringify({...next,revision:match.revision+1}));
+     });
+     await liveCourt.getByText('0:0 → 1:0',{exact:true}).waitFor();
+     assert.ok(await liveCourt.locator('.live-court-trail').getAttribute('d'),'two recorded endpoints draw a trail');
+     assert.equal(await liveCourt.getAttribute('data-motion'),'minimal','reduced motion is respected');
      await page.locator('[data-live-match-tab=lineup]').click();
      const ownP1=page.locator('.fan-court-half[data-side=ours] button[data-zone="1"]');
      assert.match(await ownP1.innerText(),/№1/);
@@ -329,6 +345,12 @@ try{
      });
      await ownP1.getByText('№7',{exact:true}).waitFor();
      assert.equal(await page.locator('.fan-court-half').first().getAttribute('data-side'),'theirs');
+     await liveCourt.getByRole('button',{name:'Повтор',exact:true}).click();
+     assert.equal(await liveCourt.getAttribute('data-view'),'replay');
+     assert.equal(await liveCourt.locator('.live-court-titles strong').first().getAttribute('data-side'),'ours','replay uses historical ends');
+     assert.equal(await liveCourt.locator('[data-side=ours][data-zone="1"] .live-court-number').innerText(),'1');
+     await liveCourt.getByRole('button',{name:'Вернуться к LIVE',exact:true}).click();
+     assert.equal(await liveCourt.locator('[data-side=ours][data-zone="1"] .live-court-number').innerText(),'7');
      await writer.evaluate(async()=>{const {rehearsalKey}=await import('/js/volleyball.js');localStorage.removeItem(rehearsalKey);});
      await page.getByRole('heading',{name:'ТЕСТ · Матч не открыт на этом устройстве',exact:true}).waitFor();
      assert.equal(await page.locator('.fan-court').count(),0);

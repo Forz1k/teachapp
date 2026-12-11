@@ -1,6 +1,6 @@
 /* Public portal: explicit, bounded projection. Never serialize private match objects. */
 import {replayDetailed,confirmedMatchMvp,matchPressure,setStory,reasons,defaultBoardColors,validBoardColors,validBoardLogos,matchLimits,timeoutDurationMs,rehearsalStorageKey} from './match-protocol.js';
-import {COURT_CANDIDATE,projectPublicCourt,readPublicCourt} from './public-court-data.js';
+import {COURT_CANDIDATE,COURT_MOTION,projectPublicCourt,readPublicCourt,projectPublicCourtMotion,readPublicCourtMotion} from './public-court-data.js';
 export const PORTAL_SCHEMA=1;
 export const primaryPortal=Object.freeze({
  origin:'https://teachapp-96626-default-rtdb.europe-west1.firebasedatabase.app',
@@ -44,14 +44,15 @@ export function localRehearsalSnapshot(storage,id,now=Date.now()){
   if(typeof raw!=='string'||raw.length>4_000_000)return null;
   const match=JSON.parse(raw);
   if(match?.id!==id||!Number.isSafeInteger(match.revision)||match.revision<0)return null;
-  return rehearsalProjection({...match,ourSide:match.ourSide??'left'},now,{courtCapability:COURT_CANDIDATE});
+  return rehearsalProjection({...match,ourSide:match.ourSide??'left'},now,{courtCapability:COURT_CANDIDATE,motionCapability:COURT_MOTION});
  }catch{return null;}
 }
-export function rehearsalProjection(match,now=Date.now(),{courtCapability}={}){
+export function rehearsalProjection(match,now=Date.now(),{courtCapability,motionCapability}={}){
  if(match?.teamId!=='test-rehearsal'||!validRehearsalId(match.id)||match.mode!=='dual')throw Error('Нужен встроенный тестовый матч');
  // Never export uploaded logos, user-entered names or any private fields.
- const {logos,...projected}=projectMatch(match,{events:true,numbers:true,stats:true,courtCapability});
- return buildPortal('ТЕСТ · Синие',[],{...projected,id:match.id,opponent:'ТЕСТ · Красные'},[],now,{courtCapability});
+ const {logos,...projected}=projectMatch(match,{events:true,numbers:true,stats:true,courtCapability,matchdayCapability:motionCapability===COURT_MOTION?MATCHDAY_CANDIDATE:undefined});
+ const motion=projectPublicCourtMotion(match,projected,motionCapability);
+ return buildPortal('ТЕСТ · Синие',[],{...projected,...(motion?{courtMotion:motion}:{}),id:match.id,opponent:'ТЕСТ · Красные'},[],now,{courtCapability,matchdayCapability:motionCapability===COURT_MOTION?MATCHDAY_CANDIDATE:undefined});
 }
 export function readRehearsalPortal(raw,id){
  if(!validRehearsalId(id)||raw?.team!=='ТЕСТ · Синие'||raw?.match?.id!==id||raw.match.opponent!=='ТЕСТ · Красные'||raw.logos||raw.match.scheduledId||list(raw.archive).length||list(raw.schedule).length)return null;
@@ -307,6 +308,7 @@ export function readPortal(raw){
    stats:list(m.stats).filter(x=>x&&sides.includes(x.side)&&int(x.number,99)&&['points','attack','tip','ace','block'].every(k=>int(x[k]))).slice(0,100).map(x=>({side:x.side,number:x.number,points:x.points,attack:x.attack,tip:x.tip,ace:x.ace,block:x.block}))};
  }
  const schedule=[];for(const x of list(raw.schedule).slice(0,MAX_SCHEDULE)){try{schedule.push(scheduleItem(x));}catch{}}
+ if(match){const motion=readPublicCourtMotion(m.courtMotion,match);if(motion)match.courtMotion=motion;}
  // Validate structure now; expiration is evaluated against the current clock
  // by state selectors, not by CAS comparison of immutable stored bytes.
  const preMatch=readPreMatch(raw.preMatch);
