@@ -1,7 +1,8 @@
+import {archiveTournamentLink,readArchiveTournamentVersion,saveArchiveTournamentLink,supportsArchiveTournamentLinks} from './public-archive-tournaments.js';
 import {mediaTarget,readMediaVersion,writePublicMedia,removePublicMedia,mediaProjection} from './public-media.js';
 import {archiveTarget,archiveKey,equalArchiveResult,queueArchiveResult,archiveProjection,resolveArchiveRoute,routedArchivePage,routedArchiveVersion,routedArchiveFind,routedArchiveWrite,requireWritableArchive,inspectArchiveV3Control,transitionArchiveV3,capturePublicMigrationBundle,preparePublicMigrationBundle,copyPublicMigrationBundle,activatePublicMigrationBundle} from './public-archive.js';
 /* Team portal state is separate from school/coach records. Opt-in publishing only. */
-import {primaryPortal,buildPortal,readPortal,projectMatch,archiveMatch,matchingSchedule,sortedSchedule,scheduleItem,firebaseOrigin,portalAddress,shareUrl,savedResult,sortedArchive,resultFixtures,checkHandoffMatch,rehearsalSlug,rehearsalLink,rehearsalProjection,readRehearsalPortal,writeHighlightCompatible,PREMATCH_CANDIDATE,preMatchTtl,readPreMatch,samePreMatch} from './public-portal.js';
+import {primaryPortal,buildPortal,readPortal,projectMatch,archiveMatch,matchingSchedule,sortedSchedule,scheduleItem,publicCompetitionName,firebaseOrigin,portalAddress,shareUrl,savedResult,sortedArchive,resultFixtures,checkHandoffMatch,rehearsalSlug,rehearsalLink,rehearsalProjection,readRehearsalPortal,writeHighlightCompatible,PREMATCH_CANDIDATE,preMatchTtl,readPreMatch,samePreMatch} from './public-portal.js';
 import {firebaseSignIn,firebaseResume,firebasePublisher,samePortalContent} from './firebase-portal.js';
 import {portalSessionStorage} from './portal-session-storage.js';
 import {isEncryptedStorage} from './db.js';
@@ -62,14 +63,57 @@ export function liveReadiness(info,server=null,online=true){
  if(!server.exists||!server.contentEqual||server.conflict||server.paused||server.pending)return result('mismatch','Серверная версия не подтверждена. Проверьте публикацию.');
  return result('ready','Связь со страницей проверена. Начало эфира подтверждается только после отправки счёта.');
 }
-export async function checkLiveReadiness(id){
- if(portalInfo(id).data.accountLinked&&!portalInfo(id).connected&&globalThis.navigator?.onLine!==false)await restorePortal(id);
- const before=liveReadiness(portalInfo(id),null,globalThis.navigator?.onLine!==false);
+export async function checkLiveReadiness(id,{fetcher=globalThis.fetch,online=()=>globalThis.navigator?.onLine!==false}={}){
+ let info=portalInfo(id);
+ let before=liveReadiness(info,null,online());
+ if(before.state==='auth'&&!info.connected&&(info.data.accountLinked||info.data.rememberLogin)){
+  try{await restorePortal(id,fetcher,{readOnlyAttach:true});}catch{}
+  info=portalInfo(id);before=liveReadiness(info,null,online());
+ }
  if(before.state!=='check')return before;
  try{
+  const e=entry(id),publisher=e.publisher,epoch=e.epoch;
   const server=await inspectPortal(id);
-  return liveReadiness(portalInfo(id),server,globalThis.navigator?.onLine!==false);
- }catch{return {state:'error',ready:false,text:'Не удалось проверить связь с сервером. Зрители могут не получить счёт.'};}
+  const reachability=liveReadiness(portalInfo(id),server,online());
+  if(!reachability.ready)return reachability;
+  const checkedEtag=e.data.confirmedEtag;
+  const permission=await publisher?.readPublishingGrant()||'unknown';
+  const latest=liveReadiness(portalInfo(id),server,online());
+  if(!latest.ready)return latest;
+  if(e.epoch!==epoch||e.publisher!==publisher||e.data.confirmedEtag!==checkedEtag)
+   return {state:'check',ready:false,text:'Подключение изменилось. Повторите проверку.'};
+  if(permission==='denied')return {state:'auth',ready:false,permission,text:'У аккаунта нет права публикации. Матч можно вести локально.'};
+  return {...latest,permission,text:permission==='granted'
+    ?'Связь с сайтом есть, право публикации подтверждено. Начало эфира подтверждается после отправки счёта.'
+    :'Связь с сайтом есть. Сервер не подтвердил право записи без публикации; начало эфира подтвердится после отправки счёта.'};
+ }catch(error){
+  if(!online())return liveReadiness(portalInfo(id),null,false);
+  if([401,403].includes(error?.status))return {state:'auth',ready:false,text:'Проверьте вход и права аккаунта публикации. Матч можно вести локально.'};
+  return {state:'error',ready:false,text:'Не удалось проверить связь с сервером. Зрители могут не получить счёт.'};
+ }
+}
+// Preparation owns only the indicator, not publication eligibility or the match start.
+export function setupReadinessMonitor({check,render,online,visible}){
+ let epoch=0,running=false,queued=false,stopped=false;
+ const report=(state,text)=>render({state,text,ready:false});
+ const refresh=async()=>{
+  if(stopped||!visible())return;
+  epoch++;
+  if(!online()){queued=false;report('offline','Нет сети. Матч можно подготовить и начать локально.');return;}
+  if(running){queued=true;return;}
+  running=true;const current=epoch;
+  report('checking','Проверяем связь со зрительской страницей…');
+  try{
+   const result=await check();
+   if(!stopped&&epoch===current&&online()&&visible())render(result);
+  }catch{
+   if(!stopped&&epoch===current&&online()&&visible())report('error','Не удалось проверить связь. Матч можно вести локально.');
+  }finally{
+   running=false;
+   if(queued&&!stopped){queued=false;void refresh();}
+  }
+ };
+ return {refresh,stop(){stopped=true;queued=false;epoch++;}};
 }
 // A recovery attempt never authorizes a new match, clears a handoff pause,
  // accepts a conflict or changes publication consent. Existing CAS still owns
@@ -450,6 +494,45 @@ export function clearPortalPreMatch(id,identity,{capability}={}){
  if(isPaused(e)||e.conflict||e.accessDenied||!d.enabled||d.pendingDelete||!samePreMatch(d.preMatch,identity))return false;
  const previous=d.preMatch;d.preMatch=null;if(!save(e)){d.preMatch=previous;return false;}enqueue(e);return true;
 }
+export async function checkScheduleCompetition(id){
+ const e=entry(id),publisher=e.publisher,epoch=e.epoch,probe={publisher,epoch,expires:0};
+ e.scheduleCompetition=probe;
+ if(!e.data.enabled||!publisher||globalThis.navigator?.onLine===false)return false;
+ const supported=await publisher.supportsScheduleCompetition();
+ if(e.scheduleCompetition!==probe||e.publisher!==publisher||e.epoch!==epoch||!supported)return false;
+ probe.expires=Date.now()+120000;return true;
+}
+function canQueueCompetition(e){
+ const probe=e.scheduleCompetition;
+ return !!probe&&probe.publisher===e.publisher&&probe.epoch===e.epoch&&probe.expires>Date.now();
+}
+// Create only a future schedule item explicitly opted into in a saved setup.
+ // The existing schedule/ETag queue is the only writer. No LIVE, registration,
+ // match notes, roster, or other local draft fields are projected.
+export function queueSetupAnnouncement(id,item,{consent=false,competitionConsent=false,now=Date.now()}={}){
+ if(consent!==true||!id||id==='test-rehearsal')return {state:'disabled'};
+ const e=entry(id),d=e.data;
+ if(!d.enabled||isPaused(e)||e.conflict||e.accessDenied||d.pendingDelete||!d.owner||!d.origin||!d.slug)return {state:'blocked'};
+ if(typeof item?.id!=='string'||!/^setup_[0-9a-f]{32}$/i.test(item.id)||
+   typeof item.opponent!=='string'||item.opponent.trim().length>100||!Number.isFinite(now)||!Number.isInteger(item.startAt)||item.startAt<=now)return {state:'invalid'};
+ const publicName=competitionConsent===true?publicCompetitionName(item.competition):'';
+ const competitionOmitted=!!publicName&&!canQueueCompetition(e);
+ let next;try{next=scheduleItem({id:item.id,opponent:item.opponent,startAt:item.startAt,logos:item.logos,competition:competitionOmitted?'':publicName});}
+ catch{return {state:'invalid'};}
+
+ const previous=d.schedule.find(x=>x.id===next.id);
+ if(previous)return {state:JSON.stringify(scheduleItem(previous))===JSON.stringify(next)?'existing':'changed',id:previous.id};
+ if(d.schedule.some(x=>x.startAt===next.startAt&&x.opponent.trim().toLocaleLowerCase('ru')===next.opponent.toLocaleLowerCase('ru')))return {state:'duplicate'};
+ if(d.schedule.length>=20)return {state:'full'};
+ const oldSchedule=d.schedule,oldQueued=d.queued,oldDirty=e.dirty;
+ d.schedule=sortedSchedule([...d.schedule,next]);
+ d.queued=true;e.dirty=true;
+ if(!save(e)){d.schedule=oldSchedule;d.queued=oldQueued;e.dirty=oldDirty;return {state:'storage'};}
+ if(e.timer){clearTimeout(e.timer);e.timer=null;}
+ notify(e);
+ void flush(e);
+ return {state:'queued',id:next.id,...(competitionOmitted?{competitionOmitted:true}:{})};
+}
 export function saveFixture(id,item){
  const e=entry(id),d=e.data;ensurePublishingAllowed(e);const x=scheduleItem(item),next=d.schedule.filter(t=>t.id!==x.id);if(d.activeId&&d.match?.scheduledId===x.id)throw Error('Матч уже идёт');if(next.length>=20)throw Error('Не более 20 предстоящих матчей');d.schedule=sortedSchedule([...next,x]);if(d.preMatch?.scheduledId===x.id&&!samePreMatch(d.preMatch,{opponent:x.opponent,scheduledId:x.id}))d.preMatch=null;save(e);if(d.enabled)enqueue(e);else notify(e);
 }
@@ -574,6 +657,33 @@ async function withArchiveMutation(id,task){
  const e=entry(id);if(e.archiveSending)throw Error('Завершите текущую операцию архива');
  e.archiveSending=true;notify(e);
  try{return await task();}finally{e.archiveSending=false;notify(e);}
+}
+export async function canLinkArchiveTournament(id,{fetcher=fetch}={}){
+ const access=archiveSession(id),supported=await supportsArchiveTournamentLinks(access.portal,fetcher);
+ access.stillAllowed();return supported;
+}
+export async function changeArchiveTournament(id,result,{choose,confirm,fetcher=fetch}={}){
+ return withArchiveMutation(id,async()=>{
+  const access=archiveSession(id),route=await resolvePublisherArchive(access,fetcher,true);
+  const score=await routedArchiveVersion(route,result,fetcher);access.stillAllowed();
+  if(!score.value||!equalArchiveResult(score.value,result))throw Error('Результат изменился. Обновите список архива.');
+  const token=await access.session.getToken();access.stillAllowed();
+  const version=await readArchiveTournamentVersion(access.portal,result.id,{token,fetcher});access.stillAllowed();
+  if(!version)throw Error('Связи с турниром пока не настроены на сервере');
+  const choice=await choose?.(version.value);access.stillAllowed();
+  if(choice===undefined||choice===null&&!version.value)return false;
+  const planned=choice===null?null:archiveTournamentLink(result,choice,{confirmed:true});
+  if(!await confirm?.(planned,version.value))return false;
+  access.stillAllowed();
+  const latestRoute=await resolvePublisherArchive(access,fetcher,true);
+  if(latestRoute.key!==route.key)throw Error('Маршрут архива изменился. Обновите список.');
+  const latest=await routedArchiveVersion(latestRoute,result,fetcher);access.stillAllowed();
+  if(!latest.value||latest.etag!==score.etag||!equalArchiveResult(latest.value,result))throw Error('Результат изменился. Обновите список архива.');
+  const currentToken=await access.session.getToken();access.stillAllowed();
+  const guardedFetch=(url,options)=>{access.stillAllowed();return fetcher(url,options);};
+  await saveArchiveTournamentLink(access.portal,result,planned?.tournament??null,{expected:version,confirmed:true,token:currentToken,fetcher:guardedFetch});
+  access.stillAllowed();return true;
+ });
 }
 export async function publishExtendedResult(id,result,options={}){
  return withArchiveMutation(id,()=>publishExtendedResultCore(id,result,options));

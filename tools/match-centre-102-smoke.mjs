@@ -23,16 +23,20 @@ export async function checkMatchCentre102(context,origin){
  const snapshot=(match,updatedAt=Date.now())=>({schema:1,team:'Синтетическая волейбольная команда нашей школы',updatedAt,match,schedule:[],archive:[]});
  const feed=x=>page.evaluate(value=>window.__matchStream.feed(value),x);
  await feed(snapshot(live));
- await page.locator('.match-flow-chart').waitFor();
+ const detail=name=>page.getByRole('tab',{name,exact:true});
+ await detail('Обзор').waitFor();
+ assert.equal(await page.locator('.match-flow-chart').count(),0);
  const reaction=page.locator('.fan-reaction-panel'),cheer=reaction.getByRole('button',{name:'👏 Вперёд!',exact:true}),
        heart=reaction.getByRole('button',{name:'❤️ Верю в команду',exact:true});
  await cheer.click();assert.equal(await cheer.getAttribute('aria-pressed'),'true');
  await heart.click();assert.equal(await cheer.getAttribute('aria-pressed'),'false');assert.equal(await heart.getAttribute('aria-pressed'),'true');
  assert.match(await reaction.innerText(),/только в этом браузере/);
 
+ await detail('Составы').click();
  assert.equal(await page.locator('.fan-court-zone').count(),12);
  await page.locator('.fan-court-half[data-side=ours] .fan-court-zone[data-zone="1"]').click();
  assert.match(await page.locator('.fan-court-detail').textContent(),/P1.+№1.+подача/);
+ await detail('Ход матча').click();
  await page.locator('[aria-label="Выберите партию для графика"]').selectOption('1');
  assert.equal(await page.locator('.rally-score').textContent(),'2:1');
  await page.getByRole('button',{name:'Преимущество',exact:true}).click();
@@ -45,13 +49,22 @@ export async function checkMatchCentre102(context,origin){
  assert.equal(await heart.getAttribute('aria-pressed'),'true');
  assert.equal(await heart.evaluate(n=>document.activeElement===n),true);
  assert.equal(await page.locator('.rally-score').textContent(),'1:1','new LIVE score must not move replay selection');
+ // A cache-busting, same-tab navigation exercises a fresh viewer document
+ // while preserving sessionStorage. The public route canonicalizer drops it.
+ const restored=await page.goto(origin+'/live/index.html?check=restore-match-tab');
+ assert.ok(restored?.ok(),'reload receives the viewer document');
+ await page.waitForFunction(()=>typeof window.__matchStream?.feed==='function');
+ await feed(snapshot(rotated));
+ assert.equal(await detail('Ход матча').getAttribute('aria-selected'),'true');
  const reopened=await context.newPage();
  try{
   await reopened.goto(origin+'/live/index.html');await reopened.waitForFunction(()=>window.__matchStream);
   await reopened.evaluate(value=>window.__matchStream.feed(value),snapshot(rotated));
   assert.equal(await reopened.locator('.fan-reaction-panel').getByRole('button',{name:'❤️ Верю в команду',exact:true}).getAttribute('aria-pressed'),'true');
  }finally{await reopened.close();}
+ await detail('Составы').click();
  assert.equal(await page.locator('.fan-court-half').first().getAttribute('data-side'),'theirs');
+ await page.locator('.fan-court-half[data-side=ours] .fan-court-zone[data-zone="1"]').click();
  assert.match(await page.locator('.fan-court-detail').textContent(),/№2/);
  for(const width of [320,390,768,1280]){
   await page.setViewportSize({width,height:820});

@@ -1,7 +1,6 @@
 /* A schematic of published rotational zones, not live positional tracking. */
 import {COURT_ANONYMOUS,readPublicCourt} from './public-court-data.js';
-
-const leftZones=[5,4,6,3,1,2],rightZones=[2,1,3,6,4,5];
+import {courtDisplayZones} from './match-protocol.js';
 const front=zone=>zone===2||zone===3||zone===4;
 const label=zone=>front(zone)?'передняя линия':'задняя линия';
 let remembered=null;
@@ -28,7 +27,8 @@ export function mountPublicMatchCourt(container,{match,team,opponent,fresh=true}
   detail.textContent=teams[side]+' · зона P'+zone+' · '+label(zone)+' · '+(slot===COURT_ANONYMOUS?'номер не опубликован':'№'+slot)+(server?' · подача':'');
  }
  const left=court.left==='theirs'?'theirs':'ours',right=left==='ours'?'theirs':'ours';
- for(const [side,zones] of [[left,leftZones],[right,rightZones]]){
+ for(const [index,side] of [left,right].entries()){
+  const zones=courtDisplayZones(index);
   const half=el(doc,'div','fan-court-half');half.dataset.side=side;
   const serving=match.serve===side&&!match.timeout;
   half.append(el(doc,'h3','fan-court-team',teams[side]+(serving?' · подача':'')));
@@ -40,7 +40,10 @@ export function mountPublicMatchCourt(container,{match,team,opponent,fresh=true}
    btn.type='button';btn.dataset.zone=String(zone);btn.dataset.matchControl='court-'+side+'-'+zone;btn.setAttribute('aria-pressed','false');
    btn.setAttribute('aria-label','Зона P'+zone+', '+label(zone)+', '+(slot===COURT_ANONYMOUS?'номер не опубликован':'номер '+slot)+(server?', подача':''));
    btn.append(el(doc,'small','','P'+zone),el(doc,'strong','',slot===COURT_ANONYMOUS?'•':'№'+slot));
-   if(server)btn.classList.add('fan-court-serving');
+   if(server){
+    btn.classList.add('fan-court-serving');
+    const ball=el(doc,'span','fan-court-ball','🏐');ball.setAttribute('aria-hidden','true');btn.append(ball);
+   }
    btn.onclick=()=>select(side,zone,slot,server);buttons.set(side+zone,btn);grid.append(btn);
   }
   half.append(grid);view.append(half);

@@ -2,7 +2,7 @@ import 'fake-indexeddb/auto';
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import {JSDOM} from 'jsdom';
-import {buildMatchStory,storyFrameAt,storyStudioModel,storyPackage} from '../js/match-story.js';
+import {buildMatchRecap,buildMatchStory,storyFrameAt,storyStudioModel,storyPackage} from '../js/match-story.js';
 import {legacyRegulation} from '../js/match-rules.js';
 
 const at='2026-12-01T10:00:00Z',opponent='Гости',team='Наши';
@@ -35,6 +35,18 @@ test('replays a recorded scoring moment, rejects inconclusive or conflicting det
  assert.equal(buildMatchStory({...match,sets:manual.sets},team),null);
  assert.equal(buildMatchStory({...match,detail:{...detail,events:detail.events.slice(0,-1)}},team),null);
 });
+test('a recap contains recorded scores and only verified team-level highlights',()=>{
+ const recap=buildMatchRecap(manual,team);
+ assert.equal(recap.date,manual.date);
+ assert.match(recap.body,/Наши — Гости: 2:0 по партиям[\s\S]*25:20[\s\S]*25:23[\s\S]*50:43/);
+ assert.doesNotMatch(recap.body,/розыгрыш|secretId/);
+ const completed={...manual,sets:[{ours:3,theirs:1}],detail};
+ const verified=buildMatchRecap(completed,team);
+ assert.match(verified.body,/Блок · 1-я партия · Наши · счёт после розыгрыша: 3:1\./);
+ assert.doesNotMatch(verified.body,/secret|Имя |№/);
+ assert.equal(buildMatchRecap({...completed,sets:manual.sets},team),null);
+ assert.equal(buildMatchRecap({...manual,teamId:'test-rehearsal'},team),null);
+});
 test('exports every frame in the chosen Studio format plus a timing note, with cancellation',async()=>{
  const story=buildMatchStory(manual,team),dims=[];
  assert.throws(()=>storyStudioModel(story,0,'square'),/формат/);
@@ -58,7 +70,7 @@ test('a coach can open, navigate and leave a saved match Story from Media Center
  const privateFetch=globalThis.fetch;
  install('fetch',()=>{throw Error('Network forbidden in local story');});
  try{
-  const {saveTeam,saveMatch}=await import('../js/coach.js'),{openMediaCenter}=await import('../js/screens/public-media.js');
+  const {saveTeam,saveMatch}=await import('../js/coach.js'),{openMediaCenter}=await import('../js/screens/public-media.js'),W=await import('../js/workbench.js');
   const savedTeam=await saveTeam({name:team});
   await saveMatch({...manual,id:undefined,teamId:savedTeam.id,roster:[],stats:{},competition:''});
   await openMediaCenter(savedTeam,()=>{});
@@ -73,5 +85,13 @@ test('a coach can open, navigate and leave a saved match Story from Media Center
   click('Воспроизвести');assert.match(view.textContent,/Пауза/);
   click('Назад к материалам');assert.equal(document.querySelector('[data-match-story]'),null);
   assert.ok(all().some(x=>x.textContent==='Открыть историю матча'));
+  click('Редактировать черновик обзора');
+  const editor=document.querySelector('[aria-label="Текст новости"]');assert.match(editor.value,/2:0 по партиям/);
+  editor.value+='\nПроверенная редактором версия.';
+  click('Сохранить локально');
+  for(let n=0;n<40&&!all().some(x=>x.textContent==='Предпросмотр и публикация');n++)await new Promise(r=>setTimeout(r,20));
+  const drafts=await W.listWork('publicNewsDraft');assert.equal(drafts.length,1);
+  assert.match(drafts[0].body,/Проверенная редактором версия\./);
+  assert.equal(all().find(x=>x.textContent==='Предпросмотр и публикация')?.disabled,true);
  }finally{install('fetch',privateFetch);w.close();}
 });

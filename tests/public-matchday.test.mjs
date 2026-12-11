@@ -1,7 +1,9 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import {homeEdition,homeMoment} from '../js/public-matchday.js';
-import {readPortal,buildPortal,MATCHDAY_CANDIDATE} from '../js/public-portal.js';
+import {readPortal,buildPortal,projectMatch,MATCHDAY_CANDIDATE} from '../js/public-portal.js';
+
+import {detailEvent} from '../js/match-protocol.js';
 
 const now=new Date(2026,11,5,12).getTime();
 const game={id:'match_42',opponent:'Гости',startedAt:now,status:'live',score:{ours:14,theirs:12},setsWon:{ours:1,theirs:1},serve:'ours',set:3,sets:[{ours:25,theirs:18},{ours:18,theirs:25}]};
@@ -32,4 +34,45 @@ test('Official moments require an applicable publication; public votes cannot an
  const fifth={...game,set:5,setsWon:{ours:2,theirs:2},sets:[...game.sets,...game.sets]};
  assert.equal(homeMoment(read(fifth),'Команда').title,'Решающая партия');
  assert.equal(homeMoment(read({...fifth,sets:[]}),'Команда'),null);
+});
+
+test('New candidate markers require matching live score, strict fields, and a consistent comeback phase',()=>{
+ const read=(spotlight,match=game)=>readPortal({schema:1,team:'Наши',updatedAt:now,match:{...match,spotlight}}).match;
+ const setPoint={kind:'setPoint',set:3,at:'14:12',ours:true};
+ assert.equal(homeMoment(read(setPoint),'Наши').title,'Сетбол');
+ assert.equal(read({...setPoint,ours:1}).spotlight,undefined);
+ assert.equal(read({...setPoint,theirs:false}).spotlight,undefined);
+ assert.equal(read({...setPoint,id:'private'}).spotlight,undefined);
+ const comeback={kind:'comeback',set:3,at:'14:12',side:'ours',phase:'ahead',deficit:5,from:11};
+ const next={...game,score:{ours:15,theirs:12}};
+ assert.equal(homeMoment(read(comeback),'Наши').title,'Камбэк');
+ assert.equal(homeMoment(read(comeback),'Наши').key,homeMoment(read({...comeback,at:'15:12'},next),'Наши').key);
+ for(const invalid of [{phase:'level'},{from:26},{deficit:2},{side:'theirs'},{name:'private'},{at:'13:12'}]){
+  assert.equal(read({...comeback,...invalid}).spotlight,undefined);
+ }
+ assert.equal(read(comeback,{...game,status:'break'}).spotlight,undefined);
+ const tight={kind:'tight',set:3,at:'14:12'};
+ assert.equal(homeMoment(read(tight),'Наши').title,'Напряжённая концовка');
+ assert.equal(read({...tight,at:'17:12'},{...game,score:{ours:17,theirs:12}}).spotlight,undefined);
+});
+
+test('Regulation and complete recorded rallies produce candidate spotlights; production and hidden events do not',()=>{
+ const roster=Array.from({length:6},(_,i)=>({id:'private_'+i,name:'Скрытый игрок '+i,number:i+1}));
+ const lineup=roster.map(x=>x.id);
+ let d={mode:'dual',teamName:'Наши',opponent:'Гости',competition:'',venue:'',startedAt:new Date(now).toISOString(),ourPlayers:roster,
+  awayPlayers:[],roster:lineup,lineup,awayLineup:[],libero:null,scheme:'5-1',bestOf:3,target:15,decider:15,firstServe:'theirs',events:[]};
+ const point=side=>{d=detailEvent(d,{type:'rally',kind:'point',side});};
+ const opt={matchdayCapability:MATCHDAY_CANDIDATE};
+ for(let i=0;i<5;i++)point('theirs');
+ for(let i=0;i<6;i++)point('ours');
+ const raw=projectMatch(d,opt);
+ assert.deepEqual(raw.spotlight,{kind:'comeback',set:1,at:'6:5',side:'ours',phase:'ahead',deficit:5,from:5});
+ assert.doesNotMatch(JSON.stringify(raw),/private_|Скрытый игрок/);
+ assert.equal(projectMatch(d,{...opt,events:false}).spotlight,undefined);
+ assert.equal(projectMatch(d).spotlight,undefined);
+ assert.equal(buildPortal('Наши',[],raw,[],now).match.spotlight,undefined);
+ for(let i=6;i<14;i++)point('ours');
+ assert.equal(projectMatch(d,opt).spotlight.kind,'setPoint');
+ d=detailEvent(d,null);
+ assert.equal(projectMatch(d,opt).spotlight,undefined);
 });

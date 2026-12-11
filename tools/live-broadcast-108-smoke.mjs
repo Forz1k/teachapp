@@ -70,6 +70,10 @@ export async function checkLiveBroadcast108(coach,viewer,origin){
   return team;
  },{firebase,apiKey,slug});
  await coachEnter(editor,team);await expectConfirmed(editor);assert.equal(remote.match.score.ours,0);
+ const emptyAway=editor.locator('.vp-score-side.theirs .vp-mini-player');
+ assert.equal(await emptyAway.count(),6);
+ assert.equal(await emptyAway.locator('.vp-mini-name').count(),0);
+ assert.deepEqual(await emptyAway.locator('.vp-mini-number').allTextContents(),Array(6).fill('—'));
  const fan=await viewer.newPage(),path=origin+'/live/index.html?'+new URLSearchParams({db:firebase,owner,team:slug});
  const expectFanScore=value=>fan.waitForFunction(score=>document.querySelector('#portal .team.ours .team-score')?.textContent===String(score),value,{timeout:10000});
  await fan.goto(path);await expectFanScore(0);

@@ -12,3 +12,40 @@ test('season capture aggregates actual counts and excludes other rotations',()=>
 import {captureIssue,combineCaptureSummaries} from '../js/match-capture.js';
 test('Contradictory complete records stay readable but do not affect percentages',()=>{const bad={...full,kind:'block'},wrong={...full,player:'other'},extra={...full,touches:[full.touches[0],...full.touches]};assert.ok(captureIssue(bad));assert.ok(captureIssue(wrong));assert.ok(captureIssue(extra));const a=captureSummary([full,bad,wrong,extra]);assert.equal(a.complete,1);assert.equal(a.conflicting,3);assert.equal(a.attackEfficiency.total,1);assert.equal(a.attackEfficiency.value,100);assert.equal(captureSummary([bad]).attackEfficiency.value,null);assert.equal(captureZoneSummary([bad],{action:'attack'}).known,1);});
 test('Combined capture weights attempts, not match percentages, and keeps unknown quality',()=>{const loss={...full,kind:'attackError',side:'theirs',touches:full.touches.map((x,i)=>i===4?{...x,result:'error'}:x)};const r=combineCaptureSummaries([captureSummary([full,full]),captureSummary([loss]),captureSummary([{...full,kind:'block'}])]);assert.equal(r.attackEfficiency.total,3);assert.equal(r.attackEfficiency.n,1);assert.equal(r.conflicting,1);assert.equal(r.complete,3);assert.equal(r.positiveReceive.value,null);assert.deepEqual(r,captureSummary([full,full,loss,{...full,kind:'block'}]));});
+
+test('attack origin and direction are explicit, bounded and backward compatible',()=>{
+ const known={...full,touches:full.touches.map((t,i)=>i===4?{...t,zone:null,direction:'diagonal',originZone:4}:t)};
+ assert.deepEqual(validateCapture(known,before,'ours').at(-1),known.touches.at(-1));
+ assert.equal(validateCapture(full,before,'ours').at(-1).direction,undefined);
+ for(const change of [{direction:'arbitrary'},{direction:'constructor'},{originZone:7},{originZone:'4'}]){
+  assert.throws(()=>validateCapture({...known,touches:[...known.touches.slice(0,-1),{...known.touches.at(-1),...change}]},before,'ours'));
+ }
+ assert.throws(()=>validateCapture({...known,touches:[{...known.touches[0],direction:'line'},...known.touches.slice(1)]},before,'ours'));
+});
+
+test('Radar never infers direction or attack origin from the target zone, roster, or partial recording',async()=>{
+ const {tacticalIntelligence}=await import('../js/match-tactics.js');
+ const rows=Array.from({length:6},(_,i)=>({...full,
+  touches:full.touches.map((t,n)=>n===4?(i===5?{...t,zone:4}:{...t,zone:null,direction:'diagonal',originZone:2}):t)}));
+ const r=tacticalIntelligence([rows,[{...rows[0],captureComplete:false}]],{side:'theirs',kind:'attack'});
+ assert.equal(r.source,'ours');
+ assert.equal(r.attempts,6);
+ assert.equal(r.unknown,5);
+ assert.equal(r.unknownDirection,1);
+ assert.equal(r.unknownOrigin,1);
+ assert.deepEqual(r.directions.find(x=>x.key==='diagonal'),{key:'diagonal',attempts:5,points:5,errors:0,continued:0,resultUnknown:0,rate:100});
+ assert.equal(r.origins[1].attempts,5);
+ assert.equal(r.origins[3].attempts,0);
+ assert.equal(r.rows[3].attempts,1);
+ assert.equal(tacticalIntelligence([rows],{set:2,kind:'attack'}).attempts,0);
+});
+
+test('defensive direction tip requires at least five observations and includes untagged attacks in its sample',async()=>{
+ const {tacticalIntelligence}=await import('../js/match-tactics.js');
+ const row=tag=>({...full,touches:full.touches.map(t=>t.side==='theirs'&&t.action==='attack'?{...t,...(tag?{direction:'line'}:{})}:t)});
+ const tip=(known,unknown)=>tacticalIntelligence([[...Array.from({length:known},()=>row(true)),...Array.from({length:unknown},()=>row(false))]],{side:'ours',kind:'attack'}).suggestions.find(x=>x.type==='directionDefense');
+ assert.equal(tip(4,0),undefined);
+ assert.equal(tip(5,5),undefined);
+ assert.equal(tip(5,3)?.direction,'line');
+ assert.equal(tip(5,3)?.total,8);
+});

@@ -29,3 +29,18 @@ test('season PRO metrics weight attempts, enforce sample and lower-is-better err
  const view={players,matches:[mk('1','2026-11-26'),mk('2','2026-11-27')]};const row=matchComparison(view,'setPositiveRate').find(r=>r.player.id===p(2));assert.equal(row.value,100);assert.equal(row.attempts,2);assert.equal(row.eligible,false);assert.equal(ranked(matchComparison(view,'setPositiveRate')).length,0);
  const err=matchComparison(view,'setErrorRate').find(r=>r.player.id===p(2));assert.equal(err.value,0);assert.equal(err.lower,true);assert.equal(matchComparison(view,'setErrorRate',{source:'manual'}).find(r=>r.player.id===p(2)).value,null);
 });
+
+test('Ordered lineups ignore incomplete positions and count only named, recorded attack wins',()=>{
+ const ids=['a','b','c','d','e','f'],before={lineups:{theirs:ids},serve:'ours'};
+ const point={type:'rally',set:1,before,side:'theirs',actor:'theirs',kind:'kill',player:'c'};
+ const rows=orderedLineups([[point,{...point,kind:'tip',player:null},{...point,side:'ours',kind:'attackError',player:'b'},
+  {...point,before:{...before,lineups:{theirs:[...ids.slice(0,5),null]}}}]],{side:'theirs',min:5});
+ assert.equal(rows.length,1);
+ assert.equal(rows[0].rallies,3);
+ assert.equal(rows[0].won,2);
+ assert.equal(rows[0].lost,1);
+ assert.equal(rows[0].receiveWon,2);
+ assert.equal(rows[0].receiveEligible,false);
+ assert.equal(rows[0].attackWins,2);
+ assert.deepEqual(rows[0].attackers,[{id:'c',points:1}]);
+});

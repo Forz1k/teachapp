@@ -45,6 +45,22 @@ test('Archived scores without a rally log expose set and point totals, not a fic
  assert.ok(out.sets.every(x=>x.finished&&!x.complete&&!x.rows.length));
 });
 
+test('Viewer comparison shows observed counts and the sample, not zero for unknown actions',()=>{
+ const dom=new JSDOM('<body></body>');
+ const original=globalThis.document;globalThis.document=dom.window.document;
+ try{
+  const mount=(id,score,events)=>publicMatchAnalyticsPanel({id,opponent:'Красные',status:'live',set:1,score,sets:[],events},'Синие',{fresh:true});
+  const counts=view=>[...view.querySelectorAll('.match-flow-comparison tbody tr')].map(row=>[...row.cells].map(cell=>cell.textContent));
+  const unknown=mount('undetailed',s(1,0),[rally(1,'1:0')]);
+  assert.deepEqual(counts(unknown),[]);assert.match(unknown.textContent,/известна для 0 из 1/);
+  const partial=mount('partial',s(2,1),[rally(1,'1:0','ours','ace'),rally(1,'2:1')]);
+  assert.deepEqual(counts(partial),[['Эйсы','1','—']]);assert.match(partial.textContent,/известна для 1 из 3/);
+  const whole=mount('whole',s(2,1),a);
+  assert.deepEqual(counts(whole).find(row=>row[0]==='Эйсы'),['Эйсы','1','0']);
+  assert.match(whole.textContent,/известна для 3 из 3/);
+ }finally{globalThis.document=original;dom.window.close();}
+});
+
 test('Forecast requires explicit fixture-bound verified data and valid scoring rules',()=>{
  const base={...match,status:'live',set:3,score:s(17,17),sets:[s(25,21),s(23,25)],setsWon:s(1,1)};
  const forecast={verified:true,matchId:match.id,format:{bestOf:3,target:25,decider:25,winBy:2,pointCap:null},won:2000,sample:4000,matches:25};

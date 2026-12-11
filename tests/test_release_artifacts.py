@@ -27,7 +27,7 @@ def zipped(items):
 
 def synthetic(version="8.0.0-rc.8"):
     files = {p: b"synthetic" for p in R.REQUIRED}
-    if version.startswith(("10.7.", "10.8.", "10.9.", "11.0.", "11.1.", "11.2.", "11.3.", "11.4.", "11.5.", "11.6.", "11.8.", "12.0.")):
+    if version.startswith(("10.7.", "10.8.", "10.9.", "11.0.", "11.1.", "11.2.", "11.3.", "11.4.", "11.5.", "11.6.", "11.8.", "12.0.", "12.9.")):
         files.update({p: b"synthetic viewer" for p in R.VIEWER_FILES})
         files["fan-sw.js"] = ("const VERSION = 'v" + version + "';").encode()
     files[".nojekyll"] = b""
@@ -96,16 +96,16 @@ class ReviewTests(unittest.TestCase):
                     R.verify_archives(review, SHA, paths)
 
     def test_viewer_releases_require_current_worker_and_allowlisted_version(self):
-        for version in ("10.7.0", "10.7.1", "10.7.2", "10.7.3", "10.7.4", "10.8.0", "10.9.0", "10.9.1", "10.9.2", "11.0.0", "11.1.0", "11.2.0", "11.3.0", "11.4.0", "11.5.0", "11.6.0", "11.8.0", "12.0.0"):
+        for version in ("10.7.0", "10.7.1", "10.7.2", "10.7.3", "10.7.4", "10.8.0", "10.9.0", "10.9.1", "10.9.2", "11.0.0", "11.1.0", "11.2.0", "11.3.0", "11.4.0", "11.5.0", "11.6.0", "11.8.0", "12.0.0", "12.9.0"):
             self.files, self.manifest = synthetic(version)
             review, paths = self.check()
             self.assertEqual(R.verify_archives(review, SHA, paths)["version"], version)
         self.files["fan-sw.js"] = b"const VERSION = 'v10.7.2';"
-        self.manifest = make_manifest(self.files, "11.0.0", SHA)
+        self.manifest = make_manifest(self.files, "12.9.0", SHA)
         review, paths = self.check()
         with self.assertRaisesRegex(ValueError, "stale viewer"):
             R.verify_archives(review, SHA, paths)
-        for pending in ("10.7.5", "10.8.1", "10.9.3", "11.0.1", "12.0.1"):
+        for pending in ("10.7.5", "10.8.1", "10.9.3", "11.0.1", "12.0.1", "12.9.1", "13.0.0"):
             self.files, self.manifest = synthetic(pending)
             review, paths = self.check()
             with self.assertRaisesRegex(ValueError, "Manifest"):

@@ -1,7 +1,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import {detailEvent,replayDetailed} from '../js/match-protocol.js';
-import {matchTactics,teamTactics,matchDebrief,trainingRecommendations,rotationPerformance,recordedConnections,substitutionWindows} from '../js/match-tactics.js';
+import {tacticalVulnerabilities,setStory,matchTactics,teamTactics,matchDebrief,trainingRecommendations,rotationPerformance,recordedConnections,substitutionWindows} from '../js/match-tactics.js';
 const p=Array.from({length:7},(_,i)=>({id:'a'+i,name:'Игрок '+i,number:i}));
 const base={mode:'dual',teamName:'Наши',opponent:'Гости',competition:'',venue:'',startedAt:'2026-01-01T12:00:00Z',ourPlayers:p,awayPlayers:[],roster:p.map(p=>p.id),lineup:p.slice(0,6).map(p=>p.id),awayLineup:[],libero:null,scheme:'5-1',bestOf:3,target:15,decider:15,firstServe:'theirs',events:[]};
 const append=(d,side)=>detailEvent(d,{type:'rally',side,kind:'point'});
@@ -85,4 +85,96 @@ test('Substitution windows are scoped to party and event side, not causal effect
  assert.equal(r.length,1);assert.deepEqual(r[0].before,{won:0,total:5,rate:0});assert.deepEqual(r[0].after,{won:5,total:5,rate:100});assert.equal(r[0].delta,100);
  assert.deepEqual(substitutionWindows(timeline,{set:2}),[]);
  const last=[...timeline.slice(0,6),{...timeline[6],set:2}];assert.equal(substitutionWindows(last)[0].delta,null);
+});
+
+
+test('set story distinguishes a shorter deficit, tie, lead, and a bounded marker',()=>{
+ let m={...base,target:25,decider:15};
+ const story=()=>setStory(replayDetailed(m).timeline,{set:1,target:25});
+ for(let i=0;i<5;i++)m=append(m,'theirs');
+ assert.equal(story().comeback,null);
+ for(let i=0;i<2;i++)m=append(m,'ours');
+ assert.equal(story().comeback.phase,'closing');
+ for(let i=0;i<3;i++)m=append(m,'ours');
+ const level=story().comeback;
+ assert.equal(level.phase,'level');assert.equal(story().recovered.ours,0);
+ m=append(m,'ours');
+ const ahead=story().comeback;
+ assert.equal(ahead.phase,'ahead');assert.equal(story().recovered.ours,5);assert.notEqual(ahead.key,level.key);
+ const undo=replayDetailed(detailEvent(m,null));
+ assert.equal(setStory(undo.timeline,{set:1,target:25}).comeback.phase,'level');
+ m=append(m,'ours');assert.equal(story().comeback.key,ahead.key);
+ m=append(m,'ours');m=append(m,'ours');
+ assert.equal(story().comeback,null);
+ assert.equal(story().maxLead.theirs,5);assert.equal(story().maxRun.ours,9);
+ m=append(m,'theirs');assert.deepEqual(story().run,{side:'theirs',length:1});
+});
+
+test('set story rejects partial or contradictory event windows and resets each set',()=>{
+ const score=(set,side,score)=>({type:'rally',set,side,score});
+ const set1=[score(1,'ours','1:0'),score(1,'ours','2:0')],set2=[score(2,'theirs','0:1')];
+ const target=15;
+ assert.equal(setStory(set1.slice(1),{set:1,target}),null);
+ assert.equal(setStory([...set1,score(1,'theirs','1:2')],{set:1,target}),null);
+ assert.deepEqual(setStory([...set1,...set2],{set:2,target}).run,{side:'theirs',length:1});
+ assert.deepEqual(setStory([...set1,...set2],{set:2,target}).maxLead,{ours:0,theirs:1});
+});
+
+test('Tactical Radar keeps recorded errors, verified attempts and actor positions separate',()=>{
+ const player='opp34',other='opp13',before={serve:'theirs',lineups:{theirs:[player,other],ours:['our1']}};
+ const r=(more)=>({type:'rally',set:1,before,side:'ours',actor:'theirs',kind:'serveError',player,...more});
+ const serve=(result)=>({side:'theirs',action:'serve',player,result});
+ const success=r({side:'theirs',kind:'ace',captureComplete:true,touches:[serve('point')]});
+ const complete=r({captureComplete:true,touches:[serve('error')]});
+ const conflicting=r({captureComplete:true,touches:[serve('point')]});
+ const attack=r({kind:'attackError',player:other});
+ const unidentified=r({kind:'defenseError',player:null});
+ const timeline=[r(),complete,conflicting,unidentified,attack,...Array.from({length:4},()=>success),r({set:2,kind:'receiveError'})];
+ const options={side:'theirs',set:1,active:[other,null,null,null,null,player]};
+ const result=tacticalVulnerabilities(timeline,options);
+ assert.equal(result.rallies,9);
+ assert.equal(result.complete,5);
+ assert.equal(result.conflicting,1);
+ assert.deepEqual(result.totals.serve,{observedErrors:3,unattributedErrors:0,attempts:5,errors:1,rate:.2});
+ assert.equal(result.totals.defense.unattributedErrors,1);
+ assert.equal(result.totals.receive.observedErrors,0);
+ assert.equal(result.playersByAction.serve[0].zone,6);
+ assert.equal(result.playersByAction.attack[0].zone,1);
+ assert.equal(tacticalVulnerabilities(timeline,{...options,active:[other]}).playersByAction.serve[0].zone,null);
+ assert.equal(tacticalVulnerabilities(timeline,{...options,active:[player]}).playersByAction.serve[0].zone,1);
+ assert.equal(tacticalVulnerabilities([complete,success],options).totals.serve.rate,null);
+ assert.equal(tacticalVulnerabilities([],options).totals.serve.attempts,0);
+ assert.equal(tacticalVulnerabilities(timeline.slice(0,1),options).totals.serve.observedErrors,1);
+});
+
+test('Substitution comparisons preserve the score, phase sample and exact pre/post lineup',()=>{
+ let d={...base,target:25,firstServe:'ours'};
+ d=append(d,'ours');d=append(d,'theirs');
+ d=detailEvent(d,{type:'sub',side:'ours',out:'a0',in:'a6'});
+ d=append(d,'ours');d=detailEvent(d,{type:'timeout',side:'theirs'});d=append(d,'ours');
+ const row=substitutionWindows(replayDetailed(d).timeline,{window:2})[0];
+ const c=row.context;
+ assert.deepEqual([c.scoreBefore,c.scoreAt,c.scoreAfter],['1:0','1:1','3:1']);
+ assert.equal(c.fromLineup[0],'a0');assert.equal(c.toLineup[0],'a6');
+ assert.equal(c.overlap,1);
+ assert.deepEqual(c.phases.before.serve,{won:1,total:2,rate:50});
+ assert.deepEqual(c.phases.after.receive,{won:1,total:1,rate:100});
+ assert.deepEqual(c.phases.after.serve,{won:1,total:1,rate:100});
+ assert.equal(substitutionWindows(replayDetailed(detailEvent(d,null)).timeline,{window:2})[0].delta,null);
+});
+
+test('Contribution separates explicit role, terminal credits and complete denominators',async()=>{
+ const {playerInfluenceEvidence}=await import('../js/match-tactics.js');
+ const draft={...base,libero:'a6'},before={lineups:{ours:['a0','a1','a2','a3','a4','a6'],theirs:[]},serve:'ours'};
+ const point={type:'rally',set:1,before,side:'ours',actor:'ours',kind:'kill',player:'a2',assist:'a1',score:'1:0'};
+ const ace={...point,kind:'ace',player:'a0',assist:null,captureComplete:true,touches:[{side:'ours',player:'a0',action:'serve',result:'point'}],score:'2:0'};
+ const r=playerInfluenceEvidence(draft,[point,ace],{side:'ours',set:1});
+ assert.equal(r.complete,1);
+ assert.equal(r.rows.find(x=>x.id==='a6').role,'libero');
+ assert.equal(r.rows.find(x=>x.id==='a0').role,null);
+ assert.equal(r.rows.find(x=>x.id==='a1').actions.set.namedGain,1);
+ const server=r.rows.find(x=>x.id==='a0').actions.serve;
+ assert.deepEqual(server,{attempts:1,points:1,errors:0,continued:0,namedGain:1,namedErrors:null,errorRate:null});
+ assert.equal(r.rows.find(x=>x.id==='a2').actions.attack.attempts,0);
+ assert.equal(r.rows.find(x=>x.id==='a5'),undefined);
 });
