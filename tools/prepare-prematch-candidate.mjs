@@ -34,8 +34,9 @@ export function withPreMatchCandidate(base){return preparePreMatchRules(base).do
 // only. This additive contract is generated exclusively into emulator rules.
 export function withPublisherSelfReadCandidate(base){
  const document=structuredClone(base),publishers=document.rules?.publishers;
- if(publishers?.['.read']!==false||publishers?.['.write']!==false||Object.keys(publishers).length!==2)
-  throw Error('Expected the unchanged, closed production publisher map');
+ if(publishers?.['.read']!==false||publishers?.['.write']!==false||Object.keys(publishers).some(k=>!['.read','.write','$uid'].includes(k))||
+   (Object.hasOwn(publishers,'$uid')&&(Object.keys(publishers.$uid??{}).length!==1||publishers.$uid?.['.read']!=='auth != null && auth.uid === $uid')))
+  throw Error('Expected a closed map with at most the reviewed self-read grant');
  publishers.$uid={'.read':'auth != null && auth.uid === $uid'};
  return document;
 }

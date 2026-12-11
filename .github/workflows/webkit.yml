@@ -25,6 +25,11 @@ jobs:
       - run: npm ci
       - run: npm install --no-save --package-lock=false playwright@1.65.1
       - run: node tools/webkit-smoke.mjs
+      - name: Verify the owner editor and tournament matrix on a 320 px screen
+        run: |
+          node tools/public-admin-browser-smoke.mjs
+          node tools/admin-tournament-smoke.mjs
+          node tools/viewer-tournament-smoke.mjs
       - name: Verify installable viewer on its custom domain
         timeout-minutes: 2
         run: node tools/viewer-pwa-smoke.mjs --custom-domain

@@ -64,13 +64,21 @@ export function gamesOf(t){
  }return result;
 }
 export function validateTournament(t){
- require(only(t,['id','kind','name','system','format','bestOf','target','decider','teams','games','revision','groupSeeds','qualifiers','tieBreak','manual'])&&txt(t.id)&&t.kind==='tournament'&&txt(t.name)&&Object.hasOwn(systems,t.system)&&Object.hasOwn(formats,t.format)&&[1,3,5].includes(t.bestOf)&&Number.isInteger(t.target)&&t.target>=2&&t.target<=99&&Number.isInteger(t.decider)&&t.decider>=2&&t.decider<=99&&integer(t.revision,1000000)&&Array.isArray(t.teams)&&t.teams.length>=2&&t.teams.length<=32,'Проверьте параметры турнира');
+ require(only(t,['id','kind','name','system','format','bestOf','target','decider','teams','games','revision','groupSeeds','qualifiers','tieBreak','manual','manualResults'])&&txt(t.id)&&t.kind==='tournament'&&txt(t.name)&&Object.hasOwn(systems,t.system)&&Object.hasOwn(formats,t.format)&&[1,3,5].includes(t.bestOf)&&Number.isInteger(t.target)&&t.target>=2&&t.target<=99&&Number.isInteger(t.decider)&&t.decider>=2&&t.decider<=99&&integer(t.revision,1000000)&&Array.isArray(t.teams)&&t.teams.length>=2&&t.teams.length<=32,'Проверьте параметры турнира');
  require(t.teams.every(x=>only(x,t.manual?['id','name','group','points','own','exhibition']:['id','name','own','exhibition'])&&[x.own,x.exhibition].every(v=>v===undefined||v===true)&&txt(x.id)&&txt(x.name))&&t.teams.filter(x=>x.own).length<=1&&new Set(t.teams.map(x=>x.id)).size===t.teams.length&&new Set(t.teams.map(x=>x.name.toLowerCase())).size===t.teams.length,'Названия участников должны быть уникальны');
  require(!Object.hasOwn(t,'manual')||t.manual===true&&t.system==='groups'&&t.tieBreak==='manual'&&!Object.hasOwn(t,'groupSeeds')&&!Object.hasOwn(t,'qualifiers')&&t.teams.every(x=>[1,2].includes(x.group)&&integer(x.points,1000))&&[1,2].every(n=>t.teams.some(x=>x.group===n)),'Проверьте группы и очки (0–1000)');
  require(t.system!=='knockout'||!t.teams.some(x=>x.exhibition),'В сетке на выбывание нет участия вне зачёта');
  require(!Object.hasOwn(t,'tieBreak')||Object.hasOwn(tieBreakModes,t.tieBreak),'Неизвестный порядок определения мест');
  require(t.manual?true:t.system==='groups'?[2,4].includes(qualificationCount(t))&&t.teams.length>=2*qualificationCount(t):!Object.hasOwn(t,'groupSeeds')&&!Object.hasOwn(t,'qualifiers'),'Для группового этапа нужно не меньше двух групп выбранного размера');
  if(t.groupSeeds!==undefined){require(t.system==='groups'&&only(t.groupSeeds,['1','2'])&&Object.values(t.groupSeeds).every(ids=>Array.isArray(ids)&&ids.length===qualificationCount(t)&&new Set(ids).size===qualificationCount(t)&&ids.every(id=>t.teams.some(x=>x.id===id))),'Проверьте подтверждённые места групп');}
+ if(Object.hasOwn(t,'manualResults')){
+  const groups=new Map(t.teams.map(x=>[x.id,x.group])),pairs=new Set();
+  require(t.manual===true&&Array.isArray(t.manualResults)&&t.manualResults.length<=465,'Некорректный список результатов');
+  for(const r of t.manualResults){
+   require(only(r,['aId','bId','a','b'])&&groups.has(r.aId)&&groups.has(r.bId)&&r.aId<r.bId&&groups.get(r.aId)===groups.get(r.bId)&&validManualScore(r.a,r.b),'Нужен итог 3:0, 3:1 или 3:2 для двух команд одной группы');
+   const key=JSON.stringify([r.aId,r.bId]);require(!pairs.has(key),'Повтор результата');pairs.add(key);
+  }
+ }
  const ids=fixtures(t).map(f=>f.id);
  require(only(t.games,ids)&&Object.keys(t.games).length===ids.length,'Повреждена сетка турнира');
  for(const g of Object.values(t.games))require(only(g,['date','time','venue','referee','result'])&&typeof g.date==='string'&&(!g.date||validPeriod(g.date,null))&&timeOK(g.time)&&(!g.time||g.date)&&opt(g.venue,200)&&(!Object.hasOwn(g,'referee')||opt(g.referee,200))&&Object.hasOwn(g,'result')&&(g.result===null||typeof g.result==='object'),'Проверьте расписание игр');
@@ -204,6 +212,10 @@ export async function saveManualPoints(id,revision,teamId,points){return db.tran
 export function applyManualGroups(t,groups){
  require(t.manual===true&&Array.isArray(groups)&&groups.length===t.teams.length&&groups.every(n=>[1,2].includes(n)),'Проверьте группы участников ручного турнира');
  const next=structuredClone(t);next.teams=next.teams.map((team,i)=>({...team,group:groups[i]}));next.revision++;
+ if(next.manualResults?.length){
+  const mapped=new Map(next.teams.map(x=>[x.id,x.group]));
+  require(next.manualResults.every(r=>mapped.get(r.aId)===mapped.get(r.bId)),'Сначала уберите результаты между командами, которые окажутся в разных группах');
+ }
  return validateTournament(next);
 }
 export async function saveManualGroups(id,revision,groups){
@@ -228,5 +240,27 @@ export async function saveTeamRoles(id,revision,own,excluded){
    if(excluded.includes(team.id))team.exhibition=true;
   }
   t.revision++;validateTournament(t);await s.workRecords.put(t);return t;
+ });
+}
+
+const validManualScore=(a,b)=>integer(a,3)&&integer(b,3)&&Math.max(a,b)===3&&a!==b;
+export function applyManualResult(t,aId,bId,result){
+ const a=t.teams.find(x=>x.id===aId),b=t.teams.find(x=>x.id===bId);
+ require(t.manual===true&&a&&b&&a!==b&&a.group===b.group,'Выберите две разные команды одной группы');
+ const forward=aId<bId,first=forward?aId:bId,second=forward?bId:aId;
+ const next=structuredClone(t),rows=(next.manualResults??[]).filter(r=>r.aId!==first||r.bId!==second);
+ if(result!==null){
+  require(validManualScore(result?.a,result?.b),'Введите итог по партиям: 3:0, 3:1 или 3:2');
+  rows.push({aId:first,bId:second,a:forward?result.a:result.b,b:forward?result.b:result.a});
+ }
+ if(rows.length)next.manualResults=rows.sort((x,y)=>x.aId.localeCompare(y.aId)||x.bId.localeCompare(y.bId));else delete next.manualResults;
+ next.revision++;
+ return validateTournament(next);
+}
+export async function saveManualResult(id,revision,a,b,result){
+ return db.transaction(['workRecords'],'readwrite',async s=>{
+  const t=await s.workRecords.get(id);
+  require(t?.kind==='tournament'&&t.revision===revision,'Турнир изменился. Откройте его заново');
+  const next=applyManualResult(t,a,b,result);await s.workRecords.put(next);return next;
  });
 }

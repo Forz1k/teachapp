@@ -722,3 +722,17 @@ body::before, .match-scoreboard::before {
 @media(prefers-reduced-motion:reduce){
  :is(.fan-momentum,.fan-live-audio,.fan-live-glossary,.fan-local-card,.tournament-scenario,.tournament-dossier){scroll-behavior:auto}
 }
+
+.tournament-matrix-panel { min-width:0; margin:.2rem 0 1rem; }
+.tournament-matrix-panel summary { cursor:pointer; padding:.55rem .1rem; font-weight:700; }
+.tournament-matrix-wrap { max-width:100%; overflow:auto; }
+.tournament-matrix { border-collapse:separate; border-spacing:0; width:max-content; min-width:100%; font-variant-numeric:tabular-nums; }
+.tournament-matrix caption { text-align:left; font-weight:700; padding:.4rem .65rem; }
+.tournament-matrix th, .tournament-matrix td { min-width:4rem; max-width:9rem; padding:.4rem .5rem; border-bottom:1px solid var(--line); text-align:center; overflow-wrap:anywhere; }
+.tournament-matrix th:first-child { position:sticky; left:0; z-index:1; background:var(--panel); text-align:left; min-width:6.25rem; }
+.tournament-matrix .own-team th:first-child, .tournament-matrix .own-team td { background:var(--accent-bg); }
+.tournament-matrix td span { font-weight:700; white-space:nowrap; }
+.tournament-matrix td small { display:block; }
+.tournament-matrix .matrix-missing, .tournament-matrix .matrix-self { opacity:.63; }
+.tournament-matrix .matrix-win span { color:var(--win); }
+.tournament-matrix .matrix-loss span { color:var(--loss); }

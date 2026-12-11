@@ -60,6 +60,7 @@ export function unsealRules(backup,pem){
 async function prepareReviewedRules(current,template,operation){
  if(operation==='timeout')return prepareTimeoutRules(current,template);
  if(operation==='live-court'){const {prepareLiveCourtRules}=await import('./prepare-live-court-rules.mjs');return prepareLiveCourtRules(current);}
+ if(operation==='site-admin'){const {prepareTournamentScoreRules}=await import('./prepare-tournament-score-rules.mjs');return prepareTournamentScoreRules(current);}
  check(operation==='prematch','Unknown rules operation.');
  const {preparePreMatchRules}=await import('./prepare-prematch-candidate.mjs');
  return preparePreMatchRules(current);
@@ -108,10 +109,10 @@ async function main(){
   await writeFile(output,JSON.stringify(doc,null,2)+'\n',{flag:'wx',mode:0o600});return;
  }
  const operation=process.env.FIREBASE_RULES_OPERATION||'timeout';
- check(['timeout','prematch','live-court'].includes(operation),'Unknown rules operation.');
+ check(['timeout','prematch','live-court','site-admin'].includes(operation),'Unknown rules operation.');
  if(command==='preview'&&!args.length){
   const rules=JSON.parse(await readFile('firebase-portal.rules.json','utf8'));
-  const subtree=operation==='timeout'?timeoutRule(rules):operation==='live-court'?(await import('./prepare-live-court-rules.mjs')).liveCourtRulePreview():(await prepareReviewedRules(rules,rules,operation)).document.rules.publicTeams.$uid.$slug.preMatch;
+  const subtree=operation==='timeout'?timeoutRule(rules):operation==='live-court'?(await import('./prepare-live-court-rules.mjs')).liveCourtRulePreview():operation==='site-admin'?(await import('./prepare-tournament-score-rules.mjs')).tournamentScoreRulesPreview():(await prepareReviewedRules(rules,rules,operation)).document.rules.publicTeams.$uid.$slug.preMatch;
   console.log(JSON.stringify(subtree,null,2));return;
  }
  check(process.env.GITHUB_ACTIONS==='true'&&process.env.GITHUB_REPOSITORY==='Forz1k/teachapp'&&process.env.GITHUB_REF==='refs/heads/main'&&process.env.GITHUB_EVENT_NAME==='workflow_dispatch','Production command is limited to the manual main workflow.');

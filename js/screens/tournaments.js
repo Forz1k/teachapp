@@ -34,8 +34,25 @@ function editManualGroups(t,back){
  const save=btn('Сохранить группы',async()=>{save.disabled=true;try{await showTournament(await T.saveManualGroups(t.id,t.revision,inputs.map(n=>Number(n.value))),back);}catch(e){toast(e.message);}finally{save.disabled=false;}},'primary');
  openSheet(stack([el('h2',{text:'Редактировать группы'}),p('Очки и отметки участников сохраняются. Изменения не публикуются автоматически.'),...inputs.map((n,i)=>field(t.teams[i].name,n)),save,btn('Назад',()=>showTournament(t,back))]));
 }
+function editManualResults(t,back){
+ const group=select([['1','Группа А'],['2','Группа Б']],String(t.teams.find(x=>x.own)?.group??1));
+ const a=select([]),b=select([]),as=inp('','number',{min:0,max:3,step:1}),bs=inp('','number',{min:0,max:3,step:1});
+ const status=el('p',{role:'status'});
+ const fill=(node,teams)=>node.replaceChildren(...teams.map(r=>el('option',{value:r.id,text:r.name})));
+ const current=()=>(t.manualResults??[]).find(r=>r.aId===a.value&&r.bId===b.value||r.bId===a.value&&r.aId===b.value);
+ const show=()=>{const r=current(),direct=r?.aId===a.value;as.value=r?(direct?r.a:r.b):'';bs.value=r?(direct?r.b:r.a):'';status.textContent=r?'Счёт сохранён локально.':'Нет сохранённого счёта.';clear.disabled=!r;save.disabled=!b.value;};
+ const choices=()=>t.teams.filter(x=>String(x.group)===group.value);
+ const chooseB=()=>{fill(b,choices().filter(x=>x.id!==a.value));show();};
+ const chooseGroup=()=>{fill(a,choices());const own=choices().find(x=>x.own);if(own)a.value=own.id;chooseB();};
+ let busy=false;
+ const update=async result=>{if(busy)return;busy=true;save.disabled=clear.disabled=true;try{const next=await T.saveManualResult(t.id,t.revision,a.value,b.value,result);if(!result){await showTournament(next,back);return;}t=next;show();toast('Результат сохранён');}catch(e){status.textContent=e.message;show();status.textContent=e.message;}finally{busy=false;}};
+ const save=btn('Сохранить счёт',()=>update({a:value(as),b:value(bs)}),'primary');
+ const clear=btn('Убрать счёт',async()=>{if(await confirmDialog({title:'Убрать результат?',text:'Турнирные очки не изменятся.',ok:'Убрать',danger:true}))await update(null);});
+ group.onchange=chooseGroup;a.onchange=chooseB;b.onchange=show;chooseGroup();
+ openSheet(stack([el('h2',{text:'Счёт встреч'}),p('Вводится итог по партиям первой и второй команды. Места и турнирные очки не меняются. Для сайта опубликуй обновлённый турнир в медиацентре.'),field('Группа',group),field('Первая команда',a),field('Вторая команда',b),field('Партии первой команды',as),field('Партии второй команды',bs),status,save,clear,btn('Назад',()=>showTournament(t,back))]));
+}
 function showManualTournament(t,back){
- const rows=T.groupStandings(t).map(g=>card('Группа '+(g.group===1?'А':'Б'),g.rows.map(r=>{const n=inp(r.points,'number',{min:0,max:1000,step:1,'aria-label':'Очки '+r.name});const save=async points=>{try{await showTournament(await T.saveManualPoints(t.id,t.revision,r.id,points),back);}catch(e){toast(e.message);}};return el('div',{class:'card-block coach-stack'},[el('strong',{text:teamTitle(r)+' · '+r.points+' оч.'}),el('div',{class:'coach-columns'},[btn('+1',()=>save(r.points+1)),btn('+2',()=>save(r.points+2)),btn('+3',()=>save(r.points+3))]),field('Текущие очки',n),btn('Сохранить очки',()=>save(value(n)))]);})));openSheet(stack([el('h2',{text:t.name}),p('Ручная таблица · очки обновляются вручную. Равные очки означают равное место.'),...rows,btn('Наша команда и зачёт',()=>teamRoles(t,back)),btn('Редактировать названия',()=>editNames(t,next=>showTournament(next,back))),btn('Редактировать группы',()=>editManualGroups(t,back)),btn('Экспорт таблиц CSV',()=>exportCsv(t,'standings')),btn('Назад',back)]));
+ const rows=T.groupStandings(t).map(g=>card('Группа '+(g.group===1?'А':'Б'),g.rows.map(r=>{const n=inp(r.points,'number',{min:0,max:1000,step:1,'aria-label':'Очки '+r.name});const save=async points=>{try{await showTournament(await T.saveManualPoints(t.id,t.revision,r.id,points),back);}catch(e){toast(e.message);}};return el('div',{class:'card-block coach-stack'},[el('strong',{text:teamTitle(r)+' · '+r.points+' оч.'}),el('div',{class:'coach-columns'},[btn('+1',()=>save(r.points+1)),btn('+2',()=>save(r.points+2)),btn('+3',()=>save(r.points+3))]),field('Текущие очки',n),btn('Сохранить очки',()=>save(value(n)))]);})));openSheet(stack([el('h2',{text:t.name}),p('Ручная таблица · очки обновляются вручную. Равные очки означают равное место.'),btn('Счёт встреч · '+(t.manualResults?.length??0),()=>editManualResults(t,back)),...rows,btn('Наша команда и зачёт',()=>teamRoles(t,back)),btn('Редактировать названия',()=>editNames(t,next=>showTournament(next,back))),btn('Редактировать группы',()=>editManualGroups(t,back)),btn('Экспорт таблиц CSV',()=>exportCsv(t,'standings')),btn('Назад',back)]));
 }
 async function newTournament(back){
  const name=inp(''),system=select(Object.entries(T.systems),'league'),format=select(Object.entries(T.formats),'volleyball'),best=select([['1','До одной победы'],['3','До двух побед'],['5','До трёх побед']],'3'),target=inp(25,'number',{min:2,max:99}),decider=inp(15,'number',{min:2,max:99}),names=el('textarea',{rows:8,placeholder:'Команда 1\nКоманда 2'});

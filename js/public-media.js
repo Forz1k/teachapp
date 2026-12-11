@@ -11,13 +11,23 @@ export function newsProjection(r){
 }
 export function readPublicTournament(t){
  if(!t||!['league','knockout','groups'].includes(t.system)||!['volleyball','score'].includes(t.format))throw Error('Некорректный турнир');
- if(Object.hasOwn(t,'manual')&&(t.manual!==true||t.system!=='groups'||arr(t.games,500).length))throw Error('Некорректная ручная таблица');
- return {name:text(t.name,200,1),system:t.system,format:t.format,...(t.manual===true?{manual:true}:{}),rows:arr(t.rows,32).map(r=>({name:text(r.name,200,1),...(r.own===true?{own:true}:{}),place:integer(r.place,32),group:integer(r.group,2),played:integer(r.played,32),won:integer(r.won,32),draw:integer(r.draw,32),lost:integer(r.lost,32),points:integer(r.points,1000)})),games:arr(t.games,500).map(g=>{
+ if(Object.hasOwn(t,'manual')&&(t.manual!==true||t.system!=='groups'))throw Error('Некорректная ручная таблица');
+ const projected={name:text(t.name,200,1),system:t.system,format:t.format,...(t.manual===true?{manual:true}:{}),rows:arr(t.rows,32).map(r=>({name:text(r.name,200,1),...(r.own===true?{own:true}:{}),place:integer(r.place,32),group:integer(r.group,2),played:integer(r.played,32),won:integer(r.won,32),draw:integer(r.draw,32),lost:integer(r.lost,32),points:integer(r.points,1000)})),games:arr(t.games,500).map(g=>{
   if(!['finished','scheduled','waiting'].includes(g.status))throw Error('Некорректный статус игры');
   const time=text(g.time,5);if(time&&!/^([01]\d|2[0-3]):[0-5]\d$/.test(time))throw Error('Некорректное время');
   const score=g.status==='finished'?text(g.score,9,1):null;if(score&&!/^\d{1,3}:\d{1,3}$/.test(score))throw Error('Некорректный счёт');
   return {round:integer(g.round,32),group:integer(g.group,2),a:text(g.a,200,1),b:text(g.b,200,1),date:g.date?date(g.date):'',time,venue:text(g.venue,200),status:g.status,...(score?{score}:{})};
  })};
+ if(projected.manual&&projected.games.length){
+  const teams=new Map(projected.rows.map(r=>[r.name,r.group])),pairs=new Set();
+  if(projected.format!=='volleyball'||teams.size!==projected.rows.length)throw Error('Некорректные команды ручной таблицы');
+  for(const g of projected.games){
+   const key=JSON.stringify([g.a,g.b].sort());
+   if(g.status!=='finished'||g.round!==0||![1,2].includes(g.group)||g.a===g.b||teams.get(g.a)!==g.group||teams.get(g.b)!==g.group||g.date||g.time||g.venue||!/^(3:[012]|[012]:3)$/.test(g.score)||pairs.has(key))throw Error('Некорректный результат ручной таблицы');
+   pairs.add(key);
+  }
+ }
+ return projected;
 }
 export function mediaProjection(raw){
  const news=arr(raw?.news,20).map(newsProjection);if(new Set(news.map(n=>n.publicId)).size!==news.length)throw Error('Повтор новости');

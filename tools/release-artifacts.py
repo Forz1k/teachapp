@@ -79,7 +79,7 @@ def safe_name(name):
 
 
 def static_name(name):
-    return name in REQUIRED or name in VIEWER_FILES or name in {".nojekyll", "live/obs.html"} or re.fullmatch(
+    return name in REQUIRED or name in VIEWER_FILES or name in {".nojekyll", "live/obs.html", "live/admin/index.html"} or re.fullmatch(
         r"(?:js/(?:[a-z0-9_-]+/)*[a-z0-9_-]+\.js|css/[a-z0-9_-]+\.css|icons/[a-z0-9_-]+\.(?:png|svg))", name) is not None
 
 
