@@ -3,7 +3,7 @@ import {archiveTournamentLink,readArchiveTournamentVersion,saveArchiveTournament
 import {mediaTarget,readMediaVersion,writePublicMedia,removePublicMedia,mediaProjection} from './public-media.js';
 import {archiveTarget,archiveKey,equalArchiveResult,queueArchiveResult,archiveProjection,resolveArchiveRoute,routedArchivePage,routedArchiveVersion,routedArchiveFind,routedArchiveWrite,requireWritableArchive,inspectArchiveV3Control,transitionArchiveV3,capturePublicMigrationBundle,preparePublicMigrationBundle,copyPublicMigrationBundle,activatePublicMigrationBundle} from './public-archive.js';
 /* Team portal state is separate from school/coach records. Opt-in publishing only. */
-import {primaryPortal,buildPortal,readPortal,projectMatch,archiveMatch,matchingSchedule,sortedSchedule,scheduleItem,publicCompetitionName,firebaseOrigin,portalAddress,shareUrl,savedResult,sortedArchive,resultFixtures,checkHandoffMatch,rehearsalSlug,rehearsalLink,rehearsalProjection,readRehearsalPortal,writeHighlightCompatible,writeLiveCourtCompatible,PREMATCH_CANDIDATE,preMatchTtl,readPreMatch,samePreMatch} from './public-portal.js';
+import {primaryPortal,siteEditorLink,buildPortal,readPortal,projectMatch,archiveMatch,matchingSchedule,sortedSchedule,scheduleItem,publicCompetitionName,firebaseOrigin,portalAddress,shareUrl,savedResult,sortedArchive,resultFixtures,checkHandoffMatch,rehearsalSlug,rehearsalLink,rehearsalProjection,readRehearsalPortal,writeHighlightCompatible,writeLiveCourtCompatible,PREMATCH_CANDIDATE,preMatchTtl,readPreMatch,samePreMatch} from './public-portal.js';
 import {firebaseSignIn,firebaseResume,firebasePublisher,samePortalContent} from './firebase-portal.js';
 import {portalSessionStorage} from './portal-session-storage.js';
 import {isEncryptedStorage} from './db.js';
@@ -34,6 +34,37 @@ function entry(id){
 function notify(e){for(const f of e.listeners){try{f();}catch{}}}
 function status(e,t){e.status=t;notify(e);}
 export function portalInfo(id){const e=entry(id);isPaused(e);return {data:clone(e.data),connected:!!e.session&&(!e.session.accountLinked||e.session.isActive()),status:e.status,dirty:e.dirty,running:e.running,conflict:e.conflict,accessDenied:e.accessDenied,archiveSending:e.archiveSending};}
+// Check the existing publisher grant without changing local or remote content.
+export async function confirmedSiteEditor(id){
+ const e=entry(id),{publisher,session,epoch}=e,d=e.data;
+ const link=siteEditorLink(d);
+ const valid=()=>!!link&&d.enabled&&session?.uid===d.owner&&e.publisher===publisher&&e.session===session&&e.epoch===epoch&&(!session.accountLinked||session.isActive());
+ if(!publisher||!valid())return null;
+ const permission=await publisher.readPublishingGrant();
+ return permission==='granted'&&valid()?link:null;
+}
+// Bring across only the public schedule. Never write to the server, accept
+// other changes, disable auto-LIVE, or clear a pending local publication.
+export async function refreshSiteSchedule(id){
+ const e=entry(id),d=e.data,{publisher,epoch}=e,expected=d.confirmedEtag;
+ const idle=()=>!!publisher&&e.publisher===publisher&&e.epoch===epoch&&d.confirmedEtag===expected&&!!expected&&d.enabled&&!isPaused(e)&&!e.running&&!e.dirty&&!e.accessDenied&&!e.archiveSending&&!d.pendingWrite&&!d.pendingDelete&&!d.queued&&!d.activeId&&!readPreMatch(d.preMatch);
+ if(!idle())throw Error('Расписание можно обновить после завершения эфира и ожидающих отправок.');
+ if(!await confirmedSiteEditor(id)||!idle())throw Error('Войдите как издатель и завершите ожидающие отправки.');
+ const {data:raw,etag}=await publisher.readVersion();
+ if(!idle())throw Error('Состояние публикации изменилось. Повторите проверку.');
+ const incoming=readPortal(raw),schedule=raw?.schedule??[],base=snapshot(e);
+ if(!incoming||['live','break'].includes(raw.match?.status)||readPreMatch(raw.preMatch)||
+    typeof schedule!=='object'||Object.keys(schedule).length!==incoming.schedule.length||
+    new Set(incoming.schedule.map(row=>row.id)).size!==incoming.schedule.length||
+    !samePortalContent({...raw,schedule:base.schedule},base))
+  throw Error('На сайте изменилось не только расписание. Сначала проверьте опубликованную версию.');
+ const changed=!samePortalContent(raw,base),previous={schedule:d.schedule,confirmedEtag:d.confirmedEtag,confirmedAt:d.confirmedAt};
+ Object.assign(d,{schedule:incoming.schedule,confirmedEtag:etag,confirmedAt:incoming.updatedAt});
+ if(!save(e)){Object.assign(d,previous);throw Error('Не удалось сохранить расписание на устройстве.');}
+ e.conflict=false;
+ status(e,changed?'Расписание обновлено с сайта':'Расписание совпадает с сайтом');
+ return changed;
+}
 // A browser network flag is not a publication acknowledgement. Never label a
 // local/test/unassigned match live or treat an old acknowledgement as current.
 export function livePublicationStatus(info,matchId,now=Date.now()){
