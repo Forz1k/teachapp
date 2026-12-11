@@ -31,6 +31,7 @@ exclude:
   - tools
   - wrangler.delta-candidate.jsonc
   - wrangler.delta-dev.jsonc
+  - wrangler.fan-audience-candidate.jsonc
   - wrangler.fan-notify-candidate.jsonc
   - wrangler.fan-poll-candidate.jsonc
   - wrangler.fan-prediction-candidate.jsonc
