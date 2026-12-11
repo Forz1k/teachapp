@@ -30,6 +30,10 @@ try {
 console.log('\nФайлы из precache (sw.js):');
 const sw = readFileSync('sw.js', 'utf8');
 const list = sw.match(/const PRECACHE = \[([\s\S]*?)\];/);
+const listPaths=match=>new Set([...(match?.[1]??'').matchAll(/'\.\/([^']+)'/g)].map(entry=>entry[1]));
+const precached=listPaths(list);
+const onlineOnly=listPaths(sw.match(/const ONLINE_ONLY = \[([\s\S]*?)\];/));
+
 if (!list) {
   bad('не найден PRECACHE');
 } else {
@@ -57,9 +61,15 @@ for (const m of modules) {
   const src = readFileSync(m, 'utf8');
   const imports = [...src.matchAll(/(?:from\s*|import\(\s*)['"](\.[^'"]+)['"]/g)].map(x=>x[1]);
   for (const imp of imports) {
-    const target=relative(process.cwd(),resolve(dirname(m),imp)).replaceAll('\\','/');
-    if (!existsSync(target)) bad(`${m} → ${imp} не найден`);
-    if(sw.includes("'./"+m+"'")&&!sw.includes("'./"+target+"'"))bad('В кеше нет зависимости '+target+' для '+m);
+    const [pathname,query] = imp.split(/(?=[?#])/u,2);
+    // Browser module URLs may use a fixed cache-busting query only from
+    // explicitly online-only editor modules. A cached module must still
+    // resolve every import by its exact query-free precache path.
+    if(query&&(!onlineOnly.has(m)||precached.has(m)||!/^[?]editor=\d+\.\d+\.\d+-\d+$/u.test(imp.slice(pathname.length))))bad('Недопустимый параметр импорта '+imp+' для '+m);
+    const target=relative(process.cwd(),resolve(dirname(m),pathname)).replaceAll('\\','/');
+    if(!target||target.startsWith('../')||!existsSync(target))bad(`${m} → ${imp} не найден`);
+    if(precached.has(m)&&!precached.has(target))bad('В кеше нет зависимости '+target+' для '+m);
+    if(onlineOnly.has(m)&&!precached.has(target)&&!onlineOnly.has(target))bad('Нет зависимости редактора в пакете '+target+' для '+m);
   }
 }
 ok('проверка импортов завершена');
