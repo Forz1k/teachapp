@@ -2,7 +2,7 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import worker,{FanAudience} from '../server/fan-audience.mjs';
 import {portalAddress,primaryPortal} from '../js/public-portal.js';
-import {audiencePath,createAudienceClient,checkedAudience} from '../js/public-audience.js';
+import {audienceOrigin,audiencePath,createAudienceClient,checkedAudience} from '../js/public-audience.js';
 
 const SOURCE='https://audience-candidate-default-rtdb.europe-west1.firebasedatabase.app/publicTeams/coach/team.json';
 const V='https://view.example.org';
@@ -121,6 +121,6 @@ test('two client audiences have shared totals, tabs reuse browser identity and c
  assert.throws(()=>checkedAudience({...(x.s.data.get('audience:active')??{}),counts:{cheer:-1}},ID),/Некорректная/);
  const broken=createAudienceClient({origin:V,fetcher:async()=>new Response(' '.repeat(2050))});
  await assert.rejects(broken.get(ID),/Ответ превышает лимит/);
- const off=createAudienceClient({fetcher:()=>{throw Error('must not fetch');}});
- assert.equal(off.enabled,false);await assert.rejects(off.heartbeat(ID),/не подключена/);
+ const off=createAudienceClient({origin:null,fetcher:()=>{throw Error('must not fetch');}});
+ assert.equal(audienceOrigin,H);assert.equal(off.enabled,false);await assert.rejects(off.heartbeat(ID),/не подключена/);
 });

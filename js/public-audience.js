@@ -1,5 +1,5 @@
 /* Aggregate-only viewer presence, isolated from the published match. */
-export const audienceOrigin=null; // Set to the exact verified live domain on rollout.
+export const audienceOrigin='https://live.myteachapp.ru'; // Verified production route; blocked off this spectator origin.
 export const audiencePath='/api/fan-live/audience/';
 export const audienceChoices=Object.freeze(['cheer','fire','heart']);
 export const audienceIntervalMs=40_000;

@@ -451,10 +451,6 @@ try{
       counts,asOf:now,observedMs:1000,choice:votes.get(body.token)??null}});
     }
     const response=await r.fetch({url:origin+url.pathname});
-    if(url.pathname==='/js/public-audience.js'){
-     const body=(await response.text()).replace('audienceOrigin=null','audienceOrigin='+JSON.stringify(host));
-     return r.fulfill({response,body});
-    }
     return r.fulfill({response});
    });
    const page=await ctx.newPage();
