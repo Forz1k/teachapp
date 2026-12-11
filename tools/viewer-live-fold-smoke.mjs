@@ -278,6 +278,34 @@ try{
     assert.equal(await page.locator('.results-panel .result-card').count(),2,'score archive stays intact');
     console.log('VIEWER TOURNAMENT PASS: legacy no reads, exact filter, combined search, association withdrawal');
 
+    const rehearsalId='test-viewer-parity';
+    const testHref=await page.evaluate(async id=>(await import('/js/public-portal.js')).rehearsalLink(location.href,id),rehearsalId);
+    await page.goto(testHref);
+    await page.waitForFunction(()=>typeof window.__feedScore==='function');
+    const example={...data,team:'ТЕСТ · Синие',match:{...data.match,id:rehearsalId,opponent:'ТЕСТ · Красные'}};
+    await feed(example);
+    await page.getByText('ТЕСТОВЫЙ МАТЧ',{exact:true}).waitFor();
+    await page.locator('[data-tab=news]').click();
+    await page.getByRole('heading',{name:'ТЕСТ · Анонс кубка',exact:true}).waitFor();
+    await page.locator('[data-tab=tournaments]').click();
+    await page.getByRole('heading',{name:'ТЕСТ · Кубок',exact:true}).waitFor();
+    await page.locator('[data-tab=overview]').click();
+    await page.locator('[data-live-match-tab=lineup]').click();
+    await page.getByText(/Пример на вымышленных номерах/).waitFor();
+    assert.equal(await page.locator('.fan-court button[data-zone]').count(),12);
+    await feed({...example,match:{...example.match,court:{version:1,left:'theirs',ours:[2,3,4,5,6,1],theirs:[1,2,3,4,5,6]}}});
+    await page.locator('.fan-court-half[data-side=theirs]').first().waitFor();
+    assert.equal(await page.locator('.fan-court-half').first().getAttribute('data-side'),'theirs');
+    assert.equal(await page.getByText(/Пример на вымышленных номерах/).count(),0);
+    const zone=page.locator('.fan-court-half[data-side=ours] button[data-zone="1"]');
+    await zone.click();
+    assert.match(await page.locator('.fan-court-detail').innerText(),/зона P1 · задняя линия · №2/);
+    assert.ok(await page.evaluate(()=>document.documentElement.scrollWidth<=innerWidth+1));
+    await feed(null);
+    await page.getByRole('heading',{name:'ТЕСТ · Эфир не опубликован',exact:true}).waitFor();
+    assert.equal(await page.locator('.fan-court').count(),0);
+    console.log('TEST VIEWER PARITY PASS: shared sections and marked sample, exact incoming sides, interactive zones, withdrawal');
+
    }
    assert.deepEqual(errors,[]);
    console.log(width+'×'+height,JSON.stringify({...first,...work}));
