@@ -3,7 +3,7 @@
 .public-admin .tournament-matrix caption { text-align:left; font-weight:750; padding:.7rem; }
 .public-admin .tournament-matrix th,.public-admin .tournament-matrix td { padding:.35rem .5rem; border-bottom:1px solid var(--line); text-align:center; min-width:4rem; max-width:10rem; overflow-wrap:anywhere; }
 .public-admin .tournament-matrix th:first-child { position:sticky; left:0; z-index:1; text-align:left; background:var(--card); min-width:6.25rem; }
-.public-admin .tournament-matrix .own-team th:first-child,.public-admin .tournament-matrix .own-team td { background:#442159; }
+.public-admin .tournament-matrix .own-team th:first-child,.public-admin .tournament-matrix .own-team td { background:#46232d; }
 .public-admin .tournament-matrix button { min-width:2.75rem; min-height:2.75rem; padding:.35rem; white-space:nowrap; }
 .public-admin .admin-score-dialog { max-width:min(26rem,calc(100vw - 2rem)); max-height:calc(100dvh - 2rem); color:var(--text); background:var(--card); border:1px solid var(--line); border-radius:16px; }
 .public-admin .admin-score-dialog::backdrop { background:#0008; }

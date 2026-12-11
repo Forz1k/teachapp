@@ -333,7 +333,7 @@ function tournamentScoreMatrix(t,group){
  const title=group.group?'Счёт встреч · Группа '+(t.manual?(group.group===1?'А':'Б'):group.group):'Счёт встреч';
  const th=(scope,value)=>{const n=el('th','',value);n.scope=scope;return n;};
  const table=el('table','tournament-matrix',null,
-  el('caption','',title),
+  el('caption','tournament-matrix-caption',title),
   el('thead','',null,el('tr','',null,th('col','Команда'),...matrix.rows.map(r=>th('col',r.name)))),
   el('tbody','',null,...matrix.rows.map(r=>el('tr',r.own?'own-team':'',null,th('row',r.name),...r.cells.map((c,i)=>{
    const opponent=matrix.rows[i].name;
@@ -343,7 +343,7 @@ function tournamentScoreMatrix(t,group){
   })))));
  const wrap=el('div','table-wrap tournament-matrix-wrap',null,table);
  wrap.tabIndex=0;wrap.setAttribute('role','region');wrap.setAttribute('aria-label',title);
- const panel=el('details','tournament-matrix-panel',null,el('summary','','Счёт встреч'),p('Счёт указан со стороны команды в строке. Мелким шрифтом — разница '+(t.format==='volleyball'?'партий':'очков')+'. Прочерк — нет опубликованного результата.'),wrap);
+ const panel=el('details','tournament-matrix-panel',null,el('summary','','Счёт встреч'),p('В строке — счёт команды и разница '+(t.format==='volleyball'?'партий':'очков')+'. Прочерк — счёта нет.'),el('p','tournament-scroll-hint','Таблицу можно листать вбок.'),wrap);
  panel.open=group.own||!group.group;return panel;
 }
 
@@ -364,11 +364,11 @@ function mediaPanel(){
  const all=tournamentView(t);if(!all.teams.includes(tournamentTeam))tournamentTeam='';
  if(tournamentGroup!=='all'&&!t.games.some(g=>String(g.group)===tournamentGroup))tournamentGroup='all';
  const view=tournamentView(t,{status:tournamentStatus,team:tournamentTeam,group:tournamentGroup});
- const table=group=>{const th=(t.manual?['Место','Команда','Очки']:['Место','Команда','И','В','Н','П','Очки']).map(x=>{const n=el('th','',x);n.scope='col';return n;});const node=el('table','tournament-public-table',null,el('thead','',null,el('tr','',null,...th)),el('tbody','',null,...group.rows.map(r=>el('tr',(t.rows.some(x=>x.own)?r.own:nameEqual(r.name,teamName()))?'own-team':'',null,...(t.manual?[r.place||'Вне зачёта',r.name+(r.own?' ★':''),r.points]:[r.place||'Вне зачёта',r.name+(r.own?' ★':''),r.played,r.won,r.draw,r.lost,r.points]).map(x=>el('td','',x))))));node.setAttribute('aria-label',group.group?'Таблица группы '+group.group:'Турнирная таблица');return el('div','table-wrap',null,node);};
+ const table=group=>{const th=(t.manual?['Место','Команда','Очки']:['Место','Команда','И','В','Н','П','Очки']).map(x=>{const n=el('th','',x);n.scope='col';return n;});const node=el('table','tournament-public-table'+(t.manual?' tournament-public-table--manual':''),null,el('thead','',null,el('tr','',null,...th)),el('tbody','',null,...group.rows.map(r=>el('tr',(t.rows.some(x=>x.own)?r.own:nameEqual(r.name,teamName()))?'own-team':'',null,...(t.manual?[r.place||'Вне зачёта',r.name+(r.own?' ★':''),r.points]:[r.place||'Вне зачёта',r.name+(r.own?' ★':''),r.played,r.won,r.draw,r.lost,r.points]).map(x=>el('td','',x))))));node.setAttribute('aria-label',group.group?'Таблица группы '+group.group:'Турнирная таблица');return el('div','table-wrap',null,node);};
  const tables=t.system==='knockout'?[]:clubTournamentGroups(t,teamName()).map(g=>el('section','tournament-group',null,el('h3','',g.group?'Группа '+(t.manual?(g.group===1?'А':'Б'):g.group):'Турнирная таблица'),table(g),tournamentScoreMatrix(t,g)));
  const tournamentCard=(...children)=>{const node=card(...children);node.classList.add('tournament-center');return node;};
  const outlook=playoffOutlook(t,teamName()),simulator=tournamentSimulator(t),dossier=tournamentOpponent(t),history=t.system==='groups'?p('Динамика мест по турам недоступна: исторические снимки таблицы не опубликованы.'):null;
- if(t.manual)return tournamentCard(head(t.name),p('Турнирные очки обновляет тренер вручную.'),!t.games.length?p('Счёт встреч пока не опубликован.'):null,outlook?p(outlook):null,...tables,simulator,dossier,history,refresh);
+ if(t.manual)return tournamentCard(head(t.name),p('Показаны опубликованные турнирные очки.'),!t.games.length?p('Счёт встреч пока не опубликован.'):null,outlook?p(outlook):null,...tables,simulator,dossier,history,refresh);
  const statusFilter=fanSelect('Статус игры',[['all','Все игры'],['scheduled','Ожидаются'],['finished','Завершены'],['waiting','Участники не определены']],tournamentStatus,v=>{tournamentStatus=v;draw();});
  const teamFilter=fanSelect('Команда турнира',[['','Все команды'],...view.teams.map(n=>[n,n])],tournamentTeam,v=>{tournamentTeam=v;draw();});
  const groupFilter=t.system==='groups'?fanSelect('Этап турнира',[['all','Все этапы'],['1','Группа 1'],['2','Группа 2'],['0','Плей-офф']],tournamentGroup,v=>{tournamentGroup=v;draw();}):null;

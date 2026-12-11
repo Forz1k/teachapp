@@ -54,6 +54,7 @@ try{
  const actual=page.locator('.tournament-group .tournament-public-table .own-team');
  await actual.waitFor();
  assert.equal(await page.locator('.tournament-group h3').first().textContent(),'Группа Б');
+ assert.ok(await page.locator('.tournament-public-table--manual').first().evaluate(t=>t.getBoundingClientRect().width<=t.parentElement.clientWidth),'Points column fits at 320px');
  assert.equal(await page.locator('.tournament-matrix-panel').first().getAttribute('open'),'');
  const matrix=page.getByRole('table',{name:'Счёт встреч · Группа Б'});
  assert.equal(await matrix.locator('tbody .own-team .matrix-win').textContent(),'3:1+2');
