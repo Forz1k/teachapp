@@ -1,6 +1,7 @@
 import {readFile} from 'node:fs/promises';
 import assert from 'node:assert/strict';
 import {withLocalYdb} from './transport.mjs';
+import {initializeFreshSyntheticSchema} from './schema-readiness.mjs';
 import {archiveKey} from '../../../js/public-archive.js';
 import {exportSyntheticArchive} from '../yandex-archive-snapshot.mjs';
 import {archiveQueries,publishYdbArchive} from '../yandex-archive-ydb-plan.mjs';
@@ -18,7 +19,8 @@ const reason=pattern=>error=>pattern.test(error?.cause?.message??error?.message?
 const ddl=await readFile(new URL('../yandex-archive-schema.yql',import.meta.url),'utf8');
 
 await withLocalYdb(async({ddl:execute,run})=>{
- for(const stmt of ddl.split(';').map(s=>s.trim()).filter(Boolean))await execute(stmt+';');
+ const startupRetries=await initializeFreshSyntheticSchema(execute,ddl);
+ console.log('SYNTHETIC YDB DDL READY: storage-pool startup retries='+startupRetries);
  assert.equal(await readActiveYdbArchive(run,scope),null);
  const publish=(s,tx=run)=>publishYdbArchive(tx,s.bytes,s.manifest,scope);
  assert.deepEqual(await publish(a),{applied:true,revision:1});
