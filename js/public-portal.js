@@ -1,5 +1,5 @@
 /* Public portal: explicit, bounded projection. Never serialize private match objects. */
-import {replayDetailed,confirmedMatchMvp,matchPressure,setStory,reasons,defaultBoardColors,validBoardColors,validBoardLogos,matchLimits,timeoutDurationMs} from './match-protocol.js';
+import {replayDetailed,confirmedMatchMvp,matchPressure,setStory,reasons,defaultBoardColors,validBoardColors,validBoardLogos,matchLimits,timeoutDurationMs,rehearsalStorageKey} from './match-protocol.js';
 import {COURT_CANDIDATE,projectPublicCourt,readPublicCourt} from './public-court-data.js';
 export const PORTAL_SCHEMA=1;
 export const primaryPortal=Object.freeze({
@@ -35,6 +35,18 @@ const rehearsalPrefix=primaryPortal.slug+'-rehearsal-';
 const validRehearsalId=id=>typeof id==='string'&&/^test-[A-Za-z0-9_-]{1,48}$/.test(id);
 export function rehearsalSlug(id){if(!validRehearsalId(id))throw Error('Некорректный тестовый матч');return rehearsalPrefix+id;}
 export function rehearsalLink(base,id){return shareUrl(base,primaryPortal.origin,primaryPortal.owner,rehearsalSlug(id));}
+export function localRehearsalLink(base,id){const u=new URL(rehearsalLink(base,id));u.searchParams.set('device-test','1');return u.href;}
+// An explicitly opened same-origin view can read only the matching synthetic draft.
+export function localRehearsalSnapshot(storage,id,now=Date.now()){
+ if(!validRehearsalId(id))return null;
+ try{
+  const raw=storage?.getItem(rehearsalStorageKey);
+  if(typeof raw!=='string'||raw.length>4_000_000)return null;
+  const match=JSON.parse(raw);
+  if(match?.id!==id||!Number.isSafeInteger(match.revision)||match.revision<0)return null;
+  return rehearsalProjection({...match,ourSide:match.ourSide??'left'},now,{courtCapability:COURT_CANDIDATE});
+ }catch{return null;}
+}
 export function rehearsalProjection(match,now=Date.now(),{courtCapability}={}){
  if(match?.teamId!=='test-rehearsal'||!validRehearsalId(match.id)||match.mode!=='dual')throw Error('Нужен встроенный тестовый матч');
  // Never export uploaded logos, user-entered names or any private fields.
@@ -62,18 +74,19 @@ export function viewerTarget(input){
  const address=portalAddress(origin,owner,slug),primary=isPrimaryPortal(origin,owner,slug);
  const testId=firebaseOrigin(origin)===primaryPortal.origin&&owner===primaryPortal.owner&&slug.startsWith(rehearsalPrefix)?slug.slice(rehearsalPrefix.length):null;
  if(testId!==null&&!validRehearsalId(testId))throw Error('Некорректная тестовая ссылка');
- const match=q.get('match'),archive=q.get('archive'),fixture=q.get('fixture');
+ const match=q.get('match'),archive=q.get('archive'),fixture=q.get('fixture'),deviceTest=testId!==null&&q.get('device-test')==='1';
  u.search='';u.hash='';u.username='';u.password='';
  if(!primary){u.searchParams.set('db',firebaseOrigin(origin));u.searchParams.set('owner',owner);u.searchParams.set('team',slug);}
  // A share link contains exactly one public target, never arbitrary query data.
  if(testId!==null){
   if(match===testId||match===testId+'-demo-result'||match===testId+'-demo-older')u.searchParams.set('match',match);
   else if(fixture===testId+'-demo-fixture')u.searchParams.set('fixture',fixture);
+  if(deviceTest)u.searchParams.set('device-test','1');
  }else if(archive&&/^\d{16}_[A-Za-z0-9_-]{1,100}$/.test(archive))u.searchParams.set('archive',archive);
  else if(validId(match))u.searchParams.set('match',match);
  else if(validId(fixture))u.searchParams.set('fixture',fixture);
  if(u.pathname.endsWith('/index.html'))u.pathname=u.pathname.slice(0,-'index.html'.length);
- return {address,primary,share:u.href,...(testId!==null?{testId}:{})};
+ return {address,primary,share:u.href,...(testId!==null?{testId,...(deviceTest?{deviceTest:true}:{})}:{})};
 }
 export function shareUrl(base,origin,owner,slug){
  portalAddress(origin,owner,slug);

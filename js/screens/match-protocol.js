@@ -1,3 +1,4 @@
+import {localRehearsalLink} from '../public-portal.js';
 import {defaultLiveShortcuts,liveShortcutLabels,liveShortcutAction,liveShortcutLabel,readLiveShortcuts} from '../live-shortcuts.js';
 import {teachLiveReview,liveLossLabels,teachTimeoutComparison,teachLiveTactics} from '../teach-ai-scout.js';
 import {courtTimeLabel} from '../court-time.js';
@@ -803,6 +804,7 @@ export function openDetailedMatch(initial,back,refresh,rehearsal=null){
   body.querySelector('.vp-match-head').append(liveStatus,judgeToggle);updateSaveStatus();
   if(rehearsal){
    const controls=el('div',{class:'vp-stack vp-live-status-strip'},[p('Тестовый эфир отделён от настоящего матча и результатов команды.')]);
+   controls.append(el('a',{class:'btn wide',href:localRehearsalLink(location.href,d.id),target:'_blank',rel:'noopener noreferrer',text:'Проверить зрительский сайт на этом устройстве'}));
    if(testEnabled||Portal.rehearsalPublicEnabled(d.id)){
     controls.append(el('a',{class:'btn primary wide',href:Portal.rehearsalLink(location.href,d.id),target:'_blank',rel:'noopener noreferrer',text:'Открыть тест на зрительском сайте'}),btn('Снять тест с сайта',async()=>{if(busy||stopped)return;busy=true;try{await clearTest();draw();}catch(e){toast(e.message);}finally{busy=false;}},'wide'));
    }else controls.append(btn('Показать тест на сайте',async()=>{if(busy||stopped)return;try{Portal.setRehearsalPublicEnabled(d.id,true);testEnabled=true;testStatus='ТЕСТ · отправка счёта';draw();queueTest();}catch(e){toast(e.message);}},'primary wide'));

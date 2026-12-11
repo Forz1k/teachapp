@@ -1,4 +1,4 @@
-import {replayDetailed,detailEvent,confirmedMatchMvp} from './match-protocol.js';
+import {replayDetailed,detailEvent,confirmedMatchMvp,rehearsalStorageKey} from './match-protocol.js';
 /* Pure match engine. Zones array is ordered 1..6. Recorded actions are partial statistics. */
 const assert=(ok,msg)=>{if(!ok)throw Error(msg);};
 const unique=a=>new Set(a).size===a.length;
@@ -83,7 +83,7 @@ export function validateLiveData(data){
 }
 
 /** Synthetic rehearsal: device-local, never enters coach stores, sync or public publishing. */
-export const rehearsalKey='teachapp.live.rehearsal.v1';
+export const rehearsalKey=rehearsalStorageKey;
 export function makeRehearsal({short=false,now=new Date(),id=globalThis.crypto.randomUUID(),liveTiming=false,ourSide,firstServe='ours',winBy=2,bestOf=3}={}){
  const players=(side,label)=>Array.from({length:10},(_,i)=>({id:'test-'+side+'-'+(i+1),name:label+' '+(i+1),number:i+1}));
  const ourPlayers=players('a','Игрок А'),awayPlayers=players('b','Игрок Б');

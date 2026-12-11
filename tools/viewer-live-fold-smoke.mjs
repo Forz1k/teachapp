@@ -306,6 +306,35 @@ try{
     assert.equal(await page.locator('.fan-court').count(),0);
     console.log('TEST VIEWER PARITY PASS: shared sections and marked sample, exact incoming sides, interactive zones, withdrawal');
 
+    const writer=await ctx.newPage();
+    try{
+     await writer.goto(origin+'/live/');
+     const deviceHref=await writer.evaluate(async({now,base})=>{
+      const {makeRehearsal,rehearsalKey}=await import('/js/volleyball.js');
+      const {localRehearsalLink}=await import('/js/public-portal.js');
+      const match=makeRehearsal({now:new Date(now),id:'device-browser'});
+      localStorage.setItem(rehearsalKey,JSON.stringify(match));
+      return localRehearsalLink(base,match.id);
+     },{now,base:origin+'/'});
+     await page.goto(deviceHref);
+     await page.locator('[data-live-match-tab=lineup]').click();
+     const ownP1=page.locator('.fan-court-half[data-side=ours] button[data-zone="1"]');
+     assert.match(await ownP1.innerText(),/№1/);
+     await writer.evaluate(async()=>{
+      const {rehearsalKey}=await import('/js/volleyball.js');
+      const {detailEvent}=await import('/js/match-protocol.js');
+      const match=JSON.parse(localStorage.getItem(rehearsalKey));
+      const next=detailEvent(detailEvent(match,{type:'sub',side:'ours',out:'test-a-1',in:'test-a-7'}),{type:'changeEnds'});
+      localStorage.setItem(rehearsalKey,JSON.stringify(next));
+     });
+     await ownP1.getByText('№7',{exact:true}).waitFor();
+     assert.equal(await page.locator('.fan-court-half').first().getAttribute('data-side'),'theirs');
+     await writer.evaluate(async()=>{const {rehearsalKey}=await import('/js/volleyball.js');localStorage.removeItem(rehearsalKey);});
+     await page.getByRole('heading',{name:'ТЕСТ · Матч не открыт на этом устройстве',exact:true}).waitFor();
+     assert.equal(await page.locator('.fan-court').count(),0);
+     console.log('DEVICE TEST PASS: another tab sees exact synthetic substitution, side switch, and local removal');
+    }finally{await writer.close();}
+
    }
    assert.deepEqual(errors,[]);
    console.log(width+'×'+height,JSON.stringify({...first,...work}));
