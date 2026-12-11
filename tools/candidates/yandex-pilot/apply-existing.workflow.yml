@@ -1,0 +1,30 @@
+# Inert apply template. Do not activate without scope and expense approval.
+name: TeachApp Yandex one existing private probe
+on:
+  workflow_dispatch:
+permissions: {}
+concurrency:
+  group: teachapp-one-existing-private-probe
+  cancel-in-progress: false
+jobs:
+  apply:
+    if: github.event_name == 'workflow_dispatch' && github.repository_id == '1456225721' && github.ref == 'refs/heads/main'
+    environment: teachapp-yandex-pilot-apply
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    permissions:
+      contents: read
+      id-token: write
+    env:
+      PILOT_INTENT: apply-existing-function
+      PILOT_APPROVED_ZIP_SHA256: ${{ vars.PILOT_APPROVED_ZIP_SHA256 }}
+      YC_SERVICE_ACCOUNT_ID: ${{ vars.YC_SERVICE_ACCOUNT_ID }}
+      YC_FOLDER_ID: ${{ vars.YC_FOLDER_ID }}
+      PILOT_DISPOSAL_APPROVED_ID: ${{ vars.PILOT_DISPOSAL_APPROVED_ID }}
+      PILOT_FUNCTION_ID: ${{ vars.PILOT_FUNCTION_ID }}
+    steps:
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+        with:
+          ref: ${{ github.sha }}
+          persist-credentials: false
+      - run: python3 tools/candidates/yandex-pilot/apply-existing.py

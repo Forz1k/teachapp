@@ -1,0 +1,20 @@
+-- Candidate only. Use separate synthetic tables and a serializable transaction.
+CREATE TABLE synthetic_archive_head (
+  owner Utf8 NOT NULL,
+  slug Utf8 NOT NULL,
+  revision Uint64 NOT NULL,
+  sha256 Utf8 NOT NULL,
+  visible_count Uint32 NOT NULL,
+  withdrawn_count Uint32 NOT NULL,
+  PRIMARY KEY (owner, slug)
+);
+
+CREATE TABLE synthetic_archive_revision (
+  owner Utf8 NOT NULL,
+  slug Utf8 NOT NULL,
+  revision Uint64 NOT NULL,
+  archive_key Utf8 NOT NULL,
+  withdrawn Bool NOT NULL,
+  payload Utf8,
+  PRIMARY KEY (owner, slug, revision, archive_key)
+);

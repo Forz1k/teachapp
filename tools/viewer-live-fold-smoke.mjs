@@ -4,6 +4,9 @@ import {createServer} from 'node:http';
 import {mkdir,readFile} from 'node:fs/promises';
 import {resolve,sep,extname,join} from 'node:path';
 import {chromium,webkit} from 'playwright';
+import {syntheticPortalRoute} from './candidates/yandex-portal-route-rehearsal.mjs';
+import {syntheticPortalApi} from './candidates/yandex-portal-cas-rehearsal.mjs';
+import {startSyntheticPortalHttp} from './candidates/yandex-portal-http-rehearsal.mjs';
 const root=resolve(process.argv[2]||process.cwd());
 const mime={'.html':'text/html; charset=utf-8','.js':'text/javascript; charset=utf-8','.css':'text/css; charset=utf-8','.json':'application/json','.webmanifest':'application/manifest+json','.svg':'image/svg+xml','.png':'image/png'};
 const server=createServer(async(req,res)=>{
@@ -278,6 +281,65 @@ try{
     assert.equal(await page.locator('.results-panel .result-card').count(),2,'score archive stays intact');
     console.log('VIEWER TOURNAMENT PASS: legacy no reads, exact filter, combined search, association withdrawal');
 
+   }
+
+   if(!observe&&width===390){
+    // Use real HTTP fixture revisions behind the packaged viewer's existing
+    // Firebase read shape; outside origins stay blocked by the test context.
+    const host='https://demo-teachapp-migration.firebaseio.com',owner='synthetic_coach',slug='synthetic_team';
+    const match={id:'synthetic_match',startedAt:1700000000000,opponent:'Synthetic Guests',setsWon:{ours:1,theirs:0},sets:[{ours:25,theirs:21}]};
+    const pin=String(match.startedAt).padStart(16,'0')+'_'+match.id,token='fixture:synthetic_bridge_token';
+    const bytes=new TextEncoder().encode(JSON.stringify(match));
+    const route=syntheticPortalRoute({firebaseHost:host,owner,slug,backupBytes:bytes,candidateBytes:bytes.slice()});
+    const api=syntheticPortalApi({route,initial:match,owner,ownerFixtureToken:token});
+    const http=await startSyntheticPortalHttp(api);
+    try{
+     const capture=[];
+     const readPin=http.origin+'/viewer?archive='+pin;
+     const json=(r,value,status=200)=>r.fulfill({status,json:value,headers:{'Access-Control-Allow-Origin':origin,'Cache-Control':'no-store'}});
+     await ctx.route(host+'/archiveMigration/'+owner+'/'+slug+'.json',r=>json(r,null));
+     await ctx.route(host+'/publicMatchArchive/'+owner+'/'+slug+'/'+pin+'.json',async r=>{
+      assert.equal(r.request().method(),'GET');
+      const response=await fetch(readPin);
+      capture.push(response.status);
+      return json(r,response.ok?await response.json():null);
+     });
+     const query=new URLSearchParams({db:host,owner,team:slug,archive:pin});
+     const url=origin+'/live/?'+query;
+     const shell={schema:1,team:'Synthetic Coaches',updatedAt:now,schedule:[],archive:[]};
+     const show=async p=>{
+      await p.goto(url);await p.waitForFunction(()=>typeof window.__feedScore==='function');
+      await p.evaluate(snapshot=>window.__feedScore(snapshot),shell);
+     };
+     const second=await ctx.newPage();
+     await second.addInitScript(()=>{window.EventSource=class {
+      constructor(){this.handlers={};window.__feedScore=data=>this.handlers.put?.({type:'put',data:JSON.stringify({path:'/',data})});setTimeout(()=>this.onopen?.(),0);}
+      addEventListener(type,fn){this.handlers[type]=fn;}
+      close(){}
+     };});
+     second.on('pageerror',e=>errors.push(e.message));
+     await Promise.all([show(page),show(second)]);
+     for(const p of [page,second])await p.locator('.historical-sets').getByText(/25 : 21/).waitFor();
+     const revision=(await fetch(readPin)).headers.get('ETag'),digest=route.read().sha256;
+     api.moveBackend('yandex-candidate',{expectedRevision:0,observedDigest:digest});
+     const headers=etag=>({'Authorization':'Bearer '+token,'If-Match':etag,'Content-Type':'application/json'});
+     const write=(etag,method='PUT')=>fetch(http.origin+'/viewer',{method,headers:headers(etag),...(method==='PUT'?{body:JSON.stringify({...match,sets:[{ours:25,theirs:22}]})}:{})});
+     assert.equal((await write(revision)).status,412);
+     assert.equal((await write((await fetch(readPin)).headers.get('ETag'))).status,204);
+     await Promise.all([show(page),show(second)]);
+     for(const p of [page,second])await p.locator('.historical-sets').getByText(/25 : 22/).waitFor();
+     assert.equal((await write((await fetch(readPin)).headers.get('ETag'),'DELETE')).status,204);
+     api.restoreRollback(api.captureRollback(),{confirmed:true});
+     api.moveBackend('firebase',{expectedRevision:1,observedDigest:digest});
+     await Promise.all([show(page),show(second)]);
+     for(const p of [page,second]){
+      await p.getByText('Результат не найден или снят с публикации.',{exact:true}).waitFor();
+      assert.equal(await p.locator('.historical-score').count(),0);
+     }
+     assert.deepEqual(capture.sort(),[200,200,200,200,404,404]);
+     await second.close();
+     console.log('VIEWER MIGRATION PASS: two packaged browser tabs, same archive link, correction and safe rollback after withdrawal');
+    }finally{await http.close();}
    }
    assert.deepEqual(errors,[]);
    console.log(width+'×'+height,JSON.stringify({...first,...work}));
