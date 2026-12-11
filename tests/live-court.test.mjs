@@ -72,17 +72,19 @@ test('viewer keeps marker identity, replay is historical, and back returns to la
   assert.match(marker.getAttribute('aria-label'),/номер 1, Игрок А 1, Подача/);
   assert.match(ui.node.querySelector('.live-court-event-info').textContent,/P1 → P6/);
   update(b);assert.equal(ui.node.querySelector('[data-side=ours][data-zone="1"]'),marker);
-  assert.equal(ui.node.querySelector('.live-court-titles strong').dataset.side,'theirs');
+  assert.equal(ui.node.querySelector('.live-court-side').dataset.side,'theirs');
   button('Повтор').click();
   assert.equal(ui.node.dataset.view,'replay');
-  assert.equal(ui.node.querySelector('.live-court-titles strong').dataset.side,'ours');
+  assert.equal(ui.node.querySelector('.live-court-side').dataset.side,'ours');
   const c=advance(b,{type:'rally',side:'ours',kind:'kill',player:'test-a-4'});
   update(c);assert.equal(ui.node.dataset.view,'replay');
+  assert.equal(ui.node.querySelector('.live-court-side[data-side=ours] .live-court-points').textContent,'2');
+  assert.equal(ui.node.querySelector('.live-court-stage').textContent,'Партия 1');
   assert.match(ui.node.querySelector('.live-court-event-score').textContent,/0:0 → 1:0/);
   button('Вернуться к LIVE').click();
   assert.match(ui.node.querySelector('.live-court-event-score').textContent,/1:0 → 2:0/);
   assert.equal(ui.node.querySelector('.live-court-trail').getAttribute('d'),'');
-  assert.equal(ui.node.querySelector('.live-court-titles strong').dataset.side,'theirs');
+  assert.equal(ui.node.querySelector('.live-court-side').dataset.side,'theirs');
   assert.equal(ui.update({match:null}),false);
  }finally{ui.suspend();html.window.close();}
 });

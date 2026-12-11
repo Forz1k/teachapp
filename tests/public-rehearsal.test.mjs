@@ -89,7 +89,7 @@ test('test viewer reuses public sections with isolated samples and clears on del
   court.querySelector('button[data-zone="1"]').click();
   assert.match(court.querySelector('.fan-court-detail').textContent,/зона P1/);
   assert.doesNotMatch(document.querySelector('#portal').textContent,/Расстановка ещё не опубликована/);
-  assert.equal(document.querySelector('#portal-nav').hidden,false);assert.match(document.querySelector('.status-pill').textContent,/ТЕСТ · LIVE/);
+  assert.equal(document.querySelector('#portal-nav').hidden,false);assert.match(document.querySelector('.live-court-tag').textContent,/LIVE/);assert.equal(document.querySelector('.hero'),null);
   const next=detailEvent(d,{type:'rally',side:'ours',kind:'ace',player:'test-a-1'});stream.emit(rehearsalProjection(next));
   assert.match(document.querySelector('.fan-commentary').textContent,/Эйс/);assert.equal(document.querySelector('.team-score').textContent,'1');assert.equal(document.querySelector('.prediction-card'),null);
   assert.equal(document.querySelector('#fan-notices').hidden,false);assert.equal(document.querySelector('.brand').href,'https://example.com/teachapp/live/');
