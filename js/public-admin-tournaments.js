@@ -1,6 +1,8 @@
 /* Owner-only in-place editor; services verify each write and compare ETag. */
-import {clubTournamentGroups,tournamentCrossTable} from './public-fan.js';
-import {editPublishedGroupScore} from './public-tournament-edit.js';
+// The viewer service worker caches query-free shared JS. Pin the editor's
+// requests so an already-open viewer cannot supply the previous schema.
+import {clubTournamentGroups,tournamentCrossTable} from './public-fan.js?editor=12.9.2-1';
+import {editPublishedGroupScore} from './public-tournament-edit.js?editor=12.9.2-1';
 
 export async function mountAdminTournaments(container,{document,services,notify,isActive}){
  const el=(tag,text,...children)=>{const n=document.createElement(tag);if(text)n.textContent=text;n.append(...children);return n;};

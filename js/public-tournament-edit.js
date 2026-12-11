@@ -1,6 +1,6 @@
 /* Edits a published manual group tournament. Existing league totals can include
  * earlier matches; do not zero them or count a transcribed result twice. */
-import {readPublicTournament} from './public-media.js';
+import {readPublicTournament} from './public-media.js?editor=12.9.2-1';
 
 export function leagueMatchPoints(a,b){
  if(![a,b].every(n=>Number.isInteger(n)&&n>=0&&n<=3)||Math.max(a,b)!==3||a===b)throw Error('Нужен итог по партиям: 3:0, 3:1 или 3:2.');
