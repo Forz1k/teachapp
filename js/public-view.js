@@ -888,7 +888,9 @@ function draw({celebrate=null,spotlightKey=null}={}){
   if(!fresh)parts.push(el('div','notice',null,p('Нет свежего подтверждения. Показан последний тестовый счёт.'),reconnectButton()));
   if(m){if(celebrate===m.id)appendFinalCelebration(parts,m);const testHero=matchHero(state,null,fresh,false);
    dressHomeHero(testHero,{el,state,edition:m.status==='finished'?'final':'live',team:teamName(),past:[],href:shareLink,connectionLabel,now,rehearsal:true});
-   parts.push(fanTimeoutPanel(m,fresh,now),testHero);const commentary=commentaryPanel(m,fresh);if(commentary)parts.push(commentary);parts.push(...matchDetails(m,fresh));if(m.stats.length)parts.push(...[statTable(m.stats,'ours',teamName(),m.id),statTable(m.stats,'theirs',m.opponent,m.id)].filter(Boolean));}
+   parts.push(fanTimeoutPanel(m,fresh,now),testHero);
+   if(m.status==='live'&&fresh&&!m.court)parts.push(el('div','notice',null,p('Расстановка ещё не опубликована. Тестовый счёт доступен без схемы площадки.')));
+   const commentary=commentaryPanel(m,fresh);if(commentary)parts.push(commentary);parts.push(...matchDetails(m,fresh));if(m.stats.length)parts.push(...[statTable(m.stats,'ours',teamName(),m.id),statTable(m.stats,'theirs',m.opponent,m.id)].filter(Boolean));}
   mount(parts);animatePublishedScore(m,changes,tabChanged);return;
  }
  const m=state.match,upcoming=data.schedule.filter(x=>x.id!==data.match?.scheduledId),merged=mergeLoadedArchive(fanResults(data),archiveRowsExtra),past=merged.rows;

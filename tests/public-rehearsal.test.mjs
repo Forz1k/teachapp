@@ -1,6 +1,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import {makeRehearsal} from '../js/volleyball.js';
+import {COURT_CANDIDATE} from '../js/public-court-data.js';
 import {primaryPortal,rehearsalLink,rehearsalSlug,rehearsalProjection,readRehearsalPortal,viewerTarget} from '../js/public-portal.js';
 import {writeRehearsalSnapshot,syncPortalMatch,setRehearsalPublicEnabled,rehearsalPublicEnabled} from '../js/public-publisher.js';
 const d=makeRehearsal({short:true,id:'fixture',now:new Date('2026-12-02T09:00:00Z')});
@@ -22,7 +23,7 @@ test('rehearsal projection only includes synthetic public match, no archive or s
 test('conditional test publication never replaces unexpected data, clear is scoped',async()=>{
  const p=rehearsalProjection(d);let remote=null,ops=[];
  const client={readVersion:async()=>({data:remote,etag:'v'}),write:async(data,etag)=>{ops.push(['write',etag]);remote=data;return {data};},remove:async etag=>{ops.push(['remove',etag]);remote=null;}};
- await writeRehearsalSnapshot(client,d);assert.equal(remote.match.id,d.id);
+ await writeRehearsalSnapshot(client,d);assert.equal(remote.match.id,d.id);assert.equal(remote.match.court,undefined);
  await writeRehearsalSnapshot(client,d,{clear:true});assert.deepEqual(ops,[['write','v'],['remove','v']]);
  await writeRehearsalSnapshot(client,d,{clear:true});assert.equal(ops.length,2);
  remote={...p,team:'Real'};await assert.rejects(writeRehearsalSnapshot(client,d),/другие данные/);await assert.rejects(writeRehearsalSnapshot(client,d,{clear:true}),/другие данные/);assert.equal(ops.length,2);
@@ -40,7 +41,18 @@ test('test viewer renders the same LIVE commentary, suppresses real portal featu
  globalThis.EventSource=class{constructor(url){this.url=url;this.listeners={};stream=this;}addEventListener(type,fn){this.listeners[type]=fn;}close(){}emit(data){this.listeners.put({type:'put',data:JSON.stringify({path:'/',data})});}};
  try{
   await import('../js/public-view.js?rehearsal-test=1');stream.onopen();
-  stream.emit(rehearsalProjection(d));assert.equal(document.querySelector('#portal-nav').hidden,true);assert.match(document.querySelector('.status-pill').textContent,/ТЕСТ · LIVE/);
+  stream.emit(rehearsalProjection(d));assert.match(document.querySelector('#portal').textContent,/Расстановка ещё не опубликована/);assert.equal(document.querySelector('.fan-court'),null);
+  const target=viewerTarget(w.location.href);let wire=null;
+  await writeRehearsalSnapshot({readVersion:async()=>({data:null,etag:'fixture'}),write:async data=>{wire=data;return {data};}},d,{courtCapability:COURT_CANDIDATE});
+  assert.ok(stream.url.startsWith(target.address));
+  assert.deepEqual(Object.keys(wire.match.court).sort(),['left','ours','theirs','version']);
+  stream.emit(wire);
+  const court=document.querySelector('.fan-court');
+  assert.equal(court.querySelectorAll('button[data-zone]').length,12);
+  court.querySelector('button[data-zone="1"]').click();
+  assert.match(court.querySelector('.fan-court-detail').textContent,/зона P1/);
+  assert.doesNotMatch(document.querySelector('#portal').textContent,/Расстановка ещё не опубликована/);
+  assert.equal(document.querySelector('#portal-nav').hidden,true);assert.match(document.querySelector('.status-pill').textContent,/ТЕСТ · LIVE/);
   const next=detailEvent(d,{type:'rally',side:'ours',kind:'ace',player:'test-a-1'});stream.emit(rehearsalProjection(next));
   assert.match(document.querySelector('.fan-commentary').textContent,/Эйс/);assert.equal(document.querySelector('.team-score').textContent,'1');assert.equal(document.querySelector('.prediction-card'),null);
   assert.equal(document.querySelector('#fan-notices').hidden,true);assert.equal(document.querySelector('.brand').href,'https://example.com/teachapp/live/');

@@ -196,6 +196,20 @@ try{
  assert.equal(await playerPanel.count(),0);
  const chosen=rally.locator('[data-player][data-position-zone="'+originalZone+'"]');
  assert.match(await chosen.getAttribute('aria-label'),/№8 · Игрок 8/);
+ const modalCourt=rally.locator('.vp-position-picker');
+ const leftHalf=modalCourt.locator('[data-position-side="theirs"]'),rightHalf=modalCourt.locator('[data-position-side="ours"]');
+ assert.deepEqual(await leftHalf.locator('[data-position-zone]').evaluateAll(nodes=>nodes.map(el=>Number(el.dataset.positionZone))),[5,4,6,3,1,2]);
+ assert.deepEqual(await rightHalf.locator('[data-position-zone]').evaluateAll(nodes=>nodes.map(el=>Number(el.dataset.positionZone))),[2,1,3,6,4,5]);
+ assert.equal(await leftHalf.locator('button').count(),0);
+ assert.equal(await rightHalf.locator('[data-player]').count(),6);
+ const priorViewport=p.viewportSize();
+ for(const width of [320,768]){
+  await p.setViewportSize({width,height:820});
+  const [left,net,right]=await Promise.all([leftHalf.boundingBox(),modalCourt.locator('.vp-position-net').boundingBox(),rightHalf.boundingBox()]);
+  assert.ok(left.x+left.width<=net.x&&net.x+net.width<=right.x&&net.height>net.width);
+  assert.ok(right.x+right.width<=width);
+ }
+ await p.setViewportSize(priorViewport);
  await rally.getByRole('button',{name:'Отмена',exact:true}).tap();
  assert.equal((await matchState()).events.filter(e=>e.type==='rally').length,0);
  await quickReasons.locator('summary').tap();

@@ -545,8 +545,9 @@ export function setRehearsalPublicEnabled(id,enabled,storage=globalThis.localSto
  const key=rehearsalFlag(id);if(enabled){storage.setItem(key,'1');if(storage.getItem(key)!=='1')throw Error('Не удалось сохранить выбор тестового эфира');}else storage.removeItem(key);
 }
 export {rehearsalLink};
-export async function writeRehearsalSnapshot(client,match,{clear=false}={}){
- const desired=rehearsalProjection(match);
+export async function writeRehearsalSnapshot(client,match,{clear=false,courtCapability}={}){
+ // The normal network caller does not pass this isolated capability.
+ const desired=rehearsalProjection(match,Date.now(),{courtCapability});
  const version=await client.readVersion();
  if(version.data!==null&&!readRehearsalPortal(version.data,match.id))throw Error('На тестовом адресе обнаружены другие данные. Запись остановлена.');
  if(clear)return version.data===null?version:client.remove(version.etag);

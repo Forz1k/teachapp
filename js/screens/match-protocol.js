@@ -426,17 +426,22 @@ function positionedPlayers(d,lineups,side){
  });
 }
 const positionLabel=player=>'P'+player.zone+' · '+playerLabel(player);
-function positionPicker(d,side,players,{attribute,selected=null,choose,positions}){
- const eligible=new Map(players.map(p=>[p.zone,p])),lineup=new Map((positions||players).map(p=>[p.zone,p]));
- return el('div',{class:'vp-position-picker '+side},[
-  el('div',{class:'vp-position-net','aria-hidden':'true',text:'Сетка'}),
-  el('div',{class:'vp-actions vp-author-grid vp-position-grid',role:'group','aria-label':'Расстановка: '+sideName(d,side)},courtRows.map(zone=>{
-   const player=eligible.get(zone),occupied=lineup.get(zone);
-   const detail=[el('small',{class:'vp-position-zone',text:'P'+zone}),el('strong',{text:occupied?.number==null?'—':'№'+occupied.number}),el('span',{text:occupied?.name||'—'})];
-   if(!player)return el('div',{class:'vp-position-slot is-unavailable','aria-label':'Зона '+zone+', '+(occupied?playerLabel(occupied)+', недоступно':'нет игрока')},detail);
-   return el('button',{type:'button',class:'btn vp-position-slot'+(selected===player.id?' primary':''),[attribute]:player.id,'data-position-zone':zone,'aria-label':'Зона '+zone+', '+playerLabel(player),'aria-pressed':selected===null&&attribute==='data-player'?null:String(selected===player.id),onclick:()=>choose(player)},detail);
-  }))
- ]);
+function positionPicker(d,side,players,{attribute,selected=null,choose,lineups,order}){
+ const eligible=new Map(players.map(p=>[p.zone,p]));
+ const halves=order.map((team,index)=>{
+  const active=team===side,lineup=new Map(positionedPlayers(d,lineups,team).map(p=>[p.zone,p]));
+  return el('div',{class:'vp-position-half '+team+(active?'':' is-context'),'data-position-side':team},[
+   el('strong',{class:'vp-position-team',text:sideName(d,team)}),
+   el('div',{class:'vp-actions vp-author-grid vp-position-grid',role:'group','aria-label':'Расстановка: '+sideName(d,team)},V.courtDisplayZones(index).map(zone=>{
+    const player=active?eligible.get(zone):null,occupied=lineup.get(zone);
+    const detail=[el('small',{class:'vp-position-zone',text:'P'+zone}),el('strong',{text:occupied?.number==null?'—':'№'+occupied.number}),el('span',{text:occupied?.name||'—'})];
+    const label='Зона '+zone+', '+(occupied?playerLabel(occupied):'нет игрока');
+    if(!player)return el('div',{class:'vp-position-slot is-unavailable','data-position-zone':zone,'aria-label':label+(active&&occupied?', недоступно':'')},detail);
+    return el('button',{type:'button',class:'btn vp-position-slot'+(selected===player.id?' primary':''),[attribute]:player.id,'data-position-zone':zone,'aria-label':label,'aria-pressed':selected===null&&attribute==='data-player'?null:String(selected===player.id),onclick:()=>choose(player)},detail);
+   }))
+  ]);
+ });
+ return el('div',{class:'vp-position-picker'},[halves[0],el('div',{class:'vp-position-net','aria-hidden':'true',text:'Сетка'}),halves[1]]);
 }
 function shown(d,s){return {ours:V.visibleCourtLineup(s,'ours'),theirs:V.visibleCourtLineup(s,'theirs')};}
 // A local, read-only scoreboard in a separate same-device window. No network or player data.
@@ -868,7 +873,7 @@ export function openDetailedMatch(initial,back,refresh,rehearsal=null){
       el('small',{class:'vp-rally-step',text:pointDraft.touchEntry?'Последовательность касаний':pointDraft.extra?'Завершение розыгрыша':pointDraft.assistEntry?'Передача · необязательно':kind?'Игрок на площадке':'Причина очка'})]);
     if(pointDraft.assistEntry){
       const author=pointDraft.author,positions=positionedPlayers(d,courtState,winner),choices=positions.filter(p=>p.id!==author);
-      area.append(el('strong',{text:'Кто отдал передачу?'}),p('Автор завершения: '+name(d,winner,author)+'. Ассист даёт личный балл без изменения счёта.'),positionPicker(d,winner,choices,{attribute:'data-assist-player',selected:pointDraft.assist,positions,choose:p=>{pointDraft={...pointDraft,assistEntry:false,assist:p.id};finishAuthor(kind,author);}}),btn('Без ассиста',()=>{pointDraft={...pointDraft,assistEntry:false,assist:null};finishAuthor(kind,author);},'wide'),btn('Назад к игрокам',()=>{pointDraft={...pointDraft,assistEntry:false,author:null};draw();},'wide'));
+      area.append(el('strong',{text:'Кто отдал передачу?'}),p('Автор завершения: '+name(d,winner,author)+'. Ассист даёт личный балл без изменения счёта.'),positionPicker(d,winner,choices,{attribute:'data-assist-player',selected:pointDraft.assist,lineups:courtState,order,choose:p=>{pointDraft={...pointDraft,assistEntry:false,assist:p.id};finishAuthor(kind,author);}}),btn('Без ассиста',()=>{pointDraft={...pointDraft,assistEntry:false,assist:null};finishAuthor(kind,author);},'wide'),btn('Назад к игрокам',()=>{pointDraft={...pointDraft,assistEntry:false,author:null};draw();},'wide'));
     }else if(pointDraft.touchEntry){
       const draft={...pointDraft};area.append(touchEditor(d,{side:winner,before:{lineups:courtState,serve},touches:draft.touches||[],captureComplete:false},(items,complete)=>submit(kind,draft.author,{...draft.rallyExtra,touches:items,captureComplete:complete})),btn('Сохранить только причину и автора',()=>submit(kind,draft.author,draft.rallyExtra||{}),'wide'),btn('Назад к игрокам',()=>{pointDraft={side:winner,editing,kind,before};draw();},'wide'));
     }else if(pointDraft.extra){
@@ -880,7 +885,7 @@ export function openDetailedMatch(initial,back,refresh,rehearsal=null){
        area.append(el('strong',{text:'Как завершился розыгрыш?'}),el('div',{class:'vp-ending-options'},Object.entries(V.rallyEndings).map(([id,label])=>el('button',{type:'button',class:'btn'+(pointDraft.ending===id?' primary':''),'data-ending':id,'aria-pressed':String(pointDraft.ending===id),text:id==='error'?V.reasons[secondary]:label,onclick:()=>patch({ending:id,defender:null})}))));
        if(pointDraft.ending==='error'){
         area.append(el('strong',{text:'Кто ошибся · '+sideName(d,losing)}));
-        if(defenders.length)area.append(positionPicker(d,losing,defenders,{attribute:'data-defender',selected:pointDraft.defender,choose:p=>patch({defender:pointDraft.defender===p.id?null:p.id})}));
+        if(defenders.length)area.append(positionPicker(d,losing,defenders,{attribute:'data-defender',selected:pointDraft.defender,lineups:courtState,order,choose:p=>patch({defender:pointDraft.defender===p.id?null:p.id})}));
         area.append(p(pointDraft.defender?'Ошибка будет записана выбранному игроку.':defenders.length?'Выберите позицию игрока, если видели, кто ошибся.':'Состав на площадке не указан. Ошибка сохранится без игрока.'));
        }
       }
@@ -902,7 +907,7 @@ export function openDetailedMatch(initial,back,refresh,rehearsal=null){
       }
       area.append(el('strong',{text:V.reasons[kind]+' · '+sideName(d,actor)}),
         p(players.length?'Выберите игрока по позиции на момент розыгрыша.':'Нет доступных игроков. Можно сохранить причину без автора.'),
-        players.length?positionPicker(d,actor,players,{attribute:'data-player',positions:positionedPlayers(d,courtState,actor),choose:player=>afterAuthor(kind,player.id)}):null,
+        players.length?positionPicker(d,actor,players,{attribute:'data-player',lineups:courtState,order,choose:player=>afterAuthor(kind,player.id)}):null,
         btn('Сохранить без автора',()=>afterAuthor(kind),'wide'),btn('Назад к причинам',()=>{pointDraft={...pointDraft,kind:null};draw();},'wide'));
     }
     area.append(btn('Отмена',cancel,'wide'));showOverlay(area);
