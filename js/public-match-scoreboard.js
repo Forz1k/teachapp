@@ -141,12 +141,17 @@ export function createMatchScoreboard({document:doc=globalThis.document,window:w
    }).catch(()=>{});
   }catch{}
  }
+ function updateTrigger(trigger,input){
+  if(!trigger||!scoreboardSnapshot(input))return false;
+  trigger.setAttribute('aria-pressed',String(sameMatch(opened?.input.match,input.match)));
+  models.set(trigger,input);return true;
+ }
  function button(input){
-  if(!scoreboardSnapshot(input))return null;
   const trigger=build('button','archive-link scoreboard-toggle','Табло на весь экран');trigger.type='button';
-  trigger.setAttribute('aria-haspopup','dialog');trigger.setAttribute('aria-pressed',String(sameMatch(opened?.input.match,input.match)));
-  models.set(trigger,input);trigger.onclick=()=>open(trigger,input);
+  if(!updateTrigger(trigger,input))return null;
+  trigger.setAttribute('aria-haspopup','dialog');
+  trigger.onclick=()=>open(trigger,models.get(trigger));
   return trigger;
  }
- return {button,sync,close};
+ return {button,updateTrigger,sync,close};
 }

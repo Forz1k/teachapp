@@ -62,8 +62,19 @@ export function fanNoticeEvents(previous,next,now=Date.now()){
    events.push({key:'set:'+after.id+':'+(a.ours+a.theirs),text:'Партия '+(a.ours+a.theirs)+' завершена · по партиям '+a.ours+':'+a.theirs});
  }
  const old=new Map((previous.schedule||[]).map(x=>[x.id,x])),current=new Map((next.schedule||[]).map(x=>[x.id,x]));
- for(const [id,x] of current){const prior=old.get(id);if(prior&&prior.startAt!==x.startAt&&x.startAt>now)events.push({key:'reschedule:'+id+':'+x.startAt,text:'Изменилось время встречи · '+x.opponent});}
+ for(const [id,x] of current){const prior=old.get(id);if(!prior&&x.startAt>now&&after?.scheduledId!==id)events.push({key:'scheduled:'+id+':'+x.startAt,text:'Новая встреча в расписании · '+x.opponent});else if(prior&&prior.startAt!==x.startAt&&x.startAt>now)events.push({key:'reschedule:'+id+':'+x.startAt,text:'Изменилось время встречи · '+x.opponent});}
  for(const [id,x] of old)if(x.startAt>now&&!current.has(id)&&after?.scheduledId!==id)events.push({key:'removed:'+id+':'+x.startAt,text:'Встреча снята с опубликованного расписания · '+x.opponent});
+ return events;
+}
+/** Only newly published IDs between two reads, not edits or initial history. */
+export function fanNewsNotices(previous,next,seen=new Set()){
+ if(!Array.isArray(next?.news))return [];
+ const events=[],hasBaseline=Array.isArray(previous?.news);
+ for(const item of hasBaseline?previous.news:[])if(safeId(item.publicId))rememberFanNotice(seen,{key:'news:'+item.publicId});
+ for(const item of next.news)if(safeId(item.publicId)){
+  const event={key:'news:'+item.publicId,text:'Новая публикация · '+item.title};
+  if(rememberFanNotice(seen,event)&&hasBaseline)events.push(event);
+ }
  return events;
 }
 export function fanNoticeReminder(data,now=Date.now()){

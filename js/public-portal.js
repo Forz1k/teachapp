@@ -1,6 +1,5 @@
-import {isSetWon} from './match-rules.js';
 /* Public portal: explicit, bounded projection. Never serialize private match objects. */
-import {replayDetailed,confirmedMatchMvp,reasons,defaultBoardColors,validBoardColors,validBoardLogos,matchLimits,timeoutDurationMs} from './match-protocol.js';
+import {replayDetailed,confirmedMatchMvp,matchPressure,setStory,reasons,defaultBoardColors,validBoardColors,validBoardLogos,matchLimits,timeoutDurationMs} from './match-protocol.js';
 import {COURT_CANDIDATE,projectPublicCourt,readPublicCourt} from './public-court-data.js';
 export const PORTAL_SCHEMA=1;
 export const primaryPortal=Object.freeze({
@@ -114,10 +113,15 @@ export function scheduleSections(data,now=Date.now()){
  const today=localDay(now);
  return {today:items.filter(x=>localDay(x.startAt)===today),future:items.filter(x=>localDay(x.startAt)!==today&&x.startAt>now),past:items.filter(x=>localDay(x.startAt)!==today&&x.startAt<=now).reverse()};
 }
+export function publicCompetitionName(value){
+ if(typeof value!=='string')return '';
+ const name=value.trim();
+ return name.length<=100&&!/[\u0000-\u001f\u007f-\u009f]/.test(name)?name:'';
+}
 export function scheduleItem(x){
  if(!x||!validId(x.id)||!clean(x.opponent)||!dateMs(x.startAt)||x.startAt===0)throw Error('Проверьте соперника и дату матча');
- const logos={ours:x.logos?.ours??null,theirs:x.logos?.theirs??null};
- return {id:x.id,opponent:clean(x.opponent),startAt:x.startAt,...((logos.ours||logos.theirs)&&validBoardLogos(logos)?{logos}:{})};
+ const logos={ours:x.logos?.ours??null,theirs:x.logos?.theirs??null},competition=publicCompetitionName(x.competition);
+ return {id:x.id,opponent:clean(x.opponent),startAt:x.startAt,...((logos.ours||logos.theirs)&&validBoardLogos(logos)?{logos}:{}),...(competition?{competition}:{})};
 }
 export function sortedSchedule(items){return items.map(scheduleItem).sort((a,b)=>a.startAt-b.startAt||a.id.localeCompare(b.id)).slice(0,MAX_SCHEDULE);}
 export function localDay(t){const d=new Date(t);return [d.getFullYear(),String(d.getMonth()+1).padStart(2,'0'),String(d.getDate()).padStart(2,'0')].join('-');}
@@ -144,7 +148,7 @@ export function publicTimeoutRemaining(match,now=Date.now()){
 }
 // Separate opt-in until the public projection has passed its own publisher/rules acceptance.
 export const MATCHDAY_CANDIDATE=Object.freeze({});
-function projectSpotlight(d,s,wins,numbers){
+function projectSpotlight(d,s,numbers,events){
  if(s.finished){
   if(!numbers||!d.mvp)return null;
   const selection=confirmedMatchMvp(d,s,d.mvp),awards={};
@@ -154,33 +158,55 @@ function projectSpotlight(d,s,wins,numbers){
   }
   return Object.keys(awards).length?{kind:'mvp',...awards}:null;
  }
- if(s.setEnded)return null;
- const played=s.sets.length,need=Math.floor(d.bestOf/2)+1;
- const opportunity={};
- for(const [side,setsWon] of [['ours',wins],['theirs',played-wins]]){
-  const next={...s.score,[side]:s.score[side]+1};
-  if(setsWon===need-1&&next[side]>next[side==='ours'?'theirs':'ours']&&isSetWon(d,played,next))opportunity[side]=true;
- }
- const mark={set:played+1,at:s.score.ours+':'+s.score.theirs};
- if(Object.keys(opportunity).length)return {kind:'point',...mark,...opportunity};
- return played>0&&played===d.bestOf-1?{kind:'decider',...mark}:null;
+ const pressure=matchPressure(d,s);
+ if(!pressure)return null;
+ const mark={set:s.sets.length+1,at:s.score.ours+':'+s.score.theirs};
+ if(pressure.matchPoint.length)return {kind:'point',...mark,...Object.fromEntries(pressure.matchPoint.map(side=>[side,true]))};
+ if(pressure.setPoint.length)return {kind:'setPoint',...mark,...Object.fromEntries(pressure.setPoint.map(side=>[side,true]))};
+ const comeback=events?setStory(s.timeline,{set:mark.set,target:pressure.target})?.comeback:null;
+ if(comeback)return {kind:'comeback',...mark,side:comeback.side,phase:comeback.phase,deficit:comeback.deficit,from:comeback.from};
+ if(pressure.closeFinish)return {kind:'tight',...mark};
+ return pressure.decider?{kind:'decider',...mark,target:pressure.target}:null;
 }
 
 function readSpotlight(m){
  const v=m.spotlight;
  if(!v||typeof v!=='object'||Array.isArray(v))return null;
- const allowed=v.kind==='mvp'?['kind','ours','theirs']:['kind','set','at',...(v.kind==='point'?sides:[])];
+ const hasSides=v.kind==='point'||v.kind==='setPoint';
+ const allowed=v.kind==='mvp'?['kind','ours','theirs']:['kind','set','at',...(hasSides?sides:v.kind==='comeback'?['side','phase','deficit','from']:v.kind==='decider'?['target']:[])];
  if(Object.keys(v).some(k=>!allowed.includes(k)))return null;
  const present=sides.filter(side=>Object.hasOwn(v,side));
  if(v.kind==='mvp')return m.status==='finished'&&present.length&&present.every(side=>int(v[side],99))?{...v}:null;
- if(m.status!=='live'||v.set!==m.set||v.at!==m.score.ours+':'+m.score.theirs)return null;
- if(v.kind==='decider')return {kind:'decider',set:v.set,at:v.at};
- return v.kind==='point'&&present.length&&present.every(side=>v[side]===true)?{...v}:null;
+ if(m.status!=='live'||v.set!==m.set||!score(m.score)||v.at!==m.score.ours+':'+m.score.theirs)return null;
+ if(v.kind==='decider'&&(!Object.hasOwn(v,'target')||int(v.target,99)&&v.target>0))return {...v};
+ if(v.kind==='tight'&&Math.abs(m.score.ours-m.score.theirs)<=2&&m.score.ours+m.score.theirs>0)return {...v};
+ if(v.kind==='comeback'&&sides.includes(v.side)&&int(v.deficit,99)&&v.deficit>=3&&int(v.from,19998)){
+  const other=v.side==='ours'?'theirs':'ours',margin=m.score[v.side]-m.score[other];
+  const phaseOk=v.phase==='ahead'?margin>0:v.phase==='level'?margin===0:v.phase==='closing'&&margin<0&&v.deficit+margin>=2;
+  if(phaseOk&&v.from>=v.deficit&&v.from<m.score.ours+m.score.theirs&&m.score[other]>=v.deficit)return {...v};
+ }
+ return hasSides&&present.length&&present.every(side=>v[side]===true)?{...v}:null;
+}
+
+// Feedback identity excludes the score when a single phase persists over several points.
+export function liveDrama(match,team){
+ if(match?.status!=='live'||match?.timeout)return null;
+ const v=readSpotlight(match),base=match.id+'/'+match.set;
+ const names={ours:team,theirs:match.opponent};
+ if(v?.kind==='point'||v?.kind==='setPoint'){
+  const teams=sides.filter(side=>v[side]);
+  return {key:[base,v.kind,...teams].join('/'),kind:v.kind==='point'?'matchPoint':'setPoint',
+   title:v.kind==='point'?'Матчбол':'Сетбол',detail:teams.map(side=>names[side]).join(' / ')};
+ }
+ if(v?.kind==='comeback')return {key:[base,v.kind,v.side,v.from,v.phase].join('/'),kind:'comeback',side:v.side,phase:v.phase,
+  title:{ahead:'Камбэк',level:'Сравняли счёт',closing:'Сокращают отставание'}[v.phase],detail:names[v.side]+' · отставание было '+v.deficit};
+ if(v?.kind==='tight')return {key:base+'/tight',kind:'tight',title:'Напряжённая концовка',detail:'Партия '+match.set};
+ return null;
 }
 
 export function projectMatch(d,{events=true,numbers=false,stats=true,scheduledId=null,courtCapability,matchdayCapability}={}){
  const s=replayDetailed(d),wins=s.sets.filter(x=>x.ours>x.theirs).length;
- const spotlight=matchdayCapability===MATCHDAY_CANDIDATE?projectSpotlight(d,s,wins,numbers):null;
+ const spotlight=matchdayCapability===MATCHDAY_CANDIDATE?projectSpotlight(d,s,numbers,events):null;
  const players={ours:d.ourPlayers,theirs:d.awayPlayers};
  const recent=events?s.timeline.filter(x=>x.type==='rally').slice(-MAX_EVENTS).map(x=>{
   const p=players[x.actor].find(p=>p.id===x.player);
@@ -297,7 +323,7 @@ export function publicMatchMoments(match){
   if(ahead&&leader&&ahead!==leader)notes.push('Смена лидера');
   if(ahead)leader=ahead;
   run=runSide===e.side?run+1:1;runSide=e.side;
-  if(run>=3)notes.push('Серия: '+run+' очка'+(run>=5?' подряд':' подряд')+' (видимая история)');
+  if(run>=3)notes.push('Серия: '+run+' подряд (видимая история)');
   const final=match.sets?.[e.set-1];
   if(final&&final.ours===ours&&final.theirs===theirs)notes.push('Партия завершена');
   result.push({...e,notes});
@@ -308,17 +334,19 @@ export function publicMatchMoments(match){
 
 /** Commentary is deterministic, based exclusively on the public event suffix.
  * No assumed set target: custom regulations are not part of this projection. */
-export function liveCommentary(match,team){
+export function liveCommentary(match,team,{includeDrama=true}={}){
  const rows=publicMatchMoments(match),e=rows.at(-1);
  if(!e||!match.score||e.set!==match.set||e.score!==match.score.ours+':'+match.score.theirs)return null;
  const names={ours:team,theirs:match.opponent},winner=names[e.side],actor=names[e.actor];
  const action={ace:'Эйс',kill:'Результативная атака',tip:'Результативная скидка',block:'Результативный блок'}[e.kind];
  const detail=action?action+' · '+actor+(e.number!=null?' · №'+e.number:''):e.kind==='point'?'Очко без детализации':(reasons[e.kind]||'Розыгрыш')+' · '+actor;
  const notes=e.notes;
+ const drama=includeDrama?liveDrama(match,team):null;
  let headline=winner+' получает очко';
  let kind=action?e.kind:'point';
- if(match.status==='finished'&&match.setsWon.ours!==match.setsWon.theirs){headline=names[match.setsWon.ours>match.setsWon.theirs?'ours':'theirs']+' выигрывает матч';kind='match';}
+ if(match.status==='finished'&&notes.includes('Партия завершена')&&match.setsWon.ours!==match.setsWon.theirs){headline=names[match.setsWon.ours>match.setsWon.theirs?'ours':'theirs']+' выигрывает матч';kind='match';}
  else if(notes.includes('Партия завершена')){headline=winner+' выигрывает партию';kind='set';}
+ else if(drama&&['matchPoint','setPoint','comeback'].includes(drama.kind)){headline=drama.title+' · '+drama.detail;kind=drama.kind;}
  else if(notes.includes('Смена лидера'))headline=winner+' выходит вперёд';
  else if(notes.includes('Счёт сравнялся'))headline='Счёт сравнялся';
  else if(notes.some(n=>n.startsWith('Серия:')))headline=winner+' продолжает серию очков';
@@ -330,16 +358,32 @@ export function liveCommentary(match,team){
   recent.unshift(prior);
  }
  const ours=recent.filter(r=>r.side==='ours').length;
- return {headline,detail,kind,side:e.side,score:e.score,set:e.set,notes,initiative:{ours,theirs:recent.length-ours,total:recent.length}};
+ return {headline,detail,kind,side:drama?.side&&kind==='comeback'?drama.side:e.side,rallySide:e.side,score:e.score,set:e.set,notes,initiative:{ours,theirs:recent.length-ours,total:recent.length}};
 }
 /** Feedback only for a newly confirmed single rally, never snapshot, correction,
  * missed sequence, heartbeat, or unrelated match. */
 export function liveFeedback(before,after,team){
  if(!before||!after||before.id!==after.id||before.status!=='live'||before.set!==after.set)return null;
  const c=liveCommentary(after,team);if(!c)return null;
- const other=c.side==='ours'?'theirs':'ours';
- if(after.score[c.side]!==before.score[c.side]+1||after.score[other]!==before.score[other])return null;
- return c;
+ const other=c.rallySide==='ours'?'theirs':'ours';
+ if(after.score[c.rallySide]!==before.score[c.rallySide]+1||after.score[other]!==before.score[other])return null;
+ const drama=liveDrama(after,team);
+ return {...c,...(drama?.kind===c.kind&&!['set','match'].includes(c.kind)?{drama}:{}),
+  key:[after.id,c.set,c.score].join('/')};
+}
+
+// Observe every accepted snapshot (including silent baselines). A score
+// correction may change the display but must not reissue an effect or speech.
+export function createLiveFeedbackGate(){
+ const high=new Map();
+ return match=>{
+  if(!match||!int(match.set,5)||!score(match.score))return false;
+  const total=match.score.ours+match.score.theirs,old=high.get(match.id);
+  if(old&&(match.set<old.set||match.set===old.set&&total<=old.total))return false;
+  high.delete(match.id);high.set(match.id,{set:match.set,total});
+  if(high.size>24)high.delete(high.keys().next().value);
+  return true;
+ };
 }
 
 /** Only the public scoreboard and published suffix can be compared. This is

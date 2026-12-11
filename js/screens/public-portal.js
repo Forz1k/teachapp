@@ -10,7 +10,7 @@ import {primaryPortal,savedResult,resultFixtures,fixtureLink} from '../public-po
 import {openTeachAppId} from './teachapp-id.js';
 import {resetPortalPassword} from '../firebase-portal.js';
 import {uid} from '../model.js';
-import {el,openSheet,closeSheet,toast,confirmDialog} from '../ui.js';
+import {el,openSheet,closeSheet,toast,confirmDialog,promptDialog} from '../ui.js';
 const p=text=>el('p',{text}),btn=(text,onclick,kind='')=>el('button',{type:'button',class:'btn '+kind,text,onclick});
 const field=(text,node)=>el('label',{class:'field'},[el('span',{text}),node]);
 const input=(type,value='',extra={})=>el('input',{type,value,...extra});
@@ -26,6 +26,7 @@ export function openPublicPortal(team,back=closeSheet){
   const verify=btn('Проверить опубликованный счёт',async()=>{verify.disabled=true;try{const s=await P.inspectPortal(id);inspection.replaceChildren(p(s.exists?'Сервер: '+(s.match?s.match.opponent+' · партия '+s.match.set+' · '+s.match.score.ours+':'+s.match.score.theirs:'нет активного матча'):'Страница не опубликована'),p('Обновлено: '+(s.updatedAt==null?'—':date(s.updatedAt))+' · '+(s.contentEqual?'Совпадает с локальной публичной версией':'Отличается от локальной публичной версии')),p(s.pending?'Есть ожидающие изменения.':s.conflict?'Конфликт: запись заблокирована.':s.paused?'Отправка остановлена.':'Проверка только читает сервер.'));}catch(e){inspection.replaceChildren(p(e.message));}finally{verify.disabled=false;}},'wide');
   const link=P.portalLink(id),linkInput=input('url',link,{readonly:true,'aria-label':'Постоянная ссылка зрителей'});
   const opponent=input('text',editing?.opponent||'',{maxlength:100,placeholder:'Название соперника'}),when=input('datetime-local',editing?localInput(editing.startAt):'');
+  const removeCompetition=el('input',{type:'checkbox'});
   const logoFile=()=>input('file','',{accept:'image/png,image/jpeg,image/webp'});
   const ours=logoFile(),theirs=logoFile();
   const fixtureLogo=(file,side)=>file.files[0]?prepareLogo(file.files[0]):editing?.logos?.[side]??null;
@@ -38,9 +39,9 @@ export function openPublicPortal(team,back=closeSheet){
     link?el('a',{class:'btn wide',href:link,target:'_blank',rel:'noopener noreferrer',text:'Открыть страницу зрителя'}):null,
     btn(d.enabled?'Снять страницу с публикации':'Опубликовать страницу',()=>run(async()=>{if(!await confirmDialog({title:d.enabled?'Снять публикацию?':'Опубликовать страницу?',text:d.enabled?'Основная страница будет удалена; расширенный архив и медиацентр скрываются, но их записи остаются и могут снова стать доступны при повторной публикации. Неотправленная очередь очищается. Медиацентр можно отдельно удалить после снятия страницы.':'Расписание и выбранные публичные данные будут доступны всем, у кого есть ссылка. Ранее сохранённые архив и медиацентр могут снова открыться. Проверьте их и разрешения на публикацию.',ok:d.enabled?'Снять':'Опубликовать',danger:d.enabled}))return;P.setPortalEnabled(id,!d.enabled,publicName.value);}),d.enabled?'wide':'primary wide')),
    card('Предстоящие матчи',p('Время вводится в часовом поясе устройства тренера. У зрителя отображается его местное время.'),
-    field('Соперник',opponent),field('Дата и время',when),el('details',{},[el('summary',{text:'Эмблемы команд'}),field('Наша команда',ours),field('Соперник',theirs)]),btn(editing?'Сохранить изменения':'+ Добавить матч',()=>run(async()=>{if(!when.value)throw Error('Укажите дату и время');P.saveFixture(id,{id:editing?.id||uid('fixture'),opponent:opponent.value,startAt:new Date(when.value).getTime(),logos:{ours:await fixtureLogo(ours,'ours'),theirs:await fixtureLogo(theirs,'theirs')}});editing=null;}),'primary wide'),
+    field('Соперник',opponent),field('Дата и время',when),editing?.competition?el('label',{class:'vp-portal-check'},[removeCompetition,el('span',{text:'Убрать название турнира из анонса: '+editing.competition})]):null,el('details',{},[el('summary',{text:'Эмблемы команд'}),field('Наша команда',ours),field('Соперник',theirs)]),btn(editing?'Сохранить изменения':'+ Добавить матч',()=>run(async()=>{if(!when.value)throw Error('Укажите дату и время');P.saveFixture(id,{id:editing?.id||uid('fixture'),opponent:opponent.value,startAt:new Date(when.value).getTime(),competition:removeCompetition.checked?undefined:editing?.competition,logos:{ours:await fixtureLogo(ours,'ours'),theirs:await fixtureLogo(theirs,'theirs')}});editing=null;}),'primary wide'),
     editing?btn('Отмена редактирования',()=>{editing=null;draw();},'wide'):null,
-    ...d.schedule.map(x=>el('div',{class:'vp-portal-fixture'},[el('strong',{text:(d.team||team.name)+' — '+x.opponent}),p(date(x.startAt)+(x.startAt<Date.now()?' · проверьте актуальность':'')),el('div',{class:'vp-actions'},[btn('Изменить',()=>{editing=x;draw();}),link?btn('Скопировать ссылку встречи',async()=>{const url=fixtureLink(link,x.id);try{await navigator.clipboard.writeText(url);toast('Ссылка скопирована. Доступна после публикации встречи.');}catch{const field=input('url',url,{readonly:true,'aria-label':'Ссылка встречи'});const parent=body.querySelectorAll('.vp-portal-fixture')[d.schedule.indexOf(x)];if(parent){parent.append(field);field.focus();field.select();}}}):null,link?el('a',{class:'btn',href:fixtureLink(link,x.id),target:'_blank',rel:'noopener noreferrer',text:'Открыть встречу'}):null,btn('Афиша',()=>openStudio({template:'matchday',team:d.team||team.name,scope:id,opponent:x.opponent,details:date(x.startAt),link:link?fixtureLink(link,x.id):''},()=>openPublicPortal(team,back))),btn('Удалить',()=>run(async()=>{if(await confirmDialog({title:'Убрать матч из расписания?',text:'Зрители больше не увидят эту встречу.',ok:'Удалить',danger:true}))P.removeFixture(id,x.id);}))])]))),
+    ...d.schedule.map(x=>el('div',{class:'vp-portal-fixture'},[el('strong',{text:(d.team||team.name)+' — '+x.opponent}),p(date(x.startAt)+(x.startAt<Date.now()?' · проверьте актуальность':'')),x.competition?p(x.competition):null,el('div',{class:'vp-actions'},[btn('Изменить',()=>{editing=x;draw();}),link?btn('Скопировать ссылку встречи',async()=>{const url=fixtureLink(link,x.id);try{await navigator.clipboard.writeText(url);toast('Ссылка скопирована. Доступна после публикации встречи.');}catch{const field=input('url',url,{readonly:true,'aria-label':'Ссылка встречи'});const parent=body.querySelectorAll('.vp-portal-fixture')[d.schedule.indexOf(x)];if(parent){parent.append(field);field.focus();field.select();}}}):null,link?el('a',{class:'btn',href:fixtureLink(link,x.id),target:'_blank',rel:'noopener noreferrer',text:'Открыть встречу'}):null,btn('Афиша',()=>openStudio({template:'matchday',team:d.team||team.name,scope:id,opponent:x.opponent,details:date(x.startAt),link:link?fixtureLink(link,x.id):''},()=>openPublicPortal(team,back))),btn('Удалить',()=>run(async()=>{if(await confirmDialog({title:'Убрать матч из расписания?',text:'Зрители больше не увидят эту встречу.',ok:'Удалить',danger:true}))P.removeFixture(id,x.id);}))])]))),
    card('Новости и публичные турниры',p('Отдельные черновики, предпросмотр и публикация.'),btn('Медиацентр команды',()=>openMediaCenter(team,()=>openPublicPortal(team,back)),'wide')),
    card('Профили игроков',p('Локально проверьте номер и статистику, которые могли бы увидеть зрители. Публикация недоступна.'),btn('Предпросмотр профилей',()=>openPlayerProfilePreview(team,()=>openPublicPortal(team,back)),'wide')),
    card('TeachApp Studio',p('Афиши, результаты, грамоты и другие изображения без интернета.'),btn('Открыть студию',()=>openStudio({team:d.team||team.name,scope:id,link},()=>openPublicPortal(team,back)),'wide')),
@@ -89,9 +90,26 @@ async function openSavedResults(team,back){
 }
 
 async function openExtendedArchive(team,back){
- const id=team.id,body=el('div',{class:'vb-stack'}),list=el('div',{class:'vb-stack'}),notice=p(''),link=P.portalLink(id);let rows=[],cursor=null,busy=false,loaded=false,routeKey=null;
+ const id=team.id,body=el('div',{class:'vb-stack'}),list=el('div',{class:'vb-stack'}),notice=p(''),link=P.portalLink(id);let rows=[],cursor=null,busy=false,loaded=false,routeKey=null,tournamentLinksEnabled=false;
  const run=async fn=>{if(busy)return;busy=true;draw();try{await fn();}catch(e){notice.textContent=e.message;}finally{busy=false;draw();}};
  const load=async(next=false)=>{const page=await P.listExtendedArchive(id,{cursor:next?cursor:null,expectedRoute:routeKey});routeKey=page.routeKey;rows=[...new Map([...(next&&!page.reset?rows:[]),...page.rows].map(r=>[r.archiveKey,r])).values()];cursor=page.cursor;loaded=true;notice.textContent='Получено '+rows.length+' записей'+(cursor?' · есть следующие страницы':'');};
+ const editTournament=(r,remove=false)=>run(async()=>{
+  const done=await P.changeArchiveTournament(id,r,{
+   choose:async old=>{
+    if(remove)return null;
+    const name=await promptDialog({title:'Публичный турнир',label:'Название для зрителей',value:old?.tournament.name||'',ok:'Далее'});
+    if(name===null)return;
+    const code=await promptDialog({title:'Код турнира',label:'Латинские буквы, цифры, дефис или подчёркивание',value:old?.tournament.id||'',text:'Один и тот же код связывает матчи одного турнира. Для другого турнира используйте другой код.',ok:'Проверить'});
+    if(code!==null)return {id:code.trim(),name:name.trim()};
+   },
+   confirm:(planned,previous)=>confirmDialog({
+    title:planned?'Опубликовать связь с турниром?':'Снять связь с турниром?',
+    text:r.opponent+' · '+date(r.startedAt)+' · '+r.setsWon.ours+':'+r.setsWon.theirs+' · '+(planned?.tournament.name||previous.tournament.name),
+    ok:planned?'Опубликовать':'Снять связь',danger:!planned
+   })
+  });
+  if(done)notice.textContent=remove?'Связь с турниром снята.':'Связь с публичным турниром подтверждена.';
+ });
  const pending=el('div',{class:'vb-stack'});
  const send=btn('Отправить очередь в постоянный архив',()=>run(async()=>{const result=await P.sendPendingArchive(id,{confirm:n=>confirmDialog({title:'Опубликовать '+n+' результатов постоянно?',text:'Передаются только ранее разрешённые к публикации счета. Отличающиеся архивные записи не заменяются.',ok:'Отправить'})});if(!result.cancelled){await load();notice.textContent='Добавлено: '+result.copied+' · уже есть: '+result.existing+' · конфликты: '+result.conflicts+' · ошибки: '+result.failed;}}),'primary wide');
  const refresh=btn('Обновить список',()=>run(()=>load()),'wide');
@@ -106,10 +124,14 @@ async function openExtendedArchive(team,back){
     const ok=await P.removeExtendedResult(id,r,{confirm:old=>confirmDialog({title:'Убрать '+old.opponent+' · '+old.setsWon.ours+':'+old.setsWon.theirs+'?',text:'Удаляется только расширенная публичная запись. Последние 20 результатов и локальная история не изменяются.',ok:'Убрать',danger:true})});
     if(ok){await load();notice.textContent='Расширенная запись удалена.';}
    }),'wide');remove.disabled=busy;
-   return card(r.opponent+' · '+r.setsWon.ours+':'+r.setsWon.theirs,p(date(r.startedAt)),p(r.sets.map(x=>x.ours+':'+x.theirs).join(' / ')),link?el('a',{class:'btn wide',href:resultLink(link,r),target:'_blank',rel:'noopener noreferrer',text:'Постоянная ссылка матча'}):null,remove);
+   const association=tournamentLinksEnabled&&!/^(?:test|rehearsal)[_-]/i.test(r.id);
+   const edit=association?btn('Указать публичный турнир',()=>editTournament(r),'wide'):null;
+   const unlink=association?btn('Снять связь с турниром',()=>editTournament(r,true),'wide'):null;
+   if(edit)edit.disabled=unlink.disabled=busy;
+   return card(r.opponent+' · '+r.setsWon.ours+':'+r.setsWon.theirs,p(date(r.startedAt)),p(r.sets.map(x=>x.ours+':'+x.theirs).join(' / ')),link?el('a',{class:'btn wide',href:resultLink(link,r),target:'_blank',rel:'noopener noreferrer',text:'Постоянная ссылка матча'}):null,edit,unlink,remove);
   }),cursor?more:null,loaded&&!rows.length?p('Архив пуст.'):null);
  }
- body.append(el('h2',{text:'Расширенный архив'}),p('Расширенная история хранится отдельно от последних 20 матчей. Снятие страницы с публикации скрывает архив; повторная публикация снова открывает оставленные записи. Чтобы удалить результат полностью, уберите его из обоих публичных списков.'),notice,pending,send,refresh,copy,...(migrationLabAllowed()?[btn('Миграция архива V3 · кандидат',()=>openArchiveMigration(team,()=>openExtendedArchive(team,back)),'wide')]:[]),list,btn('Назад',back,'wide'));openSheet(body,{fullHeight:true});await run(()=>load());
+ body.append(el('h2',{text:'Расширенный архив'}),p('Расширенная история хранится отдельно от последних 20 матчей. Снятие страницы с публикации скрывает архив; повторная публикация снова открывает оставленные записи. Чтобы удалить результат полностью, уберите его из обоих публичных списков.'),notice,pending,send,refresh,copy,...(migrationLabAllowed()?[btn('Миграция архива V3 · кандидат',()=>openArchiveMigration(team,()=>openExtendedArchive(team,back)),'wide')]:[]),list,btn('Назад',back,'wide'));openSheet(body,{fullHeight:true});await run(async()=>{await load();tournamentLinksEnabled=await P.canLinkArchiveTournament(id).catch(()=>false);});
 }
 
 /** Explicit operator workflow. The saved backup must be re-imported from a file. */

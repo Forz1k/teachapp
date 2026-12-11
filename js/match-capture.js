@@ -2,6 +2,7 @@
 export const captureModes={quick:'Быстрый',standard:'Стандартный',pro:'Профессиональный'};
 export const touchActions={serve:'Подача',receive:'Приём',set:'Передача',attack:'Атака',block:'Блок',defense:'Защита'};
 export const touchQuality={unknown:'Не оценено',positive:'Положительно',perfect:'Идеально',negative:'Отрицательно'};
+export const attackDirections=Object.freeze({line:'Линия',diagonal:'Диагональ',tip:'Скидка',middle:'Центр'});
 export const touchResults={continue:'Мяч в игре',point:'Очко',error:'Ошибка',unknown:'Не указано'};
 export function validateCapture(event,before,actor){
  const fail=(ok,msg)=>{if(!ok)throw Error(msg)};
@@ -10,7 +11,9 @@ export function validateCapture(event,before,actor){
  const touches=event.touches??[];
  fail(Array.isArray(touches)&&touches.length<=60,'Не более 60 действий в розыгрыше');
  for(const [i,t] of touches.entries()){
-  fail(t&&Object.keys(t).every(k=>['side','player','action','quality','result','zone'].includes(k))&&['ours','theirs'].includes(t.side)&&typeof t.player==='string'&&before.lineups[t.side].includes(t.player)&&Object.hasOwn(touchActions,t.action)&&Object.hasOwn(touchQuality,t.quality)&&Object.hasOwn(touchResults,t.result)&&(t.zone===null||Number.isInteger(t.zone)&&t.zone>=1&&t.zone<=6),'Проверьте действие и игрока до розыгрыша');
+  fail(t&&Object.keys(t).every(k=>['side','player','action','quality','result','zone','direction','originZone'].includes(k))&&['ours','theirs'].includes(t.side)&&typeof t.player==='string'&&before.lineups[t.side].includes(t.player)&&Object.hasOwn(touchActions,t.action)&&Object.hasOwn(touchQuality,t.quality)&&Object.hasOwn(touchResults,t.result)&&(t.zone===null||Number.isInteger(t.zone)&&t.zone>=1&&t.zone<=6),'Проверьте действие и игрока до розыгрыша');
+  fail(t.direction===undefined||t.action==='attack'&&typeof t.direction==='string'&&Object.hasOwn(attackDirections,t.direction),'Направление указывайте только у атаки');
+  fail(t.originZone===undefined||t.action==='attack'&&Number.isInteger(t.originZone)&&t.originZone>=1&&t.originZone<=6,'Укажите известную исходную зону атаки (1–6)');
   fail(i===touches.length-1||!['point','error'].includes(t.result),'Завершение может быть только последним действием');
   if(t.result==='point')fail(t.side===event.side,'Команда завершающего действия не соответствует счёту');
   if(t.result==='error')fail(t.side!==event.side,'Ошибка не соответствует счёту');

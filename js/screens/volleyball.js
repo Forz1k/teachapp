@@ -3,6 +3,7 @@ import {holdPortalForImportedDraft} from '../public-publisher.js';
 import * as C from '../coach.js';
 import * as V from '../volleyball.js';
 import {openDetailedSetup,openDetailedMatch,openRehearsal} from './match-protocol.js';
+import {readMatchSetup} from '../match-setup-draft.js';
 import {openPublicPortal} from './public-portal.js';
 import {portalInfo,checkLiveReadiness,setPortalPreMatch} from '../public-publisher.js';
 import {localDay,primaryPortal,PREMATCH_CANDIDATE,preMatchTtl} from '../public-portal.js';
@@ -15,9 +16,10 @@ const p=text=>el('p',{text});
 // Production acceptance is scoped to the main spectator portal, not other Firebase projects.
 function publishPreparation(fixture,{teamId,fixtureId,opponent,phase}){
  if(!['toss','ready'].includes(phase))return false;
- const {origin,owner,slug}=portalInfo(teamId).data;
+ const {origin,owner,slug,schedule}=portalInfo(teamId).data;
  if(origin!==primaryPortal.origin||owner!==primaryPortal.owner||slug!==primaryPortal.slug)return false;
- if(fixture&&localDay(fixture.startAt)!==todayIso())return false;
+ const planned=fixture??(fixtureId?schedule.find(x=>x.id===fixtureId):null);
+ if(fixtureId&&!planned||planned&&localDay(planned.startAt)!==todayIso())return false;
  const now=Date.now();
  return setPortalPreMatch(teamId,{state:phase,opponent,expiresAt:now+preMatchTtl,...(fixtureId?{scheduledId:fixtureId}:{})},{capability:PREMATCH_CANDIDATE});
 }
@@ -52,11 +54,16 @@ export async function openMatchCenter(team,refresh,options={}){
  const check=btn('Предматчевая проверка',async()=>{check.disabled=true;try{await C.probeLiveStorage();const readiness=await checkLiveReadiness(team.id),drafts=await C.listLiveMatches(team.id);if(!body.isConnected)return;openSheet(el('div',{class:'vb-stack'},[el('h2',{text:'Готовность к LIVE'}),p('✓ Локальная база: пробная запись и удаление прошли без изменения данных.'),p((active.length>=6?'✓':'!')+' Действующих игроков: '+active.length+' (нужно не менее 6; фактический состав и ограничения проверяются при настройке).'),p((navigator.serviceWorker?.controller?'✓':'!')+' Офлайн-кеш: '+(navigator.serviceWorker?.controller?'приложение контролируется Service Worker; это не гарантия полного кеша':'откройте приложение онлайн перед игрой')),p(navigator.onLine===false?'! Интернет недоступен по данным браузера. LIVE сохраняется локально.':'✓ Сеть доступна по данным браузера; сервер может быть недоступен.'),el('p',{role:'status',text:(readiness.ready?'✓ ':'! ')+readiness.text}),btn('Настроить публикацию / вход',()=>openPublicPortal(team,back),'wide'),p('Незавершённых черновиков команды: '+drafts.length),p('Проверьте питание устройства, свободное место, составы и фактическую работу тестового матча. При отсутствии сети публичный счёт не обновляется.'),btn('Тестовый LIVE-матч',openRehearsal,'primary wide'),btn('Назад',back,'wide')]));}catch(e){toast('Локальная запись не проверена: '+e.message);}finally{check.disabled=false;}},'wide');
  if(options.draftId){const draft=data.coachLive.find(x=>x.teamId===team.id&&x.id===options.draftId);if(draft){if(draft.mode==='dual')openDetailedMatch(draft,back,refresh);else live(team,players,draft,refresh);return;}}
  let opening=false;
- const openFromCenter=async(scope,action)=>{if(opening)return;opening=true;try{const {data:fresh}=await C.loadCoachTeamScope(team.id,scope);if(body.isConnected)action(fresh);}catch(e){if(body.isConnected)toast(e.message);}finally{opening=false;}};
- const prepare=(preset=null,fixture=null)=>openFromCenter('setup',fresh=>{
+ const openFromCenter=async(scope,action)=>{if(opening)return;opening=true;try{const {data:fresh}=await C.loadCoachTeamScope(team.id,scope);if(body.isConnected)await action(fresh);}catch(e){if(body.isConnected)toast(e.message);}finally{opening=false;}};
+ const prepare=(preset=null,fixture=null)=>openFromCenter('setup',async fresh=>{
   const current=preset?fresh.coachLineups.find(x=>x.id===preset.id):null;
   if(preset&&!current)throw Error('Расстановка удалена. Откройте список заново.');
-  openDetailedSetup(fresh.coachTeams[0],fresh.coachPlayers.filter(p=>!p.archived),back,refresh,current,{matches:fresh.coachMatches,presets:fresh.coachLineups,fixture,onPreMatch:stage=>publishPreparation(fixture,stage)});
+  // The announcement was created inside the ordinary private draft. Opening
+  // its schedule row must resume that draft, not create a second wizard.
+  const unbound=fixture&&await readMatchSetup(team.id);
+  if(!body.isConnected)return;
+  const setupFixture=unbound?.announcement?.id===fixture?.id?null:fixture;
+  await openDetailedSetup(fresh.coachTeams[0],fresh.coachPlayers.filter(p=>!p.archived),back,refresh,current,{matches:fresh.coachMatches,presets:fresh.coachLineups,fixture:setupFixture,onPreMatch:stage=>publishPreparation(fixture,stage)});
  });
  const portal=portalInfo(team.id).data,today=todayIso(),through=addDays(today,7);
  const fixtures=portal.schedule.filter(x=>{

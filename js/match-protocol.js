@@ -1,6 +1,6 @@
 import {createCourtClock,clockAdvance,clockEvent,clockPause,clockRally,clockNext,clockSummary} from './court-time.js';
 import {validateCapture,captureIssue} from './match-capture.js';
-import {validMatchFormat,regulationOf,isSetWon} from './match-rules.js';
+import {validMatchFormat,regulationOf,isSetWon,targetForSet} from './match-rules.js';
 /* TeachApp — detailed event-sourced indoor match. No external service. */
 const fail=(ok,msg)=>{if(!ok)throw Error(msg);};
 const sides=['ours','theirs'],other=s=>s==='ours'?'theirs':'ours';
@@ -24,6 +24,80 @@ export const canAssist=kind=>['kill','tip'].includes(kind);
 export const timeoutDurationMs=30000;
 export const timeoutRemaining=(state,now=Date.now())=>state.activeTimeout?Math.max(0,Math.ceil((state.activeTimeout.deadline-now)/1000)):null;
 export const courtOrder=(d,s)=>((d.ourSide==='right')!==!!s.endsSwapped)?['theirs','ours']:['ours','theirs'];
+// Display geometry never changes rotational numbering or the stored order P1…P6.
+const displayZones=Object.freeze([Object.freeze([5,4,6,3,1,2]),Object.freeze([2,1,3,6,4,5])]);
+export const courtDisplayZones=half=>displayZones[half];
+export const knownCourtLeft=(d,s)=>['left','right'].includes(d.ourSide)?courtOrder(d,s)[0]:null;
+export function visibleCourtLineup(state,side){
+ const line=side==='ours'?state.lineup:state.awayLineup;
+ return (Array.isArray(line)?line:[]).map(id=>side==='ours'&&id===state.liberoFor?state.liberoId:id);
+}
+
+// Referee correction is a permutation of the CURRENT six, never a substitution.
+export function courtCorrectionPlan(state,side,lineup){
+ fail(sides.includes(side),'Выберите команду');
+ fail(!state.finished&&!state.setEnded&&!state.activeTimeout,'Исправление доступно только в активной партии вне тайм-аута');
+ const current=side==='ours'?state.lineup:state.awayLineup;
+ fail(Array.isArray(current)&&current.length===6&&new Set(current).size===6,'На площадке должны быть известны все шесть игроков');
+ fail(Array.isArray(lineup)&&lineup.length===6&&new Set(lineup).size===6&&lineup.every(id=>current.includes(id)),'Можно переставить только шесть текущих игроков; запасные оформляются заменой');
+ if(side==='ours'&&state.liberoFor!==null)fail(lineup.indexOf(state.liberoFor)===current.indexOf(state.liberoFor),'Позиция действующего либеро остаётся прежней');
+ const moved=current.flatMap((id,index)=>id===lineup[index]?[]:[{zone:index+1,from:id,to:lineup[index]}]);
+ return {before:[...current],after:[...lineup],moved};
+}
+// Preview the exact next point under the same rules that finish a real set.
+ // Only the coach's known regulation can generate pressure markers.
+export function matchPressure(d,state){
+ if(!state||state.finished||state.setEnded||!validMatchFormat(d))return null;
+ const played=state.sets.length,target=targetForSet(d,played),need=Math.floor(d.bestOf/2)+1;
+ const ourWins=state.sets.filter(set=>set.ours>set.theirs).length;
+ const wins={ours:ourWins,theirs:played-ourWins};
+ const setPoint=sides.filter(side=>{
+  const next={...state.score,[side]:state.score[side]+1};
+  return next[side]>next[other(side)]&&isSetWon(d,played,next);
+ });
+ const matchPoint=setPoint.filter(side=>wins[side]===need-1);
+ const lead=Math.max(state.score.ours,state.score.theirs),gap=Math.abs(state.score.ours-state.score.theirs);
+ const near=Math.max(1,Math.min(3,Math.floor(target/4)));
+ return {target,setPoint,matchPoint,closeFinish:lead>0&&lead>=target-near&&gap<=2,
+  decider:d.bestOf>1&&played===d.bestOf-1};
+}
+/** Understand only a consecutive, observed set from 0:0. A missing or
+ * contradictory row cannot create a comeback, a streak, or a record. */
+export function setStory(timeline,{set=1,target}={}){
+ if(!Array.isArray(timeline)||!Number.isInteger(set)||set<1||!Number.isInteger(target)||target<1||target>99)return null;
+ const threshold=Math.max(3,Math.min(5,Math.round(target/5))),sides=['ours','theirs'];
+ const score={ours:0,theirs:0},maxLead={ours:0,theirs:0},maxRun={ours:0,theirs:0},recovered={ours:0,theirs:0};
+ const attempts={ours:null,theirs:null};
+ let run={side:null,length:0},point=0;
+ for(const row of timeline){
+  if(!row||typeof row!=='object')return null;
+  if(row.type!=='rally'||row.set!==set)continue;
+  if(!sides.includes(row.side))return null;
+  score[row.side]++;
+  if(row.score!==score.ours+':'+score.theirs)return null;
+  point++;
+  run=run.side===row.side?{side:row.side,length:run.length+1}:{side:row.side,length:1};
+  maxRun[row.side]=Math.max(maxRun[row.side],run.length);
+  for(const side of sides){
+   const other=side==='ours'?'theirs':'ours',margin=score[side]-score[other],deficit=-margin;
+   maxLead[side]=Math.max(maxLead[side],margin);
+   let story=attempts[side];
+   if(deficit>=threshold&&(!story||story.phase==='ahead'||deficit>story.deficit)){
+    story={side,from:point,deficit,phase:'behind',changedAt:point};attempts[side]=story;
+   }
+   if(!story)continue;
+   if(story.phase==='ahead')continue;
+   const phase=margin>0?'ahead':margin===0?'level':story.deficit-deficit>=2?'closing':'behind';
+   if(phase!==story.phase){story.phase=phase;story.changedAt=point;}
+   if(phase==='ahead')recovered[side]=Math.max(recovered[side],story.deficit);
+  }
+ }
+ if(!point)return null;
+ const marker=Object.values(attempts).filter(x=>x&&x.phase!=='behind'&&point-x.changedAt<=2&&(x.phase!=='ahead'||score[x.side]>score[x.side==='ours'?'theirs':'ours']))
+  .sort((a,b)=>b.changedAt-a.changedAt||b.deficit-a.deficit)[0];
+ return {threshold,point,run,maxLead,maxRun,recovered,
+  comeback:marker?{...marker,key:[set,marker.side,marker.from,marker.phase].join('/')}:null};
+}
 export const canPlace=kind=>['ace','kill','tip','receiveError','defenseError'].includes(kind);
 export const isError=k=>errors.includes(k);
 export const rallyActor=(winner,kind)=>isError(kind)?other(winner):winner;
@@ -96,7 +170,7 @@ export function replayDetailed(d,{capturePlayer=null}={}){
  const clock=createCourtClock(d.startedAt,{capturePlayer});if(d.liveTiming)clockEvent(clock,{type:'clock',running:true});
  const setNo=()=>s.sets.length+1;
  const lineupFor=side=>side==='ours'?s.lineup:s.awayLineup;
- const visible=side=>lineupFor(side).map(id=>side==='ours'&&id===s.liberoFor?s.liberoId:id);
+ const visible=side=>visibleCourtLineup(s,side);
  const server=side=>visible(side)[0]||null;
  const clockLineups=()=>({ours:visible('ours'),theirs:visible('theirs')});
  const startLineups=()=>({ours:[...s.lineup],theirs:[...s.awayLineup]});
@@ -137,6 +211,14 @@ export function replayDetailed(d,{capturePlayer=null}={}){
    fail(d.liveTiming&&s.activeTimeout&&Object.keys(ev).every(k=>['type','at'].includes(k)),'Нет активного тайм-аута');
    const {side,resume}=s.activeTimeout;s.activeTimeout=null;if(resume)clockEvent(clock,{type:'clock',running:true});timeline(ev,{side});continue;
   }
+  if(ev.type==='courtFix'){
+   fail(Object.keys(ev).every(k=>['type','at','side','lineup'].includes(k)),'Некорректная запись исправления расстановки');
+   const {before,after,moved}=courtCorrectionPlan(s,ev.side,ev.lineup);
+   fail(moved.length>0,'Расстановка не изменилась');
+   if(s.serve===ev.side&&before[0]!==after[0])flush(ev.side);
+   if(ev.side==='ours')s.lineup=after;else s.awayLineup=after;
+   timeline(ev,{fromLineup:before,toLineup:[...after],moved});continue;
+  }
   if(ev.type==='sub'){
    fail(sides.includes(ev.side),'Выберите команду');
    const l=lineupFor(ev.side),i=l.indexOf(ev.out);
@@ -148,8 +230,9 @@ export function replayDetailed(d,{capturePlayer=null}={}){
     if(state.starters.includes(ev.out))state.pairs.push({starter:ev.out,reserve:ev.in,returned:false});
     else state.pairs.find(p=>p.reserve===ev.out).returned=true;
    }
+   const fromLineup=visible(ev.side);
    if(s.serve===ev.side&&i===0)flush(ev.side);
-   l[i]=ev.in;s.subCounts[ev.side]++;timeline(ev,{zone:i+1});continue;
+   l[i]=ev.in;s.subCounts[ev.side]++;timeline(ev,{zone:i+1,fromLineup:[...fromLineup],toLineup:[...visible(ev.side)]});continue;
   }
   if(ev.type==='libero'){
    const previous=s.liberoId,blocked=liberoIntervalPending(d,s);
@@ -171,7 +254,7 @@ export function replayDetailed(d,{capturePlayer=null}={}){
   }
   fail(ev.type==='rally'&&sides.includes(ev.side)&&Object.hasOwn(reasons,ev.kind),'Неизвестное действие');
   clockRally(clock);
-  const winner=ev.side,actor=rallyActor(winner,ev.kind),player=ev.player??null,before={lineups:{ours:visible('ours'),theirs:visible('theirs')},serve:s.serve};
+  const winner=ev.side,actor=rallyActor(winner,ev.kind),player=ev.player??null,before={lineups:{ours:visible('ours'),theirs:visible('theirs')},serve:s.serve,left:knownCourtLeft(d,s)};
   fail(ev.kind!=='point'||player===null,'Для неуточнённого очка не указывайте игрока');
   fail(ev.placement==null||canPlace(ev.kind)&&integer(ev.placement,1,6),'Зона завершения — 1–6 для эйса, атаки, скидки, ошибки приёма или защиты');
   if(player!==null)fail(visible(actor).includes(player),'Выберите игрока до перехода');
@@ -285,7 +368,7 @@ export function detailEvent(d,event,now=new Date().toISOString()){
  }else{
   const last=events.at(-1)?.at||d.startedAt;
   const at=Date.parse(now)<Date.parse(last)?last:now;
-  events.push({...event,at});
+  events.push({...event,...(event.type==='courtFix'&&Array.isArray(event.lineup)?{lineup:[...event.lineup]}:{}),at});
  }
  const next={...d,events},state=replayDetailed(next);
  // Validate newly recorded complete evidence, but preserve old score logs.
@@ -294,6 +377,21 @@ export function detailEvent(d,event,now=new Date().toISOString()){
   const rawIndex=events.slice(0,changed+1).filter(e=>e.type==='rally').length-1,row=state.timeline.filter(e=>e.type==='rally')[rawIndex];const issue=captureIssue(row);if(issue)throw Error(issue);
  }
  return next;
+}
+// Preview exactly the same attribution patch that the persisted edit uses.
+export function previewRallyAttribution(d,index,patch){
+ const next=detailEvent(d,{type:'editRally',index,patch}),before=replayDetailed(d),after=replayDetailed(next);
+ const rally=d.events.slice(0,index+1).filter(e=>e.type==='rally').length-1;
+ const pick=s=>s.timeline.filter(e=>e.type==='rally')[rally];
+ const changes=sides.flatMap(side=>{
+  const a=before.sides[side].stats,b=after.sides[side].stats;
+  return [...new Set([...Object.keys(a),...Object.keys(b)])].flatMap(id=>{
+   const counts=x=>({points:x[id]?.points||0,assists:x[id]?.assists||0,errors:x[id]?.errors||0});
+   const from=counts(a),to=counts(b);
+   return Object.keys(from).some(k=>from[k]!==to[k])?[{side,id,from,to}]:[];
+  });
+ });
+ return {before:pick(before),after:pick(after),score:{...after.score},serve:after.serve,changes};
 }
 export function courtTime(state,asOf=state.courtClock.lastAt){
  const lineups={ours:state.lineup.map(id=>id===state.liberoFor?state.liberoId:id),theirs:state.awayLineup};

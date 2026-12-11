@@ -96,7 +96,7 @@ test('speech only emits opted-in, fresh single-rally updates and never replays s
 });
 
 test('actual live entry connects voice and momentum to the viewer stream',async()=>{
- const {window}=new JSDOM('<header id="connection"></header><nav id="portal-nav"></nav><main id="portal"></main>',{url:'https://example.com/live/'});
+ const {window}=new JSDOM('<header id="connection"></header><nav id="portal-nav"></nav><main id="portal"></main>',{url:'https://example.com/live/',pretendToBeVisual:true});
  const restore={document:globalThis.document,window:globalThis.window,location:globalThis.location,EventSource:globalThis.EventSource};
  const spoken=[];
  Object.assign(window,{speechSynthesis:{speak:x=>spoken.push(x),cancel:()=>{}},SpeechSynthesisUtterance:class{constructor(text){this.text=text;}}});
@@ -112,8 +112,10 @@ test('actual live entry connects voice and momentum to the viewer stream',async(
  try{
   await import('../js/public-view.js?live-insight-entry');
   source.onopen();push('abaababa');
+  window.document.querySelector('[data-live-match-tab=stats]').click();
   assert.match(window.document.querySelector('.fan-momentum').textContent,/игровая инициатива/i);
   assert.match(window.document.querySelector('.fan-momentum').textContent,/%/);
+  window.document.querySelector('[data-live-match-tab=overview]').click();
   assert.equal(spoken.length,0);
   audio().click();push('abaababaa');
   assert.equal(spoken.length,1);

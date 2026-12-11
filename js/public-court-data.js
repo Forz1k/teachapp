@@ -1,7 +1,7 @@
 /* Spectator court: a bounded, opt-in schema independent of player records.
  * Only the isolated fixture supplies this capability; production call paths
  * omit it both when deriving the match and when constructing its wire payload. */
-import {courtOrder} from './match-protocol.js';
+import {knownCourtLeft,visibleCourtLineup} from './match-protocol.js';
 
 export const COURT_CANDIDATE = Symbol('isolated TeachApp court candidate');
 export const COURT_ANONYMOUS = -1;
@@ -33,8 +33,7 @@ export function projectPublicCourt(d,s,{capability,numbers=false}={}){
   if(!ids.every(id=>records.has(id)))return null;
   return ids.map(id=>{const n=records.get(id).number;return numbers===true&&validNumber(n)?n:COURT_ANONYMOUS;});
  };
- const visible=s.lineup.map(id=>id===s.liberoFor?s.liberoId:id);
- const ours=lineup(visible,d.ourPlayers),theirs=lineup(s.awayLineup,d.awayPlayers);
+ const ours=lineup(visibleCourtLineup(s,'ours'),d.ourPlayers),theirs=lineup(visibleCourtLineup(s,'theirs'),d.awayPlayers);
  if(!ours)return null;
- return {version:1,left:['left','right'].includes(d.ourSide)?courtOrder(d,s)[0]:'unknown',ours,...(theirs?{theirs}:{})};
+ return {version:1,left:knownCourtLeft(d,s)??'unknown',ours,...(theirs?{theirs}:{})};
 }

@@ -320,3 +320,40 @@ test('older rules decline the gated optional stage without breaking live publica
   assert.equal(server.preMatch,undefined);
  }finally{P.disconnectPortal(id);}
 });
+
+test('draft announcement requires explicit consent, persists offline, and replays one public fixture',async()=>{
+ const id='setup_announcement_team',fixture={id:'setup_'+'1'.repeat(32),opponent:'  Синтетическая команда  ',startAt:Date.now()+3600000,privateNotes:'NEVER_SENT',roster:['PRIVATE_PLAYER']};
+ const map=new Map();globalThis.localStorage={getItem:k=>map.get(k)||null,setItem:(k,v)=>map.set(k,v)};
+ const oldNavigator=Object.getOwnPropertyDescriptor(globalThis,'navigator');let online=true;
+ Object.defineProperty(globalThis,'navigator',{configurable:true,value:{get onLine(){return online;}}});
+ server=null;
+ try{
+  await P.connectPortal(id,{origin,apiKey,email:'trainer@example.org',password:'privatePassword',slug:'announcement-fixture',team:'Команда'},fake);
+  assert.equal(P.queueSetupAnnouncement(id,fixture,{consent:true}).state,'blocked');
+  P.setPortalEnabled(id,true,'Команда');await wait(()=>server?.team==='Команда'&&!P.portalInfo(id).running);
+  assert.equal(P.queueSetupAnnouncement(id,fixture).state,'disabled');
+  assert.equal(P.queueSetupAnnouncement(id,{...fixture,opponent:''},{consent:true}).state,'invalid');
+  assert.equal(P.queueSetupAnnouncement(id,{...fixture,startAt:Date.now()-1},{consent:true}).state,'invalid');
+  const writes=()=>calls.filter(x=>x.method==='PUT').length;const before=writes();
+  online=false;
+  assert.equal(P.queueSetupAnnouncement(id,fixture,{consent:true}).state,'queued');
+  assert.equal(P.queueSetupAnnouncement(id,fixture,{consent:true}).state,'existing');
+  assert.equal(P.queueSetupAnnouncement(id,{...fixture,id:'setup_'+'2'.repeat(32),opponent:'синтетическая команда'},{consent:true}).state,'duplicate');
+  assert.equal(P.queueSetupAnnouncement(id,{...fixture,startAt:fixture.startAt+60_000},{consent:true}).state,'changed');
+  assert.equal(writes(),before);
+  const local=JSON.parse(map.get('teachapp:public-portal:'+id));
+  assert.equal(local.queued,true);assert.equal(local.schedule.length,1);
+  online=true;assert.deepEqual(await P.recoverQueuedPortals([id],{fetcher:fake}),[id]);
+  await wait(()=>server?.schedule?.length===1&&!P.portalInfo(id).running);
+  assert.deepEqual(server.schedule,[{id:fixture.id,opponent:'Синтетическая команда',startAt:fixture.startAt}]);
+  assert.equal(server.match,undefined);
+  assert.equal(writes(),before+1);
+  assert.deepEqual(await P.recoverQueuedPortals([id],{fetcher:fake}),[]);
+  assert.equal(P.queueSetupAnnouncement(id,fixture,{consent:true}).state,'existing');
+  assert.equal(writes(),before+1);
+  P.setPortalEnabled(id,false,'Команда');await wait(()=>server===null);
+ }finally{
+  await P.disconnectPortal(id);
+  if(oldNavigator)Object.defineProperty(globalThis,'navigator',oldNavigator);else delete globalThis.navigator;
+ }
+});

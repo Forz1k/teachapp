@@ -1,5 +1,5 @@
-import {replayDetailed,scoutSummary,reasons,isError} from './match-protocol.js';
-import {captureIssue} from './match-capture.js';
+import {replayDetailed,scoutSummary,reasons,isError,visibleCourtLineup,placementSummary,rallySummary,liberoIds} from './match-protocol.js';
+import {captureIssue,attackDirections} from './match-capture.js';
 const pct=(won,n)=>n?100*won/n:null;
 const blank=()=>({rallies:0,won:0,lost:0,serve:0,serveWon:0,receive:0,receiveWon:0});
 const record=(r,e)=>{r.rallies++;r.won+=Number(e.side==='ours');r.lost+=Number(e.side==='theirs');const k=e.before.serve==='ours'?'serve':'receive';r[k]++;r[k+'Won']+=Number(e.side==='ours');};
@@ -77,13 +77,26 @@ export function substitutionWindows(timeline,{set=0,window=5}={}){
  for(const e of timeline){if(set&&e.set!==set)continue;if(!bySet.has(e.set))bySet.set(e.set,[]);bySet.get(e.set).push(e);}
  const rows=[];
  for(const [party,events] of bySet){
-  const rallies=events.filter(e=>e.type==='rally');let index=0;
-  for(const e of events){
+  const rallyPositions=events.flatMap((e,i)=>e.type==='rally'?[i]:[]);
+  const rallies=rallyPositions.map(i=>events[i]);let index=0;
+  for(const [position,e] of events.entries()){
    if(e.type==='rally'){index++;continue;}if(e.type!=='sub')continue;
    const before=rallies.slice(Math.max(0,index-window),index),after=rallies.slice(index,index+window);
    const count=items=>{const won=items.filter(r=>r.side===e.side).length;return {won,total:items.length,rate:pct(won,items.length)};};
+   const phases=items=>{
+    const groups={serve:[],receive:[],unknown:[]};
+    for(const r of items){const serve=r.before?.serve;groups[serve===e.side?'serve':serve==='ours'||serve==='theirs'?'receive':'unknown'].push(r);}
+    return Object.fromEntries(Object.entries(groups).map(([k,rs])=>[k,count(rs)]));
+   };
    const a=count(before),b=count(after);
-   rows.push({set:party,side:e.side,score:e.score,out:e.out,in:e.in,zone:e.zone,before:a,after:b,delta:a.total===window&&b.total===window?b.rate-a.rate:null});
+   const from=Math.min(position,rallyPositions[Math.max(0,index-window)]??position);
+   const to=after.length?rallyPositions[index+after.length-1]:position;
+   const overlap=events.slice(from,to+1).filter((x,i)=>from+i!==position&&['sub','libero','courtFix','timeout','changeEnds'].includes(x.type)).length;
+   const context={window,scoreBefore:before[0]?.score??null,scoreAt:e.score,scoreAfter:after.at(-1)?.score??null,overlap,
+    fromLineup:Array.isArray(e.fromLineup)?[...e.fromLineup]:null,toLineup:Array.isArray(e.toLineup)?[...e.toLineup]:null,
+    phases:{before:phases(before),after:phases(after)}};
+   rows.push({set:party,side:e.side,score:e.score,out:e.out,in:e.in,zone:e.zone,before:a,after:b,context,
+    delta:a.total===window&&b.total===window?b.rate-a.rate:null});
   }
  }
  return rows;
@@ -232,11 +245,18 @@ export function orderedLineups(timelines,{side='ours',set=0,min=10}={}){
  const map=new Map();
  for(const timeline of timelines){const seen=new Set();for(const e of timeline){
   if(e.type!=='rally'||set&&e.set!==set)continue;
-  const ids=e.before.lineups[side];if(ids.length!==6||new Set(ids).size!==6)continue;
-  const key=JSON.stringify(ids);if(!map.has(key))map.set(key,{key,players:[...ids],...blank(),matches:0});
+  const ids=e.before?.lineups?.[side];
+  if(!Array.isArray(ids)||ids.length!==6||!ids.every(id=>typeof id==='string'&&id.length>0)||new Set(ids).size!==6||
+   !['ours','theirs'].includes(e.before.serve)||!['ours','theirs'].includes(e.side))continue;
+  const key=JSON.stringify(ids);if(!map.has(key))map.set(key,{key,players:[...ids],...blank(),matches:0,attackWins:0,attackers:new Map()});
   const r=map.get(key),phase=e.before.serve===side?'serve':'receive';r.rallies++;r.won+=Number(e.side===side);r.lost+=Number(e.side!==side);r[phase]++;r[phase+'Won']+=Number(e.side===side);seen.add(key);
+  if(e.side===side&&['kill','tip'].includes(e.kind)){
+   r.attackWins++;
+   if(e.actor===side&&ids.includes(e.player))r.attackers.set(e.player,(r.attackers.get(e.player)||0)+1);
+  }
  }for(const key of seen)map.get(key).matches++;}
- return sortedRows(map,min).map(r=>({...r,serveEligible:r.serve>=min,receiveEligible:r.receive>=min}));
+ return sortedRows(map,min).map(({attackers,...r})=>({...r,serveEligible:r.serve>=min,receiveEligible:r.receive>=min,
+  attackers:[...attackers].map(([id,points])=>({id,points})).sort((a,b)=>b.points-a.points||a.id.localeCompare(b.id))}));
 }
 /** Consecutive winning runs reset at each set, including an unfinished last run. */
 export function rallyStreaks(timeline,{set=0}={}){
@@ -271,7 +291,10 @@ export function tacticalIntelligence(timelines,{side='theirs',set=0,min=5,kind='
  if(!['ours','theirs'].includes(side)||!['serve','attack'].includes(kind)||!Number.isSafeInteger(set)||set<0||!Number.isSafeInteger(min)||min<5||min>100)throw Error('Проверьте параметры разведки');
  const source=side==='theirs'?'ours':'theirs';
  const zones=Array.from({length:6},(_,i)=>({zone:i+1,attempts:0,points:0,errors:0,continued:0,resultUnknown:0,terminal:0,matches:0}));
- let rallies=0,complete=0,conflicting=0,unknown=0,attempts=0,terminal=0,terminalUnknown=0;
+ const directions=Object.fromEntries(Object.keys(attackDirections).map(key=>[key,{key,attempts:0,points:0,errors:0,continued:0,resultUnknown:0}]));
+ const origins=Array.from({length:6},(_,i)=>({zone:i+1,attempts:0,points:0,errors:0,continued:0,resultUnknown:0}));
+ const count=(row,value)=>{row.attempts++;row[value==='point'?'points':value==='error'?'errors':value==='continue'?'continued':'resultUnknown']++;};
+ let rallies=0,complete=0,conflicting=0,unknown=0,attempts=0,terminal=0,terminalUnknown=0,unknownDirection=0,unknownOrigin=0;
  for(const timeline of timelines){
   const seen=new Set();
   for(const e of timeline){
@@ -288,9 +311,12 @@ export function tacticalIntelligence(timelines,{side='theirs',set=0,min=5,kind='
     if(t.side!==source||t.action!==kind)continue;
     // A service/attack error may have no destination; never guess one.
     attempts++;
+    if(kind==='attack'){
+     if(typeof t.direction==='string'&&Object.hasOwn(directions,t.direction))count(directions[t.direction],t.result);else unknownDirection++;
+     if(Number.isInteger(t.originZone)&&t.originZone>=1&&t.originZone<=6)count(origins[t.originZone-1],t.result);else unknownOrigin++;
+    }
     if(!Number.isInteger(t.zone)||t.zone<1||t.zone>6){unknown++;continue;}
-    const z=zones[t.zone-1];z.attempts++;seen.add(z.zone);
-    if(t.result==='point')z.points++;else if(t.result==='error')z.errors++;else if(t.result==='continue')z.continued++;else z.resultUnknown++;
+    const z=zones[t.zone-1];count(z,t.result);seen.add(z.zone);
    }
   }
   for(const z of seen)zones[z-1].matches++;
@@ -304,7 +330,14 @@ export function tacticalIntelligence(timelines,{side='theirs',set=0,min=5,kind='
  }
  const max=Math.max(0,...rows.map(z=>z.terminal));
  if(max>=3)suggestions.push({type:'observed',zones:rows.filter(z=>z.terminal===max).map(z=>z.zone),text:'Повторяющиеся результативные завершения: проверьте видео и соберите полные попытки, прежде чем менять тактику.'});
- return {side,kind,min,rallies,complete,conflicting,attempts,unknown,terminal,terminalUnknown,rows,suggestions};
+ const rateFor=row=>({...row,rate:row.attempts>=min&&row.resultUnknown===0?100*(row.points-row.errors)/row.attempts:null});
+ if(kind==='attack'&&source==='theirs'){
+  const dominant=Object.values(directions).find(r=>r.attempts>=min&&r.attempts*5>=attempts*3);
+  if(dominant)suggestions.push({type:'directionDefense',direction:dominant.key,attempts:dominant.attempts,total:attempts,
+   text:'Проверьте, как закрыто это направление. Считаются все полные атаки соперника, в том числе без разметки направления. Это наблюдение, не прогноз.'});
+ }
+ return {side,source,kind,min,rallies,complete,conflicting,attempts,unknown,terminal,terminalUnknown,rows,suggestions,
+  ...(kind==='attack'?{directions:Object.values(directions).map(rateFor),origins:origins.map(rateFor),unknownDirection,unknownOrigin}:{})};
 }
 
 
@@ -338,4 +371,131 @@ export function opponentPhaseIntelligence(timelines,{side='theirs',set=0,min=10}
  }
  const errors=Object.entries(reasonsCount).map(([kind,count])=>({kind,label:reasons[kind],count})).sort((a,b)=>b.count-a.count||a.kind.localeCompare(b.kind));
  return {side,min,rallies,recordedMatches,unknown,totals:phaseTotals,rows,errors,suggestions};
+}
+
+// Private coach overlay. A person-based measure follows their current ID;
+// a placement measure stays with the marked court zone.
+export const courtLayers=Object.freeze({
+ lineup:'Расстановка',errors:'Ошибки игроков',points:'Результативность',weakness:'Наблюдаемые уязвимости',
+ heat:'Зоны завершений',serve:'Направления подачи',attack:'Направления атаки'
+});
+export function courtLayerValues(state,layer,{set=0}={}){
+ if(!Object.hasOwn(courtLayers,layer)||layer==='lineup')return null;
+ const sides=['ours','theirs'];
+ const values=Object.fromEntries(sides.map(side=>{
+  const active=visibleCourtLineup(state,side),opposite=side==='ours'?'theirs':'ours';
+  if(layer==='heat')return [side,scoutSummary(state.timeline,side,{set}).zones.map(n=>n||null)];
+  if(layer==='serve'||layer==='attack')return [side,placementSummary(state.timeline,opposite,layer==='serve'?'ace':'kill',{set}).zones.map(n=>n||null)];
+  if(layer==='weakness'){
+   const rows=scoutSummary(state.timeline,side,{set,active}).rows;
+   return [side,Array.from({length:6},(_,i)=>{
+    const row=rows.find(x=>x.zone===i+1);
+    return row?.attempts>=5&&row.misses>0&&row.success>0?Math.round(row.errorRate*100):null;
+   })];
+  }
+  return [side,Array.from({length:6},(_,i)=>active[i]==null?null:state.sides[side].stats[active[i]]?.[layer]||null)];
+ }));
+ return {values,max:Math.max(1,...values.ours,...values.theirs)};
+}
+
+export {setStory} from './match-protocol.js';
+
+/** Private, single-match action evidence. The denominator comes exclusively
+ * from full, consistent logs; a known terminal error is not an attempt rate.
+ * Live positions are indexed by stable match-local ID, not jersey number. */
+export function tacticalVulnerabilities(timeline,{side='theirs',set=0,active=[],min=5}={}){
+ const actions=['receive','defense','attack','serve'];
+ if(!Array.isArray(timeline)||!['ours','theirs'].includes(side)||!Number.isSafeInteger(set)||set<0||
+  !Array.isArray(active)||!Number.isSafeInteger(min)||min<5||min>100)throw Error('Проверьте параметры уязвимостей');
+ const terminal={receiveError:'receive',defenseError:'defense',attackError:'attack',serveError:'serve'};
+ const outcomes=new Set(['point','error','continue']);
+ const blank=()=>({observedErrors:0,unattributedErrors:0,attempts:0,errors:0});
+ const totals=Object.fromEntries(actions.map(action=>[action,blank()]));
+ const players=new Map();
+ let rallies=0,complete=0,conflicting=0;
+ const row=(id,action)=>{
+  if(!players.has(id))players.set(id,Object.fromEntries(actions.map(a=>[a,blank()])));
+  return players.get(id)[action];
+ };
+ for(const e of timeline){
+  if(e?.type!=='rally'||set&&e.set!==set)continue;
+  rallies++;
+  const lineup=e.before?.lineups?.[side]||[];
+  const known=id=>typeof id==='string'&&id!==''&&lineup.includes(id);
+  const ownError=Object.hasOwn(terminal,e.kind)&&e.side!==side&&(e.actor===undefined||e.actor===side);
+  const action=ownError?terminal[e.kind]:null;
+  const valid=e.captureComplete&&Array.isArray(e.touches)&&e.touches.length&&!captureIssue(e);
+  if(e.captureComplete&&!valid)conflicting++;
+  if(action){
+   totals[action].observedErrors++;
+   if(known(e.player))row(e.player,action).observedErrors++;
+   else if(!valid)totals[action].unattributedErrors++;
+  }
+  if(!valid)continue;
+  complete++;
+  for(const t of e.touches){
+   if(t.side!==side||!actions.includes(t.action)||!outcomes.has(t.result))continue;
+   const aggregate=totals[t.action],personal=known(t.player)?row(t.player,t.action):null;
+   aggregate.attempts++;
+   if(personal)personal.attempts++;
+   if(t.result!=='error')continue;
+   aggregate.errors++;
+   if(personal)personal.errors++;
+   if(action!==t.action)aggregate.observedErrors++;
+   // The terminal reason and its PRO touch may identify the same person.
+   if(personal&&(action!==t.action||t.player!==e.player))personal.observedErrors++;
+   if(!personal)aggregate.unattributedErrors++;
+  }
+ }
+ const measured=r=>({...r,rate:r.attempts>=min?r.errors/r.attempts:null});
+ const playersByAction=Object.fromEntries(actions.map(action=>[action,[...players].flatMap(([id,stats])=>{
+  const r=stats[action];if(!r.observedErrors&&!r.attempts)return [];
+  const zone=active.indexOf(id)+1;
+  return [{id,zone:zone||null,...measured(r)}];
+ }).sort((a,b)=>a.zone===null&&b.zone!==null?1:b.zone===null&&a.zone!==null?-1:(a.zone??0)-(b.zone??0)||a.id.localeCompare(b.id))]));
+ return {rallies,complete,conflicting,min,totals:Object.fromEntries(actions.map(a=>[a,measured(totals[a])])),playersByAction};
+}
+
+export const influenceActions=Object.freeze({
+ serve:'Подача',receive:'Приём',set:'Передача',attack:'Атака',block:'Блок',defense:'Защита'
+});
+/** No universal player score, inferred role or publication. Explicit match
+ * roles and complete action samples remain separate from terminal annotations. */
+export function playerInfluenceEvidence(d,timeline,{side='ours',set=0,min=5}={}){
+ if(!d||!Array.isArray(timeline)||!['ours','theirs'].includes(side)||!Number.isInteger(set)||set<0||
+  !Number.isInteger(min)||min<5||min>100)throw Error('Проверьте параметры вклада');
+ const roster=side==='ours'?d.ourPlayers:d.awayPlayers;
+ const roles=side==='ours'?new Set(liberoIds(d)):new Set(),actions=Object.keys(influenceActions);
+ const fromRallies=rallySummary(timeline,set)[side].stats;
+ const byPlayer=new Map(roster.map(p=>[p.id,{id:p.id,role:roles.has(p.id)?'libero':null,played:0,
+  actions:Object.fromEntries(actions.map(k=>[k,{attempts:0,points:0,errors:0,continued:0}]))}]));
+ let rallies=0,complete=0;
+ for(const e of timeline){
+  if(e?.type!=='rally'||set&&e.set!==set)continue;
+  rallies++;
+  const active=new Set(e.before.lineups[side].filter(Boolean));
+  for(const id of active)if(byPlayer.has(id))byPlayer.get(id).played++;
+  if(!e.captureComplete||captureIssue(e))continue;
+  complete++;
+  for(const t of e.touches||[]){
+   if(t.side!==side||!active.has(t.player)||!Object.hasOwn(influenceActions,t.action)||!['point','error','continue'].includes(t.result))continue;
+   const cell=byPlayer.get(t.player)?.actions[t.action];if(!cell)continue;
+   cell.attempts++;
+   cell[t.result==='point'?'points':t.result==='error'?'errors':'continued']++;
+  }
+ }
+ const observed=(r,key)=>key&&r&&Object.hasOwn(r,key)?r[key]:null;
+ const named={
+  serve:['aces','serveErrors'],receive:[null,'receiveErrors'],set:['assists','setErrors'],
+  attack:['attackKills','attackErrors'],block:['blocks',null],defense:[null,'defenseErrors']
+ };
+ const rows=[...byPlayer.values()].filter(r=>r.played).map(r=>{
+  const stats=fromRallies[r.id];
+  return {...r,actions:Object.fromEntries(actions.map(k=>{
+   const [gain,loss]=named[k],a=r.actions[k];
+   return [k,{...a,namedGain:observed(stats,gain),namedErrors:observed(stats,loss),
+    errorRate:a.attempts>=min?a.errors/a.attempts:null}];
+  }))};
+ });
+ return {rallies,complete,min,rows};
 }

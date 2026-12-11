@@ -1,4 +1,4 @@
-const VERSION = 'v12.0.0';
+const VERSION = 'v12.9.0';
 const PREFIX = `teachapp:${self.registration.scope}:`;
 const CACHE = PREFIX + VERSION;
 
@@ -7,7 +7,7 @@ const PRECACHE = [
   './',
   './index.html',
   './fan-sw.js','./live/fan-sw.js','./fan-viewer.webmanifest','./live/fan-viewer.webmanifest','./icons/fan-pwa-192.png','./icons/fan-pwa-512.png','./js/public-viewer-pwa.js',
-  './live/index.html','./icons/fan-brand.svg','./icons/fan-crest.svg','./css/public-matchday.css','./js/public-matchday.js','./css/public-portal.css','./js/public-view.js','./js/live-commentary-lines.js','./js/public-fan.js','./js/public-fan-card.js','./js/public-prediction.js','./js/public-portal.js','./js/public-archive.js','./js/public-media.js','./js/public-media-drafts.js','./js/match-story.js','./js/screens/match-story.js','./js/public-player-preview.js','./js/screens/public-player-preview.js','./js/screens/public-media.js','./js/firebase-portal.js','./js/portal-session-storage.js','./js/public-publisher.js','./js/screens/public-portal.js',
+  './live/index.html','./icons/fan-brand.svg','./icons/fan-crest.svg','./css/public-matchday.css','./js/public-matchday.js','./css/public-portal.css','./js/public-view.js','./js/live-commentary-lines.js','./js/public-fan.js','./js/public-fan-card.js','./js/public-prediction.js','./js/public-portal.js','./js/public-archive.js','./js/public-archive-tournaments.js','./js/public-media.js','./js/public-media-drafts.js','./js/match-story.js','./js/screens/match-story.js','./js/public-player-preview.js','./js/screens/public-player-preview.js','./js/screens/public-media.js','./js/firebase-portal.js','./js/portal-session-storage.js','./js/public-publisher.js','./js/screens/public-portal.js',
   './live/obs.html','./css/public-obs-score.css','./js/public-obs-score.js',
   './css/public-match-analytics.css','./css/public-match-court.css','./css/public-match-scoreboard.css',
   './js/public-match-analytics.js','./js/public-live-insight.js','./js/public-court-data.js','./js/public-match-court.js','./js/public-match-scoreboard.js',
@@ -75,7 +75,7 @@ const PRECACHE = [
   './js/volleypoint-import.js','./js/volleypoint-time.js',
   './js/screens/volleypoint-import.js',
   './js/volleyball.js',
-  './js/match-protocol.js','./js/match-setup-draft.js','./js/match-rules.js','./js/match-transfer.js','./js/match-capture.js','./js/video-review.js','./js/video-clip.js','./js/screens/video-review.js',
+  './js/match-protocol.js','./js/live-shortcuts.js','./js/match-setup-draft.js','./js/match-rules.js','./js/match-transfer.js','./js/match-capture.js','./js/video-review.js','./js/video-clip.js','./js/screens/video-review.js',
   './js/match-tactics.js','./js/teach-ai.js','./js/teach-ai-scout.js','./js/teach-ai-cloud.js','./js/teach-ai-cloud-config.js','./js/screens/teach-ai.js','./js/lineup-analysis.js','./js/screens/lineup-analysis.js','./js/match-history.js','./js/screens/match-history.js',
   './js/screens/match-tactics.js',
   './js/screens/match-protocol.js',

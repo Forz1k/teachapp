@@ -3,7 +3,7 @@ import {BACKUP_VERSION} from '../js/backup.js';
 import 'fake-indexeddb/auto';
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import {matchMvpOptions,confirmedMatchMvp,replayDetailed,detailEvent,reportData,placementSummary,rallyReasonOptions,rallyCandidates,setMomentum,validBoardColors,opponentHistory,rallySummary,scoutSummary,spectatorSnapshot,validBoardLogos} from '../js/match-protocol.js';
+import {matchMvpOptions,confirmedMatchMvp,matchPressure,replayDetailed,detailEvent,reportData,placementSummary,rallyReasonOptions,rallyCandidates,setMomentum,validBoardColors,opponentHistory,rallySummary,scoutSummary,spectatorSnapshot,validBoardLogos} from '../js/match-protocol.js';
 import * as C from '../js/coach.js';
 import * as S from '../js/store.js';
 import * as db from '../js/db.js';
@@ -267,4 +267,29 @@ test('MVP при счёте без авторов не предлагается;
  assert.deepEqual(confirmedMatchMvp(d,state,{ours:null,theirs:{number:0}}),{ours:null,theirs:{number:0}});
  for(const number of [100,1.5,'7'])assert.throws(()=>confirmedMatchMvp(d,state,{ours:null,theirs:{number}}),/номер/);
  assert.deepEqual(spectatorSnapshot({...d,mvp:{ours:null,theirs:{number:7}}}),spectatorSnapshot(d));
+});
+
+
+test('pressure follows the actual next point, cap, deciding target and undo',()=>{
+ const custom={...base,bestOf:1,target:3,decider:3,regulation:legacyRegulation};
+ let draft=custom;
+ for(const side of ['ours','theirs','ours'])draft=detailEvent(draft,{type:'rally',side,kind:'point'});
+ const before=replayDetailed(draft);
+ assert.deepEqual(matchPressure(draft,before).matchPoint,['ours']);
+ assert.equal(replayDetailed(detailEvent(draft,{type:'rally',side:'ours',kind:'point'})).finished,true);
+ const undone=detailEvent(draft,null);
+ assert.deepEqual(matchPressure(undone,replayDetailed(undone)).matchPoint,[]);
+ const state=(ours,theirs,sets=[])=>({score:{ours,theirs},sets});
+ assert.deepEqual(matchPressure({...base,regulation:{...legacyRegulation,winBy:3}},state(14,13)).setPoint,[]);
+ assert.equal(matchPressure(base,state(13,13)).closeFinish,true);
+ assert.equal(matchPressure(base,state(14,9)).closeFinish,false);
+ const capped={...base,regulation:{...legacyRegulation,pointCap:16}};
+ assert.deepEqual(matchPressure(capped,state(15,15)).setPoint,['ours','theirs']);
+ const mixed=matchPressure(capped,state(15,15,[{ours:15,theirs:12}]));
+ assert.deepEqual(mixed.setPoint,['ours','theirs']);assert.deepEqual(mixed.matchPoint,['ours']);
+ const fifth={...base,bestOf:5,target:25,decider:15};
+ const deciding=matchPressure(fifth,state(14,13,[{ours:25,theirs:20},{ours:10,theirs:25},{ours:25,theirs:21},{ours:21,theirs:25}]));
+ assert.equal(deciding.target,15);assert.equal(deciding.decider,true);
+ assert.deepEqual(deciding.matchPoint,['ours']);
+ assert.equal(matchPressure(fifth,{...state(15,13),setEnded:true}),null);
 });

@@ -125,7 +125,7 @@ function saveChoice(key,value){
  choices.delete(key);choices.set(key,value);
  if(choices.size>24)choices.delete(choices.keys().next().value);
 }
-const metrics=[['attack','Атаки навылет'],['tip','Скидки навылет'],['block','Блоки с очком'],['ace','Эйсы'],['errors','Ошибки с потерей очка'],['unclassified','Очки без детализации']];
+const metrics=[['attack','Атаки навылет'],['tip','Скидки навылет'],['block','Блоки с очком'],['ace','Эйсы'],['errors','Ошибки, отмеченные как причина очка']];
 
 function eventDescription(row,names){
  if(!row)return '';
@@ -162,20 +162,23 @@ function chart(rows,current,mode,names){
  return graphic;
 }
 
-function teamComparison(stats,names,title){
+function teamComparison(stats,names,title,{published,points,continuous}){
  const block=el('div','match-flow-stats'),table=el('table');
- const heading=el('h3','',title);
- block.append(heading);
+ const classified=published-stats.ours.unclassified-stats.theirs.unclassified;
+ const complete=continuous&&classified===points;
+ const observed=metrics.filter(([key])=>complete||sides.some(side=>stats[side][key]>0));
+ block.append(el('h3','',title),el('p','match-flow-note','Причина известна для '+classified+' из '+points+' розыгрышей по счёту.'));
+ if(!observed.length){block.append(el('p','match-flow-note','Опубликованных причин недостаточно для сравнения.'));return block;}
  const caption=el('caption','visually-hidden',title+' · опубликованные розыгрыши');
  table.append(caption);
  const thead=table.createTHead(),header=thead.insertRow();
  for(const label of ['Показатель',names.ours,names.theirs]){const cell=el('th','',label);cell.scope='col';header.append(cell);}
  const body=table.createTBody();
- for(const [key,label] of metrics){
+ for(const [key,label] of observed){
   const row=body.insertRow(),title=el('th','',label);title.scope='row';row.append(title);
-  for(const side of sides)row.insertCell().textContent=stats[side][key];
+  for(const side of sides)row.insertCell().textContent=stats[side][key]||(!complete?'—':'0');
  }
- block.append(table,el('p','match-flow-note','Только зарегистрированные типы розыгрышей, без скрытых событий. Ноль означает, что показатель не встретился среди опубликованных.'));
+ block.append(table,el('p','match-flow-note',complete?'Только опубликованные причины очков, не все игровые действия.':'Только опубликованные причины очков. Прочерк означает, что данных нет, а не ноль.'));
  return block;
 }
 
@@ -185,7 +188,7 @@ export function publicMatchAnalyticsPanel(match,teamName,options={}){
  const key=(options.rehearsal?'test:':'match:')+String(match.id??'');
  let saved=choices.get(key)??null;
  const panel=el('section','card match-flow-panel');
- const sectionTitle=el('h2','','Ход матча и статистика');
+ const sectionTitle=el('h2','',options.compact?'График счёта':'Ход матча и статистика');
  panel.append(sectionTitle);
  const summaries=el('ol','match-flow-sets'),summaryTitle=el('h3','','Счёт по партиям');
  for(const s of data.sets){
@@ -198,7 +201,7 @@ export function publicMatchAnalyticsPanel(match,teamName,options={}){
  if(match.status==='live'||match.status==='break'){
   const estimate=publicVictoryEstimate(match,options);
   const note=estimate?'Оценка победы '+names.ours+': около '+estimate.percent+'% (диапазон '+estimate.low+'–'+estimate.high+'%; '+estimate.matches+' матчей, '+estimate.sample+' розыгрышей). Оценка зависит от модели и не гарантирует результат.':MISSING_FORECAST;
-  forecastNote=el('p','match-flow-note match-flow-forecast',note);
+  if(estimate||!options.compact)forecastNote=el('p','match-flow-note match-flow-forecast',note);
   if(estimate){panel.append(forecastNote);forecastNote=null;}
  }
  const available=data.sets.filter(s=>s.rows.length);
@@ -232,12 +235,13 @@ export function publicMatchAnalyticsPanel(match,teamName,options={}){
  if(supportsReplay)panel.append(el('p','match-flow-note','Повтор показывает только опубликованные события. Паузы между ними условные.'));
  if(available.length>1){
   const combined=el('details','match-flow-combined'),label=el('summary','','Сравнение за матч · '+data.rallies+' опубликованных розыгрышей');
+  const totalScope={published:data.rallies,points:totals(data.pointTotal),continuous:data.sets.every(s=>s.complete)};
   combined.append(label);combined.ontoggle=()=>{
-   if(combined.open&&!combined.lastElementChild.matches('.match-flow-stats'))combined.append(teamComparison(data.bySide,names,'Сравнение за матч'));
+   if(combined.open&&!combined.lastElementChild.matches('.match-flow-stats'))combined.append(teamComparison(data.bySide,names,'Сравнение за матч',totalScope));
    remember();
   };
   combined.open=saved?.summaryOpen===true;
-  if(combined.open)combined.append(teamComparison(data.bySide,names,'Сравнение за матч'));
+  if(combined.open)combined.append(teamComparison(data.bySide,names,'Сравнение за матч',totalScope));
   panel.append(combined);
  }
 
@@ -261,7 +265,7 @@ export function publicMatchAnalyticsPanel(match,teamName,options={}){
   graph.replaceChildren(chart(set.rows,row,mode,names));
   if(whole){
    coverage.textContent=set.complete?'История партии с первого розыгрыша до опубликованного счёта.':'Неполная история: опубликовано '+set.rows.length+' из '+totals(set.score)+' розыгрышей. Линии не соединяют разрывы.';
-   comparison.replaceChildren(teamComparison(set.bySide,names,'Сравнение команд · партия '+set.number));
+   comparison.replaceChildren(teamComparison(set.bySide,names,'Сравнение команд · партия '+set.number,{published:set.rows.length,points:totals(set.score),continuous:set.complete}));
   }
  }
  function stop(){if(timer!==null)clearTimeout(timer);timer=null;play.textContent='Начать повтор';}
