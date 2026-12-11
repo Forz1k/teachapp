@@ -1,6 +1,6 @@
 /* Public portal: explicit, bounded projection. Never serialize private match objects. */
-import {replayDetailed,confirmedMatchMvp,matchPressure,setStory,reasons,defaultBoardColors,validBoardColors,validBoardLogos,matchLimits,timeoutDurationMs} from './match-protocol.js';
-import {COURT_CANDIDATE,projectPublicCourt,readPublicCourt} from './public-court-data.js';
+import {replayDetailed,confirmedMatchMvp,matchPressure,setStory,reasons,defaultBoardColors,validBoardColors,validBoardLogos,matchLimits,timeoutDurationMs,rehearsalStorageKey} from './match-protocol.js';
+import {COURT_CANDIDATE,COURT_MOTION,COURT_PUBLIC,projectPublicCourt,readPublicCourt,projectPublicCourtMotion,readPublicCourtMotion} from './public-court-data.js';
 export const PORTAL_SCHEMA=1;
 export const primaryPortal=Object.freeze({
  origin:'https://teachapp-96626-default-rtdb.europe-west1.firebasedatabase.app',
@@ -35,15 +35,39 @@ const rehearsalPrefix=primaryPortal.slug+'-rehearsal-';
 const validRehearsalId=id=>typeof id==='string'&&/^test-[A-Za-z0-9_-]{1,48}$/.test(id);
 export function rehearsalSlug(id){if(!validRehearsalId(id))throw Error('Некорректный тестовый матч');return rehearsalPrefix+id;}
 export function rehearsalLink(base,id){return shareUrl(base,primaryPortal.origin,primaryPortal.owner,rehearsalSlug(id));}
-export function rehearsalProjection(match,now=Date.now(),{courtCapability}={}){
+export function localRehearsalLink(base,id){const u=new URL(rehearsalLink(base,id));u.searchParams.set('device-test','1');return u.href;}
+// An explicitly opened same-origin view can read only the matching synthetic draft.
+export function localRehearsalSnapshot(storage,id,now=Date.now()){
+ if(!validRehearsalId(id))return null;
+ try{
+  const raw=storage?.getItem(rehearsalStorageKey);
+  if(typeof raw!=='string'||raw.length>4_000_000)return null;
+  const match=JSON.parse(raw);
+  if(match?.id!==id||!Number.isSafeInteger(match.revision)||match.revision<0)return null;
+  return rehearsalProjection({...match,ourSide:match.ourSide??'left'},now,{courtCapability:COURT_CANDIDATE,motionCapability:COURT_MOTION});
+ }catch{return null;}
+}
+export function rehearsalProjection(match,now=Date.now(),{courtCapability,motionCapability}={}){
  if(match?.teamId!=='test-rehearsal'||!validRehearsalId(match.id)||match.mode!=='dual')throw Error('Нужен встроенный тестовый матч');
  // Never export uploaded logos, user-entered names or any private fields.
- const {logos,...projected}=projectMatch(match,{events:true,numbers:true,stats:true,courtCapability});
- return buildPortal('ТЕСТ · Синие',[],{...projected,id:match.id,opponent:'ТЕСТ · Красные'},[],now,{courtCapability});
+ const {logos,...projected}=projectMatch(match,{events:true,numbers:true,stats:true,courtCapability,matchdayCapability:motionCapability===COURT_MOTION?MATCHDAY_CANDIDATE:undefined});
+ const motion=projectPublicCourtMotion(match,projected,motionCapability);
+ return buildPortal('ТЕСТ · Синие',[],{...projected,...(motion?{courtMotion:motion}:{}),id:match.id,opponent:'ТЕСТ · Красные'},[],now,{courtCapability,motionCapability,matchdayCapability:motionCapability===COURT_MOTION?MATCHDAY_CANDIDATE:undefined});
 }
 export function readRehearsalPortal(raw,id){
  if(!validRehearsalId(id)||raw?.team!=='ТЕСТ · Синие'||raw?.match?.id!==id||raw.match.opponent!=='ТЕСТ · Красные'||raw.logos||raw.match.scheduledId||list(raw.archive).length||list(raw.schedule).length)return null;
  const data=readPortal(raw);return data?.match?data:null;
+}
+// Viewer-only examples. They never enter rehearsalProjection or a Firebase write.
+export function rehearsalExamples(id,startedAt){
+ if(!validRehearsalId(id)||!dateMs(startedAt))throw Error('Неизвестный тестовый матч');
+ const day=86400000,t=Math.max(2*day,Math.min(startedAt,253402128000000));
+ const next={id:id+'-demo-fixture',opponent:'ТЕСТ · Зелёные',startAt:t+day,competition:'ТЕСТ · Кубок'};
+ const archive=[{id:id+'-demo-result',opponent:'ТЕСТ · Красные',startedAt:t-day,setsWon:{ours:2,theirs:0},
+  sets:[{ours:25,theirs:20},{ours:25,theirs:23}]}];
+ const extended={id:id+'-demo-older',opponent:'ТЕСТ · Зелёные',startedAt:t-2*day,setsWon:{ours:0,theirs:2},
+  sets:[{ours:21,theirs:25},{ours:23,theirs:25}]};
+ return {next,archive,extended};
 }
 export function viewerTarget(input){
  const u=new URL(input),q=u.searchParams,keys=['db','owner','team'],explicit=keys.some(k=>q.has(k));
@@ -51,15 +75,19 @@ export function viewerTarget(input){
  const address=portalAddress(origin,owner,slug),primary=isPrimaryPortal(origin,owner,slug);
  const testId=firebaseOrigin(origin)===primaryPortal.origin&&owner===primaryPortal.owner&&slug.startsWith(rehearsalPrefix)?slug.slice(rehearsalPrefix.length):null;
  if(testId!==null&&!validRehearsalId(testId))throw Error('Некорректная тестовая ссылка');
- const match=q.get('match'),archive=q.get('archive'),fixture=q.get('fixture');
+ const match=q.get('match'),archive=q.get('archive'),fixture=q.get('fixture'),deviceTest=testId!==null&&q.get('device-test')==='1';
  u.search='';u.hash='';u.username='';u.password='';
  if(!primary){u.searchParams.set('db',firebaseOrigin(origin));u.searchParams.set('owner',owner);u.searchParams.set('team',slug);}
  // A share link contains exactly one public target, never arbitrary query data.
- if(testId!==null){}else if(archive&&/^\d{16}_[A-Za-z0-9_-]{1,100}$/.test(archive))u.searchParams.set('archive',archive);
+ if(testId!==null){
+  if(match===testId||match===testId+'-demo-result'||match===testId+'-demo-older')u.searchParams.set('match',match);
+  else if(fixture===testId+'-demo-fixture')u.searchParams.set('fixture',fixture);
+  if(deviceTest)u.searchParams.set('device-test','1');
+ }else if(archive&&/^\d{16}_[A-Za-z0-9_-]{1,100}$/.test(archive))u.searchParams.set('archive',archive);
  else if(validId(match))u.searchParams.set('match',match);
  else if(validId(fixture))u.searchParams.set('fixture',fixture);
  if(u.pathname.endsWith('/index.html'))u.pathname=u.pathname.slice(0,-'index.html'.length);
- return {address,primary,share:u.href,...(testId!==null?{testId}:{})};
+ return {address,primary,share:u.href,...(testId!==null?{testId,...(deviceTest?{deviceTest:true}:{})}:{})};
 }
 export function shareUrl(base,origin,owner,slug){
  portalAddress(origin,owner,slug);
@@ -218,7 +246,10 @@ export function projectMatch(d,{events=true,numbers=false,stats=true,scheduledId
  }).filter(p=>p.points>0)).slice(0,100):[];
  const logos=validBoardLogos(d.boardLogos)?d.boardLogos:null,timeout=publicTimeoutOf(s,d);
  const court=projectPublicCourt(d,s,{capability:courtCapability,numbers});
- return {...(spotlight?{spotlight}:{}),...(logos?{logos}:{}),...(court?{court}:{}),id:'match_'+Date.parse(d.startedAt),opponent:clean(d.opponent),startedAt:Date.parse(d.startedAt),status:s.finished?'finished':s.setEnded?'break':'live',set:s.setEnded?s.sets.length:s.sets.length+1,score:{...s.score},setsWon:{ours:wins,theirs:s.sets.length-wins},sets:s.sets.map(x=>({...x})),serve:s.serve,colors:{...(d.boardColors||defaultBoardColors)},events:recent,stats:rows,...(timeout?{timeout}:{}),...(scheduledId&&validId(scheduledId)?{scheduledId}:{})};
+ const match={...(spotlight?{spotlight}:{}),...(logos?{logos}:{}),...(court?{court}:{}),id:'match_'+Date.parse(d.startedAt),opponent:clean(d.opponent),startedAt:Date.parse(d.startedAt),status:s.finished?'finished':s.setEnded?'break':'live',set:s.setEnded?s.sets.length:s.sets.length+1,score:{...s.score},setsWon:{ours:wins,theirs:s.sets.length-wins},sets:s.sets.map(x=>({...x})),serve:s.serve,colors:{...(d.boardColors||defaultBoardColors)},events:recent,stats:rows,...(timeout?{timeout}:{}),...(scheduledId&&validId(scheduledId)?{scheduledId}:{})};
+ const motion=events&&courtCapability===COURT_PUBLIC?projectPublicCourtMotion(d,match,COURT_PUBLIC,{numbers,state:s}):null;
+ if(motion)match.courtMotion=motion;
+ return match;
 }
 export function archiveMatch(m){return {id:m.id,opponent:m.opponent,startedAt:m.startedAt,setsWon:{...m.setsWon},sets:m.sets.map(x=>({...x}))};}
 export async function savedResult(m){
@@ -234,12 +265,15 @@ export async function savedResult(m){
 }
 export function sortedArchive(rows){return rows.slice().sort((a,b)=>b.startedAt-a.startedAt||a.id.localeCompare(b.id)).slice(0,MAX_ARCHIVE);}
 export function resultFixtures(schedule,m,activeId){return schedule.filter(x=>x.id!==activeId&&norm(x.opponent)===norm(m.opponent)&&localDay(x.startAt)===m.date);}
-export function buildPortal(team,schedule,match,archive,now=Date.now(),{courtCapability,preMatch,preMatchCapability,matchdayCapability}={}){
- const {logos,court,spotlight,...scoreboard}=match||{};
+export function buildPortal(team,schedule,match,archive,now=Date.now(),{courtCapability,motionCapability,preMatch,preMatchCapability,matchdayCapability}={}){
+ const {logos,court,courtMotion,spotlight,...scoreboard}=match||{};
  const confirmed=spotlight&&matchdayCapability===MATCHDAY_CANDIDATE?readSpotlight(match):null;
  if(confirmed)scoreboard.spotlight=confirmed;
- const candidateCourt=courtCapability===COURT_CANDIDATE&&scoreboard.status==='live'?readPublicCourt(court):null;
+ const publicCourt=courtCapability===COURT_PUBLIC;
+ const candidateCourt=(courtCapability===COURT_CANDIDATE||publicCourt)&&scoreboard.status==='live'?readPublicCourt(court):null;
  if(candidateCourt)scoreboard.court=candidateCourt;
+ const eligibleMotion=(publicCourt&&['live','break'].includes(scoreboard.status)||motionCapability===COURT_MOTION)&&readPublicCourtMotion(courtMotion,scoreboard);
+ if(eligibleMotion)scoreboard.courtMotion=eligibleMotion;
  const publicSchedule=sortedSchedule(schedule);
  const prep=preMatchCapability===PREMATCH_CANDIDATE?availablePreMatch({preMatch,schedule:publicSchedule,match},now):null;
  return {...(logos?{logos}:{}),schema:PORTAL_SCHEMA,team:clean(team)||'Команда',updatedAt:now,schedule:publicSchedule,...(prep?{preMatch:prep}:{}),...(match?{match:scoreboard}:{}),archive:sortedArchive(archive)};
@@ -280,6 +314,7 @@ export function readPortal(raw){
    stats:list(m.stats).filter(x=>x&&sides.includes(x.side)&&int(x.number,99)&&['points','attack','tip','ace','block'].every(k=>int(x[k]))).slice(0,100).map(x=>({side:x.side,number:x.number,points:x.points,attack:x.attack,tip:x.tip,ace:x.ace,block:x.block}))};
  }
  const schedule=[];for(const x of list(raw.schedule).slice(0,MAX_SCHEDULE)){try{schedule.push(scheduleItem(x));}catch{}}
+ if(match){const motion=readPublicCourtMotion(m.courtMotion,match);if(motion)match.courtMotion=motion;}
  // Validate structure now; expiration is evaluated against the current clock
  // by state selectors, not by CAS comparison of immutable stored bytes.
  const preMatch=readPreMatch(raw.preMatch);
@@ -427,6 +462,22 @@ export function rallyHighlight(event){
 // First remove only timeout, so a supported clean-attack effect is not lost.
 export function withoutCleanAttack(portal){if(!portal?.match?.events?.some(e=>e.cleanAttack===true))return portal;return {...portal,match:{...portal.match,events:portal.match.events.map(({cleanAttack,...event})=>event)}};}
 export function withoutPublicTimeout(portal){if(!portal?.match?.timeout)return portal;const {timeout,...match}=portal.match;return {...portal,match};}
+export function withoutLiveCourt(portal){
+ if(!portal?.match?.court&&!portal?.match?.courtMotion)return portal;
+ const {court,courtMotion,...match}=portal.match;
+ return {...portal,match};
+}
+export async function writeLiveCourtCompatible(client,desired,etag,beforeFallback=()=>{},onUnsupported=()=>{}){
+ const baseline=withoutLiveCourt(desired);
+ if(baseline===desired)return writeHighlightCompatible(client,desired,etag,beforeFallback);
+ try{return await client.write(desired,etag);}
+ catch(error){
+  if(![401,403].includes(error.status))throw error;
+  onUnsupported();
+  await beforeFallback(baseline);
+  return writeHighlightCompatible(client,baseline,etag,beforeFallback);
+ }
+}
 export async function writeHighlightCompatible(client,desired,etag,beforeFallback=()=>{}){
  const noTimeout=withoutPublicTimeout(desired),legacy=withoutCleanAttack(noTimeout);
  const candidates=[...new Set([desired,noTimeout,legacy])];

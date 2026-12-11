@@ -22,6 +22,8 @@ on:
       - 'tools/firebase-prematch-emulator.mjs'
       - 'tools/prepare-prematch-candidate.mjs'
       - 'tools/prepare-court-candidate.mjs'
+      - 'tools/prepare-live-court-rules.mjs'
+      - 'tools/firebase-live-court-emulator.mjs'
       - 'js/public-court-data.js'
       - 'tools/prepare-media-rules.mjs'
       - 'firebase-archive-dev.json'
@@ -55,6 +57,12 @@ jobs:
         run: |
           config="$(node tools/prepare-court-candidate.mjs "$(mktemp -d)")"
           npx --yes firebase-tools@14.12.1 emulators:exec --project demo-teachapp --config "$config" --only database,auth "node tools/firebase-court-candidate-emulator.mjs"
+      - name: Test production-compatible Live Court on both rule baselines
+        run: |
+          for baseline in firebase-portal.rules.json firebase-portal-v2.rules.json; do
+            config="$(node tools/prepare-live-court-rules.mjs "$(mktemp -d)" "$baseline")"
+            npx --yes firebase-tools@14.12.1 emulators:exec --project demo-teachapp --config "$config" --only database,auth "node tools/firebase-live-court-emulator.mjs"
+          done
       - name: Verify that legacy rules reject preparation without affecting matches
         run: npx --yes firebase-tools@14.12.1 emulators:exec --project demo-teachapp --config firebase.json --only database,auth "node tools/firebase-prematch-emulator.mjs --legacy"
       - name: Verify isolated preparation rules and atomic transition to LIVE

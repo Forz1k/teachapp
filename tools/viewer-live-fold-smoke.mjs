@@ -278,9 +278,214 @@ try{
     assert.equal(await page.locator('.results-panel .result-card').count(),2,'score archive stays intact');
     console.log('VIEWER TOURNAMENT PASS: legacy no reads, exact filter, combined search, association withdrawal');
 
+    const rehearsalId='test-viewer-parity';
+    const testHref=await page.evaluate(async id=>(await import('/js/public-portal.js')).rehearsalLink(location.origin+'/',id),rehearsalId);
+    assert.ok((await page.goto(testHref))?.ok(),'public test fixture must load at the actual viewer path');
+    await page.waitForFunction(()=>typeof window.__feedScore==='function');
+    const example={...data,team:'ТЕСТ · Синие',match:{...data.match,id:rehearsalId,opponent:'ТЕСТ · Красные'}};
+    await feed(example);
+    await page.getByText('ТЕСТОВЫЙ МАТЧ',{exact:true}).waitFor();
+    await page.locator('[data-tab=news]').click();
+    await page.getByRole('heading',{name:'ТЕСТ · Анонс кубка',exact:true}).waitFor();
+    await page.locator('[data-tab=tournaments]').click();
+    await page.getByRole('heading',{name:'ТЕСТ · Кубок',exact:true}).waitFor();
+    await page.locator('[data-tab=overview]').click();
+    await page.locator('[data-live-match-tab=lineup]').click();
+    await page.getByText(/Пример на вымышленных номерах/).waitFor();
+    assert.equal(await page.locator('.fan-court button[data-zone]').count(),12);
+    await feed({...example,match:{...example.match,court:{version:1,left:'theirs',ours:[2,3,4,5,6,1],theirs:[1,2,3,4,5,6]}}});
+    await page.locator('.fan-court-half[data-side=theirs]').first().waitFor();
+    assert.equal(await page.locator('.fan-court-half').first().getAttribute('data-side'),'theirs');
+    assert.equal(await page.getByText(/Пример на вымышленных номерах/).count(),0);
+    const zone=page.locator('.fan-court-half[data-side=ours] button[data-zone="1"]');
+    await zone.click();
+    assert.match(await page.locator('.fan-court-detail').innerText(),/зона P1 · задняя линия · №2/);
+    assert.ok(await page.evaluate(()=>document.documentElement.scrollWidth<=innerWidth+1));
+    await feed(null);
+    await page.getByRole('heading',{name:'ТЕСТ · Эфир не опубликован',exact:true}).waitFor();
+    assert.equal(await page.locator('.fan-court').count(),0);
+    console.log('TEST VIEWER PARITY PASS: shared sections and marked sample, exact incoming sides, interactive zones, withdrawal');
+
+    const writer=await ctx.newPage();
+    try{
+     await writer.goto(origin+'/live/');
+     const deviceHref=await writer.evaluate(async({now,base})=>{
+      const {makeRehearsal,rehearsalKey}=await import('/js/volleyball.js');
+      const {localRehearsalLink}=await import('/js/public-portal.js');
+      const match=makeRehearsal({now:new Date(now),id:'device-browser',liveTiming:true});
+      localStorage.setItem(rehearsalKey,JSON.stringify(match));
+      return localRehearsalLink(base,match.id);
+     },{now,base:origin+'/'});
+     assert.ok((await page.goto(deviceHref))?.ok(),'device test fixture must load at the actual viewer path');
+     const liveCourt=page.locator('.live-court');
+     await liveCourt.waitFor();
+     assert.equal(await liveCourt.locator('.live-court-player').count(),12);
+     assert.equal(await liveCourt.locator('.live-court-player.is-serving').count(),1);
+     const points=side=>liveCourt.locator('.live-court-side[data-side='+side+'] .live-court-points');
+     assert.equal(await page.locator('.hero.broadcast,.day-stage').count(),0,'no duplicate LIVE hero when the court is present');
+     assert.equal(await liveCourt.locator('.live-court-zone-labels text').count(),12);
+     assert.equal(await liveCourt.locator('.live-court-settings').count(),0);
+     assert.equal(await liveCourt.locator('#live-court-wood').count(),0);
+
+     assert.deepEqual(await liveCourt.locator('.live-court-zone-labels text').allTextContents(),['5','4','6','3','1','2','2','1','3','6','4','5']);
+     assert.equal(await points('ours').innerText(),'0');
+     assert.equal(await points('theirs').innerText(),'0');
+     assert.ok(await liveCourt.locator('.live-court-board').evaluate(board=>board.getBoundingClientRect().bottom<=innerHeight),'score is visible without scrolling');
+     assert.equal(await liveCourt.getByRole('button',{name:'Поделиться матчем',exact:true}).count(),1);
+     const expand=liveCourt.getByRole('button',{name:'На весь экран',exact:true});
+     await expand.evaluate((button)=>{button.closest('.live-court').requestFullscreen=undefined;});
+     await expand.click();
+     assert.ok(await liveCourt.evaluate(node=>node.classList.contains('live-court-expanded')));
+     assert.equal(await points('ours').innerText(),'0','court fullscreen retains the score');
+     await liveCourt.getByRole('button',{name:'Свернуть',exact:true}).click();
+     assert.equal(await liveCourt.evaluate(node=>node.classList.contains('live-court-expanded')),false);
+     assert.ok(await liveCourt.evaluate(node=>node.getBoundingClientRect().right<=innerWidth),'court fits at 320 px');
+     await writer.evaluate(async()=>{
+      const {rehearsalKey}=await import('/js/volleyball.js');
+      const {detailEvent}=await import('/js/match-protocol.js');
+      const match=JSON.parse(localStorage.getItem(rehearsalKey));
+      const next=detailEvent(match,{type:'rally',side:'ours',kind:'ace',player:'test-a-1',placement:6});
+      localStorage.setItem(rehearsalKey,JSON.stringify({...next,revision:match.revision+1}));
+     });
+     await liveCourt.getByText('0:0 → 1:0',{exact:true}).waitFor();
+     assert.ok(await liveCourt.locator('.live-court-trail').getAttribute('d'),'two recorded endpoints draw a trail');
+     assert.equal(await liveCourt.getAttribute('data-motion'),'minimal','reduced motion is respected');
+     await page.locator('[data-live-match-tab=lineup]').click();
+     const ownP1=page.locator('.fan-court-half[data-side=ours] button[data-zone="1"]');
+     assert.match(await ownP1.innerText(),/№1/);
+     await writer.evaluate(async()=>{
+      const {rehearsalKey}=await import('/js/volleyball.js');
+      const {detailEvent}=await import('/js/match-protocol.js');
+      const match=JSON.parse(localStorage.getItem(rehearsalKey));
+      const next=detailEvent(detailEvent(match,{type:'sub',side:'ours',out:'test-a-1',in:'test-a-7'}),{type:'changeEnds'});
+      localStorage.setItem(rehearsalKey,JSON.stringify(next));
+     });
+     await ownP1.getByText('№7',{exact:true}).waitFor();
+     assert.equal(await page.locator('.fan-court-half').first().getAttribute('data-side'),'theirs');
+     await liveCourt.getByRole('button',{name:'Повтор',exact:true}).click();
+     assert.equal(await liveCourt.getAttribute('data-view'),'replay');
+     assert.equal(await liveCourt.locator('.live-court-side').first().getAttribute('data-side'),'ours','replay uses historical ends');
+     assert.equal(await points('ours').innerText(),'1');
+     await writer.evaluate(async()=>{
+      const {rehearsalKey}=await import('/js/volleyball.js');
+      const {detailEvent}=await import('/js/match-protocol.js');
+      const match=JSON.parse(localStorage.getItem(rehearsalKey));
+      localStorage.setItem(rehearsalKey,JSON.stringify(detailEvent(match,{type:'rally',side:'theirs',kind:'point'})));
+     });
+     await points('theirs').getByText('1',{exact:true}).waitFor();
+     assert.equal(await liveCourt.getAttribute('data-view'),'replay','the scoreboard updates without exiting replay');
+     assert.equal(await liveCourt.locator('[data-side=ours][data-zone="1"] .live-court-number').innerText(),'1');
+     await liveCourt.getByRole('button',{name:'Вернуться к LIVE',exact:true}).click();
+     assert.equal(await liveCourt.locator('[data-side=ours][data-zone="1"] .live-court-number').innerText(),'7');
+     assert.equal(await liveCourt.locator('.live-court-side').first().getAttribute('data-side'),'theirs');
+     if(screens)await page.screenshot({path:join(screens,'court-320.png')});
+     await page.setViewportSize({width:1321,height:1050});
+     const history=liveCourt.locator('.live-court-history');
+     await history.locator('summary').click();
+     const ace=history.getByRole('button',{name:'Партия 1 · 1:0 · Эйс',exact:true});
+     await page.emulateMedia({reducedMotion:'no-preference'});
+     await ace.click();
+     assert.equal(await liveCourt.getAttribute('data-effect'),'ace');
+     assert.ok(await liveCourt.locator('.live-court-ground.is-celebrating').count(),'a tracked replay has event-specific motion');
+     assert.equal(await liveCourt.locator('.live-court-ball').evaluate(ball=>ball.style.visibility),'visible');
+     assert.ok(await liveCourt.locator('.live-court-impact-ring').evaluate(ring=>getComputedStyle(ring).animationName.includes('lc-court-hit')));
+     await liveCourt.locator('.live-court-ground.is-celebrating').waitFor({state:'detached'});
+     await history.locator('summary').click();
+     if(screens){
+      await liveCourt.evaluate(node=>window.scrollTo(0,node.offsetTop-9));
+      await page.screenshot({path:join(screens,'court-1321.png')});
+     }
+     // The manual replay closes without a second click.
+     await page.waitForFunction(()=>document.querySelector('.live-court')?.dataset.view==='live',null,{timeout:5600});
+     // Timeout belongs inside the court. Score remains outside the overlay.
+     const push=event=>writer.evaluate(async event=>{
+      const {rehearsalKey}=await import('/js/volleyball.js');
+      const {detailEvent}=await import('/js/match-protocol.js');
+      const match=JSON.parse(localStorage.getItem(rehearsalKey));
+      const next=detailEvent(match,event);
+      localStorage.setItem(rehearsalKey,JSON.stringify({...next,revision:match.revision+1}));
+     },event);
+     await push({type:'timeout',side:'theirs'});
+     const clock=liveCourt.locator('.live-court-ground .fan-timeout-clock');
+     await clock.waitFor();
+     assert.equal(await liveCourt.locator('.live-court-ground[data-timeout]').count(),1);
+     assert.equal(await liveCourt.locator('.live-court-player.is-serving').count(),0);
+     assert.equal(await points('ours').innerText(),'1');
+     if(screens){await liveCourt.evaluate(node=>window.scrollTo(0,node.offsetTop-8));await page.screenshot({path:join(screens,'court-timeout-1321.png')});}
+     await push({type:'timeoutEnd'});
+     await clock.waitFor({state:'detached'});
+     await push({type:'rally',side:'ours',kind:'kill',player:'test-a-4',placement:3});
+     const commentator=liveCourt.locator('.live-court-comment');
+     await commentator.waitFor();
+     const center=await commentator.evaluate(n=>{const box=n.getBoundingClientRect();return Math.abs(box.x+box.width/2-innerWidth/2);});
+     assert.ok(center<3,'commentator is centered on screen');
+     await page.waitForFunction(()=>document.querySelector('.live-court')?.dataset.view==='replay');
+     await commentator.waitFor({state:'hidden'});
+     await page.waitForFunction(()=>document.querySelector('.live-court')?.dataset.view==='live');
+     await page.emulateMedia({reducedMotion:'reduce'});
+     await page.setViewportSize({width,height});
+     await writer.evaluate(async()=>{const {rehearsalKey}=await import('/js/volleyball.js');localStorage.removeItem(rehearsalKey);});
+     await page.getByRole('heading',{name:'ТЕСТ · Матч не открыт на этом устройстве',exact:true}).waitFor();
+     assert.equal(await page.locator('.fan-court').count(),0);
+     console.log('DEVICE TEST PASS: another tab sees exact synthetic substitution, side switch, and local removal');
+    }finally{await writer.close();}
+
    }
    assert.deepEqual(errors,[]);
    console.log(width+'×'+height,JSON.stringify({...first,...work}));
   }finally{await ctx.close();}
+ }
+ if(!observe){
+  const host='https://live.myteachapp.ru',now=Date.now(),id='match_'+now;
+  const votes=new Map(),connected=new Set();
+  const open=async()=>{
+   const ctx=await browser.newContext({viewport:{width:430,height:860},serviceWorkers:'block'});
+   await ctx.route('**/*',async r=>{
+    const url=new URL(r.request().url());if(url.origin!==host)return r.abort();
+    if(url.pathname.startsWith('/api/fan-live/audience/')){
+     const body=r.request().postDataJSON();assert.equal(r.request().method(),'POST','spectator UI uses a heartbeat or a vote');
+     assert.match(body.token,/^[a-f0-9]{32}$/);connected.add(body.token);
+     if(url.pathname.endsWith('/reaction'))votes.set(body.token,body.choice);
+     const counts={cheer:0,fire:0,heart:0};for(const choice of votes.values())counts[choice]++;
+     return r.fulfill({json:{matchId:id,phase:'live',online:connected.size,average:connected.size,peak:connected.size,
+      counts,asOf:now,observedMs:1000,choice:votes.get(body.token)??null}});
+    }
+    const response=await r.fetch({url:origin+url.pathname});
+    return r.fulfill({response});
+   });
+   const page=await ctx.newPage();
+   await page.addInitScript(()=>{window.EventSource=class{
+    constructor(){this.handlers={};window.__audienceSeed=value=>this.handlers.put?.({type:'put',data:JSON.stringify({path:'/',data:value})});setTimeout(()=>this.onopen?.(),0);}
+    addEventListener(type,fn){this.handlers[type]=fn;}
+    close(){}
+   };});
+   await page.clock.install({time:new Date(now)});
+   await page.goto(host+'/live/');
+   await page.waitForFunction(()=>window.__audienceSeed);
+   await page.evaluate(({now,id})=>window.__audienceSeed({schema:1,team:'Гимназия №26',updatedAt:now,schedule:[],archive:[],
+    match:{id,opponent:'Команда гостей',startedAt:now,status:'live',set:1,sets:[],setsWon:{ours:0,theirs:0},score:{ours:1,theirs:0},serve:'ours'}}),{now,id});
+   const reactions=page.locator('.fan-reaction-panel');
+   try{await reactions.getByText('Счётчики обновляются автоматически.',{exact:true}).waitFor({timeout:4000});}
+   catch(e){console.error('AUDIENCE DEBUG',await reactions.count(),await reactions.allTextContents(),await page.evaluate(()=>({hidden:document.hidden,url:location.href,t:Date.now()})),connected.size);throw e;}
+   return {page,ctx,reactions};
+  };
+  const one=await open(),two=await open();
+  try{
+   assert.equal(connected.size,2,'two browser profiles count separately');
+   const count=(view,k)=>view.reactions.locator('[data-reaction="'+k+'"] .arena-reaction-count');
+   const vote=(view,k)=>view.reactions.locator('[data-reaction="'+k+'"]');
+   await vote(one,'cheer').click();
+   await count(one,'cheer').getByText('1',{exact:true}).waitFor();
+   await vote(two,'heart').click();
+   await count(two,'cheer').getByText('1',{exact:true}).waitFor();
+   await count(two,'heart').getByText('1',{exact:true}).waitFor();
+   await one.page.clock.fastForward(41000);
+   await count(one,'heart').getByText('1',{exact:true}).waitFor();
+   await vote(one,'fire').click();
+   await count(one,'fire').getByText('1',{exact:true}).waitFor();
+   assert.equal(await count(one,'cheer').innerText(),'0');
+   assert.equal(await vote(one,'fire').getAttribute('aria-pressed'),'true');
+   console.log('AUDIENCE UI PASS: two browser profiles see totals and replacement, with no production requests');
+  }finally{await one.ctx.close();await two.ctx.close();}
  }
 }finally{try{await browser?.close();}finally{await new Promise(ok=>server.close(ok));}}

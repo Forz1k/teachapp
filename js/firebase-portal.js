@@ -1,8 +1,8 @@
 /* No SDK/CDN. Only Firebase REST over HTTPS; credentials stay in memory unless the owner explicitly remembers login. */
 import {firebaseOrigin,portalAddress,readPortal} from './public-portal.js';
 const assert=(ok,msg)=>{if(!ok)throw Error(msg);};
-async function request(fetcher,url,options={}){
- const controller=new AbortController(),timeout=setTimeout(()=>controller.abort(),12000);
+async function request(fetcher,url,options={},timeoutMs=12000){
+ const controller=new AbortController(),timeout=setTimeout(()=>controller.abort(),timeoutMs);
  try{const r=await fetcher(url,{...options,signal:controller.signal,cache:'no-store',referrerPolicy:'no-referrer'});if(!r.ok)throw Object.assign(Error(r.status===412?'Публичная страница изменилась на другом устройстве.':r.status===401||r.status===403?'Firebase: доступ запрещён. Проверьте учётную запись и правила.':'Firebase: запрос не выполнен ('+r.status+')'),{status:r.status});const data=r.status===204?null:await r.json();return options.headers?.['X-Firebase-ETag']?{data,etag:r.headers.get('ETag')}:data;}
  catch(e){if(e.name==='AbortError')throw Error('Firebase: время ожидания истекло');throw e;}finally{clearTimeout(timeout);}
 }
@@ -96,6 +96,13 @@ export function firebasePublisher(origin,slug,session,fetcher=globalThis.fetch){
    // publishing role. No token, redirect, or write for this capability probe.
    try{return await request(fetcher,new URL('/publicPortalCapabilities/scheduleCompetition.json',url).href,{redirect:'error'})===true;}
    catch{return false;}
+  },
+  async supportsLiveCourt(){
+   // This leaf is readable only after the reviewed rules are installed.
+   // An optional boolean false is the additional operator kill switch.
+   try{const flag=await request(fetcher,new URL('/publicPortalCapabilities/liveCourtV1.json',url).href,{redirect:'error'},2500);
+    return flag===null||flag===true;
+   }catch{return false;}
   },
   async readPublishingGrant(){
    // Read only this signed-in account's grant. Existing servers may forbid

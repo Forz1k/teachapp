@@ -104,9 +104,11 @@ export async function checkMatchCentre102(context,origin){
  const trial={...live,id:'test-centre102',opponent:'ТЕСТ · Красные'};
  await feed({schema:1,team:'ТЕСТ · Синие',updatedAt:Date.now(),match:trial,schedule:[],archive:[]});
  await page.locator('.rehearsal-notice').waitFor();
- assert.equal(await page.locator('#portal-nav').isVisible(),false);
- assert.equal(await page.locator('.result-card').count(),0);
- assert.equal(await reaction.count(),0);
+ assert.equal(await page.locator('#portal-nav').isVisible(),true,'test uses the shared viewer navigation');
+ assert.equal(await page.locator('.result-card').count(),0,'LIVE does not show archived examples on the first screen');
+ assert.equal(await reaction.count(),1);
+ assert.equal(await reaction.getByRole('button',{name:'❤️ Верю в команду',exact:true}).getAttribute('aria-pressed'),'false','test never reuses a real choice');
+ await detail('Составы').click();
  assert.equal(await page.locator('.fan-court-zone').count(),12);
  await feed({schema:1,team:'ТЕСТ · Синие',updatedAt:Date.now()+1,match:{...final,id:trial.id,opponent:trial.opponent},schedule:[],archive:[]});
  await page.locator('.fan-final').waitFor();

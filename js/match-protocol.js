@@ -23,6 +23,7 @@ const errors=['serveError','attackError','receiveError','defenseError','setError
 export const canAssist=kind=>['kill','tip'].includes(kind);
 export const timeoutDurationMs=30000;
 export const timeoutRemaining=(state,now=Date.now())=>state.activeTimeout?Math.max(0,Math.ceil((state.activeTimeout.deadline-now)/1000)):null;
+export const rehearsalStorageKey='teachapp.live.rehearsal.v1';
 export const courtOrder=(d,s)=>((d.ourSide==='right')!==!!s.endsSwapped)?['theirs','ours']:['ours','theirs'];
 // Display geometry never changes rotational numbering or the stored order P1…P6.
 const displayZones=Object.freeze([Object.freeze([5,4,6,3,1,2]),Object.freeze([2,1,3,6,4,5])]);
