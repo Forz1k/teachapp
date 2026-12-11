@@ -33,7 +33,7 @@ test('opt-in is scoped to one draft',()=>{
  assert.equal(rehearsalPublicEnabled(d.id,storage),false);setRehearsalPublicEnabled(d.id,true,storage);assert.equal(rehearsalPublicEnabled(d.id,storage),true);assert.equal(rehearsalPublicEnabled('test-other',storage),false);setRehearsalPublicEnabled(d.id,false,storage);assert.equal(m.size,0);
 });
 
-test('test viewer renders the same LIVE commentary, suppresses real portal features, clears on delete',async()=>{
+test('test viewer reuses public sections with isolated samples and clears on delete',async()=>{
  const {JSDOM}=await import('jsdom');
  const {detailEvent}=await import('../js/match-protocol.js');
  const dom=new JSDOM('<a class="brand"><strong id="brand-team"></strong></a><header id="connection"></header><nav id="portal-nav"></nav><button id="fan-notices"></button><main id="portal"></main>',{url:rehearsalLink('https://example.com/teachapp/',d.id)});
@@ -41,7 +41,25 @@ test('test viewer renders the same LIVE commentary, suppresses real portal featu
  globalThis.EventSource=class{constructor(url){this.url=url;this.listeners={};stream=this;}addEventListener(type,fn){this.listeners[type]=fn;}close(){}emit(data){this.listeners.put({type:'put',data:JSON.stringify({path:'/',data})});}};
  try{
   await import('../js/public-view.js?rehearsal-test=1');stream.onopen();
+  const noNetwork=globalThis.fetch;
+  let externalRequests=0;
+  globalThis.fetch=async()=>{externalRequests++;throw Error('Viewer demo must not contact a production API');};
   stream.emit(rehearsalProjection(d));assert.match(document.querySelector('#portal').textContent,/Расстановка ещё не опубликована/);assert.equal(document.querySelector('.fan-court'),null);
+  const nav=key=>document.querySelector('[data-tab="'+key+'"]').click();
+  nav('schedule');assert.match(document.querySelector('#portal').textContent,/ТЕСТ · Зелёные/);
+  const fixture=document.querySelector('[data-tab="schedule"]');
+  assert.equal(fixture.getAttribute('aria-current'),'page');
+  assert.match(document.querySelector('.fixture a').href,/fixture=test-fixture-demo-fixture/);
+  nav('news');assert.match(document.querySelector('#portal').textContent,/ТЕСТ · Анонс кубка/);
+  nav('tournaments');assert.match(document.querySelector('#portal').textContent,/ТЕСТ · Кубок/);
+  nav('results');assert.match(document.querySelector('#portal').textContent,/ТЕСТ · Красные/);
+  [...document.querySelectorAll('button')].find(x=>x.textContent==='Загрузить расширенный архив').click();
+  assert.match(document.querySelector('#portal').textContent,/Загружен вымышленный архив теста/);
+  nav('overview');assert.ok(document.querySelector('.fan-reaction-panel'));
+  document.querySelector('[data-live-match-tab="lineup"]').click();
+  assert.match(document.querySelector('#fan-match-panel').textContent,/Пример на вымышленных номерах/);
+  assert.equal(document.querySelectorAll('.fan-court button[data-zone]').length,12);
+  assert.equal(externalRequests,0);globalThis.fetch=noNetwork;
   const target=viewerTarget(w.location.href);let wire=null;
   await writeRehearsalSnapshot({readVersion:async()=>({data:null,etag:'fixture'}),write:async data=>{wire=data;return {data};}},d,{courtCapability:COURT_CANDIDATE});
   assert.ok(stream.url.startsWith(target.address));
@@ -52,10 +70,10 @@ test('test viewer renders the same LIVE commentary, suppresses real portal featu
   court.querySelector('button[data-zone="1"]').click();
   assert.match(court.querySelector('.fan-court-detail').textContent,/зона P1/);
   assert.doesNotMatch(document.querySelector('#portal').textContent,/Расстановка ещё не опубликована/);
-  assert.equal(document.querySelector('#portal-nav').hidden,true);assert.match(document.querySelector('.status-pill').textContent,/ТЕСТ · LIVE/);
+  assert.equal(document.querySelector('#portal-nav').hidden,false);assert.match(document.querySelector('.status-pill').textContent,/ТЕСТ · LIVE/);
   const next=detailEvent(d,{type:'rally',side:'ours',kind:'ace',player:'test-a-1'});stream.emit(rehearsalProjection(next));
   assert.match(document.querySelector('.fan-commentary').textContent,/Эйс/);assert.equal(document.querySelector('.team-score').textContent,'1');assert.equal(document.querySelector('.prediction-card'),null);
-  assert.equal(document.querySelector('#fan-notices').hidden,true);assert.equal(document.querySelector('.brand').href,'https://example.com/teachapp/live/');
+  assert.equal(document.querySelector('#fan-notices').hidden,false);assert.equal(document.querySelector('.brand').href,'https://example.com/teachapp/live/');
   stream.emit(null);assert.match(document.querySelector('#portal').textContent,/ТЕСТ · Эфир не опубликован/);assert.equal(document.querySelector('.team-score'),null);
  }finally{w.dispatchEvent(new w.Event('pagehide'));w.close();}
 });

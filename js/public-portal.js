@@ -45,6 +45,17 @@ export function readRehearsalPortal(raw,id){
  if(!validRehearsalId(id)||raw?.team!=='ТЕСТ · Синие'||raw?.match?.id!==id||raw.match.opponent!=='ТЕСТ · Красные'||raw.logos||raw.match.scheduledId||list(raw.archive).length||list(raw.schedule).length)return null;
  const data=readPortal(raw);return data?.match?data:null;
 }
+// Viewer-only examples. They never enter rehearsalProjection or a Firebase write.
+export function rehearsalExamples(id,startedAt){
+ if(!validRehearsalId(id)||!dateMs(startedAt))throw Error('Неизвестный тестовый матч');
+ const day=86400000,t=Math.max(2*day,Math.min(startedAt,253402128000000));
+ const next={id:id+'-demo-fixture',opponent:'ТЕСТ · Зелёные',startAt:t+day,competition:'ТЕСТ · Кубок'};
+ const archive=[{id:id+'-demo-result',opponent:'ТЕСТ · Красные',startedAt:t-day,setsWon:{ours:2,theirs:0},
+  sets:[{ours:25,theirs:20},{ours:25,theirs:23}]}];
+ const extended={id:id+'-demo-older',opponent:'ТЕСТ · Зелёные',startedAt:t-2*day,setsWon:{ours:0,theirs:2},
+  sets:[{ours:21,theirs:25},{ours:23,theirs:25}]};
+ return {next,archive,extended};
+}
 export function viewerTarget(input){
  const u=new URL(input),q=u.searchParams,keys=['db','owner','team'],explicit=keys.some(k=>q.has(k));
  const origin=explicit?q.get('db'):primaryPortal.origin,owner=explicit?q.get('owner'):primaryPortal.owner,slug=explicit?q.get('team'):primaryPortal.slug;
@@ -55,7 +66,10 @@ export function viewerTarget(input){
  u.search='';u.hash='';u.username='';u.password='';
  if(!primary){u.searchParams.set('db',firebaseOrigin(origin));u.searchParams.set('owner',owner);u.searchParams.set('team',slug);}
  // A share link contains exactly one public target, never arbitrary query data.
- if(testId!==null){}else if(archive&&/^\d{16}_[A-Za-z0-9_-]{1,100}$/.test(archive))u.searchParams.set('archive',archive);
+ if(testId!==null){
+  if(match===testId||match===testId+'-demo-result'||match===testId+'-demo-older')u.searchParams.set('match',match);
+  else if(fixture===testId+'-demo-fixture')u.searchParams.set('fixture',fixture);
+ }else if(archive&&/^\d{16}_[A-Za-z0-9_-]{1,100}$/.test(archive))u.searchParams.set('archive',archive);
  else if(validId(match))u.searchParams.set('match',match);
  else if(validId(fixture))u.searchParams.set('fixture',fixture);
  if(u.pathname.endsWith('/index.html'))u.pathname=u.pathname.slice(0,-'index.html'.length);
