@@ -283,7 +283,7 @@ try{
  try{
   const uiOrigin='https://unified-app.example.invalid',apiOrigin='https://unified-id.example.invalid',cfg={origin:uiOrigin,apiOrigin,appPath:'/',workspace:'demo',firebase:{projectId:'synthetic-project',apiKey:'synthetic_public_key'}};
   const bearer='d'.repeat(64),idToken='synthetic.header.signature',member={id:'owner',role:'owner'},teamId='unified-team',portalOrigin='https://unified-demo.firebaseio.com';
-  let passwords=0,refreshes=0,issued=0,writes=0,revoked=false,remote=null,etag='null_etag';
+  let passwords=0,refreshes=0,issued=0,writes=0,grantReads=0,publishingGrant=undefined,revoked=false,remote=null,etag='null_etag';
   await unified.route('**/*',async route=>{
    const request=route.request(),u=new URL(request.url()),headers={'Access-Control-Allow-Origin':uiOrigin,'Access-Control-Allow-Methods':'GET, POST, PUT, DELETE, OPTIONS','Access-Control-Allow-Headers':'Authorization, Content-Type, X-Firebase-ETag, If-Match','Access-Control-Expose-Headers':'ETag','Content-Type':'application/json'};
    const reply=(status,body,extra={})=>route.fulfill({status,headers:{...headers,...extra},body:JSON.stringify(body)});
@@ -305,6 +305,13 @@ try{
     if(path==='session/revoke'){revoked=true;return reply(200,{revoked:true});}
    }
    if(u.origin===portalOrigin){
+    if(u.pathname.startsWith('/publishers/')){
+     assert.equal(request.method(),'GET');
+     assert.equal(u.pathname,'/publishers/unified-owner.json');
+     assert.equal(u.searchParams.get('auth'),idToken);
+     grantReads++;
+     return publishingGrant===undefined?reply(403,{error:'Permission denied'}):reply(200,publishingGrant);
+    }
     if(request.method()==='GET')return reply(200,remote,{ETag:etag});
     if(request.method()==='PUT'){assert.equal(u.searchParams.get('auth'),idToken);assert.equal(request.headers()['if-match'],etag);writes++;remote=request.postDataJSON();remote.updatedAt=Date.now();etag='write_'+writes;return reply(200,remote);}
    }
@@ -341,9 +348,16 @@ try{
   await unifiedPage.waitForFunction(id=>JSON.parse(localStorage.getItem('teachapp:public-portal:'+id)||'null')?.confirmedEtag==='write_1',teamId);
   assert.equal(passwords,1);assert.equal(issued,1);assert.equal(writes,1);assert.ok(refreshes>=1);
   await unifiedPage.evaluate(async()=>{(await import('/js/screens/account.js')).openAccount();});
-  await unifiedPage.getByRole('button',{name:'Проверить готовность к LIVE',exact:true}).click();
-  await unifiedPage.getByText('Связь со страницей проверена. Начало эфира подтверждается только после отправки счёта.',{exact:true}).waitFor();
-  assert.equal(writes,1);
+  const readiness=unifiedPage.getByRole('button',{name:'Проверить готовность к LIVE',exact:true});
+  await readiness.click();
+  await unifiedPage.getByText('Связь с сайтом есть. Сервер не подтвердил право записи без публикации; начало эфира подтвердится после отправки счёта.',{exact:true}).waitFor();
+  publishingGrant=true;
+  await readiness.click();
+  await unifiedPage.getByText('Связь с сайтом есть, право публикации подтверждено. Начало эфира подтверждается после отправки счёта.',{exact:true}).waitFor();
+  publishingGrant=null;
+  await readiness.click();
+  await unifiedPage.getByText('У аккаунта нет права публикации. Матч можно вести локально.',{exact:true}).waitFor();
+  assert.equal(grantReads,3);assert.equal(writes,1);
   await unifiedPage.getByRole('button',{name:'Аккаунт и устройства',exact:true}).click();
    await unifiedPage.getByText('TeachApp ID подключён',{exact:true}).waitFor();
    await unifiedPage.getByText('iPhone · это устройство',{exact:true}).waitFor();
@@ -1257,7 +1271,7 @@ try{
  await fan.addInitScript(()=>{window.EventSource=class{constructor(){this.handlers={};window.__fanPush=data=>this.handlers.put?.({type:'put',data:JSON.stringify({path:'/',data})});window.__fanPatch=(path,data)=>this.handlers.put?.({type:'put',data:JSON.stringify({path,data})});window.__fanError=()=>this.onerror?.();window.__fanOpen=()=>this.onopen?.();setTimeout(()=>this.onopen?.(),0);}addEventListener(k,f){this.handlers[k]=f;}close(){}};});
  await fan.goto(origin+'/live/index.html');
  await fan.waitForFunction(()=>typeof window.__fanPush==='function');
- const future={schema:1,team:'Тестовая команда',updatedAt:Date.now(),schedule:[{id:'fixture1',opponent:'Гости',startAt:Date.now()+3600000}],archive:[]};
+ const future={schema:1,team:'Тестовая команда',updatedAt:Date.now(),schedule:[{id:'fixture1',opponent:'Гости',startAt:Date.now()+3600000,competition:'Синтетический кубок'}],archive:[]};
  await fan.evaluate(x=>window.__fanPush(x),future);await fan.locator('.clock').waitFor();
  assert.equal(await fan.locator('[data-tab=overview]').getAttribute('aria-current'),'page');
  // Primary viewers use one canonical origin for anonymous browser identity.
@@ -1288,8 +1302,8 @@ try{
  await fan.evaluate(payload=>{const baseFetch=window.fetch.bind(window);window.__fanMediaReads=0;window.fetch=(input,opts)=>{const u=new URL(typeof input==='string'?input:input instanceof URL?input.href:input.url,location.href);if(u.pathname.startsWith('/publicMedia/')){window.__fanMediaReads++;return Promise.resolve(new Response(JSON.stringify(payload),{headers:{'Content-Type':'application/json'}}));}return baseFetch(input,opts);};},{schema:1,news:[{publicId:'n1',type:'announcement',title:'Турнир завтра',body:'Анонс',date:'2026-12-01'}],tournament:{name:'Кубок',system:'league',format:'volleyball',rows:[{name:'Гимназия №26',place:1,group:0,played:1,won:1,draw:0,lost:0,points:3},{name:'Гости',place:2,group:0,played:1,won:0,draw:0,lost:1,points:0}],games:[{round:1,group:0,a:'Гимназия №26',b:'Гости',date:'2026-12-01',time:'13:00',venue:'Зал',status:'finished',score:'3:1'}]}});
  await fan.locator('[data-tab=tournaments]').click();assert.equal(await fan.locator('[data-tab=tournaments]').getAttribute('aria-current'),'page');await fan.locator('.tournament-public-table').waitFor();assert.equal(await fan.locator('.tournament-public-game').count(),1);await fan.locator('[aria-label="Статус игры"]').selectOption('scheduled');assert.equal(await fan.locator('.tournament-public-game').count(),0);assert.ok(await fan.evaluate(()=>document.documentElement.scrollWidth-innerWidth<=3),'tournament viewport overflow');await fan.setViewportSize({width:320,height:740});assert.ok(await fan.evaluate(()=>document.documentElement.scrollWidth-innerWidth<=3),'320px tournament nav overflow');await fan.setViewportSize({width:390,height:844});await fan.locator('[data-tab=news]').click();await fan.locator('.media-news').waitFor();assert.match(await fan.locator('.media-news').textContent(),/Турнир завтра/);assert.ok(await fan.evaluate(()=>window.__fanMediaReads>0),'synthetic public media read');console.log('WEBKIT FAN MEDIA PASS');await fan.locator('[data-tab=overview]').click();
  assert.equal(await fan.locator('.credit a').count(),0);assert.ok((await fan.locator('.credit').textContent()).includes('Дочерний проект TeachApp'));
- await fan.locator('[data-tab="schedule"]').click();await fan.locator('.fixture').waitFor();
- const fixtureHref=await fan.locator('.fixture a').getAttribute('href');assert.equal(new URL(fixtureHref).searchParams.get('fixture'),'fixture1');await fan.goto(fixtureHref);await fan.waitForFunction(()=>typeof window.__fanPush==='function');await fan.evaluate(x=>window.__fanPush(x),future);await fan.locator('.clock').waitFor();await fan.locator('.scoreboard-toggle').click();assert.equal(await fan.locator('.scoreboard-toggle').getAttribute('aria-pressed'),'true');await fan.locator('.match-scoreboard-exit').click();await fan.goto(origin+'/live/index.html');await fan.waitForFunction(()=>typeof window.__fanPush==='function');await fan.evaluate(x=>window.__fanPush(x),future);await fan.locator('.clock').waitFor();
+ await fan.locator('[data-tab="schedule"]').click();await fan.locator('.fixture').waitFor();await fan.locator('.fixture').getByText('Синтетический кубок',{exact:true}).waitFor();
+ const fixtureHref=await fan.locator('.fixture a').getAttribute('href');assert.equal(new URL(fixtureHref).searchParams.get('fixture'),'fixture1');await fan.goto(fixtureHref);await fan.waitForFunction(()=>typeof window.__fanPush==='function');await fan.evaluate(x=>window.__fanPush(x),future);await fan.locator('.clock').waitFor();await fan.locator('.hero').getByText('Синтетический кубок',{exact:true}).waitFor();await fan.locator('.scoreboard-toggle').click();assert.equal(await fan.locator('.scoreboard-toggle').getAttribute('aria-pressed'),'true');await fan.locator('.match-scoreboard-exit').click();await fan.goto(origin+'/live/index.html');await fan.waitForFunction(()=>typeof window.__fanPush==='function');await fan.evaluate(x=>window.__fanPush(x),future);await fan.locator('.clock').waitFor();
  const live={id:'viewer-live',opponent:'Гости',startedAt:Date.now(),status:'live',set:1,score:{ours:8,theirs:6},setsWon:{ours:0,theirs:0},sets:[],serve:'ours',colors:{ours:'blue',theirs:'red'},events:[],stats:[{side:'ours',number:1,points:5,attack:4,tip:0,ace:1,block:0},{side:'ours',number:2,points:3,attack:0,tip:0,ace:3,block:0}]};
  await fan.evaluate(x=>window.__fanPush(x),{...future,match:live,updatedAt:Date.now()-95000});await fan.getByText('Счёт не обновляется',{exact:true}).waitFor();assert.equal(await fan.locator('.status-pill').textContent(),'ПОСЛЕДНИЙ СЧЁТ');
  await fan.getByRole('button',{name:'Обновить соединение',exact:true}).click();await fan.evaluate(()=>window.__fanOpen());await fan.evaluate(()=>window.__fanPatch('/match/score/ours',99));assert.equal(await fan.locator('[data-score-side=ours]').textContent(),'8');

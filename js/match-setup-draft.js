@@ -14,6 +14,14 @@ export function matchSetupId(teamId,fixtureId){
 const text=(x,max=200)=>typeof x==='string'&&x.length<=max;
 const ids=x=>Array.isArray(x)&&x.length<=500&&x.every(y=>text(y));
 const wanted=['date','opponent','competition','venue','best','target','decider','scheme','substitutions','subLimit','timeoutLimit','ruleName','winBy','cap','interval','ends','switchAt'];
+// Optional metadata preserves schema-1 drafts created before announcements.
+export function announcementTime(date,time){
+ if(typeof date!=='string'||typeof time!=='string'||!/^\d{4}-\d{2}-\d{2}$/.test(date)||!/^\d{2}:\d{2}$/.test(time))return null;
+ const [year,month,day]=date.split('-').map(Number),[hour,minute]=time.split(':').map(Number);
+ const d=new Date(year,month-1,day,hour,minute);
+ return d.getFullYear()===year&&d.getMonth()===month-1&&d.getDate()===day&&d.getHours()===hour&&d.getMinutes()===minute?d.getTime():null;
+}
+function validAnnouncement(a){return a===undefined||a&&/^setup_[0-9a-f]{32}$/i.test(a.id)&&typeof a.enabled==='boolean'&&text(a.time,5)&&(!a.time||/^\d{2}:\d{2}$/.test(a.time))&&(a.competition===undefined||text(a.competition,100));}
 export const setupToss=emptyToss;
 export function validSetupToss(t){
  if(!(t&&[null,'manual','app'].includes(t.mode)&&[null,...sides].includes(t.winner)&&[null,'serve','field'].includes(t.choice)&&[null,...sides].includes(t.firstServe)&&[null,...fields].includes(t.ourSide)))return false;
@@ -50,7 +58,7 @@ export function setupTossAction(current,action,{random=globalThis.crypto}={}){
 function checkDraft(d){
  const colors=d?.colors,logos=d?.logos;
  assert(d?.schema===schema&&d.id===matchSetupId(d.teamId,d.fixtureId)&&Number.isSafeInteger(d.revision)&&d.revision>=0&&Number.isInteger(d.step)&&d.step>=0&&d.step<=4&&(d.step!==4||readyMatchSetup(d.toss))&&
-  d.values&&Object.keys(d.values).length===wanted.length&&wanted.every(k=>Object.hasOwn(d.values,k)&&text(d.values[k],200))&&
+  validAnnouncement(d.announcement)&&d.values&&Object.keys(d.values).length===wanted.length&&wanted.every(k=>Object.hasOwn(d.values,k)&&text(d.values[k],200))&&
   ids(d.checked)&&ids(d.lineup)&&d.lineup.length<=6&&ids(d.awayLineup)&&d.awayLineup.length<=6&&text(d.libero)&&text(d.libero2)&&text(d.awayRaw,6500)&&
   colors&&sides.every(k=>text(colors[k],15))&&logos&&sides.every(k=>logos[k]===null||text(logos[k],120000))&&validSetupToss(d.toss),'Некорректный черновик подготовки матча');
  return d;

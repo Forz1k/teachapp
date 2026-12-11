@@ -119,7 +119,7 @@ const preMatchTitle=phase=>phase==='toss'?'Идёт жеребьёвка':'Ма�
 function scheduleRows(items){return items.map(x=>{
  const link=el('a','result-link',teamName()+' — '+x.opponent);link.href=fixtureLink(shareLink,x.id);
  const f=viewerFreshness(data,{connected,awaitingSnapshot}),stage=fixtureState(data,x.id,Date.now(),{allowPreMatch:f.transport&&!f.clockMismatch}).preMatch;
- return el('div','fixture',null,el('div','date-tile',null,el('strong','',format(x.startAt,{day:'numeric'})),el('small','',format(x.startAt,{month:'short'}))),el('div','',null,link,el('small','',date(x.startAt)),stage?p(preMatchTitle(stage.state)):x.startAt<=Date.now()?p('Время прошло · начало или результат не опубликованы'):null,el('div','fixture-actions',null,calendarButton(x),shareFixture(x))));
+ return el('div','fixture',null,el('div','date-tile',null,el('strong','',format(x.startAt,{day:'numeric'})),el('small','',format(x.startAt,{month:'short'}))),el('div','',null,link,el('small','',date(x.startAt)),x.competition?p(x.competition,'fixture-competition'):null,stage?p(preMatchTitle(stage.state)):x.startAt<=Date.now()?p('Время прошло · начало или результат не опубликованы'):null,el('div','fixture-actions',null,calendarButton(x),shareFixture(x))));
  });}
 function fanSelect(label,options,value,onchange){const n=el('select','season-filter');n.setAttribute('aria-label',label);for(const [v,t] of options){const o=el('option','',t);o.value=v;n.append(o);}n.value=options.some(([v])=>v===value)?value:options[0][0];n.onchange=()=>onchange(n.value);return n;}
 
@@ -370,6 +370,7 @@ function matchHero(state,latest,fresh,pinned){
   hero.append(matchCover(preMatchTitle(prep.state),tagline),
    el('div','board-body prematch-status',null,el('div','board-meta',null,el('span','status-pill',toss?'ЖЕРЕБЬЁВКА':'ОЖИДАНИЕ')),teams(teamName(),prep.opponent,null,timing?.fixture.logos),
    timing?p('По расписанию: '+date(timing.fixture.startAt),'board-caption'):null,
+   timing?.fixture.competition?p(timing.fixture.competition,'fixture-competition'):null,
    timing?.remaining>0?countdownRow(timing.remaining,'До времени по расписанию'):null));
   return hero;
  }
@@ -381,7 +382,7 @@ function matchHero(state,latest,fresh,pinned){
  if(next){
   const waiting=state.mode==='waiting';
   hero.append(matchCover(waiting?'Ожидаем начала матча':'Следующий матч',date(next.startAt)));
-  board.append(el('div','board-meta',null,el('span','status-pill',waiting?'ОЖИДАНИЕ':'ПРЕДСТОЯЩАЯ ВСТРЕЧА')),teams(teamName(),next.opponent,null,next.logos));
+  board.append(el('div','board-meta',null,el('span','status-pill',waiting?'ОЖИДАНИЕ':'ПРЕДСТОЯЩАЯ ВСТРЕЧА')),teams(teamName(),next.opponent,null,next.logos),...(next.competition?[p(next.competition,'fixture-competition')]:[]));
   if(waiting)board.append(p('Счёт появится после старта матча.'));
   else board.append(countdownRow(state.remaining,'До начала'));
   actions.append(calendarButton(next),shareFixture(next));if(!waiting)actions.append(fixtureDownload(next));
