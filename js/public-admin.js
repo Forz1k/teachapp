@@ -1,7 +1,7 @@
 import {connectPublicAdmin,adminDate,adminDateTime,parseAdminDateTime,nextAdminFixture,editAdminFixture,publicAdminZone} from './public-admin-service.js?editor=12.9.2-1';
 import {planMediaNews,newsTypes} from './public-media.js?editor=12.9.2-1';
 
-export function mountPublicAdmin(root,{document:doc=root.ownerDocument,connect=connectPublicAdmin,now=Date.now,loadTournaments=()=>import('./public-admin-tournaments.js?editor=12.9.2-1')}={}){
+export function mountPublicAdmin(root,{document:doc=root.ownerDocument,connect=connectPublicAdmin,now=Date.now,loadTournaments=()=>import('./public-admin-tournaments.js?editor=12.9.2-2')}={}){
  const el=(tag,attrs={},...children)=>{
   const n=doc.createElement(tag);for(const [k,v] of Object.entries(attrs))if(v!=null)n.setAttribute(k,v);
   n.append(...children.filter(x=>x!=null));return n;

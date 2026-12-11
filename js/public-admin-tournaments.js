@@ -2,7 +2,7 @@
 // The viewer service worker caches query-free shared JS. Pin the editor's
 // requests so an already-open viewer cannot supply the previous schema.
 import {clubTournamentGroups,tournamentCrossTable} from './public-fan.js?editor=12.9.2-1';
-import {editPublishedGroupScore} from './public-tournament-edit.js?editor=12.9.2-1';
+import {editPublishedGroupScore,planPublishedGroupImport} from './public-tournament-edit.js?editor=12.9.2-2';
 
 export async function mountAdminTournaments(container,{document,services,notify,isActive}){
  const el=(tag,text,...children)=>{const n=document.createElement(tag);if(text)n.textContent=text;n.append(...children);return n;};
@@ -39,6 +39,35 @@ export async function mountAdminTournaments(container,{document,services,notify,
   dialog.addEventListener('close',()=>{dialog.remove();if(editor===dialog)editor=null;if(trigger.isConnected)trigger.focus();});
   dialog.append(form);container.append(dialog);dialog.showModal();home.focus();
  }
+ function addImport(){
+  const uploader=el('input');uploader.type='file';uploader.accept='.json,application/json';
+  const details=el('details',null,el('summary','Импорт результатов из файла'),el('label','Файл результатов ',uploader));
+  const preview=el('div');preview.setAttribute('aria-live','polite');details.append(preview);
+  uploader.onchange=async()=>{
+   preview.replaceChildren();
+   const selected=uploader.files?.[0],expected=version;
+   if(!selected||!expected||busy)return;
+   try{
+    if(selected.size>131072)throw Error('Файл слишком большой.');
+    const payload=JSON.parse(await selected.text());if(!isActive()||version!==expected||uploader.files?.[0]!==selected)return;
+    const plan=planPublishedGroupImport(expected.value.tournament,payload);
+    preview.append(el('p','Матчей в файле: '+plan.tournament.games.length+' · новых: '+plan.newGames+'. Очки сверены со счётом. Незаполненные матчи останутся пустыми.'),
+     ...plan.changes.map(c=>el('p','Группа '+(c.group===1?'А':'Б')+' · '+c.name+': '+c.before+' → '+c.after)));
+    const publish=btn('Опубликовать импорт',async()=>{
+     if(busy||!isActive()||version!==expected||uploader.files?.[0]!==selected)return;
+     busy=true;uploader.disabled=true;publish.disabled=true;
+     try{
+      const saved=await services.publishMedia(current=>({...current,tournament:planPublishedGroupImport(current.tournament,payload).tournament}),{expected});
+      if(!isActive())return;
+      version=saved;render();notify('Импорт опубликован. Счёт, очки и места обновлены.');
+     }catch(e){if(isActive())notify(e.status===412?'Таблица изменилась. Перезагрузи таблицу и выбери файл снова.':e.message,'error');}
+     finally{busy=false;uploader.disabled=false;publish.disabled=false;}
+    });
+    preview.append(publish);
+   }catch(e){if(isActive())preview.append(el('p',e instanceof SyntaxError?'В файле должен быть корректный JSON.':e.message));}
+  };
+  return details;
+ }
  function render(){
   const tournament=version?.value?.tournament;
   container.replaceChildren(el('h2','Турниры'),btn('Обновить',load));
@@ -47,6 +76,7 @@ export async function mountAdminTournaments(container,{document,services,notify,
   if(!tournament.manual||tournament.format!=='volleyball'){
    container.append(el('p','Редактор ячеек доступен для ручного волейбольного турнира с двумя группами.'));return;
   }
+  container.append(addImport());
   container.append(el('p','Нажми на ячейку, чтобы внести итог. Места считаются по очкам; при равенстве места делятся. Команды вне зачёта остаются вне зачёта.'));
   const head=(text,scope)=>{const n=el('th',text);n.scope=scope;return n;};
   for(const group of clubTournamentGroups(tournament)){
