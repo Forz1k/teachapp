@@ -48,9 +48,10 @@
 .coach-live-capture .vp-rally-heading-score { font-size: clamp(20px, 7vw, 36px); font-weight: 850; line-height: 1; white-space: nowrap; font-variant-numeric: tabular-nums; }
 .coach-live-capture .vp-rally-step { font-size: 13px; font-weight: 750; color: var(--text-2); }
 .coach-live-capture .vp-position-picker {
-  display: grid; grid-template-columns: minmax(0,1fr) 18px minmax(0,1fr); gap: 5px;
+  display: grid; grid-template-columns: 18px minmax(0,1fr); gap: 5px;
   border-radius: 11px; background: var(--card-2); padding: 5px; border: 1px solid var(--sep); min-width: 0;
 }
+.coach-live-capture .vp-position-picker[data-net-edge="right"] { grid-template-columns: minmax(0,1fr) 18px; }
 .coach-live-capture .vp-position-half { --vp-side-end: var(--vp-ours-end, #123c79); min-width: 0; display: grid; grid-template-rows: auto 1fr; gap: 5px; }
 .coach-live-capture .vp-position-half.theirs { --vp-side-end: var(--vp-theirs-end, #812238); }
 .coach-live-capture .vp-position-team {
@@ -63,7 +64,6 @@
   writing-mode: vertical-rl; text-orientation: mixed; display: grid; place-items: center;
 }
 .coach-live-capture .vp-position-grid { display: grid; grid-template-columns: repeat(2,minmax(0,1fr)); gap: 4px; }
-.coach-live-capture .vp-position-half.is-context .vp-position-slot { background: var(--card-2); }
 .coach-live-capture .vp-position-slot {
   box-sizing: border-box; display: grid; grid-template-areas: "zone number" "name name"; grid-template-columns: auto minmax(0,1fr);
   align-content: center; align-items: center; text-align: start; gap: 4px 2px; min-height: 58px; min-width: 0;

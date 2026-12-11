@@ -197,19 +197,27 @@ try{
  const chosen=rally.locator('[data-player][data-position-zone="'+originalZone+'"]');
  assert.match(await chosen.getAttribute('aria-label'),/№8 · Игрок 8/);
  const modalCourt=rally.locator('.vp-position-picker');
- const leftHalf=modalCourt.locator('[data-position-side="theirs"]'),rightHalf=modalCourt.locator('[data-position-side="ours"]');
- assert.deepEqual(await leftHalf.locator('[data-position-zone]').evaluateAll(nodes=>nodes.map(el=>Number(el.dataset.positionZone))),[5,4,6,3,1,2]);
- assert.deepEqual(await rightHalf.locator('[data-position-zone]').evaluateAll(nodes=>nodes.map(el=>Number(el.dataset.positionZone))),[2,1,3,6,4,5]);
- assert.equal(await leftHalf.locator('button').count(),0);
- assert.equal(await rightHalf.locator('[data-player]').count(),6);
- const priorViewport=p.viewportSize();
- for(const width of [320,768]){
-  await p.setViewportSize({width,height:820});
-  const [left,net,right]=await Promise.all([leftHalf.boundingBox(),modalCourt.locator('.vp-position-net').boundingBox(),rightHalf.boundingBox()]);
-  assert.ok(left.x+left.width<=net.x&&net.x+net.width<=right.x&&net.height>net.width);
-  assert.ok(right.x+right.width<=width);
+ async function expectHalf(team,side,attribute,zones){
+  const half=modalCourt.locator('[data-position-side="'+team+'"]');
+  assert.equal(await modalCourt.locator('[data-position-side]').count(),1,'only the selected team appears');
+  assert.equal(await modalCourt.getAttribute('data-net-edge'),side);
+  assert.deepEqual(await half.locator('[data-position-zone]').evaluateAll(nodes=>nodes.map(el=>Number(el.dataset.positionZone))),zones);
+  assert.equal(await half.locator('['+attribute+']').count(),6);
+  const priorViewport=p.viewportSize();
+  for(const width of [320,768]){
+   await p.setViewportSize({width,height:820});
+   const [players,net]=await Promise.all([half.boundingBox(),modalCourt.locator('.vp-position-net').boundingBox()]);
+   assert.ok(net.height>net.width);
+   assert.ok(side==='left'?net.x+net.width<=players.x:players.x+players.width<=net.x,'net must stay on the inner edge');
+   assert.ok(Math.max(players.x+players.width,net.x+net.width)<=width);
+  }
+  await p.setViewportSize(priorViewport);
  }
- await p.setViewportSize(priorViewport);
+ await expectHalf('ours','left','data-player',[2,1,3,6,4,5]);
+ await chosen.tap();
+ await rally.getByRole('button',{name:'Без ассиста',exact:true}).tap();
+ await rally.locator('[data-ending="error"]').tap();
+ await expectHalf('theirs','right','data-defender',[5,4,6,3,1,2]);
  await rally.getByRole('button',{name:'Отмена',exact:true}).tap();
  assert.equal((await matchState()).events.filter(e=>e.type==='rally').length,0);
  await quickReasons.locator('summary').tap();

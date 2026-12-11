@@ -428,21 +428,20 @@ function positionedPlayers(d,lineups,side){
 }
 const positionLabel=player=>'P'+player.zone+' · '+playerLabel(player);
 function positionPicker(d,side,players,{attribute,selected=null,choose,lineups,order}){
- const eligible=new Map(players.map(p=>[p.zone,p]));
- const halves=order.map((team,index)=>{
-  const active=team===side,lineup=new Map(positionedPlayers(d,lineups,team).map(p=>[p.zone,p]));
-  return el('div',{class:'vp-position-half '+team+(active?'':' is-context'),'data-position-side':team},[
-   el('strong',{class:'vp-position-team',text:sideName(d,team)}),
-   el('div',{class:'vp-actions vp-author-grid vp-position-grid',role:'group','aria-label':'Расстановка: '+sideName(d,team)},V.courtDisplayZones(index).map(zone=>{
-    const player=active?eligible.get(zone):null,occupied=lineup.get(zone);
-    const detail=[el('small',{class:'vp-position-zone',text:'P'+zone}),el('strong',{text:occupied?.number==null?'—':'№'+occupied.number}),el('span',{text:occupied?.name||'—'})];
-    const label='Зона '+zone+', '+(occupied?playerLabel(occupied):'нет игрока');
-    if(!player)return el('div',{class:'vp-position-slot is-unavailable','data-position-zone':zone,'aria-label':label+(active&&occupied?', недоступно':'')},detail);
-    return el('button',{type:'button',class:'btn vp-position-slot'+(selected===player.id?' primary':''),[attribute]:player.id,'data-position-zone':zone,'aria-label':label,'aria-pressed':selected===null&&attribute==='data-player'?null:String(selected===player.id),onclick:()=>choose(player)},detail);
-   }))
-  ]);
- });
- return el('div',{class:'vp-position-picker'},[halves[0],el('div',{class:'vp-position-net','aria-hidden':'true',text:'Сетка'}),halves[1]]);
+ const teamOnLeft=order[0]===side;
+ const eligible=new Map(players.map(p=>[p.zone,p])),lineup=new Map(positionedPlayers(d,lineups,side).map(p=>[p.zone,p]));
+ const half=el('div',{class:'vp-position-half '+side,'data-position-side':side},[
+  el('strong',{class:'vp-position-team',text:sideName(d,side)}),
+  el('div',{class:'vp-actions vp-author-grid vp-position-grid',role:'group','aria-label':'Расстановка: '+sideName(d,side)},V.courtDisplayZones(teamOnLeft?0:1).map(zone=>{
+   const player=eligible.get(zone),occupied=lineup.get(zone);
+   const detail=[el('small',{class:'vp-position-zone',text:'P'+zone}),el('strong',{text:occupied?.number==null?'—':'№'+occupied.number}),el('span',{text:occupied?.name||'—'})];
+   const label='Зона '+zone+', '+(occupied?playerLabel(occupied):'нет игрока');
+   if(!player)return el('div',{class:'vp-position-slot is-unavailable','data-position-zone':zone,'aria-label':label+(occupied?', недоступно':'')},detail);
+   return el('button',{type:'button',class:'btn vp-position-slot'+(selected===player.id?' primary':''),[attribute]:player.id,'data-position-zone':zone,'aria-label':label,'aria-pressed':selected===null&&attribute==='data-player'?null:String(selected===player.id),onclick:()=>choose(player)},detail);
+  }))
+ ]);
+ const net=el('div',{class:'vp-position-net','aria-hidden':'true',text:'Сетка'});
+ return el('div',{class:'vp-position-picker','data-net-edge':teamOnLeft?'right':'left'},teamOnLeft?[half,net]:[net,half]);
 }
 function shown(d,s){return {ours:V.visibleCourtLineup(s,'ours'),theirs:V.visibleCourtLineup(s,'theirs')};}
 // A local, read-only scoreboard in a separate same-device window. No network or player data.
