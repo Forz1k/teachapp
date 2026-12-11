@@ -1,8 +1,9 @@
+import {COURT_PUBLIC,restrictPublicCourt} from './public-court-data.js';
 import {archiveTournamentLink,readArchiveTournamentVersion,saveArchiveTournamentLink,supportsArchiveTournamentLinks} from './public-archive-tournaments.js';
 import {mediaTarget,readMediaVersion,writePublicMedia,removePublicMedia,mediaProjection} from './public-media.js';
 import {archiveTarget,archiveKey,equalArchiveResult,queueArchiveResult,archiveProjection,resolveArchiveRoute,routedArchivePage,routedArchiveVersion,routedArchiveFind,routedArchiveWrite,requireWritableArchive,inspectArchiveV3Control,transitionArchiveV3,capturePublicMigrationBundle,preparePublicMigrationBundle,copyPublicMigrationBundle,activatePublicMigrationBundle} from './public-archive.js';
 /* Team portal state is separate from school/coach records. Opt-in publishing only. */
-import {primaryPortal,buildPortal,readPortal,projectMatch,archiveMatch,matchingSchedule,sortedSchedule,scheduleItem,publicCompetitionName,firebaseOrigin,portalAddress,shareUrl,savedResult,sortedArchive,resultFixtures,checkHandoffMatch,rehearsalSlug,rehearsalLink,rehearsalProjection,readRehearsalPortal,writeHighlightCompatible,PREMATCH_CANDIDATE,preMatchTtl,readPreMatch,samePreMatch} from './public-portal.js';
+import {primaryPortal,buildPortal,readPortal,projectMatch,archiveMatch,matchingSchedule,sortedSchedule,scheduleItem,publicCompetitionName,firebaseOrigin,portalAddress,shareUrl,savedResult,sortedArchive,resultFixtures,checkHandoffMatch,rehearsalSlug,rehearsalLink,rehearsalProjection,readRehearsalPortal,writeHighlightCompatible,writeLiveCourtCompatible,PREMATCH_CANDIDATE,preMatchTtl,readPreMatch,samePreMatch} from './public-portal.js';
 import {firebaseSignIn,firebaseResume,firebasePublisher,samePortalContent} from './firebase-portal.js';
 import {portalSessionStorage} from './portal-session-storage.js';
 import {isEncryptedStorage} from './db.js';
@@ -143,11 +144,11 @@ export async function recoverLivePublication(match,{permitted=()=>true,fetcher=g
  if(!permitted()||!current||current.id!==match.id||current.teamId!==id||current.revision!==match.revision)return {state:'interrupted'};
  step=liveRecoveryPlan(portalInfo(id),current,online());
  if(step!=='publish')return {state:step};
- let info=portalInfo(id);
+ const e=entry(id);let info=portalInfo(id);
  // A recent persisted acknowledgement is not proof after closing the editor
  // or changing networks. Compare the canonical public projection first.
  if(verify){
-  const e=entry(id),client=e.publisher,epoch=e.epoch,expected=e.data.confirmedEtag;
+  const client=e.publisher,epoch=e.epoch,expected=e.data.confirmedEtag;
   const stillCurrent=()=>permitted()&&online()&&e.publisher===client&&e.epoch===epoch&&!isPaused(e);
   let server;
   try{server=await client.readVersion();}
@@ -169,10 +170,10 @@ export async function recoverLivePublication(match,{permitted=()=>true,fetcher=g
   if(knownWrite)e.data.pendingWrite=null;
   info=portalInfo(id);
  }
- const candidate=projectMatch(current,{...info.data.settings,scheduledId:info.data.match.scheduledId});
+ const candidate=projectProductionMatch(e,current,info.data.match.scheduledId);
  const scheduled=matchingSchedule(info.data.schedule,current);if(scheduled?.logos)candidate.logos={ours:candidate.logos?.ours||scheduled.logos.ours,theirs:candidate.logos?.theirs||scheduled.logos.theirs};
  const confirmed=livePublicationStatus(info,current.id).state==='confirmed'&&Date.now()-info.data.confirmedAt<30000;
- if(confirmed&&samePortalContent(buildPortal(info.data.team,info.data.schedule,candidate,info.data.archive),buildPortal(info.data.team,info.data.schedule,info.data.match,info.data.archive)))return {state:'confirmed'};
+ if(confirmed&&samePortalContent(snapshot(e,candidate),snapshot(e)))return {state:'confirmed'};
  return {state:syncPortalMatch(current)?'queued':'blocked'};
 }
 export function watchPortal(id,fn){const e=entry(id);e.listeners.add(fn);return ()=>e.listeners.delete(fn);}
@@ -186,7 +187,29 @@ export function defaultPageCode(id){
  return primaryPortal.slug;
 }
 export function portalLink(id,base=location.href){const d=entry(id).data;return d.owner&&d.slug&&d.origin?shareUrl(base,d.origin,d.owner,d.slug):'';}
-function snapshot(e){const d=e.data;return buildPortal(d.team,d.schedule,d.match,d.archive,Date.now(),{preMatch:d.preMatch,preMatchCapability:PREMATCH_CANDIDATE});}
+function liveCourtSupported(e){return e.liveCourt?.client===e.publisher&&e.liveCourt.enabled;}
+function blockLiveCourt(e,client){
+ if(e.publisher===client)e.liveCourt={client,expiresAt:Date.now()+120000,enabled:false};
+}
+function refreshLiveCourt(e){
+ const client=e.publisher,d=e.data;
+ if(d.origin!==primaryPortal.origin||d.owner!==primaryPortal.owner||d.slug!==primaryPortal.slug)return;
+ if(!client?.supportsLiveCourt||e.liveCourt?.client===client&&e.liveCourt.expiresAt>Date.now())return;
+ // Never block the score write waiting on an optional read. The first
+ // successful probe schedules one normal CAS write, with the latest score.
+ const supported=liveCourtSupported(e)===true;
+ const pending={client,expiresAt:Date.now()+120000,enabled:supported};e.liveCourt=pending;
+ void client.supportsLiveCourt().then(enabled=>{
+  if(e.publisher!==client||e.liveCourt!==pending)return;
+  pending.enabled=enabled;
+  if(enabled!==supported&&e.data.enabled&&(e.data.match?.court||e.data.match?.courtMotion)&&!e.conflict&&!e.accessDenied&&!isPaused(e))enqueue(e);
+ }).catch(()=>{});
+}
+function projectProductionMatch(e,match,scheduledId){return projectMatch(match,{...e.data.settings,scheduledId,courtCapability:COURT_PUBLIC});}
+function snapshot(e,match=e.data.match){
+ const d=e.data;
+ return buildPortal(d.team,d.schedule,restrictPublicCourt(match,d.settings),d.archive,Date.now(),{courtCapability:liveCourtSupported(e)?COURT_PUBLIC:undefined,preMatch:d.preMatch,preMatchCapability:PREMATCH_CANDIDATE});
+}
 function ensurePublishingAllowed(e){if(isPaused(e))throw Error('Отправка с этого устройства приостановлена. Сначала явно продолжите управление или примите завершённую серверную версию.');}
 function enqueue(e){
  if(isPaused(e))return;
@@ -203,6 +226,7 @@ async function flush(e){
    e.dirty=false;status(e,'Синхронизация…');
    try{
     if(e.data.pendingDelete||e.data.enabled){
+     if(!e.data.pendingDelete&&['live','break'].includes(e.data.match?.status))refreshLiveCourt(e);
      const desired=e.data.pendingDelete?null:snapshot(e),expected=e.data.confirmedEtag;
      // Keep the exact outgoing projection before network I/O. If the tab
      // closes before acknowledgement, reconnect can recognize this write.
@@ -219,14 +243,14 @@ async function flush(e){
      const checkpoint=body=>{if(e.epoch!==epoch||isPaused(e))throw Error('Отправка остановлена');e.data.pendingWrite={expected:e.data.confirmedEtag,data:body};if(!save(e))throw Error('Не удалось сохранить контрольную точку публикации');};
      let result,preMatchRejected=false;
      if(desired===null)result=await client.remove(e.data.confirmedEtag);
-     else try{result=await writeHighlightCompatible(client,desired,e.data.confirmedEtag,checkpoint);}
+     else try{result=await writeLiveCourtCompatible(client,desired,e.data.confirmedEtag,checkpoint,()=>blockLiveCourt(e,client));}
      catch(error){
       if(![401,403].includes(error.status)||!desired.preMatch||e.epoch!==epoch||isPaused(e))throw error;
       // The optional rules may not yet be installed or may have been rolled back.
       // Keep using the same ETag, so this cannot overwrite another coach's work.
       const {preMatch:rejected,...legacy}=desired;
       checkpoint(legacy);
-      result=await writeHighlightCompatible(client,legacy,e.data.confirmedEtag,checkpoint);
+      result=await writeLiveCourtCompatible(client,legacy,e.data.confirmedEtag,checkpoint,()=>blockLiveCourt(e,client));
       if(e.epoch!==epoch)return;
       const current=e.data.preMatch;
       if(samePreMatch(current,rejected)&&current.state===rejected.state&&current.expiresAt===rejected.expiresAt)e.data.preMatch=null;
@@ -471,7 +495,7 @@ export function setPortalEnabled(id,enabled,team){
 export function setPortalSettings(id,patch){
  const e=entry(id),d=e.data;ensurePublishingAllowed(e);if(e.archiveSending&&Object.hasOwn(patch,'permanent'))throw Error('Завершите отправку архива');for(const k of ['events','numbers','stats','auto','permanent'])if(Object.hasOwn(patch,k))d.settings[k]=!!patch[k];
  if(!d.settings.permanent&&Object.hasOwn(patch,'permanent'))d.archivePending=[];
- if(d.match){if(!d.settings.events)d.match.events=[];if(!d.settings.numbers){d.match.events=d.match.events.map(({number,...x})=>x);d.match.stats=[];}if(!d.settings.stats)d.match.stats=[];}
+ if(d.match){if(!d.settings.events)d.match.events=[];if(!d.settings.numbers){d.match.events=d.match.events.map(({number,...x})=>x);d.match.stats=[];}if(!d.settings.stats)d.match.stats=[];d.match=restrictPublicCourt(d.match,d.settings);}
  save(e);if(d.enabled)enqueue(e);else notify(e);
 }
 // This narrow opt-in is withheld until the matching RTDB rule is verified.
@@ -599,7 +623,7 @@ export function syncPortalMatch(match,{start=false,finish=false,discard=false,pr
  if(discard){d.match=null;d.activeId=null;}
  else {
   const scheduledId=continuing&&d.match?d.match.scheduledId:scheduled?.id;
-  const next=projectMatch(match,{...d.settings,scheduledId});
+  const next=projectProductionMatch(e,match,scheduledId);
   if(scheduled?.logos)next.logos={ours:next.logos?.ours||scheduled.logos.ours,theirs:next.logos?.theirs||scheduled.logos.theirs};
   d.match=next;d.activeId=match.id;d.preMatch=null; // single conditional PUT with live score
   if(finish){if(d.match.status!=='finished')throw Error('Матч ещё не завершён');const completed=archiveMatch(d.match);if(d.settings.permanent)d.archivePending=queueArchiveResult(d.archivePending,completed);d.archive=sortedArchive([completed,...d.archive.filter(x=>x.id!==d.match.id)]);d.schedule=d.schedule.filter(x=>x.id!==scheduledId);d.activeId=null;}

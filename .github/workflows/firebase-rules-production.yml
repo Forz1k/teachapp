@@ -12,7 +12,7 @@ on:
       operation:
         description: Exact reviewed RTDB subtree to insert
         type: choice
-        options: [timeout, prematch]
+        options: [timeout, prematch, live-court]
         default: timeout
         required: true
       before_sha256:
@@ -41,7 +41,7 @@ jobs:
       - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4
         with:
           node-version: '24'
-      - run: node --test tests/firebase-rules-deploy.test.mjs
+      - run: node --test tests/firebase-rules-deploy.test.mjs tests/live-court-publication.test.mjs
       - name: Review the exact rule in this commit
         env:
           FIREBASE_RULES_OPERATION: ${{ inputs.operation }}

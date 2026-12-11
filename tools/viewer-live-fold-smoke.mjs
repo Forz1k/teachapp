@@ -312,7 +312,7 @@ try{
      const deviceHref=await writer.evaluate(async({now,base})=>{
       const {makeRehearsal,rehearsalKey}=await import('/js/volleyball.js');
       const {localRehearsalLink}=await import('/js/public-portal.js');
-      const match=makeRehearsal({now:new Date(now),id:'device-browser'});
+      const match=makeRehearsal({now:new Date(now),id:'device-browser',liveTiming:true});
       localStorage.setItem(rehearsalKey,JSON.stringify(match));
       return localRehearsalLink(base,match.id);
      },{now,base:origin+'/'});
@@ -324,6 +324,9 @@ try{
      const points=side=>liveCourt.locator('.live-court-side[data-side='+side+'] .live-court-points');
      assert.equal(await page.locator('.hero.broadcast,.day-stage').count(),0,'no duplicate LIVE hero when the court is present');
      assert.equal(await liveCourt.locator('.live-court-zone-labels text').count(),12);
+     assert.equal(await liveCourt.locator('.live-court-settings').count(),0);
+     assert.equal(await liveCourt.locator('#live-court-wood').count(),0);
+
      assert.deepEqual(await liveCourt.locator('.live-court-zone-labels text').allTextContents(),['5','4','6','3','1','2','2','1','3','6','4','5']);
      assert.equal(await points('ours').innerText(),'0');
      assert.equal(await points('theirs').innerText(),'0');
@@ -392,7 +395,33 @@ try{
       await liveCourt.evaluate(node=>window.scrollTo(0,node.offsetTop-9));
       await page.screenshot({path:join(screens,'court-1321.png')});
      }
-     await liveCourt.getByRole('button',{name:'Вернуться к LIVE',exact:true}).click();
+     // The manual replay closes without a second click.
+     await page.waitForFunction(()=>document.querySelector('.live-court')?.dataset.view==='live',null,{timeout:5600});
+     // Timeout belongs inside the court. Score remains outside the overlay.
+     const push=event=>writer.evaluate(async event=>{
+      const {rehearsalKey}=await import('/js/volleyball.js');
+      const {detailEvent}=await import('/js/match-protocol.js');
+      const match=JSON.parse(localStorage.getItem(rehearsalKey));
+      const next=detailEvent(match,event);
+      localStorage.setItem(rehearsalKey,JSON.stringify({...next,revision:match.revision+1}));
+     },event);
+     await push({type:'timeout',side:'theirs'});
+     const clock=liveCourt.locator('.live-court-ground .fan-timeout-clock');
+     await clock.waitFor();
+     assert.equal(await liveCourt.locator('.live-court-ground[data-timeout]').count(),1);
+     assert.equal(await liveCourt.locator('.live-court-player.is-serving').count(),0);
+     assert.equal(await points('ours').innerText(),'1');
+     if(screens){await liveCourt.evaluate(node=>window.scrollTo(0,node.offsetTop-8));await page.screenshot({path:join(screens,'court-timeout-1321.png')});}
+     await push({type:'timeoutEnd'});
+     await clock.waitFor({state:'detached'});
+     await push({type:'rally',side:'ours',kind:'kill',player:'test-a-4',placement:3});
+     const commentator=liveCourt.locator('.live-court-comment');
+     await commentator.waitFor();
+     const center=await commentator.evaluate(n=>{const box=n.getBoundingClientRect();return Math.abs(box.x+box.width/2-innerWidth/2);});
+     assert.ok(center<3,'commentator is centered on screen');
+     await page.waitForFunction(()=>document.querySelector('.live-court')?.dataset.view==='replay');
+     await commentator.waitFor({state:'hidden'});
+     await page.waitForFunction(()=>document.querySelector('.live-court')?.dataset.view==='live');
      await page.emulateMedia({reducedMotion:'reduce'});
      await page.setViewportSize({width,height});
      await writer.evaluate(async()=>{const {rehearsalKey}=await import('/js/volleyball.js');localStorage.removeItem(rehearsalKey);});
@@ -405,5 +434,62 @@ try{
    assert.deepEqual(errors,[]);
    console.log(width+'×'+height,JSON.stringify({...first,...work}));
   }finally{await ctx.close();}
+ }
+ if(!observe){
+  const host='https://live.myteachapp.ru',now=Date.now(),id='match_'+now;
+  const votes=new Map(),connected=new Set();
+  const open=async()=>{
+   const ctx=await browser.newContext({viewport:{width:430,height:860},serviceWorkers:'block'});
+   await ctx.route('**/*',async r=>{
+    const url=new URL(r.request().url());if(url.origin!==host)return r.abort();
+    if(url.pathname.startsWith('/api/fan-live/audience/')){
+     const body=r.request().postDataJSON();assert.equal(r.request().method(),'POST','spectator UI uses a heartbeat or a vote');
+     assert.match(body.token,/^[a-f0-9]{32}$/);connected.add(body.token);
+     if(url.pathname.endsWith('/reaction'))votes.set(body.token,body.choice);
+     const counts={cheer:0,fire:0,heart:0};for(const choice of votes.values())counts[choice]++;
+     return r.fulfill({json:{matchId:id,phase:'live',online:connected.size,average:connected.size,peak:connected.size,
+      counts,asOf:now,observedMs:1000,choice:votes.get(body.token)??null}});
+    }
+    const response=await r.fetch({url:origin+url.pathname});
+    if(url.pathname==='/js/public-audience.js'){
+     const body=(await response.text()).replace('audienceOrigin=null','audienceOrigin='+JSON.stringify(host));
+     return r.fulfill({response,body});
+    }
+    return r.fulfill({response});
+   });
+   const page=await ctx.newPage();
+   await page.addInitScript(()=>{window.EventSource=class{
+    constructor(){this.handlers={};window.__audienceSeed=value=>this.handlers.put?.({type:'put',data:JSON.stringify({path:'/',data:value})});setTimeout(()=>this.onopen?.(),0);}
+    addEventListener(type,fn){this.handlers[type]=fn;}
+    close(){}
+   };});
+   await page.clock.install({time:new Date(now)});
+   await page.goto(host+'/live/');
+   await page.waitForFunction(()=>window.__audienceSeed);
+   await page.evaluate(({now,id})=>window.__audienceSeed({schema:1,team:'Гимназия №26',updatedAt:now,schedule:[],archive:[],
+    match:{id,opponent:'Команда гостей',startedAt:now,status:'live',set:1,sets:[],setsWon:{ours:0,theirs:0},score:{ours:1,theirs:0},serve:'ours'}}),{now,id});
+   const reactions=page.locator('.fan-reaction-panel');
+   try{await reactions.getByText('Счётчики обновляются автоматически.',{exact:true}).waitFor({timeout:4000});}
+   catch(e){console.error('AUDIENCE DEBUG',await reactions.count(),await reactions.allTextContents(),await page.evaluate(()=>({hidden:document.hidden,url:location.href,t:Date.now()})),connected.size);throw e;}
+   return {page,ctx,reactions};
+  };
+  const one=await open(),two=await open();
+  try{
+   assert.equal(connected.size,2,'two browser profiles count separately');
+   const count=(view,k)=>view.reactions.locator('[data-reaction="'+k+'"] .arena-reaction-count');
+   const vote=(view,k)=>view.reactions.locator('[data-reaction="'+k+'"]');
+   await vote(one,'cheer').click();
+   await count(one,'cheer').getByText('1',{exact:true}).waitFor();
+   await vote(two,'heart').click();
+   await count(two,'cheer').getByText('1',{exact:true}).waitFor();
+   await count(two,'heart').getByText('1',{exact:true}).waitFor();
+   await one.page.clock.fastForward(41000);
+   await count(one,'heart').getByText('1',{exact:true}).waitFor();
+   await vote(one,'fire').click();
+   await count(one,'fire').getByText('1',{exact:true}).waitFor();
+   assert.equal(await count(one,'cheer').innerText(),'0');
+   assert.equal(await vote(one,'fire').getAttribute('aria-pressed'),'true');
+   console.log('AUDIENCE UI PASS: two browser profiles see totals and replacement, with no production requests');
+  }finally{await one.ctx.close();await two.ctx.close();}
  }
 }finally{try{await browser?.close();}finally{await new Promise(ok=>server.close(ok));}}

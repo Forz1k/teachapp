@@ -1,4 +1,5 @@
-import {localRehearsalLink} from '../public-portal.js';
+import {localRehearsalLink,primaryPortal} from '../public-portal.js';
+import {audienceOrigin,createAudienceClient} from '../public-audience.js';
 import {defaultLiveShortcuts,liveShortcutLabels,liveShortcutAction,liveShortcutLabel,readLiveShortcuts} from '../live-shortcuts.js';
 import {teachLiveReview,liveLossLabels,teachTimeoutComparison,teachLiveTactics} from '../teach-ai-scout.js';
 import {courtTimeLabel} from '../court-time.js';
@@ -30,6 +31,13 @@ const sideName=(d,side)=>side==='ours'?d.teamName:d.opponent;
 const roster=(d,side)=>side==='ours'?d.ourPlayers:d.awayPlayers;
 const name=(d,side,id)=>{const r=roster(d,side).find(x=>x.id===id);return r?(r.number==null?'':'#'+r.number+' ')+r.name:'Без автора';};
 const seconds=t=>[Math.floor(t/3600),Math.floor(t/60)%60,t%60].map(x=>String(x).padStart(2,'0')).join(':');
+const audienceMatchId=d=>Number.isSafeInteger(Date.parse(d?.startedAt))?'match_'+Date.parse(d.startedAt):null;
+function coachAudience(source){
+ if(!audienceOrigin||!source||source.origin!==primaryPortal.origin||source.owner!==primaryPortal.owner||source.slug!==primaryPortal.slug||
+  !['https://app.myteachapp.ru','https://forz1k.github.io'].includes(globalThis.location?.origin))return null;
+ return createAudienceClient({origin:audienceOrigin});
+}
+
 const score=x=>x.ours+' : '+x.theirs;
 const sides=['ours','theirs'];
 function playerLabel(p){return (p.number==null?'':'№'+p.number+' · ')+p.name;}
@@ -570,7 +578,26 @@ export function openDetailedMatch(initial,back,refresh,rehearsal=null){
   catch(e){testStatus='ТЕСТ · не удалось снять: '+e.message;throw e;}finally{testUpdate();}
  }
  const publish=(options={})=>{if(rehearsal)return options.discard?false:queueTest();try{return Portal.syncPortalMatch(d,options);}catch(e){toast('Публикация: '+e.message);return false;}};
- const heartbeat=window.setInterval(()=>{if(rehearsal){if(!stopped&&!busy&&document.visibilityState!=='hidden')queueTest();}else void reconnect();},15000);
+ let viewing=null,audienceNext=0,audienceBusy=false;
+ async function refreshAudience(force=false){
+  if(rehearsal||stopped||!body.isConnected||document.visibilityState==='hidden'||audienceBusy||(!force&&Date.now()<audienceNext))return;
+  const info=Portal.portalInfo(d.teamId),status=Portal.livePublicationStatus(info,d.id);
+  if(status.state!=='confirmed'||needsVerification){viewing=null;updateAudience();return;}
+  const client=coachAudience(info.data),id=audienceMatchId(d);
+  if(!client||!id)return;
+  audienceBusy=true;audienceNext=Date.now()+20000;
+  try{const row=await client.get(id);viewing=row&&['live','break'].includes(row.phase)?row:null;}
+  catch{viewing=null;}
+  finally{audienceBusy=false;if(!stopped)updateAudience();}
+ }
+ function updateAudience(){
+  const n=body.querySelector('[data-live-audience]');if(!n)return;
+  const info=Portal.portalInfo(d.teamId),enabled=Portal.livePublicationStatus(info,d.id).state==='confirmed'&&!needsVerification&&Boolean(coachAudience(info.data));
+  n.hidden=!enabled;
+  const label=viewing?'Зрителей сейчас: '+viewing.online+' · пик: '+viewing.peak:'Зрители: нет подтверждённых данных';
+  if(n.textContent!==label)n.textContent=label;
+ }
+ const heartbeat=window.setInterval(()=>{if(rehearsal){if(!stopped&&!busy&&document.visibilityState!=='hidden')queueTest();}else{void reconnect();void refreshAudience();}},15000);
  let needsVerification=!rehearsal,ackBefore=null;
  const confirmationMarker=data=>JSON.stringify([data.confirmedEtag,data.confirmedAt]);
  if(!rehearsal)ackBefore=confirmationMarker(Portal.portalInfo(d.teamId).data);
@@ -583,6 +610,7 @@ export function openDetailedMatch(initial,back,refresh,rehearsal=null){
   const unconfirmed=(offline||needsVerification)&&live.state==='confirmed';
   n.textContent=(offline?'Нет сети · ':'')+(unconfirmed?'сверяем эфир с сайтом · счёт сохранён на устройстве':live.text);
   n.dataset.publicationState=unconfirmed?'pending':live.state;
+  if(!rehearsal)updateAudience();
   const signIn=body.querySelector('[data-live-signin]');if(signIn)signIn.hidden=offline||live.state!=='auth';
   const label=body.querySelector('.match-live-label');
   if(label&&clockState&&!clockState.finished&&!clockState.setEnded)label.textContent=rehearsal?'ТЕСТ · МАТЧ':!unconfirmed&&live.state==='confirmed'?'● LIVE':'МАТЧ';
@@ -609,7 +637,7 @@ export function openDetailedMatch(initial,back,refresh,rehearsal=null){
    if(['auth','retry','pending','interrupted'].includes(result.state))reconnectFailures=Math.min(3,reconnectFailures+1);else reconnectFailures=0;
    nextReconnect=Date.now()+15000*2**reconnectFailures;
   }catch{reconnectFailures=Math.min(3,reconnectFailures+1);nextReconnect=Date.now()+15000*2**reconnectFailures;}
-  finally{reconnecting=false;if(!stopped){updateBroadcast();if(followUpReconnect){followUpReconnect=false;queueMicrotask(()=>void reconnect(true));}}}
+  finally{reconnecting=false;if(!stopped){updateBroadcast();void refreshAudience();if(followUpReconnect){followUpReconnect=false;queueMicrotask(()=>void reconnect(true));}}}
  };
  const offline=()=>{requireVerification();refreshNetwork();};
  const online=()=>{refreshNetwork();if(rehearsal)queueTest();else void reconnect(true);};
@@ -770,7 +798,7 @@ export function openDetailedMatch(initial,back,refresh,rehearsal=null){
   syncTimeoutView(s,set);
   for(const [i,b] of [...body.querySelectorAll('.vp-tabs button')].entries())b.setAttribute('aria-pressed',String(['match','stats','events','broadcast'][i]===section));
   const liveStatus=el('div',{class:'vp-stack vp-live-status-strip','aria-label':'Состояние записи матча'},[
-   el('small',{'data-live-save-status':'',role:'status'}),el('small',{'data-live-network':'',role:'status'}),
+   el('small',{'data-live-save-status':'',role:'status'}),el('small',{'data-live-network':'',role:'status'}),!rehearsal?el('small',{'data-live-audience':'',hidden:true}):null,
    !rehearsal?el('button',{type:'button',class:'btn wide','data-live-signin':'',hidden:true,text:'Восстановить вход для эфира',onclick:async()=>{
     if(busy||blocked||stopped||pointDraft)return;
     const matchId=d.id,team={id:d.teamId,name:d.teamName};
@@ -1518,11 +1546,23 @@ export function openMatchReport(m,back,rehearsal=false){
   const source=rehearsal ? null : Portal.portalInfo(m.teamId).data;
   const team={id:m.teamId,name:source?.team || m.detail?.teamName || 'Наша команда'};
   const items=source ? postMatchMaterials(m,team.name,source.schedule,Date.now(),{publishNumbers:source.settings.numbers && source.settings.stats}) : [];
+  const client=coachAudience(source),id=audienceMatchId(m.detail);
+  const audience=client&&id?el('p',{text:'Загружаем статистику эфира…',role:'status'}):null;
+  async function loadAudience(){
+   try{
+    const row=await client.get(id);if(!audience?.isConnected)return;
+    const n=x=>Number(x).toLocaleString('ru-RU',{maximumFractionDigits:1});
+    audience.textContent=row?.phase==='finished'
+     ?'Среднее число зрителей: '+n(row.average)+' · максимум: '+n(row.peak)+' · учтено '+n(row.observedMs/60000)+' мин эфира.'
+     :row?'Итоги эфира ещё не подтверждены.':'Нет подтверждённых данных для этого матча.';
+   }catch{if(audience?.isConnected)audience.textContent='Статистика эфира пока недоступна.';}
+  }
+  if(audience)queueMicrotask(()=>void loadAudience());
   openSheet(el('div',{class:'vp-stack'},[btn('Печать / сохранить PDF',()=>{
    document.getElementById('teachapp-print-report')?.remove();
    const node=el('div',{id:'teachapp-print-report'},[buildMatchReport(m)]);document.body.append(node);
    const cleanup=()=>node.remove();window.addEventListener('afterprint',cleanup,{once:true});
    try{window.print();}catch{cleanup();toast('Печать недоступна');}
-  },'primary wide'),rehearsal?p('ТЕСТ · Этот протокол не сохраняется в истории и не участвует в аналитике.'):btn('Тактический разбор',()=>openMatchTactics(m,()=>openMatchReport(m,back)),'wide'),items.length?btn('Материалы матча · '+items.length,()=>openMediaCenter(team,()=>openMatchReport(m,back),{match:m,items}),'wide'):null,report,btn('Назад',back||ui.closeSheet,'wide')]));
+  },'primary wide'),rehearsal?p('ТЕСТ · Этот протокол не сохраняется в истории и не участвует в аналитике.'):btn('Тактический разбор',()=>openMatchTactics(m,()=>openMatchReport(m,back)),'wide'),items.length?btn('Материалы матча · '+items.length,()=>openMediaCenter(team,()=>openMatchReport(m,back),{match:m,items}),'wide'):null,audience?section('Зрители трансляции',audience,btn('Обновить',()=>void loadAudience(),'wide')):null,report,btn('Назад',back||ui.closeSheet,'wide')]));
  }catch(e){toast(e.message);}
 }

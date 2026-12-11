@@ -1,6 +1,6 @@
 /* Public portal: explicit, bounded projection. Never serialize private match objects. */
 import {replayDetailed,confirmedMatchMvp,matchPressure,setStory,reasons,defaultBoardColors,validBoardColors,validBoardLogos,matchLimits,timeoutDurationMs,rehearsalStorageKey} from './match-protocol.js';
-import {COURT_CANDIDATE,COURT_MOTION,projectPublicCourt,readPublicCourt,projectPublicCourtMotion,readPublicCourtMotion} from './public-court-data.js';
+import {COURT_CANDIDATE,COURT_MOTION,COURT_PUBLIC,projectPublicCourt,readPublicCourt,projectPublicCourtMotion,readPublicCourtMotion} from './public-court-data.js';
 export const PORTAL_SCHEMA=1;
 export const primaryPortal=Object.freeze({
  origin:'https://teachapp-96626-default-rtdb.europe-west1.firebasedatabase.app',
@@ -52,7 +52,7 @@ export function rehearsalProjection(match,now=Date.now(),{courtCapability,motion
  // Never export uploaded logos, user-entered names or any private fields.
  const {logos,...projected}=projectMatch(match,{events:true,numbers:true,stats:true,courtCapability,matchdayCapability:motionCapability===COURT_MOTION?MATCHDAY_CANDIDATE:undefined});
  const motion=projectPublicCourtMotion(match,projected,motionCapability);
- return buildPortal('ТЕСТ · Синие',[],{...projected,...(motion?{courtMotion:motion}:{}),id:match.id,opponent:'ТЕСТ · Красные'},[],now,{courtCapability,matchdayCapability:motionCapability===COURT_MOTION?MATCHDAY_CANDIDATE:undefined});
+ return buildPortal('ТЕСТ · Синие',[],{...projected,...(motion?{courtMotion:motion}:{}),id:match.id,opponent:'ТЕСТ · Красные'},[],now,{courtCapability,motionCapability,matchdayCapability:motionCapability===COURT_MOTION?MATCHDAY_CANDIDATE:undefined});
 }
 export function readRehearsalPortal(raw,id){
  if(!validRehearsalId(id)||raw?.team!=='ТЕСТ · Синие'||raw?.match?.id!==id||raw.match.opponent!=='ТЕСТ · Красные'||raw.logos||raw.match.scheduledId||list(raw.archive).length||list(raw.schedule).length)return null;
@@ -246,7 +246,10 @@ export function projectMatch(d,{events=true,numbers=false,stats=true,scheduledId
  }).filter(p=>p.points>0)).slice(0,100):[];
  const logos=validBoardLogos(d.boardLogos)?d.boardLogos:null,timeout=publicTimeoutOf(s,d);
  const court=projectPublicCourt(d,s,{capability:courtCapability,numbers});
- return {...(spotlight?{spotlight}:{}),...(logos?{logos}:{}),...(court?{court}:{}),id:'match_'+Date.parse(d.startedAt),opponent:clean(d.opponent),startedAt:Date.parse(d.startedAt),status:s.finished?'finished':s.setEnded?'break':'live',set:s.setEnded?s.sets.length:s.sets.length+1,score:{...s.score},setsWon:{ours:wins,theirs:s.sets.length-wins},sets:s.sets.map(x=>({...x})),serve:s.serve,colors:{...(d.boardColors||defaultBoardColors)},events:recent,stats:rows,...(timeout?{timeout}:{}),...(scheduledId&&validId(scheduledId)?{scheduledId}:{})};
+ const match={...(spotlight?{spotlight}:{}),...(logos?{logos}:{}),...(court?{court}:{}),id:'match_'+Date.parse(d.startedAt),opponent:clean(d.opponent),startedAt:Date.parse(d.startedAt),status:s.finished?'finished':s.setEnded?'break':'live',set:s.setEnded?s.sets.length:s.sets.length+1,score:{...s.score},setsWon:{ours:wins,theirs:s.sets.length-wins},sets:s.sets.map(x=>({...x})),serve:s.serve,colors:{...(d.boardColors||defaultBoardColors)},events:recent,stats:rows,...(timeout?{timeout}:{}),...(scheduledId&&validId(scheduledId)?{scheduledId}:{})};
+ const motion=events&&courtCapability===COURT_PUBLIC?projectPublicCourtMotion(d,match,COURT_PUBLIC,{numbers,state:s}):null;
+ if(motion)match.courtMotion=motion;
+ return match;
 }
 export function archiveMatch(m){return {id:m.id,opponent:m.opponent,startedAt:m.startedAt,setsWon:{...m.setsWon},sets:m.sets.map(x=>({...x}))};}
 export async function savedResult(m){
@@ -262,12 +265,15 @@ export async function savedResult(m){
 }
 export function sortedArchive(rows){return rows.slice().sort((a,b)=>b.startedAt-a.startedAt||a.id.localeCompare(b.id)).slice(0,MAX_ARCHIVE);}
 export function resultFixtures(schedule,m,activeId){return schedule.filter(x=>x.id!==activeId&&norm(x.opponent)===norm(m.opponent)&&localDay(x.startAt)===m.date);}
-export function buildPortal(team,schedule,match,archive,now=Date.now(),{courtCapability,preMatch,preMatchCapability,matchdayCapability}={}){
- const {logos,court,spotlight,...scoreboard}=match||{};
+export function buildPortal(team,schedule,match,archive,now=Date.now(),{courtCapability,motionCapability,preMatch,preMatchCapability,matchdayCapability}={}){
+ const {logos,court,courtMotion,spotlight,...scoreboard}=match||{};
  const confirmed=spotlight&&matchdayCapability===MATCHDAY_CANDIDATE?readSpotlight(match):null;
  if(confirmed)scoreboard.spotlight=confirmed;
- const candidateCourt=courtCapability===COURT_CANDIDATE&&scoreboard.status==='live'?readPublicCourt(court):null;
+ const publicCourt=courtCapability===COURT_PUBLIC;
+ const candidateCourt=(courtCapability===COURT_CANDIDATE||publicCourt)&&scoreboard.status==='live'?readPublicCourt(court):null;
  if(candidateCourt)scoreboard.court=candidateCourt;
+ const eligibleMotion=(publicCourt&&['live','break'].includes(scoreboard.status)||motionCapability===COURT_MOTION)&&readPublicCourtMotion(courtMotion,scoreboard);
+ if(eligibleMotion)scoreboard.courtMotion=eligibleMotion;
  const publicSchedule=sortedSchedule(schedule);
  const prep=preMatchCapability===PREMATCH_CANDIDATE?availablePreMatch({preMatch,schedule:publicSchedule,match},now):null;
  return {...(logos?{logos}:{}),schema:PORTAL_SCHEMA,team:clean(team)||'Команда',updatedAt:now,schedule:publicSchedule,...(prep?{preMatch:prep}:{}),...(match?{match:scoreboard}:{}),archive:sortedArchive(archive)};
@@ -456,6 +462,22 @@ export function rallyHighlight(event){
 // First remove only timeout, so a supported clean-attack effect is not lost.
 export function withoutCleanAttack(portal){if(!portal?.match?.events?.some(e=>e.cleanAttack===true))return portal;return {...portal,match:{...portal.match,events:portal.match.events.map(({cleanAttack,...event})=>event)}};}
 export function withoutPublicTimeout(portal){if(!portal?.match?.timeout)return portal;const {timeout,...match}=portal.match;return {...portal,match};}
+export function withoutLiveCourt(portal){
+ if(!portal?.match?.court&&!portal?.match?.courtMotion)return portal;
+ const {court,courtMotion,...match}=portal.match;
+ return {...portal,match};
+}
+export async function writeLiveCourtCompatible(client,desired,etag,beforeFallback=()=>{},onUnsupported=()=>{}){
+ const baseline=withoutLiveCourt(desired);
+ if(baseline===desired)return writeHighlightCompatible(client,desired,etag,beforeFallback);
+ try{return await client.write(desired,etag);}
+ catch(error){
+  if(![401,403].includes(error.status))throw error;
+  onUnsupported();
+  await beforeFallback(baseline);
+  return writeHighlightCompatible(client,baseline,etag,beforeFallback);
+ }
+}
 export async function writeHighlightCompatible(client,desired,etag,beforeFallback=()=>{}){
  const noTimeout=withoutPublicTimeout(desired),legacy=withoutCleanAttack(noTimeout);
  const candidates=[...new Set([desired,noTimeout,legacy])];
