@@ -1,0 +1,32 @@
+:root{color-scheme:dark;--bg:#181119;--card:#261a24;--line:#714058;--text:#fff3f6;--muted:#e3bacb;--accent:#ffa5c4}
+*{box-sizing:border-box}
+body{margin:0;background:radial-gradient(ellipse at 18% 0%,#3b172d,transparent 58%),var(--bg);color:var(--text);font:16px/1.5 system-ui,sans-serif;min-height:100vh}
+.public-admin{width:min(1100px,100%);margin:auto;padding:clamp(16px,4vw,48px)}
+.admin-login{max-width:480px;margin:min(12vh,90px) auto 0}
+.admin-card,.admin-head{padding:clamp(16px,3vw,26px);border:1px solid var(--line);border-radius:16px;background:var(--card);min-width:0}
+.admin-card h1,.admin-card h2,.admin-head h1{margin:.16em 0;letter-spacing:-.03em}
+.admin-card h2{font-size:clamp(1rem,3vw,1.3rem)}
+.admin-login,.admin-form{display:grid;align-content:start;gap:12px}
+.admin-eyebrow{font-size:.77rem;letter-spacing:.13em;color:var(--accent);font-weight:780}
+.admin-muted{color:var(--muted);font-size:.93rem;margin:.5em 0}
+.admin-head,.admin-actions,.admin-nav{display:flex;align-items:center;gap:10px;justify-content:space-between;flex-wrap:wrap}
+.admin-nav{justify-content:flex-start;padding:12px 0}
+.admin-actions{justify-content:flex-start;margin-top:8px}
+.admin-grid{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:14px}
+.admin-hero{margin:0 0 14px;background:linear-gradient(115deg,#62213d,#301d2d 82%)}
+.admin-next{font-size:1.13rem;font-weight:650;margin:.5em 0}
+.admin-list{display:grid;gap:7px;margin-top:12px}
+.admin-list-item{text-align:left;overflow-wrap:anywhere}
+.admin-form label,.admin-login label,.admin-content label{display:grid;gap:4px}
+.public-admin input,.public-admin select,.public-admin textarea,.public-admin button,.public-admin a{color:inherit;font:inherit;border:1px solid var(--line);border-radius:8px;padding:8px 11px;background:#1e151e;max-width:100%}
+.public-admin button,.public-admin a{cursor:pointer;min-height:40px}
+.public-admin .admin-primary,.admin-nav [aria-current=page]{background:#821c48;border-color:#eb88ab;color:#fff}
+.public-admin .admin-danger{color:#ffd2d4;border-color:#945062}
+.public-admin button[disabled]{opacity:.55;cursor:not-allowed}
+.public-admin :focus-visible{outline:2px solid #ffc8dc;outline-offset:3px}
+.public-admin [hidden]{display:none}
+.admin-status{min-height:1.3em;color:var(--muted);overflow-wrap:anywhere}
+.admin-status[data-kind=error]{color:#ffb6b9}
+.admin-status[data-kind=warning]{color:#ffe0a2}
+.admin-content{min-width:0;overflow-wrap:anywhere}
+@media(max-width:680px){.admin-grid{grid-template-columns:1fr}}

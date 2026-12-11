@@ -12,7 +12,7 @@ on:
       operation:
         description: Exact reviewed RTDB subtree to insert
         type: choice
-        options: [timeout, prematch, live-court]
+        options: [timeout, prematch, live-court, site-admin]
         default: timeout
         required: true
       before_sha256:
@@ -41,15 +41,15 @@ jobs:
       - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4
         with:
           node-version: '24'
-      - run: node --test tests/firebase-rules-deploy.test.mjs tests/live-court-publication.test.mjs
+      - run: node --test tests/firebase-rules-deploy.test.mjs tests/live-court-publication.test.mjs tests/tournament-score-rules.test.mjs
       - name: Review the exact rule in this commit
         env:
           FIREBASE_RULES_OPERATION: ${{ inputs.operation }}
         run: |
           {
-            echo '### Candidate: reviewed public match rule'
+            echo '### Candidate: reviewed public portal rules'
             printf 'Operation: %s\n' "$FIREBASE_RULES_OPERATION"
-            echo 'Only the selected subtree can be inserted. All other production rules are preserved.'
+            echo 'Only the selected rules can change. All other production rules are preserved.'
             echo '```json'
             node tools/firebase-rules-deploy.mjs preview
             echo '```'
@@ -111,7 +111,7 @@ jobs:
             printf -- '- Before: `%s`\n' "$before"
             printf -- '- Candidate: `%s`\n' "$after"
             printf -- '- Operation: %s\n' "$FIREBASE_RULES_OPERATION"
-            echo '- Only the selected subtree is eligible; identical fingerprints mean no change.'
+            echo '- Only the selected rules are eligible; identical fingerprints mean no change.'
           } >> "$GITHUB_STEP_SUMMARY"
       - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
         with:

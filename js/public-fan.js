@@ -8,6 +8,40 @@ export function tournamentView(t,{status='all',team='',group='all'}={}){
  const games=t.games.filter(chosen).slice().sort((a,b)=>Number(a.status==='finished')-Number(b.status==='finished')||(a.date||'9999-12-31').localeCompare(b.date||'9999-12-31')||(a.time||'99:99').localeCompare(b.time||'99:99')||a.round-b.round);
  return {groups,games,teams:[...new Set(t.rows.map(r=>r.name))].sort((a,b)=>a.localeCompare(b,'ru')),finished:t.games.filter(g=>g.status==='finished').length,total:t.games.length};
 }
+// Keep the club's group first without changing standings or the other groups' order.
+export function clubTournamentGroups(t,clubName){
+ const groups=tournamentView(t).groups;
+ const marked=t.rows.filter(r=>r.own===true);
+ const matches=marked.length?marked:t.rows.filter(r=>name(clubName)&&name(r.name)===name(clubName));
+ const own=matches.length===1?matches[0]:null;
+ return groups.map(g=>({...g,own:own?.group===g.group,ownName:own?.name}))
+  .sort((a,b)=>Number(b.own)-Number(a.own));
+}
+export function tournamentCrossTable(t,group){
+ const rows=group.rows;
+ const byName=new Map();
+ for(const [i,r] of rows.entries()){const key=name(r.name);byName.set(key,byName.has(key)?null:i);}
+ const matches=new Map();
+ for(const g of t.games){
+  if(g.group!==group.group||g.status!=='finished'||!/^\d{1,3}:\d{1,3}$/.test(g.score))continue;
+  const a=byName.get(name(g.a)),b=byName.get(name(g.b));
+  if(!Number.isInteger(a)||!Number.isInteger(b)||a===b)continue;
+  const key=Math.min(a,b)+':'+Math.max(a,b);
+  const score=g.score.split(':').map(Number),pair=a<b?score:score.reverse();
+  if(!matches.has(key))matches.set(key,pair);
+  else if(matches.get(key)?.join(':')!==pair.join(':'))matches.set(key,null);
+ }
+ return {played:[...matches.values()].some(Boolean),rows:rows.map((r,i)=>({
+  name:r.name,own:r.name===group.ownName,
+  cells:rows.map((_,j)=>{
+   if(i===j)return {kind:'self'};
+   const pair=matches.get(Math.min(i,j)+':'+Math.max(i,j));
+   if(!pair)return {kind:'missing'};
+   const [a,b]=i<j?pair:[pair[1],pair[0]];
+   return {kind:a===b?'draw':a>b?'win':'loss',score:a+':'+b,difference:a-b};
+  })
+ }))};
+}
 export function filterNews(news,type='all',query=''){const q=name(query);return news.filter(n=>(type==='all'||n.type===type)&&(!q||name(n.title+' '+n.body).includes(q)));}
 export function publishedMvpCandidates(match){return match?.status==='finished'?[...new Set((match.stats||[]).filter(r=>r.side==='ours'&&Number.isInteger(r.number)&&r.number>=0&&r.number<=99&&r.points>0).map(r=>r.number))].sort((a,b)=>a-b):[];}
 export const fanReactions=Object.freeze({cheer:'👏 Вперёд!',fire:'🔥 Горячий матч',heart:'❤️ Верю в команду'});

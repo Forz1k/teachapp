@@ -1,4 +1,4 @@
-const VERSION = 'v12.9.1';
+const VERSION = 'v12.9.2';
 const PREFIX = `teachapp:${self.registration.scope}:`;
 const CACHE = PREFIX + VERSION;
 
@@ -108,6 +108,12 @@ const PRECACHE = [
   './icons/icon-512.png',
   './icons/icon-maskable-512.png',
 ];
+// ONLINE_ONLY declares release artifacts, not CacheStorage dependencies.
+// These entries must never be precached or served by the offline shell.
+const ONLINE_ONLY = [
+  './live/admin/index.html','./css/public-admin.css','./css/public-admin-tournaments.css',
+  './js/public-admin.js','./js/public-admin-service.js','./js/public-admin-tournaments.js','./js/public-tournament-edit.js',
+];
 
 self.addEventListener('install', event => {
   event.waitUntil((async () => {
@@ -134,10 +140,13 @@ self.addEventListener('activate', event => {
 self.addEventListener('fetch', event => {
   const request = event.request;
   if (request.method !== 'GET' || !request.url.startsWith(self.registration.scope)) return;
-  if(request.mode==='navigate'&&new URL(request.url).pathname===new URL('live/obs.html',self.registration.scope).pathname)return;
+  const path=new URL(request.url).pathname,scopePath=new URL(self.registration.scope).pathname;
+  // Do not substitute the teacher app or an offline shell for an owner login.
+  if(path===scopePath+'live/admin'||path.startsWith(scopePath+'live/admin/')||
+     request.mode==='navigate'&&path===scopePath+'live/obs.html')return;
   event.respondWith((async () => {
     const cache = await caches.open(CACHE);
-    const path=new URL(request.url).pathname,base=new URL(self.registration.scope).pathname;
+    const base=scopePath;
     const publicPage=path===base+'live/'||path===base+'live/index.html'||path===base+'live';
     const key = request.mode === 'navigate' ? new URL(publicPage?'live/index.html':'index.html',self.registration.scope).href : request;
     const cached = await cache.match(key,{ignoreSearch:true});

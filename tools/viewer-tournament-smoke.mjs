@@ -32,7 +32,9 @@ try{
    feed(data){this.callbacks.get('put')?.({type:'put',data:JSON.stringify({path:'/',data})});}
   };
  });
- let tournament={...base,manual:true};const requests=[];
+ const otherGroup=2;
+ const manualGame={a:'Соперник',b:'Гимназия',group:otherGroup,round:0,date:'',time:'',venue:'',status:'finished',score:'1:3'};
+ let tournament={...base,rows:base.rows.map(row=>({...row,group:3-row.group})),manual:true,games:[manualGame]};const requests=[];
  await context.route('**/*',route=>{
   const u=new URL(route.request().url());
   if(u.origin===origin)return route.continue();
@@ -49,8 +51,16 @@ try{
  const now=Date.now();
  await feed({schema:1,team:'Гимназия',updatedAt:now,schedule:[],archive:[{id:'sample1',opponent:'Соперник',startedAt:now-86400000,setsWon:{ours:1,theirs:0},sets:[{ours:25,theirs:22}]}]});
  await page.getByRole('button',{name:'Турниры',exact:true}).tap();
- const actual=page.locator('.tournament-group .own-team');
- await actual.waitFor();assert.equal((await actual.locator('td').last().textContent()).trim(),'3');
+ const actual=page.locator('.tournament-group .tournament-public-table .own-team');
+ await actual.waitFor();
+ assert.equal(await page.locator('.tournament-group h3').first().textContent(),'Группа Б');
+ assert.ok(await page.locator('.tournament-public-table--manual').first().evaluate(t=>t.getBoundingClientRect().width<=t.parentElement.clientWidth),'Points column fits at 320px');
+ assert.equal(await page.locator('.tournament-matrix-panel').first().getAttribute('open'),'');
+ const matrix=page.getByRole('table',{name:'Счёт встреч · Группа Б'});
+ assert.equal(await matrix.locator('tbody .own-team .matrix-win').textContent(),'3:1+2');
+ assert.equal(await matrix.locator('tbody .matrix-loss').textContent(),'1:3−2');
+ assert.ok(await matrix.locator('tbody .matrix-missing').count()>0);
+ assert.equal((await actual.locator('td').last().textContent()).trim(),'3');
  await page.getByText('Симулятор группы · что если?',{exact:true}).tap();
  const simulator=page.locator('.tournament-scenario');
  await simulator.getByLabel('Проходных мест в сценарии').selectOption('1');
@@ -77,5 +87,5 @@ try{
  await feed(null);await simulator.waitFor({state:'detached'});
  assert.ok(requests.length>=2&&requests.every(x=>x==='GET'));
  assert.deepEqual(errors,[]);
- console.log('TOURNAMENT MOBILE CHROMIUM PASS: manual tie, official points unchanged, dossier, editable fixture scenario, 320px dark/light and revocation');
+ console.log('TOURNAMENT MOBILE CHROMIUM PASS: group B first, matrix scores and differences, manual tie, official points unchanged, dossier, editable fixture scenario, 320px dark/light and revocation');
 }finally{await browser?.close();await new Promise(r=>server.close(r));}

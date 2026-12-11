@@ -114,7 +114,7 @@ try{
  await settled(info=>!info.dirty);
  const readiness=await Publisher.checkLiveReadiness(localTeam);
  assert.equal(readiness.ready,true);
- assert.equal(readiness.permission,accept?'granted':'unknown');
+ assert.equal(readiness.permission,'granted');
  await request('GET','publishers/'+localId,undefined,null,401);
  await request('GET','publishers',undefined,'publisher',401);
  await request('GET','publishers/another-synthetic-owner',undefined,'publisher',401);
@@ -125,8 +125,8 @@ try{
  assert.equal((await readSynthetic()).team,'Synthetic club');
  const readOnlyCount=putCount;
  const afterRevoke=await Publisher.checkLiveReadiness(localTeam);
- assert.equal(afterRevoke.permission,accept?'denied':'unknown');
- assert.equal(afterRevoke.ready,!accept);
+ assert.equal(afterRevoke.permission,'denied');
+ assert.equal(afterRevoke.ready,false);
  assert.equal(putCount,readOnlyCount);
  assert.equal(Publisher.queueSetupAnnouncement(localTeam,fixture,{consent:true}).state,'queued');
  await settled(info=>info.accessDenied);

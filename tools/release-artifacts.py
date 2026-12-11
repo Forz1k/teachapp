@@ -79,7 +79,7 @@ def safe_name(name):
 
 
 def static_name(name):
-    return name in REQUIRED or name in VIEWER_FILES or name in {".nojekyll", "live/obs.html"} or re.fullmatch(
+    return name in REQUIRED or name in VIEWER_FILES or name in {".nojekyll", "live/obs.html", "live/admin/index.html"} or re.fullmatch(
         r"(?:js/(?:[a-z0-9_-]+/)*[a-z0-9_-]+\.js|css/[a-z0-9_-]+\.css|icons/[a-z0-9_-]+\.(?:png|svg))", name) is not None
 
 
@@ -207,7 +207,7 @@ def verify_archives(review, sha, paths, expected_pr=116):
     manifest = strict_json(manifest_files["teachapp-static-manifest.json"])
     require(exact(manifest, ("format", "sha", "version", "files")) and manifest["format"] == 1 and
             manifest["sha"] == package_sha and isinstance(manifest["version"], str) and
-            re.fullmatch(r"(?:8\.0\.(?:0(?:-rc\.[1-9][0-9]*)?|1)|8\.1\.0(?:-rc\.[1-9][0-9]*)?|8\.2\.0-rc\.[1-9][0-9]*|8\.3\.0-rc\.[1-9][0-9]*|9\.0\.(?:0(?:-rc\.[1-9][0-9]*)?|1)|9\.1\.0(?:-rc\.[1-9][0-9]*)?|9\.2\.0|9\.3\.0|9\.4\.0|9\.9\.0|10\.0\.[0123456]|10\.1\.[01234]|10\.[23456]\.0|10\.7\.[01234]|10\.8\.0|10\.9\.[012]|11\.[01234568]\.0|12\.0\.0|12\.9\.[01])", manifest["version"]) and
+            re.fullmatch(r"(?:8\.0\.(?:0(?:-rc\.[1-9][0-9]*)?|1)|8\.1\.0(?:-rc\.[1-9][0-9]*)?|8\.2\.0-rc\.[1-9][0-9]*|8\.3\.0-rc\.[1-9][0-9]*|9\.0\.(?:0(?:-rc\.[1-9][0-9]*)?|1)|9\.1\.0(?:-rc\.[1-9][0-9]*)?|9\.2\.0|9\.3\.0|9\.4\.0|9\.9\.0|10\.0\.[0123456]|10\.1\.[01234]|10\.[23456]\.0|10\.7\.[01234]|10\.8\.0|10\.9\.[012]|11\.[01234568]\.0|12\.0\.0|12\.9\.[012])", manifest["version"]) and
             type(manifest["files"]) is list and 0 < len(manifest["files"]) <= 1000,
             "Manifest SHA or format mismatch")
     package = inspect_zip(raw["teachapp-static-review"], total_limit=MAX_STATIC,
@@ -241,8 +241,20 @@ def verify_archives(review, sha, paths, expected_pr=116):
     require(match is not None and re.fullmatch(r"'\./[^'\r\n]*'(?:\s*,\s*'\./[^'\r\n]*')*\s*,?",
                                                match.group(1).strip()), "Invalid static precache")
     precache = [p[2:] for p in re.findall(r"'([^']+)'", match.group(1))]
+    online = set()
+    if version == "12.9.2":
+        admin = {"live/admin/index.html", "css/public-admin.css", "css/public-admin-tournaments.css",
+                 "js/public-admin.js", "js/public-admin-service.js", "js/public-admin-tournaments.js",
+                 "js/public-tournament-edit.js"}
+        marker = re.search(r"const ONLINE_ONLY = \[([\s\S]*?)\];", worker)
+        require(marker is not None and re.fullmatch(r"'\./[^'\r\n]*'(?:\s*,\s*'\./[^'\r\n]*')*\s*,?",
+                                                    marker.group(1).strip()), "Invalid online-only release assets")
+        entries = [p[2:] for p in re.findall(r"'([^']+)'", marker.group(1))]
+        online = set(entries)
+        require(len(entries) == len(online) and online == admin and not online.intersection(precache),
+                "Missing, excess or cached online-only release assets")
     require(len(precache) == len(set(precache)) and "" in precache and "index.html" in precache and
-            set(package) == (set(precache) - {""}) | {"sw.js", ".nojekyll"}, "Static precache mismatch")
+            set(package) == (set(precache) - {""}) | {"sw.js", ".nojekyll"} | online, "Static precache mismatch")
     # UI artifact provenance and bounded structure only; never interpret screenshots.
     ui = inspect_zip(raw["teachapp-ui-smoke"], total_limit=MAX_ZIP, entry_limit=1000,
                      file_limit=MAX_FILE, read_contents=account)

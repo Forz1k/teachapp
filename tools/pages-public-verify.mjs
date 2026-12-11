@@ -9,7 +9,7 @@ const releaseVersion=JSON.parse(readFileSync(new URL('../package.json',import.me
 const origin='https://forz1k.github.io',scope='/teachapp/';
 const check=(ok,msg)=>{if(!ok)throw Error(msg);};
 const hash=raw=>createHash('sha256').update(raw).digest('hex');
-const safePath=p=>typeof p==='string'&&/^(?:index\.html|live\/(?:index|obs)\.html|(?:live\/)?fan-(?:sw\.js|viewer\.webmanifest)|manifest\.webmanifest|sw\.js|vendor\/xlsx\.full\.min\.js|js\/(?:[a-z0-9_-]+\/)*[a-z0-9_-]+\.js|css\/[a-z0-9_-]+\.css|icons\/[a-z0-9_-]+\.(?:png|svg))$/.test(p);
+const safePath=p=>typeof p==='string'&&/^(?:index\.html|live\/(?:index|obs|admin\/index)\.html|(?:live\/)?fan-(?:sw\.js|viewer\.webmanifest)|manifest\.webmanifest|sw\.js|vendor\/xlsx\.full\.min\.js|js\/(?:[a-z0-9_-]+\/)*[a-z0-9_-]+\.js|css\/[a-z0-9_-]+\.css|icons\/[a-z0-9_-]+\.(?:png|svg))$/.test(p);
 const exact=(o,keys)=>o&&typeof o==='object'&&!Array.isArray(o)&&Object.keys(o).sort().join('|')===keys.slice().sort().join('|');
 export function validatePublicManifest(m,sha){
  check(exact(m,['format','sha','version','files'])&&m.format===1&&/^[0-9a-f]{40}$/.test(sha)&&m.sha===sha&&typeof m.version==='string'&&(m.version===releaseVersion||/^(?:8\.0\.(?:0(?:-rc\.[1-9][0-9]*)?|1)|8\.1\.0(?:-rc\.(?:11|12|13))?|9\.0\.[01]|9\.1\.0|9\.2\.0|9\.3\.0|10\.0\.[0123456]|10\.1\.[01234]|10\.2\.0)$/.test(m.version))&&Array.isArray(m.files)&&m.files.length>8&&m.files.length<=1000,'Manifest identity invalid');
@@ -23,7 +23,8 @@ export async function verifyPublishedPackage(manifest,sha,{fetcher=globalThis.fe
  check(typeof fetcher==='function'&&Number.isSafeInteger(concurrency)&&concurrency>=1&&concurrency<=8&&Number.isSafeInteger(attempt)&&attempt>=0&&attempt<=20,'Verification options invalid');
  const workerRow=files.find(f=>f.path==='sw.js'),versionRow=files.find(f=>f.path==='js/version.js');
  async function verify(row){
-  const u=new URL(scope+row.path,origin);
+  const publicPath=row.path==='live/admin/index.html'?'live/admin/':row.path;
+  const u=new URL(scope+publicPath,origin);
   u.searchParams.set('release-check',sha+'-'+attempt);
   const res=await fetcher(u.href,{method:'GET',redirect:'error',cache:'no-store',headers:{'Cache-Control':'no-cache'},signal:AbortSignal.timeout(12000)});
   check(res.ok&&res.status===200,'HTTP '+res.status+' for '+row.path);

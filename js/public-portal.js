@@ -289,7 +289,7 @@ export function portalState(data,now=Date.now(),{allowPreMatch=true}={}){
  const result=results.find(x=>(x.id.startsWith('result_')?new Date(x.startedAt).toISOString().slice(0,10):localDay(x.startedAt))===today);
  if(result)return m?.status==='finished'&&m.id===result.id?{mode:'finished',match:m}:{mode:'finished',result};
  const groups=scheduleSections(data,now);
- const next=groups.today.find(x=>x.startAt>now)||groups.today.at(-1)||groups.future[0];
+ const next=groups.today.find(x=>x.startAt>now)||groups.future[0]||groups.today.at(-1);
  if(next)return {mode:next.startAt>now?'upcoming':'waiting',next,remaining:Math.max(0,next.startAt-now),last:m?.status==='finished'?m:null};
  const last=results[0];
  if(last)return m?.status==='finished'&&m.id===last.id?{mode:'finished',match:m}:{mode:'finished',result:last};

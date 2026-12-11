@@ -4,7 +4,8 @@
     ".write": false,
     "publishers": {
       ".read": false,
-      ".write": false
+      ".write": false,
+      "$uid": {".read": "auth != null && auth.uid === $uid"}
     },
     "publicTeams": {
       "$uid": {
@@ -293,7 +294,7 @@
           },
           "tournament": {
             "manual": {".validate": "newData.val() === true"},
-            ".validate": "newData.hasChildren(['name','system','format','rows']) && ((newData.child('manual').val() === true && newData.child('system').val() === 'groups' && !newData.hasChild('games')) || (!newData.hasChild('manual') && newData.hasChild('games')))",
+            ".validate": "newData.hasChildren(['name','system','format','rows']) && ((newData.child('manual').val() === true && newData.child('system').val() === 'groups' && (!newData.hasChild('games') || newData.child('format').val() === 'volleyball')) || (!newData.hasChild('manual') && newData.hasChild('games')))",
             "name": {
               ".validate": "newData.isString() && newData.val().length >= 1 && newData.val().length <= 200"
             },
@@ -338,7 +339,7 @@
             },
             "games": {
               "$i": {
-                ".validate": "$i.matches(/^(0|[1-9][0-9]?|[1-4][0-9][0-9])$/) && newData.hasChildren(['round','group','a','b','date','time','venue','status']) && ((newData.child('status').val() === 'finished' && newData.hasChild('score')) || (newData.child('status').val() !== 'finished' && !newData.hasChild('score')))",
+                ".validate": "$i.matches(/^(0|[1-9][0-9]?|[1-4][0-9][0-9])$/) && newData.hasChildren(['round','group','a','b','date','time','venue','status']) && ((newData.child('status').val() === 'finished' && newData.hasChild('score')) || (newData.child('status').val() !== 'finished' && !newData.hasChild('score'))) && (!newData.parent().parent().child('manual').exists() || (newData.child('status').val() === 'finished' && newData.child('round').val() === 0 && newData.child('group').val() > 0 && newData.child('a').val() !== newData.child('b').val() && newData.child('date').val() === '' && newData.child('time').val() === '' && newData.child('venue').val() === '' && newData.child('score').isString() && newData.child('score').val().matches(/^(3:[012]|[012]:3)$/)))",
                 "round": {
                   ".validate": "newData.isNumber() && newData.val() >= 0 && newData.val() <= 32 && newData.val() % 1 === 0"
                 },

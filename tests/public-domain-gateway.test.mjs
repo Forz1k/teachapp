@@ -77,3 +77,24 @@ test('existing public page and aliases work; teacher PWA and prediction path are
  assert.equal((await handle('/fan-sw.js',{method:'POST'})).status,405);
  assert.equal(mock.mock.callCount(),1);
 });
+
+test('admin only serves its canonical shell, never forwards tokens and disallows framing/cache',async t=>{
+ const mock=t.mock.method(globalThis,'fetch',async(url,init)=>{
+  assert.equal(url,pages+'/live/admin/');
+  for(const key of ['authorization','cookie','if-none-match'])assert.equal(init.headers.has(key),false);
+  return new Response('admin shell',{headers:{'Content-Type':'text/html; charset=utf-8','Set-Cookie':'untrusted=1'}});
+ });
+ const redirect=await handle('/admin?token=drop');
+ assert.equal(redirect.status,302);
+ assert.equal(redirect.headers.get('Location'),origin+'/admin/');
+ const shell=await handle('/admin/?token=drop',{headers:{authorization:'Bearer test',cookie:'unsafe=1','if-none-match':'"a"'}});
+ assert.equal(shell.status,200);
+ assert.equal(shell.headers.get('Cache-Control'),'private, no-store');
+ assert.equal(shell.headers.get('Content-Security-Policy'),"frame-ancestors 'none'");
+ assert.equal(shell.headers.get('X-Frame-Options'),'DENY');
+ assert.equal(shell.headers.get('Set-Cookie'),null);
+ assert.equal(await shell.text(),'admin shell');
+ assert.equal((await handle('/admin/private')).status,404);
+ assert.equal((await handle('/admin/',{method:'POST'})).status,405);
+ assert.equal(mock.mock.callCount(),1);
+});
