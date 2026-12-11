@@ -279,8 +279,8 @@ try{
     console.log('VIEWER TOURNAMENT PASS: legacy no reads, exact filter, combined search, association withdrawal');
 
     const rehearsalId='test-viewer-parity';
-    const testHref=await page.evaluate(async id=>(await import('/js/public-portal.js')).rehearsalLink(location.href,id),rehearsalId);
-    await page.goto(testHref);
+    const testHref=await page.evaluate(async id=>(await import('/js/public-portal.js')).rehearsalLink(location.origin+'/',id),rehearsalId);
+    assert.ok((await page.goto(testHref))?.ok(),'public test fixture must load at the actual viewer path');
     await page.waitForFunction(()=>typeof window.__feedScore==='function');
     const example={...data,team:'ТЕСТ · Синие',match:{...data.match,id:rehearsalId,opponent:'ТЕСТ · Красные'}};
     await feed(example);
@@ -316,7 +316,7 @@ try{
       localStorage.setItem(rehearsalKey,JSON.stringify(match));
       return localRehearsalLink(base,match.id);
      },{now,base:origin+'/'});
-     await page.goto(deviceHref);
+     assert.ok((await page.goto(deviceHref))?.ok(),'device test fixture must load at the actual viewer path');
      await page.locator('[data-live-match-tab=lineup]').click();
      const ownP1=page.locator('.fan-court-half[data-side=ours] button[data-zone="1"]');
      assert.match(await ownP1.innerText(),/№1/);
