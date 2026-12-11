@@ -13,6 +13,8 @@ const key=archiveKey(value);
 const withdrawn=[{id:value.id,key}];
 const snapshot=(revision,rows=[],withdrawn=[])=>exportSyntheticArchive({...scope,revision,rows,withdrawn});
 const a=snapshot(1,[{key,value}]),b=snapshot(2,[],withdrawn),c=snapshot(3,[],withdrawn);
+// The pinned SDK wraps application callback errors in an outer transaction error.
+const reason=pattern=>error=>pattern.test(error?.cause?.message??error?.message??'');
 const ddl=await readFile(new URL('../yandex-archive-schema.yql',import.meta.url),'utf8');
 
 await withLocalYdb(async({ddl:execute,run})=>{
@@ -24,13 +26,13 @@ await withLocalYdb(async({ddl:execute,run})=>{
  assert.deepEqual(await publish(b),{applied:true,revision:2});
  assert.deepEqual(await publish(b),{applied:false,revision:2});
  assert.deepEqual(await readActiveYdbArchive(run,scope),b);
- await assert.rejects(publish(a),/Stale/);
- await assert.rejects(publish(snapshot(3)),/withdrawal/);
+ await assert.rejects(publish(a),reason(/Stale or unrelated archive/));
+ await assert.rejects(publish(snapshot(3)),reason(/Invalid prior withdrawal markers/));
  const broken=(mode,fn)=>run(mode,tx=>fn({query:async(sql,params)=>{
   const rows=await tx.query(sql,params);
   return sql===archiveQueries.read&&params.$revision===3?[]:rows;
  }}));
- await assert.rejects(publish(c,broken),/differs/);
+ await assert.rejects(publish(c,broken),reason(/YDB archive readback differs/));
  assert.deepEqual(await readActiveYdbArchive(run,scope),b);
  await run('snapshot-read-only',async tx=>{
   const rows=await tx.query(archiveQueries.read,{$owner:scope.owner,$slug:scope.slug,$revision:3});
