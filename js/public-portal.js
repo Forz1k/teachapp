@@ -30,6 +30,13 @@ export function portalAddress(origin,owner,slug){
  return firebaseOrigin(origin)+'/publicTeams/'+owner+'/'+slug+'.json';
 }
 export function isPrimaryPortal(origin,owner,slug){return firebaseOrigin(origin)===primaryPortal.origin&&owner===primaryPortal.owner&&slug===primaryPortal.slug;}
+// This editor manages exactly one site. Never redirect an unrelated team or
+// a similarly named Firebase deployment to the owner's editor.
+export function siteEditorLink({origin,owner,slug}={}){
+ try{return isPrimaryPortal(origin,owner,slug)?'https://live.myteachapp.ru/admin/':null;}
+ catch{return null;}
+}
+
 // A rehearsal has its own public child key, never the main team key.
 const rehearsalPrefix=primaryPortal.slug+'-rehearsal-';
 const validRehearsalId=id=>typeof id==='string'&&/^test-[A-Za-z0-9_-]{1,48}$/.test(id);

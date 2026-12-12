@@ -357,3 +357,57 @@ test('draft announcement requires explicit consent, persists offline, and replay
   if(oldNavigator)Object.defineProperty(globalThis,'navigator',oldNavigator);else delete globalThis.navigator;
  }
 });
+
+test('Основной сайт: редактор появляется после проверки своего гранта, расписание импортируется без записи',async()=>{
+ const {primaryPortal,siteEditorLink,buildPortal}=await import('../js/public-portal.js');
+ assert.equal(siteEditorLink(primaryPortal),'https://live.myteachapp.ru/admin/');
+ for(const patch of [{slug:'other'},{owner:'other'},{origin:'https://demo.firebaseio.com'},{origin:'not-url'}])
+  assert.equal(siteEditorLink({...primaryPortal,...patch}),null);
+ const id='site-editor-publisher',map=new Map(),sd=Date.now()+86400000;
+ const row={id:'fixture',opponent:'Команда',startAt:sd};
+ const base=buildPortal('Наши',[row],null,[],Date.now());
+ globalThis.localStorage={getItem:k=>map.get(k)||null,setItem:(k,v)=>map.set(k,v)};
+ map.set('teachapp:public-portal:'+id,JSON.stringify({...primaryPortal,team:'Наши',schedule:[row],enabled:true,confirmedEtag:'start'}));
+ let current=base,tag='start',grant=false,grantRead=null;const methods=[];
+ const adapter=async(url,options={})=>{
+  const u=new URL(url);methods.push([u.hostname,u.pathname,options.method||'GET']);
+  if(u.hostname==='identitytoolkit.googleapis.com')return json({localId:primaryPortal.owner,idToken:'SYNTHETIC',refreshToken:'SYNTHETIC_REFRESH',expiresIn:'3600'});
+  if(u.pathname==='/publishers/'+primaryPortal.owner+'.json'){
+   assert.equal(u.searchParams.get('auth'),'SYNTHETIC');
+   return grantRead?grantRead:grant?json(true):json(null,403);
+  }
+  assert.equal(u.pathname,'/publicTeams/'+primaryPortal.owner+'/'+primaryPortal.slug+'.json');
+  if(options.method==='PUT'&&tag==='start'){assert.equal(options.headers['If-Match'],'start');return json(current);}
+  assert.equal(options.method||'GET','GET');
+  return new Response(JSON.stringify(current),{headers:{ETag:tag}});
+ };
+ try{
+  assert.equal(await P.confirmedSiteEditor(id),null);
+  await P.connectPortal(id,{...primaryPortal,email:'owner@example.test',password:'synthetic',team:'Наши'},adapter);
+  assert.equal(await P.confirmedSiteEditor(id),null);
+  await wait(()=>!P.portalInfo(id).running&&!P.portalInfo(id).dirty);
+  methods.length=0;
+  await assert.rejects(P.refreshSiteSchedule(id),/издатель/);
+  grant=true;
+  assert.equal(await P.confirmedSiteEditor(id),siteEditorLink(primaryPortal));
+  tag='site-edit';current={...base,schedule:[{...row,startAt:sd+3600000,competition:'ШВЛ'}]};
+  assert.equal(await P.refreshSiteSchedule(id),true);
+  assert.equal(P.portalInfo(id).data.schedule[0].startAt,sd+3600000);
+  assert.equal(P.portalInfo(id).data.schedule[0].competition,'ШВЛ');
+  assert.equal(P.portalInfo(id).data.confirmedEtag,tag);
+  assert.equal(P.portalInfo(id).data.settings.auto,true);
+  assert.equal(await P.refreshSiteSchedule(id),false);
+  for(const other of [{team:'Другие'},{match:{status:'live'}},{schedule:[row,{...row,opponent:'Дубликат'}]}]){
+   current={...base,...other};tag='refused';
+   await assert.rejects(P.refreshSiteSchedule(id),/не только расписание/);
+   assert.equal(P.portalInfo(id).data.confirmedEtag,'site-edit');
+  }
+  const priorReads=methods.length;let finishGrant;
+  grantRead=new Promise(r=>finishGrant=r);
+  const check=P.confirmedSiteEditor(id);
+  await wait(()=>methods.length>priorReads&&methods.at(-1)?.[1]==='/publishers/'+primaryPortal.owner+'.json');
+  await P.disconnectPortal(id);finishGrant(json(true));
+  assert.equal(await check,null);
+  assert.ok(methods.every(([host,,method])=>method==='GET'||host==='identitytoolkit.googleapis.com'));
+ }finally{await P.disconnectPortal(id);}
+});
