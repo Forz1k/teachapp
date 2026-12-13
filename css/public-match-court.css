@@ -219,3 +219,29 @@
 
 .arena-reaction-count{min-width:2ch;border-radius:999px;padding:2px 6px;background:#781b3f;color:#fff4ea;
  font-size:.8rem;font-variant-numeric:tabular-nums;line-height:1.2}
+
+.live-court[data-arena="3d"] > :not(.live-court-board,.live-court-head,.arena-root),
+.arena-root[hidden],.arena-root [hidden]{display:none!important}
+.arena-root{min-width:0;display:grid;grid-template-columns:minmax(0,1fr);gap:10px}
+.arena-stage{position:relative;overflow:hidden;border:1px solid var(--lc-edge);border-radius:18px;height:clamp(280px,44vw,62vh);background:radial-gradient(ellipse at 50% 42%,#443143,#160f1a 80%)}
+.arena-stage canvas{display:block;width:100%;height:100%;touch-action:none;cursor:grab}
+.arena-stage canvas:active{cursor:grabbing}
+.live-court .arena-stage button{position:absolute;inset:0 auto auto 0;padding:0;width:32px;height:28px;min-height:0;min-width:0;border-radius:12px;background:#fff9f3;color:#381127;border:2px solid var(--lc-ours);font:bold 13px system-ui;box-shadow:0 2px 6px #16061377}
+.live-court .arena-stage button[data-side=theirs]{border-color:var(--lc-theirs);color:#142c53}
+.live-court .arena-stage button[data-active=true],.arena-events [aria-pressed=true]{background:var(--lc-action);color:#28121e}
+.arena-root{font-family:Arial,sans-serif;gap:8px}
+.arena-tools,.arena-events{display:flex;align-items:center;gap:8px;flex-wrap:wrap}
+.arena-events{padding:8px 0}
+.arena-history summary{cursor:pointer;color:var(--lc-quiet);padding:6px 0;font-size:14px}
+.arena-time{flex:1 1 54px;width:0;min-width:52px;margin:0;accent-color:var(--lc-action);min-height:36px}
+.arena-caption{color:var(--lc-quiet);font-size:12px;line-height:1.45}
+.arena-info{color:var(--lc-action);font-weight:650;font-size:15px;line-height:1.4}
+.live-court .arena-stage.arena-compact button{width:22px;height:20px;font-size:11px;border-width:1px}
+.live-court .arena-tools button,.live-court .arena-events button{min-height:40px;font:600 14px Arial,sans-serif;padding:6px 12px}
+.live-court .arena-tools button:first-child{background:var(--lc-action);color:#28121e;border-color:transparent}
+@media(max-width:540px){
+ .arena-stage{height:clamp(225px,65vw,310px)}
+ .arena-tools{gap:6px}
+ .live-court .arena-tools button{font-size:13px;padding:5px 9px}
+ .arena-tools .arena-time{order:-1;flex-basis:100%}
+}
