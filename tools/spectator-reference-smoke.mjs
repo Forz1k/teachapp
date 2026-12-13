@@ -89,8 +89,9 @@ try {
   await replay.click();await page.locator('.live-court[data-view=replay]').waitFor();
   await page.getByRole('button',{name:'Вернуться к LIVE',exact:true}).click();
   await page.locator('.live-court[data-view=live]').waitFor();
-  const timeout={side:'ours',startedAt:now,deadline:now+30000,remaining:1,ownStreak:2};
-  await feed({...base,match:{...match,timeout}});
+  const timeoutStart=await page.evaluate(()=>Date.now());
+  const timeout={side:'ours',startedAt:timeoutStart,deadline:timeoutStart+30000,remaining:1,ownStreak:2};
+  await feed({...base,updatedAt:timeoutStart,match:{...match,timeout}});
   await page.locator('.live-court-ground[data-timeout] .fan-timeout').waitFor();
   assert.equal(await page.getByRole('button',{name:'Повтор',exact:true}).isVisible(),false);
   await feed({...base,match});
@@ -98,7 +99,7 @@ try {
   await feed({...base,match:substituted});
   assert.ok(await page.locator('.live-court-number').getByText('14',{exact:true}).count());
   await feed({...base,match:{...match,courtMotion:{...match.courtMotion,revision:12,transition:'courtFix'}}});
-  assert.equal(await page.locator('.live-court-number').getByText('14',{exact:true}).count(),0);
+  await page.locator('.live-court-player:not([aria-hidden=true]) .live-court-number').getByText('14',{exact:true}).waitFor({state:'hidden'});
   const switched={...match,court:{...court,left:'theirs'},courtMotion:{...match.courtMotion,revision:13,transition:'changeEnds'}};
   await feed({...base,match:switched});
   assert.equal(await page.locator('.live-court-side').first().getAttribute('data-side'),'theirs');
@@ -113,7 +114,8 @@ try {
   assert.equal(await awards.count(),0);await noOverflow();
   await page.getByRole('button',{name:'Игроки',exact:true}).click();await page.getByRole('heading',{name:'Игроки',exact:true}).waitFor();await noOverflow();
   assert.equal(await page.locator('a[href*="photo"],img[src*="photo"]').count(),0);
-  checks.push({width,height,layout:'ok',live:true,replay:true,stale:true,sideSwitch:true,doubleMvp:true});
+  const passed={width,height,layout:'ok',live:true,replay:true,timeout:true,undo:true,stale:true,sideSwitch:true,doubleMvp:true};
+  checks.push(passed);console.log('SPECTATOR '+width+' PASS');
   await page.close();
  }
  assert.deepEqual(errors,[]);

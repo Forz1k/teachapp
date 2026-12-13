@@ -151,8 +151,9 @@ export function createLiveCourt(doc){
  highlight.append(make('small','','РОЗЫГРЫШ'),make('strong'));
  const commentator=make('aside','live-court-comment');
  commentator.setAttribute('role','status');commentator.hidden=true;
- const commentTitle=make('strong'),commentDetail=make('span');
- commentator.append(make('small','','КОММЕНТАТОР'),commentTitle,commentDetail);
+ const commentKicker=make('small','','КОММЕНТАТОР'),commentTitle=make('strong'),commentDetail=make('span'),commentPoint=make('span','live-comment-point');
+ const commentCopy=make('div','live-comment-copy');commentCopy.append(commentKicker,commentTitle,commentDetail);
+ commentator.append(commentCopy,commentPoint);
  const markers=make('div','live-court-players'),missing=make('span','live-court-missing','Расстановка соперника не опубликована');
  ground.append(lines,overlays,markers,missing,highlight,timeoutSlot);
  const detail=make('p','live-court-player-info','Нажми на номер, чтобы увидеть игрока и зону.');detail.setAttribute('aria-live','polite');
@@ -371,8 +372,12 @@ export function createLiveCourt(doc){
  function direct(m,comment){
   if(!current?.fresh||current.timeoutActive||current.match.status!=='live'||doc.hidden||!host.isConnected)return;
   cancelDirector();
+  commentator.dataset.kind=m?.clean?'clean':m?.kind||'commentary';
+  commentator.dataset.side=m?.winner||'neutral';
+  text(commentKicker,m?'РОЗЫГРЫШ · '+m.after.ours+':'+m.after.theirs:'КОММЕНТАТОР');
   text(commentTitle,comment?.headline||(m&&momentLabel(m))||'Розыгрыш');
-  text(commentDetail,comment?.detail||(m&&name(m.actor))||'');
+  text(commentDetail,[m?name(m.actor):'',m?.number!=null?'№'+m.number:'',comment?.detail||''].filter(Boolean).join(' · '));
+  text(commentPoint,m?'+1':'');
   commentator.hidden=false;
   directorTimer=win?.setTimeout(()=>{
    cancelDirector();

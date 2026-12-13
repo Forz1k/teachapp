@@ -69,6 +69,28 @@ export function inspectPortrait(bytes,{encoded=false}={}){
  }
  reject();
 }
+// Some canvas encoders include an sRGB ICC chunk. Keep only the rendered
+// still image chunks and clear extension flags for omitted metadata.
+export function stripCanvasWebpMetadata(bytes){
+ const info=inspectPortrait(bytes);
+ if(info.type!=='image/webp')reject();
+ const allowed=new Set(['VP8X','ALPH','VP8 ','VP8L']);
+ const d=new DataView(bytes.buffer,bytes.byteOffset,bytes.byteLength),parts=[];
+ let size=12;
+ for(let p=12;p+8<=bytes.length;){
+  const n=d.getUint32(p+4,true),end=p+8+n+(n%2),name=str(bytes,p,4);
+  if(allowed.has(name)){
+   const part=bytes.slice(p,end);
+   if(name==='VP8X')part[8]&=16;
+   parts.push(part);size+=part.length;
+  }
+  p=end;
+ }
+ const result=new Uint8Array(size);result.set(bytes.subarray(0,12));
+ new DataView(result.buffer).setUint32(4,size-8,true);
+ let pos=12;for(const chunk of parts){result.set(chunk,pos);pos+=chunk.length;}
+ inspectPortrait(result,{encoded:true});return result;
+}
 export function normalizePortraitCrop({x=50,y=40,zoom=100}={}){
  const valid=(v,min,max)=>Number.isInteger(v)&&v>=min&&v<=max;
  if(!valid(x,0,100)||!valid(y,0,100)||!valid(zoom,100,200))throw Error('Некорректное кадрирование.');
@@ -102,9 +124,10 @@ export async function makeCoachPortrait(file,{crop={},preview=false,decode=(blob
    const blob=await new Promise(r=>c.toBlob(r,'image/webp',0.84));
    if(blob?.type!=='image/webp'||blob.size>maxVariantBytes)
     throw Error('Браузер не создал подходящее изображение WebP.');
-   const info=inspectPortrait(new Uint8Array(await blob.arrayBuffer()),{encoded:true});
+   const encoded=stripCanvasWebpMetadata(new Uint8Array(await blob.arrayBuffer()));
+   const info=inspectPortrait(encoded,{encoded:true});
    if(info.width!==width||info.height!==height)reject();
-   variants.push({width,height,blob});
+   variants.push({width,height,blob:new Blob([encoded],{type:'image/webp'})});
   }
   return {crop:selection,variants};
  }finally{bitmap.close?.();}

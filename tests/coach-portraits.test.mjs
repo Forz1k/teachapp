@@ -1,7 +1,7 @@
 import {test} from 'node:test';
 import assert from 'node:assert/strict';
 import {IDBFactory} from 'fake-indexeddb';
-import {inspectPortrait,portraitSourceRect,makeCoachPortrait,coachPortraitRepository,portraitWidths} from '../js/coach-portraits.js';
+import {inspectPortrait,portraitSourceRect,makeCoachPortrait,coachPortraitRepository,portraitWidths,stripCanvasWebpMetadata} from '../js/coach-portraits.js';
 const webp=(w,h)=>Uint8Array.of(...Buffer.from('RIFF'),18,0,0,0,...Buffer.from('WEBPVP8L'),5,0,0,0,47,...Buffer.from(Uint32Array.of((w-1)|((h-1)<<14)).buffer),0);
 const png=(w,h)=>{const a=Uint8Array.of(137,80,78,71,13,10,26,10,0,0,0,13,...Buffer.from('IHDR'),...Array(17).fill(0),0,0,0,0,...Buffer.from('IEND'),0,0,0,0);new DataView(a.buffer).setUint32(16,w);new DataView(a.buffer).setUint32(20,h);return a;};
 test('headers, image budget, metadata and crop boundaries',()=>{
@@ -11,6 +11,7 @@ test('headers, image budget, metadata and crop boundaries',()=>{
  assert.throws(()=>inspectPortrait(webp(200,150).slice(0,-1)),/JPEG/);
  const contaminated=Uint8Array.from([...webp(180,240),...Buffer.from('EXIF'),0,0,0,0]);contaminated[4]+=8;
  assert.throws(()=>inspectPortrait(contaminated,{encoded:true}),/JPEG/);
+ assert.deepEqual(stripCanvasWebpMetadata(contaminated),webp(180,240));
  assert.deepEqual(portraitSourceRect(200,100,{x:100,y:50,zoom:200}),{x:160,y:25,width:40,height:50});
  assert.throws(()=>portraitSourceRect(200,100,{x:-1}),/кадрирование/);
 });

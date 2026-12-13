@@ -83,6 +83,7 @@ let testId=null,deviceTest=false;
 let mediaAddress='',media=null,mediaBusy=false,mediaError='',mediaEpoch=0,mediaLastRead=0,reconnectViewer=null;
 let scheduleFilter='all',tournamentStatus='all',tournamentTeam='',tournamentGroup='all',newsType='all',newsQuery='';
 const playerSelections=new Map(),seenPublicNews=new Set();
+let spectatorPlayer=null;
 const mediaVisible=()=>tab==='news'||tab==='tournaments';
 const statSort={ours:'points',theirs:'points'};
 const tabs=[['overview','Главная'],['matches','Матчи'],['tournaments','Турниры'],['teams','Команды'],['players','Игроки']];
@@ -234,7 +235,7 @@ async function loadMoreArchive(refresh=false){if(archiveBusy||!data)return;
   archiveLoaded=true;archiveCursor=null;archiveMessage='Загружен вымышленный архив теста.';draw();return;
  }forgetTournamentLinks();const epoch=archivePageEpoch,scope=archiveScope;archiveBusy=true;archiveMessage='Загрузка…';draw();try{const route=await resolveArchiveRoute(archiveAddress,{previous:archiveRoute});if(epoch!==archivePageEpoch||!data)return;const changed=archiveRoute?.key!==route.key;if(changed){archiveRowsExtra=[];archiveCursor=null;archiveLoaded=false;}archiveRoute=route;const page=await routedArchivePage(route,{cursor:refresh||changed?null:archiveCursor,season:scope});if(epoch!==archivePageEpoch||!data)return;archiveRowsExtra=[...new Map([...(refresh||changed?[]:archiveRowsExtra),...page.rows].map(r=>[r.archiveKey,r])).values()];archiveCursor=page.cursor;archiveLoaded=true;archiveMessage=archiveCursor?'':scope==='all'?'Весь доступный архив загружен':'Все доступные записи выбранного сезона загружены';}catch(e){if(epoch===archivePageEpoch){archiveMessage=e.message;if(e.status===401||e.status===403){archiveRowsExtra=[];archiveCursor=null;archiveLoaded=false;}}}finally{if(epoch===archivePageEpoch){archiveBusy=false;draw();}}}
  function selectArchiveSeason(value){archiveSeasonBounds(value);seasonFilter=value;resultLimit=40;if(value!==archiveScope){archivePageEpoch++;archiveScope=value;archiveRowsExtra=[];archiveCursor=null;archiveLoaded=false;archiveBusy=false;archiveMessage='';}void loadMoreArchive(true);}
-function resetArchive(){forgetTournamentLinks();archiveTournamentSupported=null;tournamentCheck=null;scheduleFilter='all';tournamentStatus='all';tournamentTeam='';tournamentGroup='all';newsType='all';newsQuery='';playerSelections.clear();seenPublicNews.clear();mediaEpoch++;mediaLastRead=0;media=null;mediaBusy=false;mediaError='';archiveEpoch++;archivePageEpoch++;archiveScope='all';seasonFilter='all';archiveRowsExtra=[];archiveCursor=null;archiveLoaded=false;archiveBusy=false;archiveMessage='';archiveRoute=null;directResult=null;directBusy=false;directError='';opponentFilter='';resultQuery='';resultLimit=40;}
+function resetArchive(){forgetTournamentLinks();archiveTournamentSupported=null;tournamentCheck=null;scheduleFilter='all';tournamentStatus='all';tournamentTeam='';tournamentGroup='all';newsType='all';newsQuery='';playerSelections.clear();spectatorPlayer=null;seenPublicNews.clear();mediaEpoch++;mediaLastRead=0;media=null;mediaBusy=false;mediaError='';archiveEpoch++;archivePageEpoch++;archiveScope='all';seasonFilter='all';archiveRowsExtra=[];archiveCursor=null;archiveLoaded=false;archiveBusy=false;archiveMessage='';archiveRoute=null;directResult=null;directBusy=false;directError='';opponentFilter='';resultQuery='';resultLimit=40;}
 async function loadDirectArchive(){
  if(testId){if(!data)return;const older=rehearsalExamples(testId,data.match.startedAt).extended;
   if(new URL(shareLink).searchParams.get('match')===older.id){directResult=older;draw();}return;
@@ -928,6 +929,7 @@ function appendFinalCelebration(parts,match){
 }
 function animatePublishedScore(m,changes,tabChanged){if(!tabChanged&&m&&m.status!=='finished'){for(const [side,kind] of Object.entries(changes)){const n=root.querySelector('[data-score-side="'+side+'"]');if(n){animateOnce(n,kind,{duration:320});if(kind==='score'){animateOnce(n.parentElement,'pulse',{duration:250});animateOnce(root.querySelector('.event'),'slide',{duration:220});}}}}}
 function showOfflineSummary(){
+ root.removeAttribute('data-loading');
  const {data:cached,savedAt}=summary;
  if(nav)nav.hidden=true;
  const announcer=document.getElementById('score-announcement');if(announcer)announcer.textContent='';
@@ -993,6 +995,7 @@ function draw({celebrate=null,spotlightKey=null}={}){
    enterGroup(root.children);
   }
  };
+ root.toggleAttribute('data-loading',!data&&!received&&!problem&&!invalidLink);
  updateBrand();
  const connectionLabel=invalidLink?'Неверная ссылка':f.transport?(stale?'Счёт не обновляется':'На связи'):problem||received?'Нет актуальной связи':'Подключение…';
   if(connection.textContent!==connectionLabel)connection.textContent=connectionLabel;
@@ -1076,7 +1079,8 @@ function draw({celebrate=null,spotlightKey=null}={}){
  if(tab==='teams'){parts.push(...spectatorTeam(el,hub));mount(parts);return;}
  if(tab==='players'){
   const rows=Object.fromEntries(['ours','theirs'].map(side=>[side,publicStatRows(m?.stats||[],side)]));
-  parts.push(...spectatorPlayerList(el,{...hub,rows,openStats:()=>openSpectatorTab('overview',{focus:true})}));
+  parts.push(...spectatorPlayerList(el,{...hub,rows,active:spectatorPlayer?.id===m?.id?spectatorPlayer:null,
+   onSelect:(side,number)=>{spectatorPlayer={id:m.id,side,number};},openStats:()=>openSpectatorTab('overview',{focus:true})}));
   mount(parts);return;
  }
  if(tab==='schedule'){parts.push(schedulePanel());mount(parts);return;}

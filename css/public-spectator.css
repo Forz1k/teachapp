@@ -352,3 +352,29 @@ summary.live-lineup-line:focus-visible{outline:2px solid #9ed1ff;outline-offset:
 }
 .sport-award[data-side=theirs]::before{background:radial-gradient(ellipse at 4% 5%,#84bdff55,transparent 42%)}
 .sport-award .sport-eyebrow::before{content:'✦';margin-inline-end:.4rem;font-size:.9em}
+.sport-club-record .sport-metrics,.sport-player-detail .sport-metrics{gap:.46rem;margin:0}
+.sport-club-record .sport-metrics>div,.sport-player-detail .sport-metrics>div{min-width:5.2rem;padding:.53rem .65rem;background:var(--surface);border:1px solid var(--line);border-radius:8px}
+.sport-club-record .sport-metrics dt,.sport-player-detail .sport-metrics dt{color:var(--muted)}
+.sport-club-record .sport-metrics dd,.sport-player-detail .sport-metrics dd{color:var(--ink);font-size:clamp(1.13rem,2.1vw,1.58rem)}
+.sport-player-detail-hero{display:flex;align-items:center;gap:.8rem}
+.sport-player-detail-hero .sport-eyebrow{color:var(--muted)}
+.sport-player-detail-hero .sport-portrait{width:3.75rem;height:4.7rem}
+.sport-jersey-strip{display:flex;flex-wrap:wrap;gap:.42rem}
+.sport-player{text-align:start;color:var(--ink)}
+.sport-player[aria-pressed=true]{border-color:var(--accent);box-shadow:0 0 0 1px var(--accent)}
+.spectator-v2 .live-court-history ol{list-style:none;padding-inline-start:0}
+.spectator-v2 .live-court-comment{--event-edge:#67b9ff;grid-template-columns:minmax(0,1fr) auto;align-items:center;gap:.45rem 1rem;border-color:var(--event-edge);border-radius:11px;padding:.62rem .92rem;background:linear-gradient(115deg,#27334a,#102647 88%)}
+.spectator-v2 .live-court-comment[data-kind=block]{--event-edge:#c2aafa;background:linear-gradient(115deg,#432c61,#152542)}
+.spectator-v2 .live-court-comment[data-kind=clean],.spectator-v2 .live-court-comment[data-kind=kill]{--event-edge:#f5ae89;background:linear-gradient(115deg,#5b293b,#202748)}
+.spectator-v2 .live-court-comment[data-kind=tip]{--event-edge:#9cdccf}
+.spectator-v2 .live-comment-copy{display:grid;min-width:0;gap:.21rem}
+.spectator-v2 .live-court-comment .live-comment-point{font:850 1.24rem/1 var(--display);align-self:center;border:1px solid var(--event-edge);color:#fff;border-radius:6px;padding:.28rem .4rem}
+.spectator-v2 .live-court-comment .live-comment-point:empty{display:none}
+/* Reserve the normal fold during the first stream connection. This keeps
+   the footer and the masthead from jumping into/out of the first frame. */
+.spectator-v2 #portal[data-loading]{min-height:calc(100svh - 4.25rem)}
+.spectator-v2 #portal[data-loading] > .hero{align-self:start}
+@media(max-width:66rem){
+ .spectator-v2:has(#portal[data-loading]) .portal-nav[hidden]{display:grid!important;min-height:3rem;visibility:hidden}
+ .spectator-v2 #portal[data-loading]{min-height:calc(100svh - 7rem)}
+}

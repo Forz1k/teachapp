@@ -33,6 +33,19 @@ const list = sw.match(/const PRECACHE = \[([\s\S]*?)\];/);
 const listPaths=match=>new Set([...(match?.[1]??'').matchAll(/'\.\/([^']+)'/g)].map(entry=>entry[1]));
 const precached=listPaths(list);
 const onlineOnly=listPaths(sw.match(/const ONLINE_ONLY = \[([\s\S]*?)\];/));
+// Deliberate fixed click-only release payload. Never accept arbitrary dynamic
+// imports as exceptions to the normal offline dependency contract.
+const arenaEntry='js/public-arena-replay.js';
+const arenaLazy=['js/arena.js','js/arena-model.js','js/arena-render.js','css/public-arena-replay.css'];
+if(precached.has(arenaEntry)){
+  const fanList=readFileSync('fan-sw.js','utf8').match(/const shellFiles=\[([\s\S]*?)\];/);
+  const fanPrecache=new Set([...(fanList?.[1]??'').matchAll(/'([^']+)'/g)].map(entry=>entry[1]));
+  for (const asset of arenaLazy) {
+    if (!existsSync(asset)) bad('Нет ленивого ресурса 3D-повтора: '+asset);
+    if (precached.has(asset)||fanPrecache.has(asset)) bad('Ленивый ресурс 3D-повтора попал в precache: '+asset);
+  }
+  if (!fanPrecache.has(arenaEntry)) bad('Нет контроллера 3D-повтора в кеше зрителя: '+arenaEntry);
+}
 
 if (!list) {
   bad('не найден PRECACHE');
@@ -59,8 +72,8 @@ for (const m of modules) {
 console.log('\nИмпорты:');
 for (const m of modules) {
   const src = readFileSync(m, 'utf8');
-  const imports = [...src.matchAll(/(?:from\s*|import\(\s*)['"](\.[^'"]+)['"]/g)].map(x=>x[1]);
-  for (const imp of imports) {
+  const imports = [...src.matchAll(/(from\s*|import\(\s*)['"](\.[^'"]+)['"]/g)];
+  for (const [,syntax,imp] of imports) {
     const [pathname,query] = imp.split(/(?=[?#])/u,2);
     // Browser module URLs may use a fixed cache-busting query only from
     // explicitly online-only editor modules. A cached module must still
@@ -68,7 +81,8 @@ for (const m of modules) {
     if(query&&(!onlineOnly.has(m)||precached.has(m)||!/^[?]editor=\d+\.\d+\.\d+-\d+$/u.test(imp.slice(pathname.length))))bad('Недопустимый параметр импорта '+imp+' для '+m);
     const target=relative(process.cwd(),resolve(dirname(m),pathname)).replaceAll('\\','/');
     if(!target||target.startsWith('../')||!existsSync(target))bad(`${m} → ${imp} не найден`);
-    if(precached.has(m)&&!precached.has(target))bad('В кеше нет зависимости '+target+' для '+m);
+    const deferredArenaEdge=m===arenaEntry&&syntax.startsWith('import(')&&!query&&target===arenaLazy[0];
+    if(precached.has(m)&&!precached.has(target)&&!deferredArenaEdge)bad('В кеше нет зависимости '+target+' для '+m);
     if(onlineOnly.has(m)&&!precached.has(target)&&!onlineOnly.has(target))bad('Нет зависимости редактора в пакете '+target+' для '+m);
   }
 }
