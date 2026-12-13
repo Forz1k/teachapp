@@ -336,7 +336,7 @@ summary.live-lineup-line:focus-visible{outline:2px solid #9ed1ff;outline-offset:
  .spectator-v2 .matchday-home[data-edition=final] .day-stage .sets{padding-top:.43rem}
  .spectator-v2 .matchday-home[data-edition=final] .day-stage .team-score{font-size:2.5rem}
 }
-.spectator-v2 .status-pill.live::before{animation:none!important}
+:root[data-motion="full"] .spectator-v2 .status-pill.live::before{animation-iteration-count:1}
 .spectator-v2 .live-court-ground{aspect-ratio:200/93}
 .spectator-v2 .live-court-ground :is(.live-court-lines,.live-court-players,.live-court-overlay){transform:perspective(760px) rotateX(19deg) scale(.94)}
 @container(max-width:55rem){
@@ -383,4 +383,7 @@ summary.live-lineup-line:focus-visible{outline:2px solid #9ed1ff;outline-offset:
 @media(max-width:23.5rem){
  .spectator-v2 .portal-nav{grid-template-columns:1fr .83fr 1.07fr 1.13fr .97fr;gap:.12rem}
  .spectator-v2 .portal-nav button{padding-inline:0;text-align:center}
+}
+@media(min-width:100rem){
+ .spectator-v2 :is(.top,#portal,.portal-footer){width:min(100%,84vw,116rem)}
 }
