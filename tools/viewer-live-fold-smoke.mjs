@@ -5,7 +5,7 @@ import {mkdir,readFile} from 'node:fs/promises';
 import {resolve,sep,extname,join} from 'node:path';
 import {chromium,webkit} from 'playwright';
 const root=resolve(process.argv[2]||process.cwd());
-const mime={'.html':'text/html; charset=utf-8','.js':'text/javascript; charset=utf-8','.css':'text/css; charset=utf-8','.json':'application/json','.webmanifest':'application/manifest+json','.svg':'image/svg+xml','.png':'image/png'};
+const mime={'.html':'text/html; charset=utf-8','.js':'text/javascript; charset=utf-8','.css':'text/css; charset=utf-8','.json':'application/json','.webmanifest':'application/manifest+json','.svg':'image/svg+xml','.png':'image/png','.webp':'image/webp'};
 const server=createServer(async(req,res)=>{
  try{
   const path=new URL(req.url,'http://127.0.0.1').pathname;
@@ -336,7 +336,16 @@ try{
      await expand.evaluate((button)=>{button.closest('.live-court').requestFullscreen=undefined;});
      await expand.click();
      assert.ok(await liveCourt.evaluate(node=>node.classList.contains('live-court-expanded')));
+     const visiblePoints=()=>liveCourt.locator('.live-court-points').evaluateAll(nodes=>nodes.length===2&&nodes.every(n=>{
+      const score=n.getBoundingClientRect(),board=n.closest('.live-court-board').getBoundingClientRect();
+      return score.width>0&&score.height>0&&score.top>=Math.max(board.top,-.5)&&score.bottom<=Math.min(board.bottom,innerHeight)+.5
+       &&n.contains(document.elementFromPoint(score.x+score.width/2,score.y+score.height/2));
+     }));
      assert.equal(await points('ours').innerText(),'0','court fullscreen retains the score');
+     assert.ok(await visiblePoints(),'both points are painted inside the expanded board');
+     await liveCourt.evaluate(node=>{node.scrollTop=node.scrollHeight;});
+     assert.ok(await visiblePoints(),'expanded board keeps both points visible when the court scrolls');
+     await liveCourt.evaluate(node=>{node.scrollTop=0;});
      await liveCourt.getByRole('button',{name:'Свернуть',exact:true}).click();
      assert.equal(await liveCourt.evaluate(node=>node.classList.contains('live-court-expanded')),false);
      assert.ok(await liveCourt.evaluate(node=>node.getBoundingClientRect().right<=innerWidth),'court fits at 320 px');
@@ -381,7 +390,7 @@ try{
      if(screens)await page.screenshot({path:join(screens,'court-320.png')});
      await page.setViewportSize({width:1321,height:1050});
      const history=liveCourt.locator('.live-court-history');
-     await history.locator('summary').click();
+     assert.equal(await history.evaluate(panel=>panel.open),true,'recent rallies are visible without an extra tap');
      const ace=history.getByRole('button',{name:'Партия 1 · 1:0 · Эйс',exact:true});
      await page.emulateMedia({reducedMotion:'no-preference'});
      await ace.click();
