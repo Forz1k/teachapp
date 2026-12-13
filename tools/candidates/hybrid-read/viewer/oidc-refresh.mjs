@@ -21,8 +21,25 @@ const WRITE_PATH = '/ru-central1/b1gnjojn3k7n3h4kkq2m/' + WRITE_DB;
 const id = value => typeof value === 'string' && /^[a-z0-9]{20}$/.test(value);
 
 class PilotError extends Error {
-  constructor(stage, http) { super(stage); this.stage = stage; this.http = http; }
+  constructor(stage, http, reason) { super(stage); this.stage = stage; this.http = http; this.reason = reason; }
 }
+// Only fixed categories leave the process, never messages, details or stacks.
+const ydbCodes = new Map([
+  [400020, 'permission'], [400050, 'unavailable'], [400060, 'overloaded'],
+  [400070, 'schema'], [400090, 'deadline'],
+]);
+const grpcCodes = new Map([[4, 'deadline'], [7, 'permission'], [8, 'overloaded'],
+  [14, 'unavailable'], [16, 'authentication']]);
+function ydbReason(error) {
+  for (let depth = 0; depth < 3 && error && typeof error === 'object'; depth++, error = error.cause) {
+    if (error.name === 'TimeoutError' || error.code === 'ETIMEDOUT') return 'deadline';
+    const reason = ydbCodes.get(error.code) ??
+      (error.name === 'ClientError' ? grpcCodes.get(error.code) : undefined);
+    if (reason) return reason;
+  }
+  return 'unknown';
+}
+const atYdb = (stage, error) => new PilotError(stage, undefined, ydbReason(error));
 const requireSafe = (condition, stage) => { if (!condition) throw new PilotError(stage); };
 const bearer = key => ({ authorization: 'Bearer ' + key, accept: 'application/json' });
 const safeToken = value => typeof value === 'string' && value.length >= 16 && value.length <= 16000 && !/\s/.test(value);
@@ -109,7 +126,7 @@ async function verifiedConnection(env, config, fetcher, connect) {
   'wrong_database_endpoint');
   if (config.mode === 'refresh-one') requireSafe(databasePath === WRITE_PATH, 'write_destination_refused');
   try { return await connect({ databasePath, databaseId: db.id, iamToken }); }
-  catch { throw new PilotError('connect_ydb'); }
+  catch (error) { throw atYdb('connect_ydb', error); }
 }
 
 export async function executeOidcRefresh(env, {
@@ -119,7 +136,7 @@ export async function executeOidcRefresh(env, {
   const store = await verifiedConnection(env, config, fetcher, connect);
   try {
     if (config.mode === 'verify') {
-      try { await store.checkReadOnly(); } catch { throw new PilotError('read_test_ydb'); }
+      try { await store.checkReadOnly(); } catch (error) { throw atYdb('read_test_ydb', error); }
       try {
         const body = JSON.stringify(await readView());
         const digest = createHash('sha256').update(body).digest('hex');
@@ -127,6 +144,7 @@ export async function executeOidcRefresh(env, {
       } catch { throw new PilotError('read_public_firebase'); }
     }
 
+    try { await store.checkReadOnly(); } catch (error) { throw atYdb('write_session_health', error); }
     let stage = 'prepare';
     let result;
     try {
@@ -136,10 +154,10 @@ export async function executeOidcRefresh(env, {
         stage = 'validate_snapshot';
         return value;
       } });
-    } catch { throw new PilotError(stage); }
+    } catch (error) { throw stage.startsWith('ydb_') ? atYdb(stage, error) : new PilotError(stage); }
     requireSafe(result.state === 'promoted' || result.state === 'unchanged', 'revision_conflict');
     let after;
-    try { after = await store.readCurrentSnapshot(); } catch { throw new PilotError('readback_current'); }
+    try { after = await store.readCurrentSnapshot(); } catch (error) { throw atYdb('readback_current', error); }
     requireSafe(after?.digest === result.digest && after.checkedAt === result.checkedAt, 'readback_current');
     try { requireSafe(await assertPinnedSnapshot(after.body, after.digest) === result.bytes, 'readback_current'); }
     catch { throw new PilotError('readback_current'); }
@@ -151,7 +169,8 @@ if (process.argv[1] && import.meta.url === pathToFileURL(process.argv[1]).href) 
   try { console.log('TEACHAPP_OIDC_RESULT', JSON.stringify(await executeOidcRefresh(process.env))); }
   catch (error) {
     console.error('TEACHAPP_OIDC_FAILED', JSON.stringify(error instanceof PilotError ?
-      { stage: error.stage, ...(Number.isInteger(error.http) ? { http: error.http } : {}) } : { stage: 'unexpected' }));
+      { stage: error.stage, ...(Number.isInteger(error.http) ? { http: error.http } : {}),
+        ...(error.reason ? { reason: error.reason } : {}) } : { stage: 'unexpected' }));
     process.exitCode = 1;
   }
 }

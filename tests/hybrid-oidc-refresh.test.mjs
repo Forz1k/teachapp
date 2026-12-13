@@ -96,6 +96,7 @@ test('one approved write independently reads back the committed pointer', async 
   const ops = [];
   let staged, checkedAt;
   const store = {
+    checkReadOnly: async () => { ops.push('health'); },
     readActiveRevision: async () => { ops.push('pointer'); return null; },
     writeImmutable: async x => { ops.push('stage'); staged = x; },
     readImmutable: async () => { ops.push('readback'); return staged.body; },
@@ -106,7 +107,7 @@ test('one approved write independently reads back the committed pointer', async 
   const { calls, fetcher } = setup({ account: writer });
   const options = { fetcher, connect: async () => store, now: () => time, readView };
   const ok = await executeOidcRefresh(flags, options);
-  assert.deepEqual(ops, ['pointer', 'stage', 'readback', 'promote', 'current', 'close']);
+  assert.deepEqual(ops, ['health', 'pointer', 'stage', 'readback', 'promote', 'current', 'close']);
   assert.equal(ok.state, 'promoted');
   assert.equal(calls.length, 3);
   assert.ok(calls.every(url => !url.includes('resource-manager.api')));
@@ -114,4 +115,33 @@ test('one approved write independently reads back the committed pointer', async 
   await assert.rejects(executeOidcRefresh(flags, { ...options, connect: async () => ({
     ...store, readCurrentSnapshot: async () => ({ ...staged, checkedAt, body: '{}' }),
   }) }), { stage: 'readback_current' });
+});
+
+test('write diagnostics distinguish session, pointer permissions and deadlines without serializing errors', async () => {
+  const identity = { ...env, ...approvedWrite };
+  for (const [failAt, code, name, reason] of [
+    ['write_session_health', 16, 'ClientError', 'authentication'],
+    ['ydb_pointer', 400020, 'Error', 'permission'],
+    ['ydb_pointer', 400070, 'Error', 'schema'],
+    ['ydb_pointer', 4, 'ClientError', 'deadline'],
+    ['ydb_pointer', 'do-not-log-this-code', 'Error', 'unknown'],
+  ]) {
+    const error = Object.assign(new Error('do-not-log-this-message'), { code, name });
+    const nested = new Error('do-not-log-this-wrapper', { cause: error });
+    const connect = async () => ({
+      checkReadOnly: async () => { if (failAt === 'write_session_health') throw nested; },
+      readActiveRevision: async () => { throw nested; },
+      writeImmutable: () => assert.fail('must not write'),
+      close() {},
+    });
+    await assert.rejects(executeOidcRefresh(identity, {
+      fetcher: setup({ account: writer }).fetcher, connect, readView,
+    }), safe => {
+      assert.equal(safe.stage, failAt);
+      assert.equal(safe.reason, reason);
+      assert.equal(safe.cause, undefined);
+      assert.doesNotMatch(JSON.stringify(safe), /do-not-log/);
+      return true;
+    });
+  }
 });
