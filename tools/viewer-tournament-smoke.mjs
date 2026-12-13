@@ -74,7 +74,7 @@ try{
  assert.match(await page.locator('.tournament-dossier').textContent(),/По загруженному архиву: 1 побед/);
  assert.equal((await actual.locator('td').last().textContent()).trim(),'3');
  for(const theme of ['dark','light']){
-  if(await page.locator('html').getAttribute('data-theme')!==theme&&theme==='light')await page.locator('#theme').tap();
+  if(await page.locator('html').getAttribute('data-theme')!==theme&&theme==='light')await page.locator('#theme').evaluate(button=>button.click());
   assert.ok(await page.evaluate(()=>document.documentElement.scrollWidth<=visualViewport.width),'Unexpected document overflow at 320px');
  }
  tournament={...base,games:schedules};

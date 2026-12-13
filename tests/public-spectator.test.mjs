@@ -1,0 +1,39 @@
+import {test} from 'node:test';
+import assert from 'node:assert/strict';
+import {confirmedSpectatorAwards,spectatorLineup,createSpectatorLineups} from '../js/public-spectator.js';
+import {JSDOM} from 'jsdom';
+
+test('awards only reflect a finished, coach-confirmed public projection',()=>{
+ const base={opponent:'Команда B',status:'live',stats:[{side:'ours',number:8,points:17}],spotlight:{kind:'mvp',ours:8,theirs:5}};
+ assert.deepEqual(confirmedSpectatorAwards(base,'Команда A'),[]);
+ assert.deepEqual(confirmedSpectatorAwards({...base,status:'finished',spotlight:null},'Команда A'),[]);
+ assert.deepEqual(confirmedSpectatorAwards({...base,status:'finished'},'Команда A').map(x=>[x.side,x.number,x.stats?.points]),[['ours',8,17],['theirs',5,undefined]]);
+ assert.equal(confirmedSpectatorAwards({...base,status:'finished',spotlight:{kind:'mvp',ours:'<img>',theirs:0}},'A')[0].number,0);
+});
+test('rotation uses only public jersey numbers and match-local stats',()=>{
+ const stats=[{side:'ours',number:0,points:1},{side:'theirs',number:0,points:6},{side:'ours',number:17,points:2}];
+ const model=spectatorLineup([0,-1,3,4,5,6],stats,'ours');
+ assert.equal(model.active.length,6);assert.equal(model.active[0].number,0);assert.equal(model.active[0].stats.points,1);
+ assert.equal(model.active[1].number,null);assert.deepEqual(model.other.map(x=>x.number),[17]);
+ assert.equal(spectatorLineup(null,stats,'ours'),null);
+});
+test('lineup never requests photos, keeps active side on update and flips court sides without swapping identities',()=>{
+ const {window:{document}}=new JSDOM();
+ const a=createSpectatorLineups(document);
+ const match={id:'match-demo',set:2,opponent:'Команда B',stats:[{side:'ours',number:0,points:4,attack:3,ace:1,block:0,photoUrl:'https://private.invalid/a'}]};
+ const view={left:'ours',ours:[0,-1,3,4,5,6],theirs:[0,2,3,4,5,6]};
+ document.body.append(a.toolbar,a.left,a.right);
+ a.update({match,team:'Команда A',view,serving:'ours'});
+ assert.equal(document.images.length,0);
+ assert.equal(a.left.querySelector('.live-lineup-name').textContent,'Команда A');
+ assert.match(a.left.querySelector('[data-serving]')?.textContent,/Подача/);
+ const n=a.left.querySelector('summary');n.focus();
+ const stable=a.left.querySelector('[data-lineup-key="ours:zone1"]');
+ a.update({match:{...match,score:{ours:7,theirs:4}},team:'Команда A',view,serving:'ours'});
+ assert.equal(a.left.querySelector('[data-lineup-key="ours:zone1"]'),stable);
+ a.toolbar.querySelector('[data-side=theirs]').click();
+ a.update({match,team:'Команда A',view:{...view,left:'theirs'},serving:null});
+ assert.equal(a.left.dataset.mobileActive,'true');assert.equal(a.left.querySelector('.live-lineup-name').textContent,'Команда B');
+ assert.equal(a.right.querySelector('.live-lineup-name').textContent,'Команда A');
+ assert.doesNotMatch(document.body.innerHTML,/private\.invalid|photoUrl/);
+});

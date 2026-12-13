@@ -26,3 +26,17 @@ test('Static artifact builds only reviewed files and refuses missing import, sym
  put('js/app.js','');rmSync(join(root,'js/public-view.js'));symlinkSync(join(root,'server/key.txt'),join(root,'js/public-view.js'));
  assert.throws(()=>buildStaticRelease(root,join(root,'link')),/Symlink/);
 });
+
+test('Arena packages exact lazy assets without all-user precache and preserves rollback layout',()=>{
+ const shell=['./css/public-spectator.css','./js/public-spectator.js','./icons/spectator-court.webp'];
+ const adapter='./js/public-arena-replay.js';
+ const lazy=['css/public-arena-replay.css','js/arena.js','js/arena-model.js','js/arena-render.js'];
+ assert.deepEqual(staticReleaseFiles(sw([])),['index.html','js/app.js','js/public-view.js','live/index.html','manifest.webmanifest','sw.js','vendor/xlsx.full.min.js']);
+ assert.throws(()=>staticReleaseFiles(sw([adapter])),/Missing spectator shell/);
+ assert.throws(()=>staticReleaseFiles(sw(shell.slice(0,2))),/Incomplete spectator shell/);
+ assert.throws(()=>staticReleaseFiles(sw([...shell,adapter,'./js/arena.js'])),/must be lazy/);
+ assert.throws(()=>staticReleaseFiles(sw([...shell,'./icons/unreviewed-photo.webp'])),/Forbidden static release path/);
+ const reviewed=staticReleaseFiles(sw([...shell,adapter]));
+ for(const file of lazy)assert.ok(reviewed.includes(file));
+ assert.equal(reviewed.filter(file=>lazy.includes(file)).length,4);
+});

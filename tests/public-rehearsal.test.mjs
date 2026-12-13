@@ -55,7 +55,7 @@ test('opt-in is scoped to one draft',()=>{
 test('test viewer reuses public sections with isolated samples and clears on delete',async()=>{
  const {JSDOM}=await import('jsdom');
  const {detailEvent}=await import('../js/match-protocol.js');
- const dom=new JSDOM('<a class="brand"><strong id="brand-team"></strong></a><header id="connection"></header><nav id="portal-nav"></nav><button id="fan-notices"></button><main id="portal"></main>',{url:rehearsalLink('https://example.com/teachapp/',d.id)});
+ const dom=new JSDOM('<a class="brand"><strong id="brand-team"></strong></a><header id="connection"></header><nav id="portal-nav"></nav><button id="fan-notices"></button><button id="fan-open-news"></button><main id="portal"></main>',{url:rehearsalLink('https://example.com/teachapp/',d.id)});
  const w=dom.window;Object.assign(globalThis,{document:w.document,window:w,location:w.location});let stream;
  globalThis.EventSource=class{constructor(url){this.url=url;this.listeners={};stream=this;}addEventListener(type,fn){this.listeners[type]=fn;}close(){}emit(data){this.listeners.put({type:'put',data:JSON.stringify({path:'/',data})});}};
  try{
@@ -64,7 +64,11 @@ test('test viewer reuses public sections with isolated samples and clears on del
   let externalRequests=0;
   globalThis.fetch=async()=>{externalRequests++;throw Error('Viewer demo must not contact a production API');};
   stream.emit(rehearsalProjection(d));assert.match(document.querySelector('#portal').textContent,/Расстановка ещё не опубликована/);assert.equal(document.querySelector('.fan-court'),null);
-  const nav=key=>document.querySelector('[data-tab="'+key+'"]').click();
+  const nav=key=>{
+   if(key==='news'){document.querySelector('#fan-open-news').click();return;}
+   if(['schedule','results'].includes(key))document.querySelector('#portal-nav [data-tab=matches]').click();
+   document.querySelector('[data-tab="'+key+'"]').click();
+  };
   nav('schedule');assert.match(document.querySelector('#portal').textContent,/ТЕСТ · Зелёные/);
   const fixture=document.querySelector('[data-tab="schedule"]');
   assert.equal(fixture.getAttribute('aria-current'),'page');

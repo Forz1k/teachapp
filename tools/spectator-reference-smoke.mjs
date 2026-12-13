@@ -1,0 +1,121 @@
+/* Open only a local server and inject a synthetic spectator stream. No backend writes.
+ * Optional: SPECTATOR_PLAYWRIGHT_PATH=/absolute/path/to/playwright/index.mjs
+ * CHROME_BIN=/absolute/path/to/chromium, SPECTATOR_BROWSER=webkit/firefox/chromium.
+ */
+import {createServer} from 'node:http';
+import {extname,resolve,sep,join} from 'node:path';
+import assert from 'node:assert/strict';
+import {mkdir,readFile,writeFile} from 'node:fs/promises';
+const output=resolve(process.env.TA_SPECTATOR_SHOTS||'artifacts/spectator');
+if(process.env.TA_SPECTATOR_SHOTS)await mkdir(output,{recursive:true});
+const root=resolve(process.argv[2]||process.cwd());
+const mime={'.html':'text/html; charset=utf-8','.js':'text/javascript; charset=utf-8','.css':'text/css; charset=utf-8','.svg':'image/svg+xml','.webp':'image/webp','.png':'image/png','.json':'application/json','.webmanifest':'application/manifest+json'};
+const server=createServer(async(req,res)=>{
+ try{
+  const path=new URL(req.url,'http://127.0.0.1').pathname;
+  const file=resolve(root,'.'+decodeURIComponent(path.endsWith('/')?path+'index.html':path));
+  if(!file.startsWith(root+sep))throw Error('Path');
+  const bytes=await readFile(file);res.writeHead(200,{'Content-Type':mime[extname(file)]||'application/octet-stream','Cache-Control':'no-store'});res.end(bytes);
+ }catch{res.writeHead(404);res.end();}
+});
+const pw=await import(process.env.SPECTATOR_PLAYWRIGHT_PATH||'playwright');
+const engine=process.env.SPECTATOR_BROWSER||'chromium';
+const browser=await pw[engine].launch({executablePath:engine==='chromium'?process.env.CHROME_BIN:undefined,args:engine==='chromium'?['--no-sandbox','--disable-dev-shm-usage','--enable-unsafe-swiftshader','--use-angle=swiftshader']:[]});
+await new Promise((ok,fail)=>{server.once('error',fail);server.listen(0,'127.0.0.1',ok);});
+const origin='http://127.0.0.1:'+server.address().port;
+const errors=[],checks=[];
+try {
+ for(const [width,height] of [[320,740],[390,844],[768,1024],[1440,960],[2560,1440]]){
+  const reduced=width!==1440;
+  const page=await browser.newPage({viewport:{width,height},locale:'ru-RU',serviceWorkers:'block',reducedMotion:reduced?'reduce':'no-preference'});
+  page.on('pageerror',err=>errors.push(err.message));
+  await page.route('**/*',r=>new URL(r.request().url()).origin===origin?r.continue():r.abort());
+  await page.addInitScript(()=>{window.EventSource=class {
+   constructor(){this.handlers={};window.__push=payload=>this.handlers.put?.({type:'put',data:JSON.stringify({path:'/',data:payload})});window.__drop=()=>this.onerror?.();window.__open=()=>this.onopen?.();setTimeout(()=>this.onopen?.(),0);}
+   addEventListener(type,fn){this.handlers[type]=fn;}
+   close(){}
+  };});
+  const now=Date.now();
+  await page.goto(origin+'/live/?db=https%3A%2F%2Fdemo.firebaseio.com&owner=demo&team=volley');
+  await page.waitForFunction(()=>typeof window.__push==='function');
+  const scheduled={id:'fixture_demo',opponent:'Команда «Вектор»',startAt:now+8*3600000,competition:'Учебный кубок · Группа Б'};
+  const archive={id:'result_demo',opponent:'Команда «Зенит»',startedAt:now-86400000,setsWon:{ours:3,theirs:1},sets:[{ours:25,theirs:18},{ours:25,theirs:16},{ours:20,theirs:25},{ours:25,theirs:17}]};
+  const base={schema:1,team:'Команда «Импульс»',updatedAt:now,schedule:[scheduled],archive:[archive]};
+  const feed=s=>page.evaluate(x=>window.__push(x),s);
+  const screenshot=async name=>{if(process.env.TA_SPECTATOR_SHOTS&&[390,1440].includes(width)){await page.evaluate(()=>window.scrollTo(0,0)); await page.screenshot({path:join(output,name+'-'+width+'.png'),animations:'disabled'});}};
+  const noOverflow=async()=>assert.ok(await page.evaluate(()=>document.documentElement.scrollWidth<=innerWidth+1),'width '+width);
+  await feed(base); await page.locator('.sport-dashboard').waitFor(); await noOverflow(); await screenshot('home');
+  await page.getByRole('button',{name:'Матчи',exact:true}).click();
+  await page.getByRole('button',{name:'Предстоящие',exact:true}).click();
+  await page.locator('.fixture').waitFor(); await noOverflow();
+  await page.getByRole('button',{name:'Завершённые',exact:true}).click(); await page.locator('.result-card').waitFor(); await noOverflow();
+  await page.getByRole('button',{name:'Команды',exact:true}).click(); await page.locator('.sport-club-banner').waitFor();
+  await page.getByRole('button',{name:'Главная',exact:true}).click();
+  const court={version:1,left:'ours',ours:[7,8,2,6,9,10],theirs:[1,3,4,5,11,12]};
+  const moment={seq:9,set:3,kind:'ace',actor:'ours',winner:'ours',history:court,serve:'ours',before:{ours:15,theirs:12},after:{ours:16,theirs:12},clean:false,number:7,from:{side:'ours',zone:1},to:{side:'theirs',zone:5},author:{side:'ours',zone:1}};
+  const match={id:'match_demo',scheduledId:'fixture_demo',opponent:scheduled.opponent,startedAt:now-480000,status:'live',set:3,score:moment.after,setsWon:{ours:1,theirs:1},sets:[{ours:25,theirs:19},{ours:22,theirs:25}],serve:'ours',
+   court,courtMotion:{version:1,revision:10,transition:'rally',moments:[moment]},stats:[{side:'ours',number:7,points:8,attack:5,tip:1,ace:2,block:1},{side:'theirs',number:1,points:5,attack:4,tip:0,ace:0,block:1}],
+   events:[{set:3,score:'16:12',side:'ours',kind:'ace',actor:'ours',number:7}]};
+  await feed({...base,match});
+  await page.locator('.live-studio-center').waitFor(); await noOverflow();
+  assert.equal(await page.locator('.live-court-player').count(),12);
+  assert.equal(await page.locator('.live-lineup:visible').count(),width<900?1:2);
+  assert.ok(await page.locator('.live-court-points').last().evaluate(n=>n.getBoundingClientRect().bottom)<height);
+  const currentNavRow=await page.locator('#portal-nav button').evaluateAll(nodes=>new Set(nodes.map(n=>Math.round(n.getBoundingClientRect().top))).size);
+  assert.equal(currentNavRow,1,'compact one-row navigation');
+  assert.equal(await page.getByText('null',{exact:true}).count(),0,'no text tokens in placeholder');
+  await screenshot('live');
+  if(width===1440&&engine==='chromium'){
+   const arena=page.getByRole('button',{name:'3D-повтор',exact:true});await arena.click();
+   await page.locator('.arena-root canvas').waitFor();
+   assert.equal(await page.locator('.live-court-ground').isVisible(),false);
+   await screenshot('replay-3d');
+   await page.getByRole('button',{name:'Закрыть 3D-повтор',exact:true}).click();
+   await page.locator('.arena-root').waitFor({state:'hidden'});
+   assert.ok(await page.locator('.live-court-ground').isVisible());
+  }
+  const lineupKey='.live-lineup[data-side=ours] details[data-lineup-key="ours:zone1"]';
+  await page.locator(lineupKey+' summary').click();
+  assert.ok(await page.locator(lineupKey).evaluate(d=>d.open));
+  await feed({...base,match:{...match,stats:[...match.stats]}});
+  assert.ok(await page.locator(lineupKey).evaluate(d=>d.open));
+  const stable=await page.locator('.live-court-board').elementHandle();
+  await page.evaluate(()=>window.__drop());
+  await page.locator('.live-court[data-view=stale]').waitFor();
+  await page.evaluate(()=>window.__open());await feed({...base,match});
+  await page.locator('.live-court[data-view=live]').waitFor();
+  assert.ok(await stable.evaluate(n=>n.isConnected));
+  const replay=page.getByRole('button',{name:'Повтор',exact:true});
+  await replay.click();await page.locator('.live-court[data-view=replay]').waitFor();
+  await page.getByRole('button',{name:'Вернуться к LIVE',exact:true}).click();
+  await page.locator('.live-court[data-view=live]').waitFor();
+  const timeout={side:'ours',startedAt:now,deadline:now+30000,remaining:1,ownStreak:2};
+  await feed({...base,match:{...match,timeout}});
+  await page.locator('.live-court-ground[data-timeout] .fan-timeout').waitFor();
+  assert.equal(await page.getByRole('button',{name:'Повтор',exact:true}).isVisible(),false);
+  await feed({...base,match});
+  const substituted={...match,court:{...court,ours:[7,14,2,6,9,10]},courtMotion:{...match.courtMotion,revision:11,transition:'sub'}};
+  await feed({...base,match:substituted});
+  assert.ok(await page.locator('.live-court-number').getByText('14',{exact:true}).count());
+  await feed({...base,match:{...match,courtMotion:{...match.courtMotion,revision:12,transition:'courtFix'}}});
+  assert.equal(await page.locator('.live-court-number').getByText('14',{exact:true}).count(),0);
+  const switched={...match,court:{...court,left:'theirs'},courtMotion:{...match.courtMotion,revision:13,transition:'changeEnds'}};
+  await feed({...base,match:switched});
+  assert.equal(await page.locator('.live-court-side').first().getAttribute('data-side'),'theirs');
+  if(width<900){await page.locator('.live-lineup-switch [data-side=theirs]').click();assert.equal(await page.locator('.live-lineup:visible').getAttribute('data-side'),'theirs');}
+  const final={...match,status:'finished',court:undefined,courtMotion:undefined,setsWon:{ours:3,theirs:2},sets:[{ours:25,theirs:19},{ours:22,theirs:25},{ours:25,theirs:20},{ours:20,theirs:25},{ours:15,theirs:13}],spotlight:{kind:'mvp',ours:7,theirs:1}};
+  await feed({...base,schedule:[],match:final});
+  const awards=page.locator('.sport-award');
+  await awards.first().waitFor();assert.equal(await awards.count(),2);await noOverflow();await screenshot('final');
+  if(process.env.TA_SPECTATOR_SHOTS&&[390,1440].includes(width))await page.locator('.sport-award-section').screenshot({path:join(output,'mvp-'+width+'.png'),animations:'disabled'});
+  const sweep={...final,setsWon:{ours:3,theirs:0},sets:[{ours:25,theirs:19},{ours:25,theirs:20},{ours:25,theirs:16}],spotlight:undefined};
+  await feed({...base,schedule:[],match:sweep});
+  assert.equal(await awards.count(),0);await noOverflow();
+  await page.getByRole('button',{name:'Игроки',exact:true}).click();await page.getByRole('heading',{name:'Игроки',exact:true}).waitFor();await noOverflow();
+  assert.equal(await page.locator('a[href*="photo"],img[src*="photo"]').count(),0);
+  checks.push({width,height,layout:'ok',live:true,replay:true,stale:true,sideSwitch:true,doubleMvp:true});
+  await page.close();
+ }
+ assert.deepEqual(errors,[]);
+ console.log(JSON.stringify({checks,errors},null,2));if(process.env.TA_SPECTATOR_SHOTS)await writeFile(join(output,'checks.json'),JSON.stringify({checks,errors},null,2));
+}finally{await browser.close();await new Promise(r=>server.close(r));}

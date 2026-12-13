@@ -1,0 +1,156 @@
+/* Coach-only local derivatives. No public/network/export path. */
+export const portraitWidths=Object.freeze([96,256,512,1024]);
+export const portraitMaxBytes=8*1024*1024;
+const maxPixels=16_000_000,maxSide=6000,maxVariantBytes=768*1024;
+const formats=['image/jpeg','image/png','image/webp'];
+const reject=()=>{throw Error('Нужен корректный статичный JPEG, PNG или WebP.');};
+const dimensions=(type,width,height)=>{
+ if(!Number.isInteger(width)||!Number.isInteger(height)||width<1||height<1||width>maxSide||height>maxSide||width*height>maxPixels)
+  throw Error('Размер изображения превышает допустимый предел.');
+ return {type,width,height};
+};
+const str=(a,i,n)=>String.fromCharCode(...a.subarray(i,i+n));
+export function inspectPortrait(bytes,{encoded=false}={}){
+ if(!(bytes instanceof Uint8Array)||bytes.length<12||bytes.length>portraitMaxBytes)reject();
+ const n=bytes.length,d=new DataView(bytes.buffer,bytes.byteOffset,n);
+ if(str(bytes,0,4)==='RIFF'&&str(bytes,8,4)==='WEBP'){
+  if(d.getUint32(4,true)!==n-8)reject();
+  let extended=null,frame=null,pos=12;
+  for(;pos+8<=n;){
+   const kind=str(bytes,pos,4),len=d.getUint32(pos+4,true),b=pos+8;
+   if(b+len+(len%2)>n)reject();
+   if(['ANIM','ANMF'].includes(kind)||(encoded&&!['VP8X','ALPH','VP8 ','VP8L'].includes(kind)))reject();
+   if(kind==='VP8X'){
+    // VP8X flags: ICC (32), alpha (16), EXIF (8), XMP (4), animated (2).
+    if(extended||len!==10||(bytes[b]&(encoded?(32|8|4|2):2)))reject();
+    const length=i=>1+(bytes[i]|bytes[i+1]<<8|bytes[i+2]<<16);
+    extended=dimensions('image/webp',length(b+4),length(b+7));
+   }else if(kind==='VP8 '||kind==='VP8L'){
+    if(frame)reject();
+    if(kind==='VP8 '){
+     if(len<10||(bytes[b]&1)!==0||bytes[b+3]!==157||bytes[b+4]!==1||bytes[b+5]!==42)reject();
+     frame=dimensions('image/webp',d.getUint16(b+6,true)&16383,d.getUint16(b+8,true)&16383);
+    }else{
+     if(len<5||bytes[b]!==47)reject();
+     const bits=d.getUint32(b+1,true);
+     frame=dimensions('image/webp',(bits&16383)+1,((bits>>>14)&16383)+1);
+    }
+   }
+   pos=b+len+(len%2);
+  }
+  if(pos!==n||!frame||extended&&(frame.width!==extended.width||frame.height!==extended.height))reject();
+  return frame;
+ }
+ if(encoded)reject();
+ if(bytes[0]===137&&str(bytes,1,7)==='PNG\r\n\u001a\n'){
+  if(n<33||d.getUint32(8)!==13||str(bytes,12,4)!=='IHDR')reject();
+  const result=dimensions('image/png',d.getUint32(16),d.getUint32(20));
+  for(let pos=33;pos+12<=n;){
+   const size=d.getUint32(pos),kind=str(bytes,pos+4,4);
+   if(pos+12+size>n||kind==='acTL')reject();
+   if(kind==='IEND')return size===0&&pos+12===n?result:reject();
+   pos+=12+size;
+  }
+  reject();
+ }
+ if(bytes[0]===255&&bytes[1]===216){
+  for(let pos=2;pos+3<n;){
+   if(bytes[pos++]!==255)reject();
+   while(pos<n&&bytes[pos]===255)pos++;
+   if(pos+2>=n)break;
+   const mark=bytes[pos++],size=d.getUint16(pos);
+   if(mark===218||mark===217||size<2||pos+size>n)reject();
+   if((mark>=192&&mark<=195)||[197,198,199,201,202,203,205,206,207].includes(mark)){
+    if(size<8)reject();
+    return dimensions('image/jpeg',d.getUint16(pos+5),d.getUint16(pos+3));
+   }
+   pos+=size;
+  }
+ }
+ reject();
+}
+export function normalizePortraitCrop({x=50,y=40,zoom=100}={}){
+ const valid=(v,min,max)=>Number.isInteger(v)&&v>=min&&v<=max;
+ if(!valid(x,0,100)||!valid(y,0,100)||!valid(zoom,100,200))throw Error('Некорректное кадрирование.');
+ return {x,y,zoom};
+}
+export function portraitSourceRect(width,height,crop={},aspect=4/5){
+ const {x,y,zoom}=normalizePortraitCrop(crop);
+ if(![width,height,aspect].every(v=>Number.isFinite(v)&&v>0))throw Error('Некорректные размеры.');
+ const w=Math.min(width,height*aspect)*100/zoom,h=w/aspect;
+ return {x:(width-w)*x/100,y:(height-h)*y/100,width:w,height:h};
+}
+export async function makeCoachPortrait(file,{crop={},preview=false,decode=(blob,opts)=>createImageBitmap(blob,opts),canvas=()=>document.createElement('canvas')}={}){
+ if(typeof file?.arrayBuffer!=='function'||!Number.isInteger(file.size)||file.size<12||file.size>portraitMaxBytes)
+  throw Error('Выберите изображение до 8 МБ.');
+ const selection=normalizePortraitCrop(crop),source=await file.arrayBuffer();
+ if(source.byteLength!==file.size)reject();
+ const {type}=inspectPortrait(new Uint8Array(source));
+ if(file.type&&(!formats.includes(file.type)||file.type!==type))reject();
+ const bitmap=await decode(new Blob([source],{type}),{imageOrientation:'from-image'});
+ const variants=[];
+ try{
+  dimensions(type,bitmap.width,bitmap.height);
+  const c=canvas(),rect=portraitSourceRect(bitmap.width,bitmap.height,selection);
+  for(const width of preview?[256]:portraitWidths){
+   const height=width*5/4;
+   c.width=width;c.height=height;
+   const ctx=c.getContext('2d',{alpha:false});
+   if(!ctx)throw Error('Обработка изображения недоступна.');
+   ctx.fillStyle='#111c30';ctx.fillRect(0,0,width,height);
+   ctx.drawImage(bitmap,rect.x,rect.y,rect.width,rect.height,0,0,width,height);
+   const blob=await new Promise(r=>c.toBlob(r,'image/webp',0.84));
+   if(blob?.type!=='image/webp'||blob.size>maxVariantBytes)
+    throw Error('Браузер не создал подходящее изображение WebP.');
+   const info=inspectPortrait(new Uint8Array(await blob.arrayBuffer()),{encoded:true});
+   if(info.width!==width||info.height!==height)reject();
+   variants.push({width,height,blob});
+  }
+  return {crop:selection,variants};
+ }finally{bitmap.close?.();}
+}
+const key=(team,player)=>{
+ if(team?.archived!==false||player?.archived!==false||typeof team?.id!=='string'||!team.id||team.id==='test-rehearsal'||typeof player?.id!=='string'||!player.id||player.teamId!==team.id)
+  throw Error('Выберите игрока действующей команды.');
+ return JSON.stringify([team.id,player.id]);
+};
+export function coachPortraitRepository({indexedDB=globalThis.indexedDB,permitted=()=>false}={}){
+ const run=async(mode,f)=>{
+  if(!permitted()||!indexedDB)throw Error('Локальное хранилище фотографий недоступно.');
+  const db=await new Promise((ok,fail)=>{
+   const open=indexedDB.open('teachapp-coach-portraits',1);
+   open.onupgradeneeded=()=>open.result.createObjectStore('portraits');
+   open.onerror=()=>fail(open.error);
+   open.onsuccess=()=>ok(open.result);
+  });
+  db.onversionchange=()=>db.close();
+  try{
+   if(!permitted())throw Error('Доступ к локальному редактору закрыт.');
+   return await new Promise((ok,fail)=>{
+    const tx=db.transaction('portraits',mode),req=f(tx.objectStore('portraits'));
+    tx.oncomplete=()=>ok(req.result);
+    tx.onabort=()=>fail(tx.error??Error('Операция отменена.'));
+    tx.onerror=()=>fail(tx.error);
+   });
+  }finally{db.close();}
+ };
+ return {
+  read:(team,player)=>{const id=key(team,player);return run('readonly',s=>s.get(id));},
+  remove:(team,player)=>{const id=key(team,player);return run('readwrite',s=>s.delete(id));},
+  async replace(team,player,prepared){
+   const id=key(team,player),crop=normalizePortraitCrop(prepared?.crop);
+   if(prepared?.variants?.length!==portraitWidths.length)reject();
+   const variants=[];
+   for(const [i,width] of portraitWidths.entries()){
+    const item=prepared.variants[i],height=width*5/4;
+    if(item?.width!==width||item.height!==height||item.blob?.type!=='image/webp'||item.blob.size>maxVariantBytes)reject();
+    const info=inspectPortrait(new Uint8Array(await item.blob.arrayBuffer()),{encoded:true});
+    if(info.width!==width||info.height!==height)reject();
+    variants.push({width,height,blob:item.blob});
+   }
+   const value={schema:1,visibility:'private',crop,variants};
+   await run('readwrite',s=>s.put(value,id));
+   return value;
+  }
+ };
+}

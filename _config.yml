@@ -1,6 +1,7 @@
 # GitHub Pages builds main:/ with Jekyll. Keep the published files in sync
 # with the static release manifest generated from the service worker.
 exclude:
+  - icons/fan-court.png
   - .git
   - .github
   - .gitignore

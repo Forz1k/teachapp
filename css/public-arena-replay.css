@@ -1,0 +1,21 @@
+/* Loaded only when a spectator opens the optional 3D replay. */
+.arena-root[hidden],.arena-root [hidden]{display:none!important}
+.arena-root,.arena-content{min-width:0;display:grid;grid-template-columns:minmax(0,1fr);gap:.5rem}
+.arena-root{color:#eaf3ff}
+.arena-stage{position:relative;overflow:hidden;border:1px solid #335c86;border-radius:12px;
+ height:clamp(240px,34vw,500px);background:radial-gradient(ellipse at 50% 46%,#244e78,#091528 83%)}
+.arena-stage canvas{display:block;width:100%;height:100%;touch-action:pan-y;cursor:grab}
+.arena-stage canvas:active{cursor:grabbing}
+.live-court .arena-stage button{position:absolute;inset:0 auto auto 0;padding:0;width:32px;height:28px;min-height:0;
+ min-width:0;border-radius:10px;background:#fff2f8;color:#47102f;border:2px solid #d688a1;font:bold 13px system-ui}
+.live-court .arena-stage button[data-side=theirs]{border-color:#9ccefb;color:#142c53}
+.live-court .arena-stage button[data-active=true],.arena-events [aria-pressed=true]{background:#ffd28a;color:#26131f}
+.arena-tools,.arena-events{display:flex;align-items:center;gap:.45rem;flex-wrap:wrap}
+.arena-events{padding:.35rem 0}
+.arena-history summary{cursor:pointer;color:#c5d8ef;font-size:.88rem}
+.arena-time{flex:1 1 4rem;width:0;min-width:3rem;margin:0;accent-color:#80bcff;min-height:44px}
+.arena-caption,.arena-status{color:#bdd1e9;font-size:.78rem;line-height:1.45}
+.arena-info{color:#eaf3ff;font-weight:720;font-size:.88rem;line-height:1.34}
+.live-court .arena-stage.arena-compact button{width:24px;height:21px;font-size:11px;border-width:1px}
+.live-court .arena-tools button,.live-court .arena-events button{min-height:44px;padding:.3rem .6rem}
+@media(max-width:540px){.arena-stage{height:clamp(215px,62vw,305px)}.arena-tools .arena-time{order:-1;flex-basis:100%}}

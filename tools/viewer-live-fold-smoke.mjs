@@ -173,7 +173,7 @@ try{
     assert.equal(await optNews.isChecked(),false);
     assert.equal(await optSchedule.isChecked(),false);
     await optNews.check();await optSchedule.check();
-    await page.locator('[data-tab=news]').click();
+    await page.locator('#fan-open-news').click();
     await page.getByText(old.title,{exact:true}).waitFor();
     assert.equal(await notice.isVisible(),false,'opt-in is not a replay of existing news');
     const refresh=async(next,title)=>{
@@ -234,7 +234,7 @@ try{
     await page.locator('.fan-final').waitFor();
     const archived={...idle,updatedAt:now+8,archive:[result]};
     await feed(archived);
-    await page.locator('[data-tab=results]').click();
+    await page.locator('#portal-nav [data-tab=matches]').click();await page.locator('#portal [data-tab=results]').click();
     const open=page.locator('.result-card a',{hasText:fixture.opponent});
     const href=await open.getAttribute('href');
     assert.equal(new URL(href,origin).searchParams.get('match'),id);
@@ -258,7 +258,7 @@ try{
     await page.goto(origin+'/live/?db='+encodeURIComponent(host)+'&owner=demo&team=team');
     await page.waitForFunction(()=>typeof window.__feedScore==='function');
     await feed({...archived,archive:[result,unrelated]});
-    await page.locator('[data-tab=results]').click();
+    await page.locator('#portal-nav [data-tab=matches]').click();await page.locator('#portal [data-tab=results]').click();
     await page.getByRole('button',{name:'Проверить связи с турнирами',exact:true}).click();
     const choose=page.getByRole('combobox',{name:'Турнир',exact:true});
     await choose.selectOption('all');
@@ -285,7 +285,7 @@ try{
     const example={...data,team:'ТЕСТ · Синие',match:{...data.match,id:rehearsalId,opponent:'ТЕСТ · Красные'}};
     await feed(example);
     await page.getByText('ТЕСТОВЫЙ МАТЧ',{exact:true}).waitFor();
-    await page.locator('[data-tab=news]').click();
+    await page.locator('#fan-open-news').click();
     await page.getByRole('heading',{name:'ТЕСТ · Анонс кубка',exact:true}).waitFor();
     await page.locator('[data-tab=tournaments]').click();
     await page.getByRole('heading',{name:'ТЕСТ · Кубок',exact:true}).waitFor();

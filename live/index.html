@@ -4,7 +4,7 @@
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
   <meta name="referrer" content="no-referrer">
-  <meta name="theme-color" content="#171517">
+  <meta name="theme-color" content="#080F1D">
   <meta name="robots" content="noindex,nofollow">
   <meta name="description" content="Волейбол Гимназии №26. Прямой счёт, расписание встреч и результаты по партиям.">
   <title>Гимназия №26 — волейбольный матч-центр</title>
@@ -19,14 +19,14 @@
   <link rel="stylesheet" href="../css/public-match-court.css">
   <link rel="stylesheet" href="../css/public-match-scoreboard.css">
   <link rel="stylesheet" href="../css/public-matchday.css">
-  <link rel="preload" as="image" href="../icons/fan-court.png">
+  <link rel="stylesheet" href="../css/public-spectator.css">
 </head>
-<body>
+<body class="spectator-v2">
   <a class="skip" href="#portal">К содержанию</a>
   <header class="top">
     <a class="brand" href="./" aria-label="Гимназия №26 — матч-центр">
-      <img class="brand-mark" id="fan-brand-mark" src="../icons/fan-crest.svg" alt="" width="42" height="52">
-      <span><strong id="brand-team">Гимназия №26</strong><small>Волейбольная команда</small></span>
+      <img class="brand-mark" src="../icons/brand.svg" alt="" width="42" height="52">
+      <span><strong>TeachApp</strong><small id="brand-team">Матч-центр</small></span>
     </a>
     <nav id="portal-nav" class="portal-nav" aria-label="Разделы портала" hidden></nav>
     <div class="top-actions">
@@ -34,7 +34,7 @@
       <button id="share" class="icon-button" type="button" aria-label="Поделиться ссылкой" title="Поделиться ссылкой">
         <svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="18" cy="5" r="3"/><circle cx="6" cy="12" r="3"/><circle cx="18" cy="19" r="3"/><path d="m8.7 10.5 6.6-4M8.7 13.5l6.6 4"/></svg>
       </button>
-      <button id="theme" class="icon-button" type="button" aria-label="Включить светлую тему" title="Цветовая тема">
+      <button id="theme" class="icon-button" hidden type="button" aria-label="Включить светлую тему" title="Цветовая тема">
         <svg class="sun" viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="4"/><path d="M12 2v2m0 16v2M2 12h2m16 0h2M5 5l1.5 1.5m11 11L19 19M5 19l1.5-1.5m11-11L19 5"/></svg>
         <svg class="moon" viewBox="0 0 24 24" aria-hidden="true"><path d="M20 14a8.5 8.5 0 0 1-10-10A8.5 8.5 0 1 0 20 14Z"/></svg>
       </button>
@@ -53,7 +53,8 @@
   <footer class="portal-footer">
     <div><strong id="footer-team">Гимназия №26</strong><p>Волейбол · Матчи и результаты</p></div>
     <div class="credit">
-      <button class="fan-motion" id="fan-motion" type="button">Анимации</button>
+      <button class="fan-motion" id="fan-open-news" type="button">Новости команды</button>
+      <button class="fan-motion" id="fan-motion" type="button" hidden>Анимации</button>
       <details class="fan-settings" id="fan-notices">
         <summary>Уведомления</summary>
         <fieldset><legend>Пока матч-центр открыт</legend><div id="fan-notice-options"></div></fieldset>

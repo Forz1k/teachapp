@@ -117,6 +117,40 @@ class ReviewTests(unittest.TestCase):
             with self.assertRaisesRegex(ValueError, "Manifest"):
                 R.verify_archives(review, SHA, paths)
 
+    def test_reviewed_arena_is_in_package_but_not_in_either_precache(self):
+        def setup():
+            self.files, _ = synthetic("12.9.2")
+            shell = R.SPECTATOR_SHELL | {R.ARENA_ADAPTER}
+            additions = ",".join("'./" + p + "'" for p in sorted(shell))
+            self.files["sw.js"] = self.files["sw.js"].replace(b"const PRECACHE = [",
+                ("const PRECACHE = [" + additions + ",").encode())
+            self.files["fan-sw.js"] += ("\nconst shellFiles=[" +
+                ",".join("'" + p + "'" for p in sorted(shell)) + "];").encode()
+            self.files.update((p, b"synthetic spectator asset") for p in shell | R.ARENA_LAZY)
+        def verify():
+            self.manifest = make_manifest(self.files, "12.9.2", SHA)
+            review, paths = self.check()
+            return R.verify_archives(review, SHA, paths)
+        setup()
+        self.assertEqual(verify()["staticFiles"], len(self.files))
+        self.files.pop("js/arena-render.js")
+        with self.assertRaisesRegex(ValueError, "Static precache mismatch"):
+            verify()
+        setup()
+        self.files["fan-sw.js"] = self.files["fan-sw.js"].replace(
+            b"const shellFiles=[", b"const shellFiles=['js/arena.js',")
+        with self.assertRaisesRegex(ValueError, "Invalid Arena viewer cache"):
+            verify()
+        setup()
+        self.files["sw.js"] = self.files["sw.js"].replace(
+            b"const PRECACHE = [", b"const PRECACHE = ['./js/arena.js',")
+        with self.assertRaisesRegex(ValueError, "must be lazy"):
+            verify()
+        setup()
+        self.files["icons/unreviewed-photo.webp"] = b"not allowlisted"
+        with self.assertRaisesRegex(ValueError, "forbidden static path"):
+            verify()
+
     def test_wrong_sha_unfinished_duplicate_ci_and_authorization(self):
         review, paths = self.check()
         for change in (lambda r: r.update(sha="c" * 40),

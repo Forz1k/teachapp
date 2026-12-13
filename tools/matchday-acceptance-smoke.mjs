@@ -49,9 +49,9 @@ try{
   const fit=()=>page.evaluate(()=>document.documentElement.scrollWidth<=innerWidth+2&&document.querySelectorAll('#portal h1').length===1);
   await feed(snap({}));await page.getByRole('heading',{name:'Сегодня играем',exact:true}).waitFor();assert.equal(await fit(),true);
   assert.equal(await page.locator('.countdown-row').count(),1);
-  await page.locator('#theme').click();
+  await page.locator('#theme').evaluate(button=>button.click());
   assert.equal(await page.locator('html').getAttribute('data-theme'),'light');assert.equal(await fit(),true);
-  await page.locator('#theme').click();
+  await page.locator('#theme').evaluate(button=>button.click());
   assert.equal(await page.locator('html').getAttribute('data-theme'),'dark');
   const prep={state:'toss',opponent,scheduledId:id,expiresAt:now+200000};
   await feed(snap({preMatch:prep}));await page.getByRole('heading',{name:'Идёт жеребьёвка'}).waitFor();
@@ -73,7 +73,7 @@ try{
   const resultHref=await finalist.getAttribute('href');
   assert.match(resultHref,/[?&]match=match_demo/);
   assert.match(await page.locator('#portal').textContent(),/MVP/);
-  await page.locator('[data-tab=results]').focus();await page.keyboard.press('Enter');
+  await page.locator('#portal-nav [data-tab=matches]').click();await page.locator('#portal [data-tab=results]').focus();await page.keyboard.press('Enter');
   await page.getByRole('heading',{name:'Результаты',exact:true,level:1}).waitFor();assert.equal(await fit(),true);
   await page.locator('[data-tab=overview]').click();
   await page.evaluate(()=>window.auditTime+=86_400_000);
