@@ -1,0 +1,39 @@
+<!doctype html>
+<html lang="ru">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="robots" content="noindex, nofollow">
+  <meta http-equiv="Content-Security-Policy" content="__POLICY__">
+  <title>Турнир и архив · TeachApp</title>
+  <style>__STYLE__</style>
+</head>
+<body>
+  <header class="mast"><div class="shell mast-inner"><span class="brand">TeachApp</span><span class="badge">ДЕМО · ВЫМЫШЛЕННЫЕ ДАННЫЕ</span></div></header>
+  <main class="shell">
+    <section class="intro" aria-labelledby="page-title">
+      <p class="eyebrow">МАТЧ-ЦЕНТР / ПРЕВЬЮ</p>
+      <h1 id="page-title">Турнир и архив</h1>
+      <p>Тестовая версия: таблица команд, итоговый счёт и каждая партия. Не подключена к рабочему сайту.</p>
+    </section>
+    <div class="filters">
+      <fieldset><legend>Показать группу</legend><div class="pills">
+        <label><input type="radio" name="group" value="all" checked><span>Все группы</span></label>
+        <label><input type="radio" name="group" value="B"><span>Группа Б</span></label>
+        <label><input type="radio" name="group" value="A"><span>Группа А</span></label>
+      </div></fieldset>
+      <p id="status" role="status"></p>
+    </div>
+    <section class="board" aria-labelledby="standings-title">
+      <div class="section-title"><h2 id="standings-title">Турнирная таблица</h2><p>Места в демо: по очкам, победам и разнице партий.</p></div>
+      <div id="standings"></div>
+    </section>
+    <section class="board archive" aria-labelledby="archive-title">
+      <div class="section-title"><h2 id="archive-title">Архив матчей</h2><p>Открой матч, чтобы посмотреть счёт по партиям.</p></div>
+      <div id="matches"></div>
+    </section>
+    <noscript><p>Для фильтров и показа таблицы включи JavaScript.</p></noscript>
+  </main>
+  <script>__SCRIPT__</script>
+</body>
+</html>
