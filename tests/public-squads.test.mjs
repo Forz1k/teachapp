@@ -1,7 +1,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import {JSDOM} from 'jsdom';
-import {squadRows,squadPage,courtSquads} from '../js/public-squads.js';
+import {attachLocalRoster,squadRows,squadPage,courtSquads} from '../js/public-squads.js';
 import {readPortal} from '../js/public-portal.js';
 
 const game=()=>({id:'volley',startedAt:Date.now(),opponent:'Гости',status:'live',set:1,
@@ -39,4 +39,17 @@ test('Смена сторон, повторный снимок, замена и 
  assert.equal(host.querySelector('[data-edge=left]').dataset.side,'theirs');
  assert.equal(host.querySelector('.serving').dataset.jersey,'14');
  draw(false);assert.equal(host.querySelector('.serving'),null);
+});
+test('Локальные портреты не следуют за номером в другой матч или в JSON',()=>{
+ const doc=new JSDOM('').window.document,match=game();
+ const person={name:'Пример',image:'data:image/webp;base64,AAAA'};
+ attachLocalRoster(match,{ours:new Map([[7,person]])});
+ const grid=squadPage(doc,match,'Клуб');
+ assert.equal(grid.querySelectorAll('img').length,1);
+ assert.equal(grid.querySelectorAll('[data-side=theirs] img').length,0);
+ const copy=JSON.parse(JSON.stringify(match));
+ assert.doesNotMatch(JSON.stringify(copy),/Пример|webp/);
+ assert.equal(squadPage(doc,copy,'Клуб').querySelectorAll('img').length,0);
+ attachLocalRoster(copy,{ours:new Map([[7,{image:'https://private.invalid/photo'}]])});
+ assert.equal(squadPage(doc,copy,'Клуб').querySelectorAll('img').length,0);
 });

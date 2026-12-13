@@ -1,5 +1,5 @@
 /* A schematic of published rotational zones, not live positional tracking. */
-import {courtSquads} from './public-squads.js';
+import {courtSquads,localPlayer,portrait} from './public-squads.js';
 import {COURT_ANONYMOUS,readPublicCourt,readPublicCourtMotion} from './public-court-data.js';
 import {courtDisplayZones,reasons,boardPalette} from './match-protocol.js';
 const front=zone=>zone===2||zone===3||zone===4;
@@ -68,7 +68,18 @@ export function liveCourtPoint(court,side,zone){
  const left=court?.left==='theirs'?'theirs':'ours',half=side===left?0:1,index=courtDisplayZones(half).indexOf(zone);
  return {x:(half===0?[40,85]:[115,160])[index%2],y:[26,56,86][Math.floor(index/2)]};
 }
-function locationText(point){return point?'P'+point.zone:null;}
+// One projection for the painted lines, player hit targets and replay paths.
+// Use SVG coordinates directly so a flattened CSS 3D layer cannot skew the net.
+function floorPoint(x,y){
+ const t=(y-11)/90;
+ const depth=t/(1.28-.28*t);
+ return {x:100+(x-100)*(74+20*depth)/90,y:28+74*depth};
+}
+function stagePoint(court,side,zone){
+ const point=liveCourtPoint(court,side,zone);
+ return point?floorPoint(point.x,point.y):null;
+}
+function locationText(point){return point?'Зона '+point.zone:null;}
 const signature=m=>m?JSON.stringify(m):'';
 /** A correction, undo, reconnect, or jump is never a new animation. */
 export function liveCourtAdvance(previous,next){
@@ -93,8 +104,10 @@ export function createLiveCourt(doc){
   const label=make('div','live-court-side-label');label.append(team,sets);
   const points=make('strong','live-court-points');
   const logo=make('img','sport-logo');logo.alt='';logo.hidden=true;logo.onerror=()=>{logo.hidden=true;};
-  node.append(logo,label,points);
-  return {node,team,sets,points,logo};
+  const badge=make('span','sport-crest');
+  badge.setAttribute('aria-hidden','true');
+  node.append(logo,badge,label,points);
+  return {node,team,sets,points,logo,badge};
  };
  const leftBoard=block(),rightBoard=block(),meta=make('div','live-court-board-meta');
  const stage=make('span','live-court-stage'),setsLine=make('span','live-court-series');
@@ -119,21 +132,22 @@ export function createLiveCourt(doc){
  light.append(svg('stop',{offset:'0%','stop-color':'#fff3df','stop-opacity':.14}),
   svg('stop',{offset:'48%','stop-color':'#fff3df','stop-opacity':.025}),
   svg('stop',{offset:'100%','stop-color':'#100b1b','stop-opacity':.22}));
- defs.append(light);lines.append(defs);
- lines.append(svg('rect',{x:10,y:11,width:90,height:90,class:'live-court-surface left'}),
-  svg('rect',{x:100,y:11,width:90,height:90,class:'live-court-surface right'}),
-  svg('rect',{x:10,y:11,width:180,height:90,fill:'url(#live-court-light)'}),
-  svg('rect',{x:10,y:11,width:180,height:90,class:'live-court-outline'}),
-  svg('path',{d:'M70 11v90m60-90v90',class:'live-court-three'}),
-  svg('path',{d:'M100 6v100',class:'live-court-net'}),
-  svg('path',{d:'M99 7v98m2-98v98',class:'live-court-net-lines'}));
- const zoneLabels=svg('g',{class:'live-court-zone-labels'});
- for(let half=0;half<2;half++)for(const [i,n] of courtDisplayZones(half).entries()){
-  const x=[13.4,73.4,126.6,186.6][half*2+i%2];
-  const mark=svg('text',{x,y:17+30*Math.floor(i/2),'text-anchor':half?'end':'start'});
-  mark.textContent=String(n);zoneLabels.append(mark);
+ const plank=svg('pattern',{id:'sport-maple',width:32,height:8,patternUnits:'userSpaceOnUse'});
+ for(let i=0;i<8;i++){
+  const x=(i*13)%31;
+  plank.append(svg('path',{d:'M0 '+i+'h32 M'+x+' '+i+'v1',stroke:'#9d4725','stroke-width':.08,opacity:.48}),
+   svg('rect',{x:0,y:i,width:x,height:.97,fill:i%2?'#ffdc90':'#c86327',opacity:.12}));
  }
- lines.append(zoneLabels);
+ defs.append(light,plank);lines.append(defs);
+ const xy=(x,y)=>{const a=floorPoint(x,y);return a.x+','+a.y;};
+ const surface=(a,b)=>[xy(a,11),xy(b,11),xy(b,101),xy(a,101)].join(' ');
+ lines.append(svg('polygon',{points:surface(10,100),class:'live-court-surface left'}),
+  svg('polygon',{points:surface(100,190),class:'live-court-surface right'}),
+  svg('polygon',{points:surface(10,190),fill:'url(#sport-maple)'}),
+  svg('polygon',{points:surface(10,190),fill:'url(#live-court-light)'}),
+  svg('polygon',{points:surface(10,190),class:'live-court-outline'}),
+  svg('path',{d:[70,130].map(x=>'M'+xy(x,11)+'L'+xy(x,101)).join(' '),class:'live-court-three'}),
+  svg('path',{d:'M100 24v82',class:'live-court-net'}));
  const overlays=svg('svg',{viewBox:'0 0 200 112','aria-hidden':'true',class:'live-court-overlay'}),ghosts=svg('g'),assistLine=svg('path',{class:'live-court-assist-path'}),arrow=svg('path',{class:'live-court-arrow'});
  const trail=svg('path',{class:'live-court-trail'}),impact=svg('circle',{r:5.5,class:'live-court-impact'});
  const ball=svg('g',{class:'live-court-ball'});ball.append(svg('circle',{r:5.1,class:'live-court-ball-halo'}),svg('circle',{r:3,class:'live-court-ball-shell'}),svg('path',{d:'M-2.7 0c2-1 3-.8 4.9 1.6M0-2.8c1 1.2 1.5 2 1.2 3.9m-3.1 1c.3-1.6.1-2.7-.5-3.6',class:'live-court-ball-seam'}));
@@ -146,17 +160,25 @@ export function createLiveCourt(doc){
  const commentTitle=make('strong'),commentDetail=make('span');
  commentator.append(make('small','','КОММЕНТАТОР'),commentTitle,commentDetail);
  const markers=make('div','live-court-players'),missing=make('span','live-court-missing','Расстановка соперника не опубликована');
- ground.append(lines,overlays,markers,missing,highlight,timeoutSlot);
+ const floor=make('div','sport-floor');
+ const net=make('div','sport-net');net.setAttribute('aria-hidden','true');
+ const lights=make('div','sport-lights');lights.setAttribute('aria-hidden','true');
+ lights.append(make('i'),make('i'));
+ for(const layer of [lines,overlays])layer.setAttribute('preserveAspectRatio','none');
+ floor.append(lines,net,overlays);
+ ground.append(lights,floor,markers,missing,highlight,timeoutSlot);
  const detail=make('p','live-court-player-info','Нажми на номер, чтобы увидеть игрока и зону.');detail.setAttribute('aria-live','polite');
  const event=make('div','live-court-event'),eventName=make('strong'),eventInfo=make('span','live-court-event-info'),eventScore=make('strong','live-court-event-score');
  const eventCopy=make('div','live-court-event-copy');eventCopy.append(make('small','','ПОСЛЕДНЕЕ ДЕЙСТВИЕ'),eventName,eventInfo);
  const replay=button('Повтор',()=>{const m=activeMoment??currentMotion?.moments.at(-1);if(m)startReplay(m);});
  const resume=button('Вернуться к LIVE',()=>exitReplay());
  const hideEvent=button('Скрыть действие',()=>{hiddenMoment=hiddenMoment?'':signature(currentMotion?.moments.at(-1)??current.match.events?.at(-1));stop();paint(false);});
- event.append(eventCopy,eventScore,replay,resume,hideEvent);
- const history=make('details','live-court-history');history.append(make('summary','','Последние розыгрыши'));const historyItems=make('ol');history.append(historyItems);
+ const actorPhoto=make('button','sport-event-face');actorPhoto.type='button';
+ event.append(actorPhoto,eventCopy,eventScore,replay,resume,hideEvent);
+ const rallies=make('section','sport-feed');
+ const history=make('details','live-court-history');history.append(make('summary','','Все доступные повторы'));const historyItems=make('ol');history.append(historyItems);
  host.addEventListener('keydown',e=>{if(e.key==='Escape'){if(replaying)resume.click();else if(host.classList.contains('live-court-expanded')){host.classList.remove('live-court-expanded');syncWide();}}});
- const note=make('p','live-court-footnote',how);host.append(board,ground,bar,event,detail,history,note,commentator);
+ const note=make('p','live-court-footnote',how);host.append(board,ground,bar,event,detail,rallies,history,note,commentator);
  const updateSquads=courtSquads(doc,host);
  const mediaReduced=()=>Boolean(win?.matchMedia?.('(prefers-reduced-motion: reduce)').matches);
  const motionOK=()=>!doc.hidden&&!mediaReduced();
@@ -175,11 +197,12 @@ export function createLiveCourt(doc){
  }
  const isSame=(a,side,zone)=>a?.side===side&&a.zone===zone;
  function drawPlayerInfo(view){
+  host.toggleAttribute('data-selected',!!selected);
   const n=selected?view?.[selected.side]?.[selected.zone-1]:null;
   if(n==null){text(detail,'Нажми на номер, чтобы увидеть игрока и зону.');return;}
   const extra=(!replaying&&n>=0)?current.match.stats?.find(r=>r.side===selected.side&&r.number===n):null;
-  const who=syntheticName(selected.side,n);
-  text(detail,[name(selected.side),'P'+selected.zone,n<0?'номер не опубликован':'№'+n,who,
+  const who=localPlayer(current.match,selected.side,n)?.name||syntheticName(selected.side,n);
+  text(detail,[name(selected.side),'Зона '+selected.zone,n<0?'номер не опубликован':'№'+n,who,
    extra?'Очки: '+extra.points+' · Атаки: '+extra.attack+' · Эйсы: '+extra.ace+' · Блоки: '+extra.block:''].filter(Boolean).join(' · '));
  }
  function drawBoard(view){
@@ -191,6 +214,9 @@ export function createLiveCourt(doc){
    slot.node.dataset.side=side;
    slot.points.dataset.scoreSide=side;
    const source=side==='ours'&&current.crest?current.crest:match.logos?.[side];
+   slot.badge.hidden=!!source;
+   slot.logo.onerror=()=>{slot.logo.hidden=true;slot.badge.hidden=false;};
+   text(slot.badge,(name(side)||'').split(/\s+/).slice(0,2).map(s=>Array.from(s)[0]).join('').toUpperCase());
    slot.logo.hidden=!source;
    if(source&&slot.logo.getAttribute('src')!==source)slot.logo.src=source;
    if(!source)slot.logo.removeAttribute('src');
@@ -221,7 +247,7 @@ export function createLiveCourt(doc){
    const line=view[side]??[],counts=new Map();
    for(const n of line)counts.set(n,(counts.get(n)??0)+1);
    for(const [i,n] of line.entries()){
-    const zone=i+1,key=side+':'+(n>=0&&counts.get(n)===1?'n'+n:'z'+zone),coord=liveCourtPoint(view,side,zone);
+    const zone=i+1,key=side+':'+(n>=0&&counts.get(n)===1?'n'+n:'z'+zone),coord=stagePoint(view,side,zone);
     keep.add(key);
     let entry=nodes.get(key);const entering=!entry;
     if(entering){
@@ -265,9 +291,9 @@ export function createLiveCourt(doc){
  }
  function pathFor(m){
   if(!m?.from||!m?.to||m.history.left==='unknown')return null;
-  const a=liveCourtPoint(m.history,m.from.side,m.from.zone),b=liveCourtPoint(m.history,m.to.side,m.to.zone);
+  const a=stagePoint(m.history,m.from.side,m.from.zone),b=stagePoint(m.history,m.to.side,m.to.zone);
   if(!a||!b||a.x===b.x&&a.y===b.y)return null;
-  const lift=m.kind==='tip'?20:m.kind==='ace'?13:7;
+  const lift=m.kind==='tip'?25:m.kind==='ace'?26:16;
   const mid={x:(a.x+b.x)/2,y:Math.max(3,(a.y+b.y)/2-lift)};
   return {a,b,mid,path:'M'+a.x+' '+a.y+' Q'+mid.x+' '+mid.y+' '+b.x+' '+b.y};
  }
@@ -282,12 +308,12 @@ export function createLiveCourt(doc){
   arrow.setAttribute('d',head);
   for(const k of ['cx','cy'])for(const n of [impact,impactRing])n.setAttribute(k,drawing?(k==='cx'?drawing.b.x:drawing.b.y):-25);
   overlays.classList.toggle('has-trajectory',!!drawing);
-  const old=moment?.history,end=moment?.from??moment?.author,actor=end&&liveCourtPoint(old,end.side,end.zone);
-  const setter=moment?.assist&&liveCourtPoint(old,moment.assist.side,moment.assist.zone);
+  const old=moment?.history,end=moment?.from??moment?.author,actor=end&&stagePoint(old,end.side,end.zone);
+  const setter=moment?.assist&&stagePoint(old,moment.assist.side,moment.assist.zone);
   assistLine.setAttribute('d',old?.left!=='unknown'&&actor&&setter?
    'M'+setter.x+' '+setter.y+' L'+actor.x+' '+actor.y:'');
   const ghostsNeeded=old&&!replaying&&signature(old)!==signature(current.view);
-  const marks=ghostsNeeded&&old.left!=='unknown'?[moment.author,moment.to,moment.assist].filter(Boolean).map(p=>liveCourtPoint(old,p.side,p.zone)):[];
+  const marks=ghostsNeeded&&old.left!=='unknown'?[moment.author,moment.to,moment.assist].filter(Boolean).map(p=>stagePoint(old,p.side,p.zone)):[];
   ghosts.replaceChildren(...marks.map(p=>svg('circle',{cx:p.x,cy:p.y,r:5,class:'live-court-ghost'})));
   return drawing;
  }
@@ -307,7 +333,7 @@ export function createLiveCourt(doc){
    return;
   }
   const {a,b,mid}=drawing;
-  const setter=m.assist&&liveCourtPoint(m.history,m.assist.side,m.assist.zone);
+  const setter=m.assist&&stagePoint(m.history,m.assist.side,m.assist.zone);
   const lead=setter&&m.assist.side===m.from.side?[{transform:'translate('+setter.x+'px,'+setter.y+'px)',opacity:1}]:[];
   const frames=Array.from({length:13},(_,i)=>{
    const t=i/12,u=1-t,x=u*u*a.x+2*u*t*mid.x+t*t*b.x,y=u*u*a.y+2*u*t*mid.y+t*t*b.y;
@@ -353,6 +379,7 @@ export function createLiveCourt(doc){
   const showLatest=!hiddenMoment||hiddenMoment!==signature(latest??legacy);
   const moment=current.timeoutActive?null:replaying?activeMoment:showLatest?latest:null;
   const view=replaying?activeMoment.history:current.view;
+  host.toggleAttribute('data-selected',!!selected);
   if(!view)return;
   host.dataset.effect=moment?.clean?'clean':(moment?.kind??'');
   host.dataset.view=replaying?'replay':current.fresh?current.match.status:'stale';
@@ -367,8 +394,22 @@ export function createLiveCourt(doc){
   text(eventName,moment?momentLabel(moment):fallback?(playNames[fallback.kind]??reasons[fallback.kind]):showLatest?'Ожидаем розыгрыш':'Действие скрыто');
   const route=moment?.from&&moment?.to?[locationText(moment.from),'→',locationText(moment.to)].join(' '):
    moment?.from?'Исходная зона '+locationText(moment.from):moment?.to?'Зона назначения '+locationText(moment.to):'';
-  text(eventInfo,[moment?name(moment.actor):fallback?name(fallback.actor):'',number!=null?'№'+number:'',
-   route||((moment||fallback)?'Траектория не записана':''),moment?.assist?'Ассист · P'+moment.assist.zone:''].filter(Boolean).join(' · '));
+  const actor=(moment||fallback)?.actor,player=localPlayer(current.match,actor,number);
+  const eventKey=[current.match.id,actor,number].join('/');
+  if(actorPhoto.dataset.key!==eventKey){
+   actorPhoto.dataset.key=eventKey;
+   actorPhoto.replaceChildren(...(number!=null?[portrait(doc,player,number)]:[]));
+  }
+  actorPhoto.hidden=number==null;
+  event.dataset.side=actor||'';
+  event.classList.toggle('has-actor',!!actor&&number!=null);
+  actorPhoto.onclick=()=>{
+   if(!pairs.includes(actor)||!Number.isInteger(number))return;
+   host.querySelector('.sport-squad[data-side="'+actor+'"] [data-jersey="'+number+'"]')?.click();
+  };
+  event.dataset.kind=(moment||fallback)?.kind||'';
+  text(eventInfo,[player?.name||(actor&&name(actor)),number!=null?'№'+number:'',
+   route,moment?.assist?'Ассист · P'+moment.assist.zone:''].filter(Boolean).join(' · '));
   text(eventScore,moment?moment.before.ours+':'+moment.before.theirs+' → '+moment.after.ours+':'+moment.after.theirs:fallback?.score??'');
   replay.hidden=!latest||replaying||current.timeoutActive||!current.fresh;resume.hidden=!replaying;
   hideEvent.hidden=replaying||!(latest||legacy);text(hideEvent,showLatest?'Скрыть действие':'Показать действие');
@@ -381,6 +422,26 @@ export function createLiveCourt(doc){
    }));
   }
   history.hidden=historyData.length===0||current.timeoutActive||!current.fresh;
+  actorPhoto.disabled=!(pairs.includes(actor)&&Number.isInteger(number)&&host.querySelector('.sport-squad[data-side="'+actor+'"] [data-jersey="'+number+'"]'));
+  if(!actorPhoto.disabled)actorPhoto.setAttribute('aria-label','Статистика игрока №'+number);
+  else actorPhoto.removeAttribute('aria-label');
+  const events=current.match.events?.slice(-4)??[];
+  const stamp=signature([current.match.id,events,current.team,current.match.opponent,current.fresh,historyData]);
+  rallies.hidden=!events.length||current.timeoutActive||replaying||!showLatest;
+  if(rallies.dataset.stamp!==stamp){
+   rallies.dataset.stamp=stamp;rallies.replaceChildren(make('h3','','Последние розыгрыши'));
+   for(const e of events.slice().reverse()){
+    const m=current.fresh&&historyData.find(item=>item.set===e.set&&item.after.ours+':'+item.after.theirs===e.score&&item.kind===e.kind);
+    const row=make(m?'button':'div','sport-rally');
+    if(m){row.type='button';row.onclick=()=>startReplay(m);}
+    row.dataset.side=e.side;
+    const person=localPlayer(current.match,e.actor,e.number);
+    row.append(make('b','',e.score),make('strong','',e.cleanAttack?'В чистое поле':playNames[e.kind]||reasons[e.kind]),
+     make('span','',person?.name||[name(e.actor),e.number!=null?'№'+e.number:''].filter(Boolean).join(' · ')),
+     make('small','','+1 '+name(e.side)),make('span','',m?'▶':''));
+    rallies.append(row);
+   }
+  }
   const transition=currentMotion?.transition;
   const last=historyData.at(-1),streak=last?historyData.slice().reverse().findIndex(m=>m.set!==last.set||m.winner!==last.winner):-1;
   const run=streak<0?historyData.length:streak;
