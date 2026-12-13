@@ -147,7 +147,10 @@ test('real staged refresh entrypoint imports its complete dependency closure wit
     const output = join(root, 'staged');
     assert.deepEqual(await stageYandexRefresh(output), { entrypoint: 'index.handler', runtime: 'nodejs22' });
     assert.deepEqual((await readdir(output)).sort(), ['index.js', 'js', 'package-lock.json', 'package.json', 'tools']);
-    assert.deepEqual(await createRequire(import.meta.url)(join(output, 'index.js')).handler({}, {}), { state: 'disabled' });
+    const { handler } = createRequire(import.meta.url)(join(output, 'index.js'));
+    assert.deepEqual(await handler({}, {}), { state: 'disabled' });
+    assert.deepEqual(await handler(JSON.stringify({ mode: 'read-only-preflight' }), {}), { state: 'disabled' });
+    assert.deepEqual(await handler('ignored non-JSON input', {}), { state: 'refused' });
   } finally {
     if (env === undefined) delete process.env.TEACHAPP_REFRESH_ENABLED;
     else process.env.TEACHAPP_REFRESH_ENABLED = env;

@@ -11,7 +11,7 @@ const files = [
 ].map(f => 'js/' + f + '.js').concat([
   'reconcile-public.mjs', 'public-score-snapshot.mjs', 'viewer/published-boundary.mjs',
   'viewer/published-model.mjs', 'viewer/prepare-refresh.mjs', 'viewer/published-refresh-runner.mjs',
-  'viewer/ydb-published-store.mjs',
+  'viewer/ydb-published-store.mjs', 'viewer/refresh-preflight.mjs',
 ].map(f => candidate + f));
 
 export async function stageYandexRefresh(output) {
