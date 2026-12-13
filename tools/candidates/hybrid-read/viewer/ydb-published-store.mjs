@@ -85,6 +85,18 @@ export async function connectPublishedStore({ databasePath, databaseId, iamToken
     import('@ydbjs/core'), import('@ydbjs/auth/access-token'), import('@ydbjs/query'), import('@ydbjs/value/primitive'),
   ]);
   const driver = new Driver(HOST + databasePath, { credentialsProvider: new AccessTokenCredentialsProvider({ token: iamToken }) });
-  try { return { ...createPublishedStore(query(driver), value => new Text(value)), close: () => driver.close() }; }
+  try {
+    const sql = query(driver);
+    const store = createPublishedStore(sql, value => new Text(value));
+    return {
+      ...store,
+      async checkReadOnly() {
+        const [rows] = await sql('SELECT 1 AS health;').timeout(TIMEOUT);
+        if (!Array.isArray(rows) || rows.length !== 1 || Number(rows[0]?.health) !== 1)
+          throw Error('Unexpected YDB connection proof');
+      },
+      close: () => driver.close(),
+    };
+  }
   catch (e) { driver.close(); throw e; }
 }
