@@ -67,3 +67,37 @@ test('oversize, wrong media type, origin error and upstream 403 do not leak an u
     assert.equal(await result.text(), '');
   }
 });
+
+test('Yandex handler rejects anonymous and ambiguous requests before database reads', async () => {
+  const { createYandexPreviewHandler } = await import('../tools/candidates/hybrid-read/yandex-handler.mjs');
+  const secret = 'x'.repeat(43);
+  let reads = 0;
+  const handler = createYandexPreviewHandler({ originKey: secret, readSnapshot() { reads++; } });
+  const event = { version: '2.0', rawPath: '/shadow/v1/standings', rawQueryString: '',
+    requestContext: { http: { method: 'GET' } } };
+  assert.equal((await handler(event)).statusCode, 403);
+  assert.equal((await handler({ ...event, headers: { authorization: 'Bearer ' + 'y'.repeat(43) } })).statusCode, 403);
+  assert.equal((await handler({ ...event, headers: { Authorization: 'Bearer ' + secret, authorization: 'Bearer ' + secret } })).statusCode, 403);
+  assert.equal((await handler({ ...event, rawQueryString: 'personal=1' })).statusCode, 404);
+  assert.equal((await handler({ ...event, requestContext: { http: { method: 'POST' } } })).statusCode, 404);
+  assert.equal(reads, 0);
+});
+
+test('local Worker to gateway to snapshot integration, including origin failures', async () => {
+  const { createYandexPreviewHandler } = await import('../tools/candidates/hybrid-read/yandex-handler.mjs');
+  const secret = 'k'.repeat(43);
+  let fault = false;
+  const handler = createYandexPreviewHandler({ originKey: secret, readSnapshot: async section =>
+    fault ? JSON.stringify({ ...sample(section), unrelated: 'forbidden' }) : JSON.stringify(sample(section)) });
+  const worker = lab(async section => {
+    const result = await handler({ version: '2.0', rawPath: '/shadow/v1/' + section, rawQueryString: '',
+      requestContext: { http: { method: 'GET' } }, headers: { Authorization: 'Bearer ' + secret } });
+    return new Response(result.body, { status: result.statusCode, headers: result.headers });
+  });
+  assert.deepEqual(await (await get(worker, '/v1/archive')).json(), sample('archive'));
+  assert.deepEqual(await (await get(worker, '/v1/standings')).json(), sample('standings'));
+  fault = true;
+  const rejected = await get(worker, '/v1/archive');
+  assert.equal(rejected.status, 502);
+  assert.equal(await rejected.text(), '');
+});
