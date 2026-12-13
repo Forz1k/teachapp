@@ -180,13 +180,13 @@ export function createSpectatorLineups(doc){
   if(changed&&moment?.actor===side&&((entry.zone&&moment.author?.zone===entry.zone)||entry.number!=null&&moment.number===entry.number))n.dataset.action=moment.kind;
   return n;
  }
- return {left:left.node,right:right.node,toolbar,update({match,team,view,moment,showMoment=false,serving=null}){
+ return {left:left.node,right:right.node,toolbar,update({match,team,view,moment,showMoment=false,animateEvent=false,serving=null}){
   if(matchId!==match.id){matchId=match.id;focusSide='ours';selected=null;previousKey='';lastMomentKey=null;}
   const labels=[team,match.opponent];
   leftSide=view.left==='theirs'?'theirs':'ours';
   const data=Object.fromEntries(order.map(side=>[side,spectatorLineup(view[side],match.stats,side)]));
   const nextMomentKey=showMoment&&moment?.seq!=null?match.set+':'+moment.seq:null;
-  const animate=nextMomentKey!=null&&lastMomentKey!=null&&nextMomentKey!==lastMomentKey;
+  const animate=animateEvent&&nextMomentKey!=null&&nextMomentKey!==lastMomentKey;
   if(nextMomentKey!=null)lastMomentKey=nextMomentKey;
   const key=JSON.stringify([labels,leftSide,data,serving,nextMomentKey]);
   for(const [i,b] of marks.entries())if(b.textContent!==labels[i])b.textContent=labels[i];

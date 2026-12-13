@@ -384,7 +384,7 @@ export function createLiveCourt(doc){
    if(m&&motionOK()&&!replaying&&signature(m)===signature(currentMotion?.moments.at(-1)))startReplay(m,false);
   },COMMENT_MS);
  }
- function paint(animate){
+ function paint(animate,animateEvent=false){
   if(!current)return;
   host.dataset.motion=mediaReduced()?'minimal':'cinema';
   const latest=currentMotion?.moments.at(-1),legacy=current.match.events?.at(-1);
@@ -397,7 +397,7 @@ export function createLiveCourt(doc){
   text(title,replaying?'Повтор розыгрыша':'Площадка');
   drawBoard(view);
   host.dataset.currentLeft=view.left;
-  lineups.update({match:current.match,team:current.team,view,moment,showMoment:current.fresh&&!replaying,
+  lineups.update({match:current.match,team:current.team,view,moment,showMoment:current.fresh&&!replaying,animateEvent,
    serving:replaying?moment?.serve:current.fresh&&current.match.status==='live'&&!current.timeoutActive?current.match.serve:null});
   drawMarkers(view,replaying||moment&&signature(moment.history)===signature(view)?moment:null,animate);
   drawTrail(moment);
@@ -454,7 +454,7 @@ export function createLiveCourt(doc){
   if(replaying&&(!activeMoment||!next?.moments.some(m=>signature(m)===signature(activeMoment))))resetReplay();
   if(newRevision&&!(replaying&&wasReplaying)){cancelDirector();stop();}
   current={...input,view};currentMotion=next;previousMatch=match.id;previousFresh=fresh===true;frameSuspended=false;previousCourt=signature(view);
-  paint(continuous&&switched&&!replaying);
+  paint(continuous&&switched&&!replaying,!replaying&&(newer||firstPoint));
   arena.update(input);
   if(!replaying&&arena.button.getAttribute('aria-expanded')!=='true'&&(newer||firstPoint))direct(next.moments.at(-1),input.commentary);
   if(finishedSet&&motionOK())ground.dataset.setWin=match.status==='finished'?'match':'set';

@@ -37,3 +37,15 @@ test('lineup never requests photos, keeps active side on update and flips court 
  assert.equal(a.right.querySelector('.live-lineup-name').textContent,'Команда A');
  assert.doesNotMatch(document.body.innerHTML,/private\.invalid|photoUrl/);
 });
+test('lineup never animates catch-up, repeated snapshots or corrections',()=>{
+ const {window:{document}}=new JSDOM();
+ const a=createSpectatorLineups(document),match={id:'synthetic-rallies',set:2,opponent:'Команда B',stats:[]};
+ const view={left:'ours',ours:[7,1,2,3,4,5],theirs:[1,2,3,4,5,6]};
+ const state={match,team:'Команда A',view,showMoment:true},event={kind:'ace',actor:'ours',number:7,author:{zone:1}};
+ a.update({...state,moment:{...event,seq:4}});
+ assert.equal(a.left.querySelector('[data-action]'),null);
+ a.update({...state,moment:{...event,seq:5},animateEvent:true});
+ assert.equal(a.left.querySelector('[data-action=ace]')?.dataset.lineupKey,'ours:zone1');
+ a.update({...state,moment:{...event,seq:4},animateEvent:false});
+ assert.equal(a.left.querySelector('[data-action]'),null);
+});
