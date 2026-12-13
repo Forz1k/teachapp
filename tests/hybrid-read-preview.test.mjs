@@ -186,7 +186,7 @@ test('private edge uses only the pinned function over TLS, with distinct credent
       'content-type': 'application/json', accept: 'application/json' });
     const payload = JSON.parse(options.body);
     assert.deepEqual(payload.headers, { authorization: 'Bearer ' + originKey });
-    return Response.json(await yandex(payload));
+    return new Response(JSON.stringify(await yandex(payload)), { headers: { 'content-type': 'text/plain; charset=utf-8' } });
   };
   assert.equal((await fetchPrivatePreview(makeRequest('n'.repeat(43)), env, stub, now)).status, 403);
   assert.equal((await fetchPrivatePreview(makeRequest(edge, '/v1/archive?id=9'), env, stub, now)).status, 404);

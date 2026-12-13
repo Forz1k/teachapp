@@ -30,9 +30,9 @@ export function verifyEnvelope(value, section) {
   return value;
 }
 
-export async function parseBounded(response) {
+export async function parseBounded(response, allowedTypes = ['application/json']) {
   if (!response.ok || response.status !== 200 || !response.body ||
-      response.headers.get('content-type')?.split(';')[0].trim() !== 'application/json') throw Error('Invalid upstream');
+      !allowedTypes.includes(response.headers.get('content-type')?.split(';')[0].trim().toLowerCase())) throw Error('Invalid upstream');
   const stream = response.body.getReader();
   const bytes = new Uint8Array(MAX_BYTES);
   let length = 0;
@@ -56,14 +56,15 @@ const empty = (status, extra) => new Response(null, { status, headers: { ...base
 const hash = async text => [...new Uint8Array(await crypto.subtle.digest('SHA-256', new TextEncoder().encode(text)))]
   .map(byte => byte.toString(16).padStart(2, '0')).join('');
 
-export function createShadowWorker({ readOrigin }) {
+export function createShadowWorker({ readOrigin, upstreamTimeout = 3500 }) {
+  if (!Number.isInteger(upstreamTimeout) || upstreamTimeout < 500 || upstreamTimeout > 9500) throw Error('Invalid timeout');
   return {
     async fetch(request) {
       const url = new URL(request.url);
       const section = Object.hasOwn(routes, url.pathname) ? routes[url.pathname] : null;
       if (!section || url.search || url.hash) return empty(404);
       if (!['GET', 'HEAD'].includes(request.method)) return empty(405, { allow: 'GET, HEAD' });
-      const signal = AbortSignal.timeout(3500);
+      const signal = AbortSignal.timeout(upstreamTimeout);
       try {
         signal.throwIfAborted();
         const upstream = await readOrigin(section, signal);

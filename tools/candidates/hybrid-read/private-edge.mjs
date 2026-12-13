@@ -28,12 +28,12 @@ export async function fetchPrivatePreview(request, env, cloudFetch = fetch, now 
         requestContext: { http: { method: 'GET' } }, headers: { authorization: 'Bearer ' + auth.originKey } }),
       signal, redirect: 'error',
     });
-    const envelope = await parseBounded(reply);
+    const envelope = await parseBounded(reply, ['application/json', 'text/plain']);
     if (!envelope || envelope.statusCode !== 200 || typeof envelope.body !== 'string')
       throw Error('Private upstream refused or returned an invalid envelope');
     return new Response(envelope.body, { headers: { 'content-type': 'application/json' } });
   };
-  return createShadowWorker({ readOrigin }).fetch(request);
+  return createShadowWorker({ readOrigin, upstreamTimeout: 9000 }).fetch(request);
 }
 
 export default { fetch: (request, env) => fetchPrivatePreview(request, env) };
