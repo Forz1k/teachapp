@@ -30,7 +30,7 @@ export function verifyEnvelope(value, section) {
   return value;
 }
 
-async function parseBounded(response) {
+export async function parseBounded(response) {
   if (!response.ok || response.status !== 200 || !response.body ||
       response.headers.get('content-type')?.split(';')[0].trim() !== 'application/json') throw Error('Invalid upstream');
   const stream = response.body.getReader();
@@ -91,13 +91,20 @@ async function sameToken(a, b) {
   return mismatch === 0;
 }
 
-export async function fetchPreview(request, env, cloudFetch = fetch) {
+export async function authorizePreview(request, env) {
   const edgeKey = env?.PREVIEW_EDGE_KEY;
   const originKey = env?.PREVIEW_ORIGIN_KEY;
   if (!configuredKey(edgeKey) || !configuredKey(originKey) || await sameToken(edgeKey, originKey)) return empty(503);
   const authorization = request.headers.get('authorization') ?? '';
   if (!authorization.startsWith('Bearer ') || !keyFormat.test(authorization.slice(7)) ||
       !await sameToken(authorization.slice(7), edgeKey)) return empty(403);
+  return { originKey };
+}
+
+export async function fetchPreview(request, env, cloudFetch = fetch) {
+  const auth = await authorizePreview(request, env);
+  if (auth instanceof Response) return auth;
+  const { originKey } = auth;
   // Embedded paths at the configured gateway; never forward client URLs,
   // cookies, IP headers or credentials. Disable redirects across providers.
   function readOrigin(section, signal) {

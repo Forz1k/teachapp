@@ -164,3 +164,39 @@ test('deployed Worker entry requires a separate edge key and strips client heade
   assert.deepEqual(await (await fetchPreview(makeRequest(edge), env, stub)).json(), sample('archive'));
   assert.equal(calls, 1);
 });
+
+test('private edge uses only the pinned function over TLS, with distinct credentials and no client forwarding', async () => {
+  const { fetchPrivatePreview } = await import('../tools/candidates/hybrid-read/private-edge.mjs');
+  const now = Date.parse('2026-12-13T10:00:00Z');
+  const edge = 'e'.repeat(43), originKey = 'o'.repeat(43), invoker = 'i'.repeat(72);
+  const env = { PREVIEW_EDGE_KEY: edge, PREVIEW_ORIGIN_KEY: originKey, PREVIEW_INVOKER_TOKEN: invoker,
+    PREVIEW_FUNCTION_ID: 'd4e' + 'a'.repeat(17), PREVIEW_EXPIRES_AT: new Date(now + 600_000).toISOString() };
+  const makeRequest = (key = edge, path = '/v1/archive') => new Request(origin + path, { headers: {
+    authorization: 'Bearer ' + key, cookie: 'private=1', 'cf-connecting-ip': '192.0.2.1',
+  } });
+  const { createYandexPreviewHandler } = await import('../tools/candidates/hybrid-read/yandex-handler.mjs');
+  const yandex = createYandexPreviewHandler({ originKey, readSnapshot: section => JSON.stringify(sample(section)) });
+  let calls = 0;
+  const stub = async (url, options) => {
+    calls++;
+    assert.equal(url, 'https://functions.yandexcloud.net/' + env.PREVIEW_FUNCTION_ID + '?integration=raw');
+    assert.equal(options.method, 'POST');
+    assert.equal(options.redirect, 'error');
+    assert.deepEqual(options.headers, { authorization: 'Bearer ' + invoker,
+      'content-type': 'application/json', accept: 'application/json' });
+    const payload = JSON.parse(options.body);
+    assert.deepEqual(payload.headers, { authorization: 'Bearer ' + originKey });
+    return Response.json(await yandex(payload));
+  };
+  assert.equal((await fetchPrivatePreview(makeRequest('n'.repeat(43)), env, stub, now)).status, 403);
+  assert.equal((await fetchPrivatePreview(makeRequest(edge, '/v1/archive?id=9'), env, stub, now)).status, 404);
+  assert.equal((await fetchPrivatePreview(makeRequest(), { ...env, PREVIEW_FUNCTION_ID: 'https://other.invalid' }, stub, now)).status, 503);
+  assert.equal((await fetchPrivatePreview(makeRequest(), { ...env, PREVIEW_EXPIRES_AT: new Date(now + 3_600_000).toISOString() }, stub, now)).status, 503);
+  assert.equal((await fetchPrivatePreview(makeRequest(), env, stub, now + 600_000)).status, 503);
+  assert.equal(calls, 0);
+  for (const section of ['archive', 'standings']) {
+    assert.deepEqual(await (await fetchPrivatePreview(makeRequest(edge, '/v1/' + section), env, stub, now)).json(), sample(section));
+  }
+  assert.equal(calls, 2);
+  assert.equal((await fetchPrivatePreview(makeRequest(), env, () => Response.json({ statusCode: 403, body: 'not public' }), now)).status, 502);
+});
