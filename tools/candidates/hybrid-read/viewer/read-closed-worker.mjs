@@ -2,7 +2,8 @@ import { PATH, MAX_PAYLOAD } from './published-boundary.mjs';
 // For an explicitly authorized disposable endpoint only. Never read a client URL,
 // never follow redirects, never place the operator key inside the browser response.
 const stages = new Set(['yc_transport', 'yc_iam', 'yc_envelope', 'yc_handler', 'runtime_identity',
-  'ydb_read', 'snapshot_pin', 'expired', 'edge_snapshot_pin']);
+  'ydb_read', 'snapshot_pin', 'expired', 'edge_snapshot_pin', 'yc_no_body', 'yc_http_5xx',
+  'yc_http_4xx', 'yc_http_3xx', 'yc_http_other', 'yc_content_type']);
 export function makeClosedWorkerRead({ address, key, fetcher = fetch, observe = () => {} }) {
   const url = new URL(address);
   if (!/^https:\/\/teachapp-[a-z0-9-]{1,48}\.[a-z0-9-]{1,63}\.workers\.dev\/$/.test(url.href) ||

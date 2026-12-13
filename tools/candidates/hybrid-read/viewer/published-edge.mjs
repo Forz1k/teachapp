@@ -32,8 +32,21 @@ export async function fetchPublishedViewer(request, env, cloudFetch = fetch, now
       await reply.body?.cancel();
       return empty(503, 'yc_iam');
     }
+    if (reply.status !== 200 || !reply.body) {
+      // Classify only; never reflect upstream status details, headers or body.
+      await reply.body?.cancel().catch(() => {});
+      return empty(503, reply.status === 200 ? 'yc_no_body'
+        : reply.status >= 500 ? 'yc_http_5xx'
+        : reply.status >= 400 ? 'yc_http_4xx'
+        : reply.status >= 300 ? 'yc_http_3xx' : 'yc_http_other');
+    }
+    const types = ['application/json', 'text/plain'];
+    if (!types.includes(reply.headers.get('content-type')?.split(';')[0].trim().toLowerCase())) {
+      await reply.body.cancel().catch(() => {});
+      return empty(503, 'yc_content_type');
+    }
     stage = 'yc_envelope';
-    const envelope = await parseBounded(reply, ['application/json', 'text/plain']);
+    const envelope = await parseBounded(reply, types);
     if (envelope?.statusCode !== 200)
       return empty(503, originStages.has(envelope?.stage) ? envelope.stage : 'yc_handler');
     stage = 'edge_snapshot_pin';

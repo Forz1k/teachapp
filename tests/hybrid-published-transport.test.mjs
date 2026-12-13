@@ -99,6 +99,13 @@ test('operator bridge refuses to send credentials if the route allowed unkeyed a
 test('authorized diagnostics separate YC IAM, a malformed envelope, and YDB read failure', async () => {
   for (const [response, expectedStage] of [
     [new Response(null, { status: 403 }), 'yc_iam'],
+    [new Response('private upstream text', { status: 502 }), 'yc_http_5xx'],
+    [new Response('private upstream text', { status: 404 }), 'yc_http_4xx'],
+    [Response.redirect('https://never-follow.invalid/', 302), 'yc_http_3xx'],
+    [new Response(null, { status: 204 }), 'yc_http_other'],
+    [new Response(null, { status: 200 }), 'yc_no_body'],
+    [new Response('private upstream text', { headers: { 'content-type': 'text/html' } }), 'yc_content_type'],
+    [new Response('not json even if text/plain'), 'yc_envelope'],
     [Response.json({ unexpected: true }), 'yc_handler'],
     [Response.json({ statusCode: 503, stage: 'ydb_read', message: 'do not forward this' }), 'ydb_read'],
     [Response.json({ statusCode: 503, stage: 'unexpected secret details' }), 'yc_handler'],
