@@ -1,0 +1,14 @@
+{
+  "name": "teachapp-hybrid-read-preview",
+  "private": true,
+  "type": "module",
+  "engines": {
+    "node": ">=22"
+  },
+  "dependencies": {
+    "@ydbjs/auth": "6.3.2",
+    "@ydbjs/core": "6.3.2",
+    "@ydbjs/query": "6.4.0",
+    "@ydbjs/value": "6.0.9"
+  }
+}
