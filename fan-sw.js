@@ -11,7 +11,7 @@ const shell=scope.href;
 const prefix='teachapp-viewer:'+scope.href+':';
 const cacheName=prefix+VERSION;
 const shellFiles=[
- 'css/public-matchday.css','js/public-matchday.js','css/public-portal.css','css/public-match-analytics.css','css/public-match-court.css','css/public-match-scoreboard.css',
+ 'css/public-matchday.css','js/public-matchday.js','css/public-portal.css','css/public-match-analytics.css','css/public-match-court.css','css/public-sport.css','js/public-squads.js','css/public-match-scoreboard.css',
  'icons/fan-court.png','icons/fan-crest.svg','icons/fan-brand.svg','icons/fan-pwa-192.png','icons/fan-pwa-512.png',
  'js/court-time.js','js/db.js','js/live-commentary-lines.js','js/match-capture.js',
  'js/match-protocol.js','js/match-rules.js','js/media-studio.js','js/model.js',
