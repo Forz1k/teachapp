@@ -99,13 +99,18 @@ async function readPublishedLeaf(url, fetcher) {
     json: JSON.parse(new TextDecoder('utf-8', { fatal: true }).decode(payload)) };
 }
 
-export async function auditPublishedResults(fetcher = fetch) {
+export async function readStablePublishedPair(fetcher = fetch) {
   const read = () => Promise.all(targets.map(url => readPublishedLeaf(url, fetcher)));
   const before = await read();
   const after = await read();
   if (before.some(({ etag, digest }, i) => etag !== after[i].etag || digest !== after[i].digest))
     throw new Error('Public snapshot changed during verification');
-  return reconcilePublicResults(after[0].json, after[1].json);
+  return { archive: after[0].json, tournament: after[1].json };
+}
+
+export async function auditPublishedResults(fetcher = fetch) {
+  const { archive, tournament } = await readStablePublishedPair(fetcher);
+  return reconcilePublicResults(archive, tournament);
 }
 
 if (process.argv[1] && import.meta.url === pathToFileURL(process.argv[1]).href) {

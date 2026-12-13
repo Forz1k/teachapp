@@ -1,4 +1,5 @@
-(() => {
+function mountViewer(initialModel) {
+  let model = initialModel;
   const stadium = document.getElementById('standings');
   const results = document.getElementById('matches');
   const status = document.getElementById('status');
@@ -34,6 +35,7 @@
     for (const team of group.rows) {
       const row = body.insertRow();
       const name = element('th', team.name);
+      if (team.own) row.className = 'own-team';
       name.scope = 'row';
       row.append(element('td', team.place), name, element('td', team.played),
         element('td', team.wins), element('td', team.losses),
@@ -47,7 +49,7 @@
   function matchCard(game) {
     const details = element('details');
     const summary = element('summary');
-    const label = element('span', groups[game.group] + ' · ', 'match-caption');
+    const label = element('span', game.group ? groups[game.group] + ' · ' : '', 'match-caption');
     const time = element('time', date.format(new Date(game.date + 'T12:00:00Z')));
     time.dateTime = game.date;
     label.append(time);
@@ -67,8 +69,8 @@
 
   function show(selected) {
     const include = item => selected === 'all' || selected === item.group;
-    const standings = MODEL.standings.filter(include);
-    const matches = MODEL.archive.filter(include);
+    const standings = model.standings.filter(include);
+    const matches = model.archiveGrouped === false ? model.archive : model.archive.filter(include);
     stadium.replaceChildren(...standings.map(standingsCard));
     results.replaceChildren(...matches.map(matchCard));
     if (!standings.length) stadium.append(element('p', 'В этой группе нет команд.', 'empty'));
@@ -78,5 +80,7 @@
 
   document.querySelectorAll('input[name=group]').forEach(radio =>
     radio.addEventListener('change', () => { if (radio.checked) show(radio.value); }));
-  show(document.querySelector('input[name=group]:checked').value);
-})();
+  const redraw = () => show(document.querySelector('input[name=group]:checked').value);
+  redraw();
+  return next => { model = next; redraw(); };
+}
