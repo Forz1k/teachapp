@@ -200,3 +200,31 @@ test('private edge uses only the pinned function over TLS, with distinct credent
   assert.equal(calls, 2);
   assert.equal((await fetchPrivatePreview(makeRequest(), env, () => Response.json({ statusCode: 403, body: 'not public' }), now)).status, 502);
 });
+
+test('operator-only live smoke entry rejects untrusted input before a private API-key call', async () => {
+  const { fetchOperatorProbe } = await import('../tools/candidates/hybrid-read/probe-once.mjs');
+  const now = Date.parse('2026-12-13T10:00:00Z');
+  const env = { EDGE_KEY:'e'.repeat(43), BOUNDARY_KEY:'b'.repeat(43), PROBE_DEADLINE:new Date(now+300_000).toISOString() };
+  const id='d4e'+'d'.repeat(17), key='a'.repeat(41);
+  const req = (authorization, payload) => {
+    const body=JSON.stringify(payload);
+    return new Request(origin+'/probe',{method:'POST',body,headers:{
+      authorization,'content-type':'application/json','content-length':String(body.length),cookie:'test=x',
+    }});
+  };
+  let calls=0;
+  const fake = (url,options) => {
+    calls++;
+    assert.equal(url,'https://functions.yandexcloud.net/'+id+'?integration=raw');
+    assert.equal(options.headers.authorization,'Api-Key '+key);
+    assert.deepEqual(JSON.parse(options.body).headers,{authorization:'Bearer '+env.BOUNDARY_KEY});
+    return Response.json({statusCode:200,body:JSON.stringify(sample('archive'))});
+  };
+  const payload = {functionId:id,key,section:'archive'};
+  assert.equal((await fetchOperatorProbe(req('',payload),env,fake,now)).status,403);
+  assert.equal((await fetchOperatorProbe(req('Bearer '+env.EDGE_KEY,{...payload,section:'admin'}),env,fake,now)).status,400);
+  assert.equal((await fetchOperatorProbe(req('Bearer '+env.EDGE_KEY,payload),env,fake,now+300_000)).status,503);
+  assert.equal(calls,0);
+  assert.deepEqual(await (await fetchOperatorProbe(req('Bearer '+env.EDGE_KEY,payload),env,fake,now)).json(),sample('archive'));
+  assert.equal(calls,1);
+});
