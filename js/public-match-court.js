@@ -154,6 +154,46 @@ export function createLiveCourt(doc){
  const history=make('details','live-court-history');history.append(make('summary','','Последние розыгрыши'));const historyItems=make('ol');history.append(historyItems);
  host.addEventListener('keydown',e=>{if(e.key==='Escape'){if(replaying)resume.click();else if(host.classList.contains('live-court-expanded')){host.classList.remove('live-court-expanded');syncWide();}}});
  const note=make('p','live-court-footnote',how);host.append(board,ground,bar,event,detail,history,note,commentator);
+ const enabled=new URLSearchParams(win?.location?.search??'').get('arena')==='3d';
+ let arena=null,opening=false,generation=0;
+ const scene=make('div','arena-root');
+ const mode=button('3D Арена',async()=>{
+  if(arena||opening){closeArena();return;}
+  const token=++generation;
+  opening=true;mode.textContent='Отмена';
+  try{
+   const {mountArena}=await import('./arena.js');
+   if(token!==generation||!eligible())return;
+   resetReplay();paint(false);
+   arena=mountArena(scene,()=>closeArena(true));
+   host.dataset.arena='3d';scene.hidden=false;
+   mode.textContent='Вернуться в 2D';
+   feedArena(false);
+  }catch{if(token===generation)closeArena(true);}
+  finally{if(token===generation)opening=false;}
+ });
+ if(enabled){scene.hidden=true;controls.prepend(mode);ground.after(scene);}
+ function eligible(){
+  return current?.fresh&&!current.timeoutActive&&current.view.left!=='unknown'&&
+   ['live','break'].includes(current.match.status)&&!frameSuspended;
+ }
+ function closeArena(failed=false){
+  generation++;opening=false;arena?.dispose();arena=null;
+  delete host.dataset.arena;scene.hidden=true;scene.replaceChildren();
+  mode.textContent=failed?'3D недоступно · Повторить':'3D Арена';
+ }
+ function feedArena(advance){
+  if(!enabled)return;
+  mode.hidden=!eligible();
+  if(mode.hidden){if(arena||opening)closeArena();return;}
+  if(!arena)return;
+  const {match,view}=current;
+  try{
+   arena.update({id:match.id,view,motion:currentMotion,status:match.status,
+    names:{ours:name('ours'),theirs:name('theirs')},stats:match.stats,
+    serve:match.status==='live'?match.serve:null},advance);
+  }catch{closeArena(true);}
+ }
  const mediaReduced=()=>Boolean(win?.matchMedia?.('(prefers-reduced-motion: reduce)').matches);
  const motionOK=()=>!doc.hidden&&!mediaReduced();
  const text=(n,t)=>{if(n.textContent!==t)n.textContent=t;};
@@ -375,7 +415,7 @@ export function createLiveCourt(doc){
   host.dataset.streak=String(run>=7?7:run>=5?5:run>=3?3:0);
   text(note,[pressure,moves[transition],!replaying&&run>=3?name(last.winner)+' · '+run+' подряд':null,...mvp,how].filter(Boolean).join(' · '));
  }
- return {node:host,actions,commentOnly(comment){if(!currentMotion&&comment?.headline)direct(null,comment);},updateTimeout(panel){
+ return {node:host,actions,commentOnly(comment){if(!arena&&!currentMotion&&comment?.headline)direct(null,comment);},updateTimeout(panel){
   const old=timeoutSlot.firstElementChild;
   if(panel&&old?.dataset.started===panel.dataset.started&&old?.dataset.side===panel.dataset.side)return;
   timeoutSlot.replaceChildren(...(panel?[panel]:[]));
@@ -399,8 +439,9 @@ export function createLiveCourt(doc){
   if(newRevision&&!(replaying&&wasReplaying)){cancelDirector();stop();}
   current={...input,view};currentMotion=next;previousMatch=match.id;previousFresh=fresh===true;frameSuspended=false;previousCourt=signature(view);
   paint(continuous&&switched&&!replaying);
-  if(!replaying&&(newer||firstPoint))direct(next.moments.at(-1),input.commentary);
+  feedArena(newer||firstPoint);
+  if(!arena&&!replaying&&(newer||firstPoint))direct(next.moments.at(-1),input.commentary);
   if(finishedSet&&motionOK())ground.dataset.setWin=match.status==='finished'?'match':'set';
   return true;
- },suspend(){frameSuspended=true;previousFresh=false;resetReplay();},setVisible(visible){if(!visible)exitReplay();}};
+ },suspend(){if(arena||opening)closeArena();frameSuspended=true;previousFresh=false;resetReplay();},setVisible(visible){if(!visible)exitReplay();}};
 }

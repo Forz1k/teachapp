@@ -1,0 +1,57 @@
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import {camera,positions,flight,zonePoint,qualityAfter} from '../js/arena-model.js';
+import {liveCourtAdvance,liveCourtPoint} from '../js/public-match-court.js';
+import {readPublicCourtMotion,restrictPublicCourt} from '../js/public-court-data.js';
+
+const history={version:1,left:'ours',ours:[1,2,3,4,5,6],theirs:[7,8,9,10,11,12]};
+const m={seq:1,set:1,kind:'kill',actor:'ours',winner:'ours',serve:'ours',author:{side:'ours',zone:4},number:4,
+ from:{side:'ours',zone:4},to:{side:'theirs',zone:5},history,before:{ours:0,theirs:0},after:{ours:1,theirs:0},clean:true};
+test('rotation follows the original court on both ends',()=>{
+ for(const left of ['ours','theirs'])for(const side of ['ours','theirs'])for(let z=1;z<=6;z++){
+  const [x,,d]=zonePoint(left,side,z),old=liveCourtPoint({left},side,z);
+  assert.equal(Math.sign(x),Math.sign(old.x-100));
+  assert.equal(Math.sign(d),Math.sign(old.y-56));
+ }
+ assert.equal(zonePoint('unknown','ours',2),null);
+ assert.equal(positions({...history,theirs:null}).length,6);
+});
+test('rotation, substitution and ambiguous numbers',()=>{
+ const next={...history,ours:[2,3,4,5,6,15]};
+ assert.deepEqual(positions(next,history,0)[0].p,zonePoint('ours','ours',2));
+ assert.deepEqual(positions(next,history,1)[0].p,zonePoint('ours','ours',1));
+ assert.deepEqual(positions(next,history,0)[5].p,zonePoint('ours','ours',6));
+ assert.equal(positions({...history,ours:[-1,2,2,4,5,6]})[1].unique,false);
+});
+test('clearance, deterministic seek, no invented contacts',()=>{
+ for(const kind of ['ace','kill','tip','block','receiveError'])for(const net of [2.1,2.2,2.24,2.43])
+ for(let i=1;i<=6;i++)for(let j=1;j<=6;j++){
+  const route=flight({...m,kind,from:{...m.from,zone:i},to:{...m.to,zone:j}},net);
+  const a=route.at(.76);route.at(.2);
+  assert.deepEqual(a,route.at(.76));
+  assert.ok(route.at(route.cross)[1]>=net+.15);
+  assert.ok(Math.abs(route.at(route.cross)[0])<1e-8);
+ }
+ for(const kind of ['point','attackError','serveError','defenseError'])assert.equal(flight({...m,kind}),null);
+ assert.equal(flight({...m,to:null}),null);
+ assert.equal(flight({...m,history:{...history,left:'unknown'}}),null);
+});
+test('public feed respects privacy and score corrections',()=>{
+ const match={score:m.after,set:1,court:history,courtMotion:{version:1,revision:1,moments:[m]}};
+ const redacted=restrictPublicCourt(match);
+ assert.equal(redacted.courtMotion.moments[0].number,null);
+ assert.ok(positions(redacted.courtMotion.moments[0].history).every(p=>p.number===-1));
+ assert.equal(readPublicCourtMotion(match.courtMotion,{...match,score:m.before}),null);
+ assert.equal(restrictPublicCourt(match,{events:false}).courtMotion,undefined);
+ const next={revision:2,transition:'rally',moments:[m,{...m,seq:2}]};
+ assert.ok(liveCourtAdvance(match.courtMotion,next));
+ assert.ok(!liveCourtAdvance(next,next));
+ assert.ok(!liveCourtAdvance(match.courtMotion,{...next,revision:3}));
+});
+test('all court corners fit presets and quality degrades gradually',()=>{
+ for(const aspect of [.8,1,1.8,3])for(const [yaw,pitch] of [[.32,.62],[0,Math.PI/2],[0,.16],[Math.PI/2,.45]]){
+  const project=camera(yaw,pitch,1,aspect);
+  for(const x of [-9,9])for(const z of [-4.5,4.5])assert.ok(project([x,0,z]).every(n=>Math.abs(n)<1));
+ }
+ assert.equal(qualityAfter(2,15),2);assert.equal(qualityAfter(2,48),1);assert.equal(qualityAfter(0,60),0);
+});
