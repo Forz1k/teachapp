@@ -229,19 +229,19 @@
 .live-court .arena-stage button{position:absolute;inset:0 auto auto 0;padding:0;width:32px;height:28px;min-height:0;min-width:0;border-radius:12px;background:#fff9f3;color:#381127;border:2px solid var(--lc-ours);font:bold 13px system-ui;box-shadow:0 2px 6px #16061377}
 .live-court .arena-stage button[data-side=theirs]{border-color:var(--lc-theirs);color:#142c53}
 .live-court .arena-stage button[data-active=true],.arena-events [aria-pressed=true]{background:var(--lc-action);color:#28121e}
-.arena-tools,.arena-events{display:flex;align-items:center;gap:6px;flex-wrap:wrap}
-.arena-events{flex-wrap:nowrap;overflow-x:auto;padding:3px 0}
-.arena-events button{white-space:nowrap;flex-shrink:0}
-.arena-tools select{background:#321928;border:1px solid #765065;border-radius:12px;font:inherit;font-size:14px;color:#fff4ea;min-height:42px;padding:0 8px;max-width:100%}
-.arena-time{width:100%;margin:0;accent-color:var(--lc-action);min-height:28px}
-.arena-caption{color:var(--lc-quiet);line-height:1.45}
-.arena-info{color:var(--lc-action);font-weight:650}
-@media(max-width:540px){.arena-stage{height:260px}.arena-tools>*{flex:1 1 auto}.live-court .arena-tools button{font-size:13px}}
-
-.arena-root{font-family:Arial,sans-serif}
-.arena-tools select{appearance:none;-webkit-appearance:none;background:#321928 linear-gradient(45deg,transparent 50%,#ffd28a 50%) right 10px center / 7px 7px no-repeat;padding-right:24px;color:#fff4ea;-webkit-text-fill-color:#fff4ea}
+.arena-root{font-family:Arial,sans-serif;gap:8px}
+.arena-tools,.arena-events{display:flex;align-items:center;gap:8px;flex-wrap:wrap}
+.arena-events{padding:8px 0}
+.arena-history summary{cursor:pointer;color:var(--lc-quiet);padding:6px 0;font-size:14px}
+.arena-time{flex:1 1 54px;width:0;min-width:52px;margin:0;accent-color:var(--lc-action);min-height:36px}
+.arena-caption{color:var(--lc-quiet);font-size:12px;line-height:1.45}
+.arena-info{color:var(--lc-action);font-weight:650;font-size:15px;line-height:1.4}
 .live-court .arena-stage.arena-compact button{width:22px;height:20px;font-size:11px;border-width:1px}
-.live-court .arena-tools button,.live-court .arena-events button{min-height:40px;font-family:inherit;font-size:14px}
-
-.arena-filters summary{cursor:pointer;color:var(--lc-quiet);padding:6px 0}
-.arena-tools button[aria-pressed=true]{background:var(--lc-action);color:#28121e}
+.live-court .arena-tools button,.live-court .arena-events button{min-height:40px;font:600 14px Arial,sans-serif;padding:6px 12px}
+.live-court .arena-tools button:first-child{background:var(--lc-action);color:#28121e;border-color:transparent}
+@media(max-width:540px){
+ .arena-stage{height:clamp(225px,65vw,310px)}
+ .arena-tools{gap:6px}
+ .live-court .arena-tools button{font-size:13px;padding:5px 9px}
+ .arena-tools .arena-time{order:-1;flex-basis:100%}
+}

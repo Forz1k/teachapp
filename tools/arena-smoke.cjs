@@ -28,11 +28,30 @@ window.demo={c,input,m,match,s};
   const label=()=>document.querySelector('.arena-info')?.innerText;
   const canvas=()=>document.querySelector('canvas');
   const checks=[];
+  const controls=document.querySelector('.arena-tools');
+  checks.push(!document.querySelector('.arena-root select')&&controls.querySelectorAll('button').length===3);
+  const camera=[...controls.querySelectorAll('button')].find(b=>b.textContent==='Сверху');
+  camera.click();await new Promise(resolve=>requestAnimationFrame(resolve));
+  checks.push(camera.textContent==='Перспектива'&&s.value==='768');
+  camera.click();
+  checks.push(document.body.scrollWidth<=innerWidth&&document.querySelector('.arena-history').hidden);
   c.update(input);checks.push(s.value==='768');
   const score={ours:2,theirs:0};
   c.update({...input,match:{...match,score,courtMotion:{version:1,revision:2,transition:'rally',
    moments:[m,{...m,seq:2,before:m.after,after:score}]}}});
   checks.push(s.value==='768'&&label().includes('Есть новые')&&document.querySelector('.live-court-points').innerText==='2');
+  const history=document.querySelector('.arena-history');
+  checks.push(!history.hidden&&!history.open&&history.querySelectorAll('button').length===2);
+  if(!matchMedia('(prefers-reduced-motion: reduce)').matches){
+   [...controls.querySelectorAll('button')].find(b=>b.textContent==='К эфиру').click();
+   c.update(input);
+   await new Promise(resolve=>requestAnimationFrame(resolve));
+   c.update({...input,match:{...match,score,court:{...match.court,ours:[2,3,4,5,6,1]},
+    courtMotion:{version:1,revision:2,transition:'rally',moments:[m,{...m,seq:2,before:m.after,after:score}]}}});
+   checks.push(label().includes('Повтор'));
+   await new Promise(resolve=>setTimeout(resolve,4300));
+   checks.push(s.hidden&&document.querySelector('.arena-stage button').textContent==='2');
+  }
   const changed={...match,courtMotion:{version:1,revision:2,moments:[{...m,kind:'tip',clean:false}]}};
   c.update({...input,match:changed});checks.push(s.value==='0'&&!label().includes('Повтор'));
   c.update({...input,match:{...match,court:{...match.court,left:'unknown'}}});checks.push(!canvas()&&mode.hidden);

@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import {camera,positions,flight,zonePoint,qualityAfter} from '../js/arena-model.js';
+import {motionPose,release,arrival,camera,positions,flight,zonePoint,qualityAfter} from '../js/arena-model.js';
 import {liveCourtAdvance,liveCourtPoint} from '../js/public-match-court.js';
 import {readPublicCourtMotion,restrictPublicCourt} from '../js/public-court-data.js';
 
@@ -54,4 +54,29 @@ test('all court corners fit presets and quality degrades gradually',()=>{
   for(const x of [-9,9])for(const z of [-4.5,4.5])assert.ok(project([x,0,z]).every(n=>Math.abs(n)<1));
  }
  assert.equal(qualityAfter(2,15),2);assert.equal(qualityAfter(2,48),1);assert.equal(qualityAfter(0,60),0);
+});
+
+test('attack has a plant, airborne contact and grounded recovery at any seek order',()=>{
+ const player=positions(history)[3];
+ const pose=t=>motionPose(player,m,t,flight(m));
+ const contact=pose(release);
+ assert.ok(pose(release-.145).bend>.15);
+ assert.ok(contact.jump>.6&&contact.reach===1);
+ assert.ok(pose(release+.145).bend>.15);
+ assert.equal(pose(1).jump,0);
+ assert.deepEqual(pose(release),contact);
+ assert.equal(motionPose(positions(history)[1],m,release,flight(m)).jump,0);
+});
+test('block and receive coincide with arrival; anonymous point is neutral',()=>{
+ const player=positions(history)[3];
+ for(const kind of ['block','receiveError']){
+  const event={...m,kind,from:m.to,to:m.from};
+  const at=t=>motionPose(player,event,t,flight(event));
+  assert.equal(at(release).reach,0);
+  assert.equal(at(arrival).reach,1);
+  assert.equal(at(arrival).jump>0,kind==='block');
+  for(let i=0;i<=100;i++)assert.ok(at(i/100).x<0);
+ }
+ const pose=motionPose(player,{kind:'point'},release,null);
+ assert.equal(pose.jump+pose.reach+pose.wind,0);
 });

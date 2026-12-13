@@ -1,4 +1,4 @@
-import {camera,clamp,flight,mix,positions,zonePoint} from './arena-model.js';
+import {camera,clamp,flight,mix,positions,zonePoint,motionPose,release,arrival} from './arena-model.js';
 const kits={ours:[.84,.12,.33],theirs:[.12,.47,.86]};
 const white=[1,.97,.94],gold=[1,.79,.24],dark=[.09,.075,.15],skin=[.88,.62,.47];
 const shade=(color,k)=>color.map(v=>v*k);
@@ -57,9 +57,36 @@ export function renderer(canvas){
    prevA=pa;prevB=pb;
   }
  }
- function ball(p,r,k){
-  rod(offset(p,0,-r,0),p,.015,k,r);
-  rod(p,offset(p,0,r,0),r,k,.015);
+ // Rings in local horizontal planes give the jersey, head and ball rounded profiles.
+ function profile(rings,color,n=6+level*2){
+  let previous;
+  for(const [x,y,z,rx,rz] of rings){
+   const ring=[];
+   for(let i=0;i<n;i++){
+    const a=2*Math.PI*i/n;
+    ring.push([x+rx*Math.cos(a),y,z+rz*Math.sin(a)]);
+   }
+   if(previous)for(let i=0;i<n;i++){
+    const j=(i+1)%n;
+    quad(previous[i],previous[j],ring[j],ring[i],shade(color,.86+.18*Math.sin(2*Math.PI*(i+.5)/n)));
+   }
+   previous=ring;
+  }
+ }
+ function ball([x,y,z],r,k){
+  profile([-1,-.55,.25,.8,1].map(f=>{
+   const radius=r*Math.sqrt(1-f*f);
+   return [x,y+r*f,z,radius,radius];
+  }),k);
+ }
+ function ring([x,y,z],r,width,k){
+  let a,b;
+  for(let i=0;i<=28;i++){
+   const angle=i*Math.PI/14,c=Math.cos(angle),s=Math.sin(angle);
+   const p=[x+r*c,y,z+r*s],q=[x+(r+width)*c,y,z+(r+width)*s];
+   if(i)quad(a,b,q,p,k);
+   a=p;b=q;
+  }
  }
  function court(net){
   floor(0,0,24,15,-.04,[.11,.29,.34]);
@@ -85,81 +112,94 @@ export function renderer(canvas){
    quad([0,net,z],[0,net-1,z],[0,net-1,z+.016],[0,net,z+.016],dark);
   }
  }
- function athlete(player,focus,action,t,route,server){
-  const {side,p}=player,dir=-Math.sign(p[0]),kit=kits[side];
-  const strike=focus&&['kill','tip','block','ace','serveError'].includes(action);
-  const reach=focus?Math.max(0,1-Math.abs(t-.34)*4):0;
-  const jump=strike&&['kill','tip','block'].includes(action)? .64*Math.sin(Math.PI*reach/2):0;
-  const target=action==='block'?route?.at(1):route?.at(0);
-  const move=strike&&target?clamp(t/.23):0;
-  const x=move?mix(p[0],target[0]-dir*(action==='block'? .14:.32),move):p[0];
-  const z=move?mix(p[2],target[2],move):p[2];
+ function athlete(player,pose,server){
+  const {side}=player,kit=kits[side];
+  const {active,dir,x,z,jump,bend,lean,wind,reach,stride,block,dig,service,tip}=pose;
   const at=(a,b,c)=>[x+a*dir,b+jump,z+c];
-  const r=focus||server? .56:.35;
-  rod([x,.032,z],[x,.036,z],r,focus||server?gold:[.45,.25,.23],r,12);
-  rod(at(0,.84,0),at(.09,1.39,0),.17,kit,.235);
-  rod(at(0,.78,0),at(.02,.95,0),.19,dark);
-  ball(at(.11,1.59,0),.173,skin);
-  rod(at(.08,1.63,0),at(.05,1.76,0),.18,dark,.09);
-  for(const sign of [-1,1]){
-   const knee=at(.13,.49,sign*.14),foot=at(-.09+sign*.09,.13,sign*.22);
-   rod(at(0,.85,sign*.1),knee,.103,skin,.08);
-   rod(knee,foot,.078,white,.05);
-   rod(foot,offset(foot,.21*dir,-.015,0),.075,dark);
-   const lift=strike&&(sign===1||action==='block')?reach:0;
-   const dig=focus&&['receiveError','defenseError'].includes(action)?reach:0;
-   const elbow=at(.24,1.1+.56*lift,sign*.26),hand=at(.52-.28*lift+.23*dig,1.14+.92*lift-.33*dig,sign*.14*(1.55-dig));
-   rod(at(.08,1.37,sign*.19),elbow,.076,kit,.063);
-   rod(elbow,hand,.061,skin,.048);ball(hand,.065,skin);
+  const hip=.89-bend,chest=hip+.52,head=chest+.225;
+  const hair=side==='ours'?[.18,.075,.075]:[.16,.11,.09];
+  const shadow=.38-jump*.08;
+  rod([x,.03,z],[x,.034,z],shadow,[.51,.29,.21],shadow,12);
+  if(active||server)ring([x,.042,z],.42,.065,gold);
+  const band=(height,depth,width,forward=0)=>[...at(forward,height,0),depth,width];
+  profile([band(hip-.12,.13,.19),band(hip+.04,.145,.2)],dark);
+  profile([band(hip,.15,.205),band(hip+.14,.12,.17,lean*.25),band(chest-.09,.147,.23,lean),
+   band(chest,.119,.205,lean),band(chest+.055,.087,.09,lean)],kit);
+  profile([band(hip+.035,.149,.206),band(hip+.072,.144,.2,lean*.1)],white);
+  rod(at(lean,chest,0),at(lean+.04,chest+.145,0),.078,skin);
+  profile([band(head-.145,.064,.07,lean+.08),band(head-.04,.133,.121,lean+.06),
+   band(head+.09,.123,.119,lean+.04)],skin);
+  profile([band(head-.088,.073,.102,lean-.032),band(head+.044,.144,.142,lean+.026),
+   band(head+.125,.112,.118,lean+.025),band(head+.16,0,0,lean+.025)],hair);
+  if(level){
+   const tie=at(lean-.11,head+.06,0);
+   rod(tie,at(lean-.255,head-.11+jump*.18,0),.06,hair,.036,5);
+   ball(tie,.055,kit);
   }
-  return at(.08,2.18,0);
+  for(const sign of [-1,1]){
+   const step=sign*stride,shoe=at(-.04+sign*.095+step*.29,.09+Math.max(0,step)*.19,sign*.205);
+   const knee=at(.135+bend*.66+step*.16,.49-bend*.38,sign*.17);
+   const thigh=at(.04,hip-.104,sign*.116);
+   rod(at(0,hip,sign*.1),thigh,.106,dark,.097);
+   rod(thigh,knee,.093,skin,.074);
+   rod(knee,shoe,.077,white,.05);
+   rod(offset(knee,0,-.074,0),offset(knee,0,.055,0),.086,dark);
+   rod(shoe,offset(shoe,.191*dir,-.012,0),.078,white,.061);
+   if(level)rod(offset(shoe,0,-.055,0),offset(shoe,.191*dir,-.059,0),.037,kit);
+   const lift=block||sign===1?reach:0;
+   const pull=sign===1?wind:0;
+   const digReach=dig?reach:0;
+   const shoulder=at(lean,chest-.033,sign*.201);
+   const elbow=at(lean+.106-.32*pull-.11*step,chest-.295+(dig?0:.575*lift)+.23*pull,sign*(.259+.08*pull));
+   const hand=at(lean+.37+.16*digReach-.14*step-.53*pull-(dig?0:.13*lift),
+    chest-.397+pull*.76+(dig? .16*reach:lift*(service?1.16:tip?1:1.04)),sign*(.204-.16*digReach));
+   const sleeve=shoulder.map((v,i)=>mix(v,elbow[i],.53));
+   rod(shoulder,sleeve,.086,kit,.078);
+   rod(sleeve,elbow,.067,skin,.057);
+   rod(elbow,hand,.058,skin,.039);
+   rod(hand,offset(hand,.045*dir,lift&&!dig? .071*lift:-.04,0),.051,skin,.039);
+  }
+  return at(lean,Math.max(head+.32,active?chest+.86:0),0);
  }
- function draw(input){
-  const {width,height,dpr,split}=input;
+ // Keep stationary geometry at the front of the GPU buffer. Rebuild only on
+ // a camera/roster change or while the formation itself is in motion.
+ let cachedKey=null,staticCount=0,capacity=0;
+ const cachedLabels=[];
+ function draw({view,prior,progress,m,t,net,angles,quality,serve,width,height,dpr}){
   const w=Math.round(width*dpr),h=Math.round(height*dpr);
   if(canvas.width!==w||canvas.height!==h){canvas.width=w;canvas.height=h;}
+  gl.viewport(0,0,w,h);
   gl.clear(gl.COLOR_BUFFER_BIT|gl.DEPTH_BUFFER_BIT);
-  const main=split?Math.floor(w*.68):w;
-  function pane(x,y,pw,ph,angles,quality){
-   gl.viewport(x,y,pw,ph);
-   return drawPane({...input,width:pw/dpr,height:ph/dpr,angles,quality});
-  }
-  if(split){
-   const half=Math.floor(h/2);
-   pane(main,half,w-main,h-half,[0,Math.PI/2,1],0);
-   pane(main,0,w-main,half,[0,.16,1],0);
-  }
-  return pane(0,0,main,h,input.angles,input.quality);
- }
- function drawPane({view,prior,progress,m,t,net,angles,quality,trail,heat,routes,serve,width,height}){
-  level=quality;count=0;
-
+  level=quality;
   project=camera(...angles,width/height);
-  court(net);
-  const labels=[],route=flight(m,net),u=clamp((t-.34)/.52);
-  function highlight(point,strength){
-   const [x,,z]=zonePoint(view.left,point.side,point.zone);
-   floor(x,z,Math.abs(x)>3?5.84:2.84,2.83,.022,shade(gold,.64+.36*strength));
-  }
-  if(heat)for(const item of heat)highlight(item,item.count/Math.max(...heat.map(x=>x.count)));
-  else if(route&&t>.73)highlight(m.to,u);
-  for(const player of positions(view,prior,progress)){
-   const active=m?.author?.side===player.side&&m.author.zone===player.zone;
-   const phase=m?.kind==='block'||m?.kind==='receiveError'?t-.52:t;
-   const head=athlete(player,active,m?.kind,phase,route,!m&&serve===player.side&&player.zone===1);
+  const route=flight(m,net),u=clamp((t-release)/(arrival-release));
+  const players=positions(view,prior,progress);
+  const key=progress<1?null:JSON.stringify([view,m?.author,m?null:serve,angles,net,quality,width,height]);
+  const rebuild=key===null||key!==cachedKey;
+  function figure(player){
+   const pose=motionPose(player,m,t,route,progress);
+   const head=athlete(player,pose,!m&&serve===player.side&&player.zone===1);
    const [x,y]=project(head);
-   labels.push({...player,x:(1+x)*width/2,y:(1-y)*height/2,active});
+   return {...player,x:(1+x)*width/2,y:(1-y)*height/2,active:pose.active};
   }
-  if(routes&&trail)for(const item of routes){
-   if(item.kind!=='kill')continue;
-   const path=flight({...item,history:view},net);
-   if(!path)continue;
-   for(let i=1;i<=16;i++)rod(path.at((i-1)/16),path.at(i/16),.035,kits[item.actor],.035,3);
-   ball(path.at(1),.115,white);
+  const moving=players.findIndex(p=>p.side===m?.author?.side&&p.zone===m.author.zone);
+  if(rebuild){
+   count=0;court(net);
+   cachedLabels.length=players.length;
+   players.forEach((p,i)=>{if(i!==moving)cachedLabels[i]=figure(p);});
+   staticCount=count;cachedKey=key;
   }
+  count=staticCount;
+  const labels=cachedLabels.slice();
+  if(moving>=0)labels[moving]=figure(players[moving]);
   if(route){
+   if(t>arrival-.07){
+    const [x,,z]=zonePoint(view.left,m.to.side,m.to.zone);
+    const strength=clamp((t-arrival+.07)/.09)*(1-clamp((t-.9)/.1));
+    floor(x,z,Math.abs(x)>3?5.84:2.84,2.83,.022,[.78+.22*strength,.44+.29*strength,.3-.12*strength]);
+   }
    const k=m.kind==='ace'?gold:m.kind==='block'?white:[.45,1,.95];
-   if(trail&&u){
+   if(u){
     for(let i=1;i<=28;i++){
      const a=route.at(u*(i-1)/28),b=route.at(u*i/28);
      rod(a,b,.012+i*.0016,shade(k,.43+i*.022),.013+i*.0016,3);
@@ -167,9 +207,20 @@ export function renderer(canvas){
     if(u>=route.cross)ball(route.at(route.cross),.073,white);
     ball(route.at(0),.08,k);
    }
-   if(t>=.34)ball(route.at(u),.155,gold);
+   if(t>=release){
+    const p=route.at(u);
+    ball(p,.185,gold);
+    rod(offset(p,0,-.026,0),offset(p,0,.026,0),.187,white,.187,10);
+    if(t>=arrival&&t<.96){
+     const f=(t-arrival)/.2;
+     ring([p[0],.04,p[2]],.2+f*.79,.085*(1-f),white);
+    }
+   }
   }
-  gl.bufferData(gl.ARRAY_BUFFER,data.subarray(0,count),gl.DYNAMIC_DRAW);
+  const resize=capacity<data.byteLength;
+  if(resize){capacity=data.byteLength;gl.bufferData(gl.ARRAY_BUFFER,capacity,gl.DYNAMIC_DRAW);}
+  const start=rebuild||resize?0:staticCount;
+  if(count>start)gl.bufferSubData(gl.ARRAY_BUFFER,start*4,data.subarray(start,count));
   gl.drawArrays(gl.TRIANGLES,0,count/6);
   return labels;
  }

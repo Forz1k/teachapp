@@ -41,7 +41,7 @@ export function positions(view,prior,progress=1){
    const j=unique&&old&&old.indexOf(number)===old.lastIndexOf(number)?old.indexOf(number):-1;
    const start=j>=0?zonePoint(view.left,side,j+1):p;
    const t=progress*progress*(3-2*progress);
-   players.push({side,zone:i+1,number,unique,p:p.map((v,k)=>mix(start[k],v,t))});
+   players.push({side,zone:i+1,number,unique,travel:Math.hypot(start[0]-p[0],start[2]-p[2]),p:p.map((v,k)=>mix(start[k],v,t))});
   });
  }
  return players;
@@ -62,4 +62,38 @@ export function camera(yaw,pitch,zoom,aspect){
 }
 export function qualityAfter(level,averageMs){
  return averageMs>38?Math.max(0,level-1):level;
+}
+
+function ease(a,b,t){
+ const x=clamp((t-a)/(b-a));
+ return x*x*(3-2*x);
+}
+
+// Model time, not match time. Keep contact and pose on the same clock when seeking.
+export const release=.36,arrival=.76;
+export function motionPose(player,m,t,route,progress=1){
+ const {side,zone,p}=player,dir=-Math.sign(p[0]);
+ const active=m?.author?.side===side&&m.author.zone===zone;
+ const kind=active?m.kind:null;
+ const block=kind==='block',dig=kind==='receiveError'||kind==='defenseError';
+ const attack=kind==='kill'||kind==='tip'||kind==='attackError';
+ const service=kind==='ace'||kind==='serveError';
+ const jumping=attack||block;
+ const hit=block||dig?arrival:release;
+ const phase=t-hit;
+ const target=route&&(block||dig?route.at(1):route.at(0));
+ const move=target&&(jumping||service||dig)?ease(-.35,-.12,phase)*(1-ease(.13,block||dig? .24:.36,phase)):0;
+ const x=move?mix(p[0],target[0]-dir*(block? .21:dig? .59:.34),move):p[0];
+ const z=move?mix(p[2],target[2],move):p[2];
+ const lift=jumping?Math.max(0,1-(phase/.125)**2):0;
+ const load=jumping?ease(-.22,-.145,phase)*(1-ease(-.145,-.12,phase))+
+  ease(.11,.145,phase)*(1-ease(.145,.235,phase)):0;
+ const reach=(jumping||service||dig)?ease(-.095,0,phase)*(1-ease(.02,.135,phase)):0;
+ const wind=(attack||service)?ease(-.205,-.105,phase)*(1-ease(-.09,-.01,phase)):0;
+ const stride=player.travel>0?Math.sin(progress*Math.PI*4)*Math.sin(progress*Math.PI):
+  Math.sin(move*Math.PI*4)*Math.sin(move*Math.PI);
+ const jump=lift*(block? .55:.66);
+ const bend=load*.19+(dig?reach*.22:0)+Math.abs(stride)*.04;
+ const lean=.115+bend*.55-.105*reach*(dig?0:1)-wind*.13;
+ return {active,dir,x,z,jump,bend,lean,wind,reach,stride,block,dig,service,tip:kind==='tip'};
 }
