@@ -82,21 +82,36 @@ export function createShadowWorker({ readOrigin }) {
   };
 }
 
-export default {
-  async fetch(request, env) {
-    // Embedded paths at the configured gateway; never forward client URLs,
-    // cookies, IP headers or credentials. Disable redirects across providers.
-    function readOrigin(section, signal) {
-      const origin = new URL(env.YC_PREVIEW_GATEWAY);
-      if (origin.protocol !== 'https:' ||
-          !/^[a-z0-9-]+\.apigw\.yandexcloud\.net$/.test(origin.hostname) ||
-          origin.origin + '/' !== origin.href || origin.port || origin.username || origin.password ||
-          !env.PREVIEW_ORIGIN_KEY) throw Error('Invalid test origin');
-      return fetch(new URL('/shadow/v1/' + section, origin), {
-        headers: { accept: 'application/json', authorization: 'Bearer ' + env.PREVIEW_ORIGIN_KEY },
-        signal, redirect: 'error',
-      });
-    }
-    return createShadowWorker({ readOrigin }).fetch(request);
-  },
-};
+const keyFormat = /^[a-zA-Z0-9_-]{43,128}$/;
+const configuredKey = key => typeof key === 'string' && keyFormat.test(key);
+async function sameToken(a, b) {
+  const values = await Promise.all([hash(a), hash(b)]);
+  let mismatch = 0;
+  for (let i = 0; i < values[0].length; i++) mismatch |= values[0].charCodeAt(i) ^ values[1].charCodeAt(i);
+  return mismatch === 0;
+}
+
+export async function fetchPreview(request, env, cloudFetch = fetch) {
+  const edgeKey = env?.PREVIEW_EDGE_KEY;
+  const originKey = env?.PREVIEW_ORIGIN_KEY;
+  if (!configuredKey(edgeKey) || !configuredKey(originKey) || await sameToken(edgeKey, originKey)) return empty(503);
+  const authorization = request.headers.get('authorization') ?? '';
+  if (!authorization.startsWith('Bearer ') || !keyFormat.test(authorization.slice(7)) ||
+      !await sameToken(authorization.slice(7), edgeKey)) return empty(403);
+  // Embedded paths at the configured gateway; never forward client URLs,
+  // cookies, IP headers or credentials. Disable redirects across providers.
+  function readOrigin(section, signal) {
+    const origin = new URL(env.YC_PREVIEW_GATEWAY);
+    if (origin.protocol !== 'https:' ||
+        !/^[a-z0-9-]+\.apigw\.yandexcloud\.net$/.test(origin.hostname) ||
+        origin.origin + '/' !== origin.href || origin.port || origin.username || origin.password)
+      throw Error('Invalid test origin');
+    return cloudFetch(new URL('/shadow/v1/' + section, origin), {
+      headers: { accept: 'application/json', authorization: 'Bearer ' + originKey },
+      signal, redirect: 'error',
+    });
+  }
+  return createShadowWorker({ readOrigin }).fetch(request);
+}
+
+export default { fetch: (request, env) => fetchPreview(request, env) };
