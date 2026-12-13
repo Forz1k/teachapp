@@ -1,7 +1,9 @@
 import { PATH, MAX_PAYLOAD } from './published-boundary.mjs';
 // For an explicitly authorized disposable endpoint only. Never read a client URL,
 // never follow redirects, never place the operator key inside the browser response.
-export function makeClosedWorkerRead({ address, key, fetcher = fetch }) {
+const stages = new Set(['yc_transport', 'yc_iam', 'yc_envelope', 'yc_handler', 'runtime_identity',
+  'ydb_read', 'snapshot_pin', 'expired', 'edge_snapshot_pin']);
+export function makeClosedWorkerRead({ address, key, fetcher = fetch, observe = () => {} }) {
   const url = new URL(address);
   if (!/^https:\/\/teachapp-[a-z0-9-]{1,48}\.[a-z0-9-]{1,63}\.workers\.dev\/$/.test(url.href) ||
       typeof key !== 'string' || !/^[a-zA-Z0-9_-]{43,128}$/.test(key))
@@ -15,10 +17,18 @@ export function makeClosedWorkerRead({ address, key, fetcher = fetch }) {
   return async () => {
     if (attempted) throw new Error('Closed cloud attempt already consumed');
     attempted = true;
-    const rejected = await get({ accept: 'application/json' });
+    const request = async (kind, headers) => {
+      let response;
+      try { response = await get(headers); }
+      catch (error) { observe({ kind, stage: 'worker_network' }); throw error; }
+      const reported = response.headers.get('x-teachapp-preview-stage');
+      observe({ kind, status: response.status, ...(stages.has(reported) ? { stage: reported } : {}) });
+      return response;
+    };
+    const rejected = await request('anonymous', { accept: 'application/json' });
     await rejected.body?.cancel();
     if (rejected.status !== 403) throw new Error('Closed endpoint did not refuse unauthenticated access');
-    const proved = await get({ accept: 'application/json', authorization: 'Bearer ' + key });
+    const proved = await request('authenticated', { accept: 'application/json', authorization: 'Bearer ' + key });
     if (proved.status !== 200 || !proved.body ||
         !/^application\/json(?:;|$)/i.test(proved.headers.get('content-type') ?? '')) {
       await proved.body?.cancel(); throw new Error('Closed endpoint unavailable');

@@ -32,15 +32,18 @@ export function createPublishedOrigin(config, readRow = readPinnedRow, clock = D
     const auth = candidates.length === 1 ? candidates[0][1] : null;
     if (typeof auth !== 'string' || !/^Bearer [a-zA-Z0-9_-]{43,128}$/.test(auth) ||
         !timingSafeEqual(sha(auth), sha('Bearer ' + originKey))) return response(403);
+    const failure = stage => ({ ...response(503), stage });
+    const remaining = context?.getRemainingTimeInMillis?.(), iamToken = context?.token?.access_token;
+    if (typeof iamToken !== 'string' || !iamToken || !Number.isFinite(remaining) || remaining < 700)
+      return failure('runtime_identity');
+    let body;
     try {
-      const remaining = context?.getRemainingTimeInMillis?.(), iamToken = context?.token?.access_token;
-      if (typeof iamToken !== 'string' || !iamToken || !Number.isFinite(remaining) || remaining < 700)
-        return response(503);
-      const body = await readRow({ endpoint: DB_HOST + databasePath, iamToken,
+      body = await readRow({ endpoint: DB_HOST + databasePath, iamToken,
         id: 'preview-' + expected, timeoutMs: Math.min(2500, Math.floor(remaining - 500)) });
-      await assertPinnedSnapshot(body, expected);
-      return insideWindow(expiresAt, clock()) ? response(200, body) : response(503);
-    } catch { return response(503); }
+    } catch { return failure('ydb_read'); }
+    try { await assertPinnedSnapshot(body, expected); }
+    catch { return failure('snapshot_pin'); }
+    return insideWindow(expiresAt, clock()) ? response(200, body) : failure('expired');
   };
 }
 

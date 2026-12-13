@@ -95,3 +95,19 @@ test('operator bridge refuses to send credentials if the route allowed unkeyed a
   await assert.rejects(read(), /did not refuse/);
   assert.equal(calls, 1);
 });
+
+test('authorized diagnostics separate YC IAM, a malformed envelope, and YDB read failure', async () => {
+  for (const [response, expectedStage] of [
+    [new Response(null, { status: 403 }), 'yc_iam'],
+    [Response.json({ unexpected: true }), 'yc_handler'],
+    [Response.json({ statusCode: 503, stage: 'ydb_read', message: 'do not forward this' }), 'ydb_read'],
+    [Response.json({ statusCode: 503, stage: 'unexpected secret details' }), 'yc_handler'],
+  ]) {
+    const result = await fetchPublishedViewer(req(), env, async () => response, now);
+    assert.equal(result.status, 503);
+    assert.equal(result.headers.get('x-teachapp-preview-stage'), expectedStage);
+    assert.equal(await result.text(), '');
+  }
+  const denied = await fetchPublishedViewer(req(''), env, () => assert.fail('Unexpected outbound call'), now);
+  assert.equal(denied.headers.get('x-teachapp-preview-stage'), null);
+});

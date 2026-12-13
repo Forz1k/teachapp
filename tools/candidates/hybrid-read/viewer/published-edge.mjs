@@ -2,7 +2,9 @@ import { authorizePreview, parseBounded } from '../worker.mjs';
 import { ORIGIN_PATH, PATH, VALID_DIGEST, assertPinnedSnapshot, insideWindow } from './published-boundary.mjs';
 
 const base = { 'cache-control': 'no-store', 'x-content-type-options': 'nosniff' };
-const empty = status => new Response(null, { status, headers: base });
+const empty = (status, stage) => new Response(null, { status,
+  headers: stage ? { ...base, 'x-teachapp-preview-stage': stage } : base });
+const originStages = new Set(['runtime_identity', 'ydb_read', 'snapshot_pin', 'expired']);
 
 export async function fetchPublishedViewer(request, env, cloudFetch = fetch, now = Date.now()) {
   const url = new URL(request.url);
@@ -17,6 +19,7 @@ export async function fetchPublishedViewer(request, env, cloudFetch = fetch, now
 
   const verified = await authorizePreview(request, env);
   if (verified instanceof Response) return verified;
+  let stage = 'yc_transport';
   try {
     const signal = AbortSignal.timeout(7000);
     const reply = await cloudFetch('https://functions.yandexcloud.net/' + functionId + '?integration=raw', {
@@ -25,12 +28,19 @@ export async function fetchPublishedViewer(request, env, cloudFetch = fetch, now
       body: JSON.stringify({ version: '2.0', rawPath: ORIGIN_PATH, rawQueryString: '',
         requestContext: { http: { method: 'GET' } }, headers: { authorization: 'Bearer ' + verified.originKey } }),
     });
+    if (reply.status === 401 || reply.status === 403) {
+      await reply.body?.cancel();
+      return empty(503, 'yc_iam');
+    }
+    stage = 'yc_envelope';
     const envelope = await parseBounded(reply, ['application/json', 'text/plain']);
-    if (envelope?.statusCode !== 200) return empty(503);
+    if (envelope?.statusCode !== 200)
+      return empty(503, originStages.has(envelope?.stage) ? envelope.stage : 'yc_handler');
+    stage = 'edge_snapshot_pin';
     const length = await assertPinnedSnapshot(envelope.body, expected);
     signal.throwIfAborted();
     return new Response(envelope.body, { headers: { ...base, 'content-type': 'application/json; charset=utf-8',
       'content-length': String(length), etag: '"' + expected + '"' } });
-  } catch { return empty(503); }
+  } catch { return empty(503, stage); }
 }
 export default { fetch: (request, env) => fetchPublishedViewer(request, env) };

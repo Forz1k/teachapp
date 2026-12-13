@@ -49,7 +49,8 @@ if (process.argv[1] && import.meta.url === pathToFileURL(process.argv[1]).href) 
   try {
     const cloud = fault === 'closed';
     const readCandidate = cloud ? makeClosedWorkerRead({ address: process.env.CLOSED_WORKER_ORIGIN,
-      key: process.env.CLOSED_WORKER_OPERATOR_KEY }) : undefined;
+      key: process.env.CLOSED_WORKER_OPERATOR_KEY,
+      observe: result => console.error('CLOSED_PREVIEW', JSON.stringify(result)) }) : undefined;
     const server = await makeRehearsal({ fault: cloud ? 'none' : fault, readCandidate });
     server.listen(0, '127.0.0.1', () => console.log('Rehearsal ready: http://127.0.0.1:' + server.address().port));
   } catch {
