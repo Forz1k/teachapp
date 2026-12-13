@@ -22,3 +22,7 @@ export async function assertPinnedSnapshot(body, expected) {
     throw new Error('Unexpected public view');
   return bytes.length;
 }
+
+// Allow for an 8-second YC cold start/execution and each enclosing hop.
+export const YC_FETCH_TIMEOUT_MS = 12000;
+export const OPERATOR_FETCH_TIMEOUT_MS = 16000;

@@ -1,10 +1,10 @@
 import { authorizePreview, parseBounded } from '../worker.mjs';
-import { ORIGIN_PATH, PATH, VALID_DIGEST, assertPinnedSnapshot, insideWindow } from './published-boundary.mjs';
+import { ORIGIN_PATH, PATH, VALID_DIGEST, assertPinnedSnapshot, insideWindow, YC_FETCH_TIMEOUT_MS } from './published-boundary.mjs';
 
 const base = { 'cache-control': 'no-store', 'x-content-type-options': 'nosniff' };
 const empty = (status, stage) => new Response(null, { status,
   headers: stage ? { ...base, 'x-teachapp-preview-stage': stage } : base });
-const originStages = new Set(['runtime_identity', 'ydb_read', 'snapshot_pin', 'expired']);
+const originStages = new Set(['runtime_load', 'runtime_handler', 'runtime_identity', 'ydb_read', 'snapshot_pin', 'expired']);
 
 export async function fetchPublishedViewer(request, env, cloudFetch = fetch, now = Date.now()) {
   const url = new URL(request.url);
@@ -21,7 +21,7 @@ export async function fetchPublishedViewer(request, env, cloudFetch = fetch, now
   if (verified instanceof Response) return verified;
   let stage = 'yc_transport';
   try {
-    const signal = AbortSignal.timeout(7000);
+    const signal = AbortSignal.timeout(YC_FETCH_TIMEOUT_MS);
     const reply = await cloudFetch('https://functions.yandexcloud.net/' + functionId + '?integration=raw', {
       method: 'POST', redirect: 'manual', signal,
       headers: { authorization: 'Api-Key ' + key, 'content-type': 'application/json', accept: 'application/json' },

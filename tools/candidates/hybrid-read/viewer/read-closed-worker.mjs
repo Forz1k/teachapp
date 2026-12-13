@@ -1,7 +1,7 @@
-import { PATH, MAX_PAYLOAD } from './published-boundary.mjs';
+import { PATH, MAX_PAYLOAD, OPERATOR_FETCH_TIMEOUT_MS } from './published-boundary.mjs';
 // For an explicitly authorized disposable endpoint only. Never read a client URL,
 // never follow redirects, never place the operator key inside the browser response.
-const stages = new Set(['yc_transport', 'yc_iam', 'yc_envelope', 'yc_handler', 'runtime_identity',
+const stages = new Set(['yc_transport', 'yc_iam', 'yc_envelope', 'yc_handler', 'runtime_load', 'runtime_handler', 'runtime_identity',
   'ydb_read', 'snapshot_pin', 'expired', 'edge_snapshot_pin', 'yc_no_body', 'yc_http_5xx',
   'yc_http_4xx', 'yc_http_3xx', 'yc_http_other', 'yc_content_type']);
 export function makeClosedWorkerRead({ address, key, fetcher = fetch, observe = () => {} }) {
@@ -12,7 +12,7 @@ export function makeClosedWorkerRead({ address, key, fetcher = fetch, observe = 
   const target = new URL(PATH, url);
   async function get(headers) {
     return fetcher(target.href, { method: 'GET', redirect: 'error', credentials: 'omit',
-      cache: 'no-store', headers, signal: AbortSignal.timeout(10000) });
+      cache: 'no-store', headers, signal: AbortSignal.timeout(OPERATOR_FETCH_TIMEOUT_MS) });
   }
   let attempted = false;
   return async () => {
