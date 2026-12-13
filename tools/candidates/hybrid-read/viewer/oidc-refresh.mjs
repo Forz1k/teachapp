@@ -15,6 +15,9 @@ const RESOURCE = 'https://resource-manager.api.cloud.yandex.net/resource-manager
 const YDB_API = 'https://ydb.api.cloud.yandex.net/ydb/v1/databases/';
 const DB_HOST = 'ydb.serverless.yandexcloud.net';
 const DB_NAME = 'teachapp-13-ydb-261213';
+const WRITE_FOLDER = 'b1gdn80f643crgnvo9r4';
+const WRITE_DB = 'etnav4m1mcis29su88kg';
+const WRITE_PATH = '/ru-central1/b1gnjojn3k7n3h4kkq2m/' + WRITE_DB;
 const id = value => typeof value === 'string' && /^[a-z0-9]{20}$/.test(value);
 
 class PilotError extends Error {
@@ -36,6 +39,10 @@ function configuration(env) {
   const account = mode === 'verify' ? readAccount : writer;
   const folder = env.YC_FOLDER_ID, database = env.YC_REFRESH_TEST_DB_ID;
   requireSafe(id(account) && id(folder) && id(database) && safeToken(env.ACTIONS_ID_TOKEN_REQUEST_TOKEN), 'missing_config');
+  if (mode === 'refresh-one') {
+    requireSafe(env.GITHUB_RUN_ATTEMPT === '1', 'write_rerun_refused');
+    requireSafe(folder === WRITE_FOLDER && database === WRITE_DB, 'write_destination_refused');
+  }
   let url;
   try { url = new URL(env.ACTIONS_ID_TOKEN_REQUEST_URL); } catch { throw new PilotError('oidc_endpoint'); }
   requireSafe(url.protocol === 'https:' && !url.username && !url.password && !url.port &&
@@ -83,8 +90,12 @@ async function verifiedConnection(env, config, fetcher, connect) {
   });
   const iamToken = exchange.access_token;
   requireSafe(safeToken(iamToken), 'yc_oidc_exchange');
-  const folder = await object('read_folder', fetcher, RESOURCE + config.folder, { headers: bearer(iamToken) });
-  requireSafe(folder.id === config.folder && folder.name === 'teachapp' && folder.status === 'ACTIVE', 'wrong_folder');
+  // The writer is pinned to literal IDs and checks the database's owner folder below.
+  // It does not need a folder-wide grant merely to read the folder name.
+  if (config.mode === 'verify') {
+    const folder = await object('read_folder', fetcher, RESOURCE + config.folder, { headers: bearer(iamToken) });
+    requireSafe(folder.id === config.folder && folder.name === 'teachapp' && folder.status === 'ACTIVE', 'wrong_folder');
+  }
   const db = await object('read_test_database', fetcher, YDB_API + config.database, { headers: bearer(iamToken) });
   requireSafe(db.id === config.database && db.folderId === config.folder && db.name === DB_NAME &&
     db.status === 'RUNNING' && db.serverlessDatabase && !db.dedicatedDatabase, 'wrong_database');
@@ -96,6 +107,7 @@ async function verifiedConnection(env, config, fetcher, connect) {
     endpoint.searchParams.size === 1 && typeof databasePath === 'string' &&
     /^\/ru-central1\/[a-z0-9]{20}\/[a-z0-9]{20}$/.test(databasePath) && databasePath.split('/').at(-1) === db.id,
   'wrong_database_endpoint');
+  if (config.mode === 'refresh-one') requireSafe(databasePath === WRITE_PATH, 'write_destination_refused');
   try { return await connect({ databasePath, databaseId: db.id, iamToken }); }
   catch { throw new PilotError('connect_ydb'); }
 }

@@ -44,7 +44,7 @@ jobs:
       - run: node tools/candidates/hybrid-read/viewer/oidc-refresh.mjs
 
   refresh:
-    if: github.event_name == 'workflow_dispatch' && github.repository_id == '1456225721' && github.ref == 'refs/heads/main' && inputs.mode == 'refresh-one'
+    if: github.event_name == 'workflow_dispatch' && github.repository_id == '1456225721' && github.ref == 'refs/heads/main' && github.run_attempt == 1 && inputs.mode == 'refresh-one'
     environment: teachapp-yandex-refresh-pilot
     runs-on: ubuntu-24.04
     timeout-minutes: 5

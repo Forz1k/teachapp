@@ -2,21 +2,22 @@ import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { executeOidcRefresh } from '../tools/candidates/hybrid-read/viewer/oidc-refresh.mjs';
 
-const db = 'd'.repeat(20), folder = 'f'.repeat(20), writer = 'w'.repeat(20), reader = 'r'.repeat(20);
+const db = 'etnav4m1mcis29su88kg', folder = 'b1gdn80f643crgnvo9r4', writer = 'w'.repeat(20), reader = 'r'.repeat(20);
 const env = {
   GITHUB_REPOSITORY: 'Forz1k/teachapp', GITHUB_REPOSITORY_ID: '1456225721',
-  GITHUB_REF: 'refs/heads/main', GITHUB_EVENT_NAME: 'workflow_dispatch',
+  GITHUB_RUN_ATTEMPT: '1', GITHUB_REF: 'refs/heads/main', GITHUB_EVENT_NAME: 'workflow_dispatch',
   GITHUB_WORKFLOW_REF: 'Forz1k/teachapp/.github/workflows/yandex-cloud-refresh-pilot.yml@refs/heads/main',
   ACTIONS_ID_TOKEN_REQUEST_URL: 'https://pipelines.actions.githubusercontent.com/owned?api-version=2.0',
   ACTIONS_ID_TOKEN_REQUEST_TOKEN: 'runner-token-private-value',
   YC_FOLDER_ID: folder, YC_REFRESH_TEST_DB_ID: db, YC_SERVICE_ACCOUNT_ID: reader,
   TA_REFRESH_MODE: 'verify',
 };
+const approvedWrite = { TA_REFRESH_MODE: 'refresh-one', TA_REFRESH_ALLOW_WRITE: 'true', YC_REFRESH_WRITER_ID: writer };
 const nodeToken = 'yc-iam-not-for-output', idToken = 'github-id-token-private';
 const data = { schema: 'teachapp-published-viewer-v1', archiveGrouped: false, standings: [], archive: [] };
 const readView = async () => data;
 const destination = { id: db, name: 'teachapp-13-ydb-261213', status: 'RUNNING', folderId: folder,
-  endpoint: 'grpcs://ydb.serverless.yandexcloud.net:2135/?database=/ru-central1/' + 'c'.repeat(20) + '/' + db,
+  endpoint: 'grpcs://ydb.serverless.yandexcloud.net:2135/?database=/ru-central1/' + 'b1gnjojn3k7n3h4kkq2m/' + db,
   serverlessDatabase: {} };
 function setup({ account = reader, destinationOverride = {}, status = 200 } = {}) {
   const calls = [];
@@ -67,6 +68,9 @@ test('rejects bad workflow context, redirectable URL, and write mode without a s
     [{ TA_REFRESH_MODE: 'writes' }, 'mode'],
     [{ TA_REFRESH_MODE: 'refresh-one', YC_REFRESH_WRITER_ID: writer }, 'write_not_approved'],
     [{ TA_REFRESH_MODE: 'refresh-one', TA_REFRESH_ALLOW_WRITE: 'true', YC_REFRESH_WRITER_ID: reader }, 'write_not_approved'],
+    [{ ...approvedWrite, GITHUB_RUN_ATTEMPT: '2' }, 'write_rerun_refused'],
+    [{ ...approvedWrite, YC_REFRESH_TEST_DB_ID: 'd'.repeat(20) }, 'write_destination_refused'],
+    [{ ...approvedWrite, YC_FOLDER_ID: 'f'.repeat(20) }, 'write_destination_refused'],
     [{ ACTIONS_ID_TOKEN_REQUEST_URL: 'https://attacker.example/.actions.githubusercontent.com' }, 'oidc_endpoint'],
   ]) await assert.rejects(executeOidcRefresh({ ...env, ...overwrite }, { fetcher: nope, connect: nope, readView: nope }), { stage });
 });
@@ -87,7 +91,7 @@ test('rejects a wrong database or endpoint before giving the IAM token to any dr
 });
 
 test('one approved write independently reads back the committed pointer', async () => {
-  const flags = { ...env, TA_REFRESH_MODE: 'refresh-one', TA_REFRESH_ALLOW_WRITE: 'true', YC_REFRESH_WRITER_ID: writer };
+  const flags = { ...env, ...approvedWrite };
   const time = Date.parse('2026-12-13T21:15:00Z');
   const ops = [];
   let staged, checkedAt;
@@ -99,10 +103,13 @@ test('one approved write independently reads back the committed pointer', async 
     readCurrentSnapshot: async () => { ops.push('current'); return { ...staged, checkedAt }; },
     close: () => ops.push('close'),
   };
-  const options = { fetcher: setup({ account: writer }).fetcher, connect: async () => store, now: () => time, readView };
+  const { calls, fetcher } = setup({ account: writer });
+  const options = { fetcher, connect: async () => store, now: () => time, readView };
   const ok = await executeOidcRefresh(flags, options);
   assert.deepEqual(ops, ['pointer', 'stage', 'readback', 'promote', 'current', 'close']);
   assert.equal(ok.state, 'promoted');
+  assert.equal(calls.length, 3);
+  assert.ok(calls.every(url => !url.includes('resource-manager.api')));
   assert.equal(ok.checkedAt, new Date(time).toISOString());
   await assert.rejects(executeOidcRefresh(flags, { ...options, connect: async () => ({
     ...store, readCurrentSnapshot: async () => ({ ...staged, checkedAt, body: '{}' }),

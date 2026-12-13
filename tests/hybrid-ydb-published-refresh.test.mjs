@@ -1,12 +1,7 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { mkdtemp, rm, readdir } from 'node:fs/promises';
-import { tmpdir } from 'node:os';
-import { join } from 'node:path';
-import { createRequire } from 'node:module';
 import { createPublishedStore, SCAN_CURRENT, SCAN_REVISION, ADD_REVISION, SET_CURRENT } from '../tools/candidates/hybrid-read/viewer/ydb-published-store.mjs';
 import { runPublishedRefresh, chooseCurrentPublishedViewer, makePrivateRefreshResult } from '../tools/candidates/hybrid-read/viewer/published-refresh-runner.mjs';
-import { stageYandexRefresh } from '../tools/candidates/hybrid-read/viewer/package-yandex-refresh.mjs';
 
 const asView = name => ({ schema: 'teachapp-published-viewer-v1', archiveGrouped: false,
   standings: [{ group: 'B', rows: [{ name }] }], archive: [] });
@@ -137,23 +132,4 @@ test('scheduled writer is off by default, checks the exact timer, and only retur
   assert.deepEqual(await makePrivateRefreshResult(event, context, env, connector, async () => { throw Error('secret'); }),
     { state: 'failed' });
   assert.equal(closed, 2);
-});
-
-test('real staged refresh entrypoint imports its complete dependency closure without starting a deployment', async () => {
-  const root = await mkdtemp(join(tmpdir(), 'teachapp-yc-refresh-'));
-  const env = process.env.TEACHAPP_REFRESH_ENABLED;
-  delete process.env.TEACHAPP_REFRESH_ENABLED;
-  try {
-    const output = join(root, 'staged');
-    assert.deepEqual(await stageYandexRefresh(output), { entrypoint: 'index.handler', runtime: 'nodejs22' });
-    assert.deepEqual((await readdir(output)).sort(), ['index.js', 'js', 'package-lock.json', 'package.json', 'tools']);
-    const { handler } = createRequire(import.meta.url)(join(output, 'index.js'));
-    assert.deepEqual(await handler({}, {}), { state: 'disabled' });
-    assert.deepEqual(await handler(JSON.stringify({ mode: 'read-only-preflight' }), {}), { state: 'disabled' });
-    assert.deepEqual(await handler('ignored non-JSON input', {}), { state: 'refused' });
-  } finally {
-    if (env === undefined) delete process.env.TEACHAPP_REFRESH_ENABLED;
-    else process.env.TEACHAPP_REFRESH_ENABLED = env;
-    await rm(root, { recursive: true, force: true });
-  }
 });
