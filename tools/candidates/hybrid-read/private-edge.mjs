@@ -26,7 +26,7 @@ export async function fetchPrivatePreview(request, env, cloudFetch = fetch, now 
       headers: { authorization: bearer ? 'Bearer ' + token : 'Api-Key ' + apiKey, 'content-type': 'application/json', accept: 'application/json' },
       body: JSON.stringify({ version: '2.0', rawPath: '/shadow/v1/' + section, rawQueryString: '',
         requestContext: { http: { method: 'GET' } }, headers: { authorization: 'Bearer ' + auth.originKey } }),
-      signal, redirect: 'error',
+      signal, redirect: 'manual',
     });
     const envelope = await parseBounded(reply, ['application/json', 'text/plain']);
     if (!envelope || envelope.statusCode !== 200 || typeof envelope.body !== 'string')

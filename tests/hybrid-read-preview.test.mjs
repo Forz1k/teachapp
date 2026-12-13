@@ -153,7 +153,7 @@ test('deployed Worker entry requires a separate edge key and strips client heade
     calls++;
     assert.equal(url.href, env.YC_PREVIEW_GATEWAY + 'shadow/v1/archive');
     assert.deepEqual(options.headers, { accept: 'application/json', authorization: 'Bearer ' + originKey });
-    assert.equal(options.redirect, 'error');
+    assert.equal(options.redirect, 'manual');
     return Response.json(sample('archive'));
   };
   assert.equal((await fetchPreview(makeRequest(), env, stub)).status, 403);
@@ -181,7 +181,7 @@ test('private edge uses only the pinned function over TLS, with distinct credent
     calls++;
     assert.equal(url, 'https://functions.yandexcloud.net/' + env.PREVIEW_FUNCTION_ID + '?integration=raw');
     assert.equal(options.method, 'POST');
-    assert.equal(options.redirect, 'error');
+    assert.equal(options.redirect, 'manual');
     assert.deepEqual(options.headers, { authorization: 'Bearer ' + invoker,
       'content-type': 'application/json', accept: 'application/json' });
     const payload = JSON.parse(options.body);
@@ -199,6 +199,9 @@ test('private edge uses only the pinned function over TLS, with distinct credent
   }
   assert.equal(calls, 2);
   assert.equal((await fetchPrivatePreview(makeRequest(), env, () => Response.json({ statusCode: 403, body: 'not public' }), now)).status, 502);
+  assert.equal((await fetchPrivatePreview(makeRequest(), env, () => new Response(null, {
+    status: 302, headers: { location: 'https://other.invalid' },
+  }), now)).status, 502);
 });
 
 test('operator-only live smoke entry rejects untrusted input before a private API-key call', async () => {

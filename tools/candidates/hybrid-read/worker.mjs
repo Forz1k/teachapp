@@ -116,7 +116,7 @@ export async function fetchPreview(request, env, cloudFetch = fetch) {
       throw Error('Invalid test origin');
     return cloudFetch(new URL('/shadow/v1/' + section, origin), {
       headers: { accept: 'application/json', authorization: 'Bearer ' + originKey },
-      signal, redirect: 'error',
+      signal, redirect: 'manual',
     });
   }
   return createShadowWorker({ readOrigin }).fetch(request);
