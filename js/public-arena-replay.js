@@ -49,6 +49,7 @@ export function createPublicArenaReplay(doc,{
  load=()=>import('./arena.js'),style=loadStyle,
  onOpen=()=>{},onClose=()=>{},
 }={}){
+ const win=doc.defaultView;
  const button=doc.createElement('button');button.type='button';button.className='live-court-button arena-toggle';
  button.textContent='3D-повтор';button.hidden=true;button.setAttribute('aria-expanded','false');
  const node=doc.createElement('section');node.className='arena-root';node.hidden=true;
@@ -56,10 +57,11 @@ export function createPublicArenaReplay(doc,{
  const notice=doc.createElement('p');notice.className='arena-status';notice.setAttribute('role','status');notice.hidden=true;
  const mount=doc.createElement('div');mount.className='arena-content';mount.hidden=true;
  node.append(notice,mount);
- let state=null,engine=null,opening=false,generation=0,key='',visible=true;
+ let state=null,engine=null,opening=false,generation=0,key='',visible=true,returnTimer=null;
  const arm=()=>!doc.hidden&&visible&&state!==null;
  function close(reason='',restoreFocus=false){
   generation++;opening=false;
+  if(returnTimer!==null){win.clearTimeout(returnTimer);returnTimer=null;}
   const previous=engine,wasOpen=!!previous,focusInside=node.contains(doc.activeElement);
   engine=null;previous?.dispose();
   mount.replaceChildren();mount.hidden=true;notice.textContent=reason;notice.hidden=!reason;node.hidden=!reason;
@@ -78,12 +80,15 @@ export function createPublicArenaReplay(doc,{
    const [{mountArena}]=await Promise.all([load(),style(doc)]);
    if(token!==generation||!arm()||state.id!==id)return;
    mount.hidden=false;
-   engine=mountArena(mount,()=>{if(token===generation)fail();});
+   engine=mountArena(mount,()=>{if(token===generation)fail();},()=>{if(token===generation)close('',true);});
    engine.update(state,false);
-   engine.replayLatest?.({finished:()=>{if(token===generation)close('');}});
+   engine.replayLatest?.();
    if(token!==generation)return;
    notice.hidden=true;
    button.textContent='Закрыть 3D-повтор';button.setAttribute('aria-expanded','true');
+   // This deadline is independent of requestAnimationFrame, rendering speed
+   // and visibility of the stage within the viewport.
+   returnTimer=win.setTimeout(()=>{if(token===generation)close('');},4900);
    onOpen();
   } catch { if(token===generation)fail(); }
   finally { if(token===generation)opening=false; }

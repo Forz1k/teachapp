@@ -21,7 +21,7 @@
 .spectator-v2 .brand strong{font-size:clamp(1.13rem,2vw,1.38rem);font-weight:850;letter-spacing:-.043em}
 .spectator-v2 .brand small{font-size:.73rem;line-height:1.13}
 .spectator-v2 .portal-nav{gap:.22rem;background:#0d1a2c;border-color:#1b324c;border-radius:10px;padding:.22rem}
-.spectator-v2 .portal-nav button{padding:.37rem clamp(.35rem,1.15vw,.95rem);min-height:40px;font-size:.88rem;color:#c3d3e6;transition:background var(--sport-fast),color var(--sport-fast);white-space:nowrap}
+.spectator-v2 .portal-nav button{padding:.37rem clamp(.35rem,1.15vw,.95rem);min-height:44px;font-size:.88rem;color:#c3d3e6;transition:background var(--sport-fast),color var(--sport-fast);white-space:nowrap}
 .spectator-v2 .portal-nav button[aria-pressed=true]{color:white;background:linear-gradient(180deg,#1373d8,#105198);box-shadow:inset 0 1px #8bd1ff50,0 4px 12px #020e22}
 .spectator-v2 .portal-nav button[aria-pressed=true]::after{display:none}
 .spectator-v2 .portal-nav button:hover:not([aria-pressed=true]){background:#1b3556;color:white}
@@ -61,7 +61,7 @@
 .sport-section-heading{display:flex;align-items:baseline;gap:.55rem 1rem;flex-wrap:wrap}
 .sport-section-heading p,.sport-award-body p{font-size:.83rem}
 .sport-dashboard{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:.75rem}
-.spectator-v2 .sport-brief-card{grid-template-rows:auto 1fr auto;min-height:10rem;padding:clamp(.8rem,1.3vw,1.3rem);background:linear-gradient(145deg,var(--surface),var(--panel))}
+.spectator-v2 .sport-brief-card{grid-template-columns:minmax(0,1fr);grid-template-rows:auto 1fr auto;min-width:0;min-height:10rem;overflow-wrap:anywhere;padding:clamp(.8rem,1.3vw,1.3rem);background:linear-gradient(145deg,var(--surface),var(--panel))}
 .sport-brief-card > p{font-size:.87rem}
 .sport-link{color:var(--accent);line-height:1.25;text-decoration:none;font-weight:760;text-align:start}
 button.sport-link{display:inline-flex;align-items:center;min-height:40px;border:0;background:transparent;padding:.28rem 0;font-size:.85rem}
@@ -69,6 +69,7 @@ button.sport-link::after{content:'→';padding-inline-start:.5rem}
 .sport-link:hover{text-decoration:underline}
 .sport-results-mini,.sport-next-line{display:grid;align-content:start;gap:.38rem}
 .sport-result{display:flex;align-items:center;justify-content:space-between;gap:.55rem;min-height:36px;border-bottom:1px solid var(--line);font-size:.82rem;text-decoration:none}
+.sport-result>span{min-width:0;overflow-wrap:anywhere}
 .sport-result:last-child{border:0}
 .sport-result strong{flex:none;font-variant-numeric:tabular-nums;font-size:.97rem}
 .sport-result[data-outcome=win] strong{color:var(--win)}
@@ -377,4 +378,9 @@ summary.live-lineup-line:focus-visible{outline:2px solid #9ed1ff;outline-offset:
 @media(max-width:66rem){
  .spectator-v2:has(#portal[data-loading]) .portal-nav[hidden]{display:grid!important;min-height:3rem;visibility:hidden}
  .spectator-v2 #portal[data-loading]{min-height:calc(100svh - 7rem)}
+}
+/* Give the longest Cyrillic labels room on narrow, touch-sized screens. */
+@media(max-width:23.5rem){
+ .spectator-v2 .portal-nav{grid-template-columns:1fr .83fr 1.07fr 1.13fr .97fr;gap:.12rem}
+ .spectator-v2 .portal-nav button{padding-inline:0;text-align:center}
 }

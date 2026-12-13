@@ -5,7 +5,7 @@ import {renderer} from './arena-render.js';
 const overhead=[0,Math.PI/2,1];
 const same=(a,b)=>JSON.stringify(a)===JSON.stringify(b);
 
-export function mountArena(root,onFailure){
+export function mountArena(root,onFailure,onLive){
  const doc=root.ownerDocument,win=doc.defaultView;
  const abort=new win.AbortController();
  const listen=(target,type,fn)=>target.addEventListener(type,fn,{signal:abort.signal});
@@ -28,23 +28,19 @@ export function mountArena(root,onFailure){
  const reduced=win.matchMedia('(prefers-reduced-motion: reduce)');
  let angles=null,quality=2,top=false;
  let state,prior,progress=1,rows=[],moment=null,t=0,playing=false,automatic=false;
- let frame=0,last=0,frames=0,total=0,visible=true,disposed=false,returnTimer=null,onReplayEnd=null;
- const cancelReturn=()=>{win.clearTimeout(returnTimer);returnTimer=null;onReplayEnd=null;};
+ let frame=0,last=0,frames=0,total=0,visible=true,disposed=false;
  const viewButton=button(tools,'Сверху',()=>{
-  cancelReturn();
   top=!top;angles=top?[...overhead]:null;
   viewButton.textContent=top?'Перспектива':'Сверху';invalidate();
  });
  const play=button(tools,'Повтор',()=>{
-  cancelReturn();
   if(!moment||t>=1)seek(moment?rows.indexOf(moment):rows.length-1);
   else {playing=!playing;automatic=false;last=0;sync();invalidate();}
  });
- const live=button(tools,'К эфиру',back);
+ const live=button(tools,'К эфиру',onLive??back);
  const slider=element(tools,'input','arena-time');
  slider.type='range';slider.min=0;slider.max=1000;slider.setAttribute('aria-label','Положение в реконструкции');
  slider.oninput=()=>{
-  cancelReturn();
   const value=slider.valueAsNumber;
   if(!moment)seek(rows.length-1);
   t=value/1000;automatic=playing=false;sync();invalidate();
@@ -61,7 +57,7 @@ export function mountArena(root,onFailure){
   sync();invalidate();
  }
  function back(){
-  cancelReturn();moment=prior=null;progress=1;playing=automatic=false;t=last=0;
+  moment=prior=null;progress=1;playing=automatic=false;t=last=0;
   sync();invalidate();
  }
  function sync(){
@@ -86,7 +82,7 @@ export function mountArena(root,onFailure){
    const active=incoming.find(m=>same(m,moment));
    rows=incoming;
    events.replaceChildren();
-   rows.forEach((m,i)=>button(events,m.set+'П · '+m.after.ours+':'+m.after.theirs+' '+reasons[m.kind],()=>{cancelReturn();seek(i);}));
+   rows.forEach((m,i)=>button(events,m.set+'П · '+m.after.ours+':'+m.after.theirs+' '+reasons[m.kind],()=>seek(i)));
    if(changed||!active&&moment)back();
    else if(active)moment=active;
   }
@@ -143,10 +139,7 @@ export function mountArena(root,onFailure){
     if(!reduced.matches&&from.left===state.view.left&&!same(from,state.view)){
      prior=from;progress=0;
     }
-   }else {
-    sync();
-    if(onReplayEnd)returnTimer=win.setTimeout(()=>{const end=onReplayEnd;cancelReturn();end?.();},2000);
-   }}
+   }else sync();}
   }
   const width=stage.clientWidth,height=stage.clientHeight;
   if(width&&height)try{
@@ -162,7 +155,7 @@ export function mountArena(root,onFailure){
   return stage.clientWidth<560?[.12,.86,1.04]:[.25,.58,1.045];
  }
  function manual(){
-  cancelReturn();angles??=defaultView();top=true;viewButton.textContent='Сбросить';
+  angles??=defaultView();top=true;viewButton.textContent='Сбросить';
  }
  const pointers=new Map();
  const distance=()=>{const [a,b]=pointers.values();return Math.hypot(a.clientX-b.clientX,a.clientY-b.clientY);};
@@ -182,13 +175,12 @@ export function mountArena(root,onFailure){
  const observer=new win.IntersectionObserver(([item])=>{visible=item.isIntersecting;last=0;invalidate();});
  observer.observe(stage);
  listen(doc,'visibilitychange',()=>{last=0;invalidate();});
- return {update,replayLatest({finished}={}){
+ return {update,replayLatest(){
   if(!rows.length)return;
   seek(rows.length-1);
-  if(reduced.matches){playing=false;sync();}
-  else onReplayEnd=finished??null;
+  if(reduced.matches){t=1;playing=false;sync();}
  },dispose(){
-  disposed=true;cancelReturn();abort.abort();resize.disconnect();observer.disconnect();
+  disposed=true;abort.abort();resize.disconnect();observer.disconnect();
   win.cancelAnimationFrame(frame);engine.dispose();root.replaceChildren();
  }};
 }

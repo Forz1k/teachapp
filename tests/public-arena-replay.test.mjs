@@ -69,3 +69,27 @@ test('navigation while loading cannot resurrect a stale viewer; an unavailable r
  assert.equal(doc.querySelector('#live-2d').hidden,false);
  window.close();
 });
+
+test('automatic return restores 2D even without a single animation frame',async()=>{
+ const {window}=new JSDOM('',{pretendToBeVisual:true});
+ const doc=window.document,calls=[];
+ let deadline,earlyReturn;
+ const {setTimeout,clearTimeout}=window;
+ window.setTimeout=(fn,ms)=>{assert.equal(ms,4900);deadline=fn;return 17;};
+ window.clearTimeout=id=>{assert.equal(id,17);calls.push('clear');};
+ const ground=doc.createElement('section');
+ const view=createPublicArenaReplay(doc,{load:async()=>({mountArena(_node,_fail,goLive){
+  earlyReturn=goLive;return {update(){},replayLatest(){calls.push('replay');},dispose(){calls.push('dispose');}};
+ }}),style:async()=>{},onOpen:()=>{ground.hidden=true;},onClose:()=>{ground.hidden=false;}});
+ doc.body.append(ground,view.button,view.node);
+ view.update(input);view.button.click();await tick();
+ assert.ok(ground.hidden);assert.equal(view.node.hidden,false);
+ const obsoleteDeadline=deadline;
+ deadline();assert.ok(view.node.hidden);assert.ok(!ground.hidden);
+ assert.deepEqual(calls,['replay','clear','dispose']);
+ view.button.click();await tick();
+ obsoleteDeadline();assert.equal(view.node.hidden,false,'old replay cannot close the next one');
+ earlyReturn();assert.ok(view.node.hidden);assert.equal(doc.activeElement,view.button);
+ Object.assign(window,{setTimeout,clearTimeout});
+ window.close();
+});

@@ -27,7 +27,7 @@ const errors=[],checks=[];
 try {
  for(const [width,height] of [[320,740],[390,844],[768,1024],[1440,960],[2560,1440]]){
   const reduced=width!==1440;
-  const page=await browser.newPage({viewport:{width,height},locale:'ru-RU',serviceWorkers:'block',reducedMotion:reduced?'reduce':'no-preference'});
+  const page=await browser.newPage({viewport:{width,height},isMobile:engine!=='firefox'&&width<=430,hasTouch:width<=430,locale:'ru-RU',serviceWorkers:'block',reducedMotion:reduced?'reduce':'no-preference'});
   page.on('pageerror',err=>errors.push(err.message));
   await page.route('**/*',r=>new URL(r.request().url()).origin===origin?r.continue():r.abort());
   await page.addInitScript(()=>{window.EventSource=class {
@@ -43,7 +43,18 @@ try {
   const base={schema:1,team:'Команда «Импульс»',updatedAt:now,schedule:[scheduled],archive:[archive]};
   const feed=s=>page.evaluate(x=>window.__push(x),s);
   const screenshot=async name=>{if(process.env.TA_SPECTATOR_SHOTS&&[390,1440].includes(width)){await page.evaluate(()=>window.scrollTo(0,0)); await page.screenshot({path:join(output,name+'-'+width+'.png'),animations:'disabled'});}};
-  const noOverflow=async()=>assert.ok(await page.evaluate(()=>document.documentElement.scrollWidth<=innerWidth+1),'width '+width);
+  const noOverflow=async()=>assert.ok(await page.evaluate(expected=>document.documentElement.scrollWidth<=expected+1,width),'width '+width);
+  const navFits=async()=>assert.ok(await page.locator('#portal-nav button').evaluateAll(nodes=>nodes.length===5&&nodes.every(button=>{
+   const range=document.createRange();range.selectNodeContents(button);
+   const box=button.getBoundingClientRect(),text=range.getBoundingClientRect();
+   return range.getClientRects().length===1&&text.left>=box.left-1&&text.right<=box.right+1&&text.top>=box.top-1&&text.bottom<=box.bottom+1;
+  })),'navigation labels fit at '+width);
+  if(width<=768){
+   const longName='Волейбольная команда '+('Сверхдлинноеназвание'.repeat(3));
+   await feed({...base,team:longName,schedule:[{...scheduled,opponent:longName}],archive:[{...archive,opponent:longName}]});
+   await page.locator('.sport-dashboard').waitFor();
+   await noOverflow();await navFits();
+  }
   await feed(base); await page.locator('.sport-dashboard').waitFor(); await noOverflow(); await screenshot('home');
   await page.getByRole('button',{name:'Матчи',exact:true}).click();
   await page.getByRole('button',{name:'Предстоящие',exact:true}).click();
@@ -70,8 +81,7 @@ try {
    await page.locator('.arena-root canvas').waitFor();
    assert.equal(await page.locator('.live-court-ground').isVisible(),false);
    await screenshot('replay-3d');
-   await page.getByRole('button',{name:'Закрыть 3D-повтор',exact:true}).click();
-   await page.locator('.arena-root').waitFor({state:'hidden'});
+   await page.locator('.arena-root').waitFor({state:'hidden',timeout:12000});
    assert.ok(await page.locator('.live-court-ground').isVisible());
   }
   const lineupKey='.live-lineup[data-side=ours] details[data-lineup-key="ours:zone1"]';
