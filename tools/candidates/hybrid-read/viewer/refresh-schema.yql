@@ -1,0 +1,13 @@
+-- Isolated candidate: apply only to an explicitly approved test database.
+-- The two tables are deliberately separate from the previous test and from LIVE.
+CREATE TABLE teachapp_public_revisions_v1 (
+  digest Utf8 NOT NULL,
+  payload Utf8 NOT NULL,
+  PRIMARY KEY (digest)
+);
+CREATE TABLE teachapp_public_current_v1 (
+  slot Utf8 NOT NULL,
+  digest Utf8 NOT NULL,
+  checked_at Utf8 NOT NULL,
+  PRIMARY KEY (slot)
+);
