@@ -16,7 +16,8 @@ export function createPrimaryCoachAuthorizer(config,{verify=verifyFirebaseAssert
   if(!verified||verified.identityHash!==await expected)return false;
   const grant=new URL('/publishers/'+encodeURIComponent(primaryPortal.owner)+'.json',primaryPortal.origin);
   grant.searchParams.set('auth',token);
-  const response=await fetcher(grant,{redirect:'error',cache:'no-store',signal:AbortSignal.timeout(5000)});
+  // workerd supports manual redirects only for this fail-closed check.
+  const response=await fetcher(grant,{redirect:'manual',cache:'no-store',signal:AbortSignal.timeout(5000)});
   return response.status===200&&(await response.text()).trim()==='true';
  };
 }

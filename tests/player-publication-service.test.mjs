@@ -66,7 +66,7 @@ test('worker authorizer requires verified identity of the exact owner and a curr
  const verify=async()=>({identityHash:owner?identityHash:'another'});
  const auth=createPrimaryCoachAuthorizer(cfg,{verify,fetcher:async(url,opts)=>{
   assert.equal(url.origin,primaryPortal.origin);assert.equal(url.pathname,'/publishers/'+primaryPortal.owner+'.json');
-  assert.equal(opts.redirect,'error');return new Response(JSON.stringify(grant));
+  assert.equal(opts.redirect,'manual');return new Response(JSON.stringify(grant));
  }});
  assert.equal(await auth('synthetic'),true);
  grant=false;assert.equal(await auth('synthetic'),false);
