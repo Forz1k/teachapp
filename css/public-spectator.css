@@ -387,3 +387,5 @@ summary.live-lineup-line:focus-visible{outline:2px solid #9ed1ff;outline-offset:
 @media(min-width:100rem){
  .spectator-v2 :is(.top,#portal,.portal-footer){width:min(100%,84vw,116rem)}
 }
+/* Image dimensions reserve space; a number-only roster has no photo node. */
+.sport-profile-photo{width:96px;height:120px;object-fit:cover;border-radius:.65rem}

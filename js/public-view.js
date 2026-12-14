@@ -1,3 +1,5 @@
+import {mountPublishedRoster,playerPublicationOrigin} from './player-publication-client.js';
+let livePublishedRoster=null;
 import {spectatorAwards,spectatorMatchNav,spectatorOverview,spectatorTeam,spectatorPlayerList} from './public-spectator.js';
 import {audienceIntervalMs,audienceOrigin,createAudienceClient} from './public-audience.js';
 import {archiveTournamentLimit,fetchArchiveTournamentLinks,supportsArchiveTournamentLinks,tournamentArchiveView} from './public-archive-tournaments.js';
@@ -1078,6 +1080,11 @@ function draw({celebrate=null,spotlightKey=null}={}){
  }
  if(tab==='teams'){parts.push(...spectatorTeam(el,hub));mount(parts);return;}
  if(tab==='players'){
+  if(primaryPage&&!testId&&location.origin===playerPublicationOrigin){
+   const fallback=[...(m?.court?.ours??[]),...publicStatRows(m?.stats||[],'ours').map(row=>row.number)];
+   if(!livePublishedRoster?.isConnected)livePublishedRoster=mountPublishedRoster(el,{fallback});
+   parts.push(livePublishedRoster);mount(parts);return;
+  }
   const rows=Object.fromEntries(['ours','theirs'].map(side=>[side,publicStatRows(m?.stats||[],side)]));
   parts.push(...spectatorPlayerList(el,{...hub,rows,active:spectatorPlayer?.id===m?.id?spectatorPlayer:null,
    onSelect:(side,number)=>{spectatorPlayer={id:m.id,side,number};},openStats:()=>openSpectatorTab('overview',{focus:true})}));

@@ -28,6 +28,21 @@ function portraitFor(slot){
  const p=slot.portrait;
  return p?.playerId===slot.athlete?.id&&p?.teamId===slot.teamId&&key(p.assetKey)&&key(p.version)?p:null;
 }
+export function projectPlayerCard(slot,now){
+ if(slot?.active!==true||!opaqueSlot(slot)||!number(slot.number))return null;
+ const data={number:slot.number};
+ const c=approved(slot,now);
+ if(c){
+  const athlete=slot.athlete,name=clean(athlete.name,120),portrait=portraitFor(slot);
+  if(name)data.name=name;
+  if(positions.has(athlete.position))data.position=athlete.position;
+  const stats=Object.fromEntries(metrics.filter(k=>count(slot.stats?.[k])).map(k=>[k,slot.stats[k]]));
+  if(Object.keys(stats).length)data.stats=stats;
+  if(portrait)data.photo=base+slot.publicTeam+'/'+slot.publicSlot+'/portrait/'+c.revision+'/'+portrait.version;
+ }
+ return data;
+}
+const opaqueSlot=slot=>key(slot.publicTeam)&&key(slot.publicSlot);
 export function createPlayerPublicationGate({origin,readSlot,readPortrait,clock=Date.now}){
  const canonical=new URL(origin);
  if(canonical.origin!==origin||typeof readSlot!=='function'||typeof readPortrait!=='function')throw TypeError('A scoped private data adapter is required');
@@ -44,18 +59,7 @@ export function createPlayerPublicationGate({origin,readSlot,readPortrait,clock=
    const slot=await lookup();
    if(!slot)return missing();
    const c=approved(slot,clock());
-   if(photo===undefined){
-    const data={number:slot.number};
-    if(c){
-     const athlete=slot.athlete,name=clean(athlete.name,120),portrait=portraitFor(slot);
-     if(name)data.name=name;
-     if(positions.has(athlete.position))data.position=athlete.position;
-     const stats=Object.fromEntries(metrics.filter(k=>count(slot.stats?.[k])).map(k=>[k,slot.stats[k]]));
-     if(Object.keys(stats).length)data.stats=stats;
-     if(portrait)data.photo=base+team+'/'+id+'/portrait/'+c.revision+'/'+portrait.version;
-    }
-    return reply(JSON.stringify(data),200);
-   }
+   if(photo===undefined)return reply(JSON.stringify(projectPlayerCard(slot,clock())),200);
    const p=c&&portraitFor(slot);
    if(!p||String(c.revision)!==version||p.version!==asset)return missing();
    const raw=await readPortrait(p.assetKey);

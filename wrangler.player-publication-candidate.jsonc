@@ -1,0 +1,10 @@
+{
+  "name": "teachapp-player-publication-candidate",
+  "main": "server/player-publication-worker.mjs",
+  "compatibility_date": "2026-03-01",
+  "workers_dev": false,
+  "preview_urls": false,
+  "vars": {"PLAYER_PUBLICATION_MODE": "off"},
+  "durable_objects": {"bindings": [{"name": "PLAYER_ROSTER", "class_name": "PlayerPublicationObject"}]},
+  "migrations": [{"tag": "v1", "new_sqlite_classes": ["PlayerPublicationObject"]}]
+}

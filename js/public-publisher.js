@@ -4,6 +4,7 @@ import {mediaTarget,readMediaVersion,writePublicMedia,removePublicMedia,mediaPro
 import {archiveTarget,archiveKey,equalArchiveResult,queueArchiveResult,archiveProjection,resolveArchiveRoute,routedArchivePage,routedArchiveVersion,routedArchiveFind,routedArchiveWrite,requireWritableArchive,inspectArchiveV3Control,transitionArchiveV3,capturePublicMigrationBundle,preparePublicMigrationBundle,copyPublicMigrationBundle,activatePublicMigrationBundle} from './public-archive.js';
 /* Team portal state is separate from school/coach records. Opt-in publishing only. */
 import {primaryPortal,buildPortal,readPortal,projectMatch,archiveMatch,matchingSchedule,sortedSchedule,scheduleItem,publicCompetitionName,firebaseOrigin,portalAddress,shareUrl,savedResult,sortedArchive,resultFixtures,checkHandoffMatch,rehearsalSlug,rehearsalLink,rehearsalProjection,readRehearsalPortal,writeHighlightCompatible,writeLiveCourtCompatible,PREMATCH_CANDIDATE,preMatchTtl,readPreMatch,samePreMatch} from './public-portal.js';
+import {playerPublicationOrigin,rosterCapability} from './player-publication-client.js';
 import {firebaseSignIn,firebaseResume,firebasePublisher,samePortalContent} from './firebase-portal.js';
 import {portalSessionStorage} from './portal-session-storage.js';
 import {isEncryptedStorage} from './db.js';
@@ -748,6 +749,30 @@ async function migrateExtendedArchiveCore(id,{confirm,fetcher=fetch}={}){
 }
 
 
+export async function publishedPlayerPermissionAvailable(id,fetcher=globalThis.fetch){
+ const d=entry(id).data;
+ if(d.origin!==primaryPortal.origin||d.owner!==primaryPortal.owner||d.slug!==primaryPortal.slug)return false;
+ return rosterCapability(fetcher,playerPublicationOrigin);
+}
+export async function sendPlayerPermission(id,body,fetcher=globalThis.fetch){
+ const e=entry(id),d=e.data,session=e.session,epoch=e.epoch;
+ const guard=()=>{
+  if(!session||session.uid!==primaryPortal.owner||e.session!==session||e.epoch!==epoch||
+    d.origin!==primaryPortal.origin||d.slug!==primaryPortal.slug||d.owner!==primaryPortal.owner||body.teamId!==id||
+    body.allowed===true&&(d.pendingDelete||!d.enabled||isPaused(e)))throw Error('Подключите аккаунт владельца основной страницы.');
+ };
+ guard();
+ const token=await session.getToken();guard();
+ const answer=await fetcher(playerPublicationOrigin+'/api/player-publication/coach',{method:'POST',
+  headers:{Authorization:'Bearer '+token,'Content-Type':'application/json'},cache:'no-store',credentials:'omit',
+  redirect:'error',signal:AbortSignal.timeout(10000),body:JSON.stringify(body)});
+ guard();
+ if(answer.status===409)throw Error('Состояние уже изменилось. Откройте карточку заново.');
+ if(!answer.ok)throw Error('Сервер не подтвердил разрешение.');
+ const result=await answer.json();
+ if(typeof result?.allowed!=='boolean'||!Number.isSafeInteger(result.revision)||result.revision<0)throw Error('Не удалось проверить ответ сервера.');
+ return {allowed:result.allowed,revision:result.revision};
+}
 function mediaAccess(id,fetcher,{requirePublished=false}={}){
  const e=entry(id),d=e.data;ensurePublishingAllowed(e);
  const session=e.session,epoch=e.epoch,enabled=d.enabled;
