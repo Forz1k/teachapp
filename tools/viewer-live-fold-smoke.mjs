@@ -321,7 +321,7 @@ try{
      await liveCourt.waitFor();
      assert.equal(await liveCourt.locator('.live-court-player').count(),12);
      assert.equal(await liveCourt.locator('.live-court-player.is-serving').count(),1);
-     const points=side=>liveCourt.locator('.live-court-side[data-side='+side+'] .live-court-points');
+     const points=side=>liveCourt.locator('.live-score-pair .live-court-points[data-side='+side+']');
      assert.equal(await page.locator('.hero.broadcast,.day-stage').count(),0,'no duplicate LIVE hero when the court is present');
      assert.equal(await liveCourt.locator('.live-court-zone-labels text').count(),12);
      assert.equal(await liveCourt.locator('.live-court-settings').count(),0);

@@ -2,7 +2,7 @@
  * Run with a local Playwright Chromium (CHROMIUM_PATH supports system Chromium). */
 import assert from 'node:assert/strict';
 import {createServer} from 'node:http';
-import {readFile} from 'node:fs/promises';
+import {readFile,mkdir} from 'node:fs/promises';
 import {resolve,sep,extname} from 'node:path';
 import {chromium,devices} from 'playwright';
 
@@ -26,7 +26,7 @@ try{
  const context=await browser.newContext({...devices['Pixel 7'],viewport:{width:320,height:780},locale:'ru-RU',serviceWorkers:'block',reducedMotion:'reduce'});
  await context.addInitScript(()=>{
   window.EventSource=class{
-   constructor(){window.viewerStream=this;this.callbacks=new Map();setTimeout(()=>this.onopen?.(),0);}
+   constructor(){window.viewerStream=this;this.callbacks=new Map();setTimeout(()=>{this.onopen?.();this.opened=true;},0);}
    addEventListener(name,fn){this.callbacks.set(name,fn);}
    close(){}
    feed(data){this.callbacks.get('put')?.({type:'put',data:JSON.stringify({path:'/',data})});}
@@ -47,13 +47,21 @@ try{
  const page=await context.newPage(),errors=[];page.setDefaultTimeout(12000);page.on('pageerror',err=>errors.push(err.message));
  const feed=v=>page.evaluate(data=>window.viewerStream.feed(data),v);
  const url=origin+'/live/?db=https%3A%2F%2Fdemo.firebaseio.com&owner=synthetic&team=club';
- await page.goto(url);await page.waitForFunction(()=>!!window.viewerStream);
+ await page.goto(url);await page.waitForFunction(()=>window.viewerStream?.opened===true);
  const now=Date.now();
  await feed({schema:1,team:'Гимназия',updatedAt:now,schedule:[],archive:[{id:'sample1',opponent:'Соперник',startedAt:now-86400000,setsWon:{ours:1,theirs:0},sets:[{ours:25,theirs:22}]}]});
  await page.getByRole('button',{name:'Турниры',exact:true}).tap();
  const actual=page.locator('.tournament-group .tournament-public-table .own-team');
  await actual.waitFor();
+ await page.getByRole('heading',{name:'Учебный кубок',exact:true}).waitFor();
  assert.equal(await page.locator('.tournament-group h3').first().textContent(),'Группа Б');
+ assert.deepEqual(await page.locator('.tournament-hero-stats dd').allTextContents(),['2','3']);
+ const jump=page.getByRole('navigation',{name:'Перейти к группе'});
+ await jump.getByRole('button',{name:'Группа А',exact:true}).tap();
+ assert.equal(await page.evaluate(()=>document.activeElement?.textContent),'Группа А');
+ assert.equal(await page.locator('.tournament-group').count(),2,'navigation never hides the other group');
+ await jump.getByRole('button',{name:'Группа Б',exact:true}).tap();
+ assert.equal(await page.evaluate(()=>document.activeElement?.textContent),'Группа Б');
  const assertManualPointsVisible=async()=>{
   const geometry=await page.locator('.tournament-public-table--manual').first().evaluate(table=>{
    const wrap=table.parentElement,viewport=wrap.getBoundingClientRect(),tableBox=table.getBoundingClientRect();
@@ -74,6 +82,15 @@ try{
  assert.equal(await matrix.locator('tbody .own-team .matrix-win').textContent(),'3:1+2');
  assert.equal(await matrix.locator('tbody .matrix-loss').textContent(),'1:3−2');
  assert.ok(await matrix.locator('tbody .matrix-missing').count()>0);
+ const shots=process.env.TA_TOURNAMENT_SHOTS;
+ if(shots){
+  await mkdir(shots,{recursive:true});
+  await page.evaluate(()=>window.scrollTo(0,0));await page.screenshot({path:resolve(shots,'tournament-320.png'),animations:'disabled'});
+  await page.setViewportSize({width:1440,height:1000});await page.evaluate(()=>window.scrollTo(0,0));
+  assert.ok(await page.evaluate(()=>document.documentElement.scrollWidth<=innerWidth+1),'tournament fits wide screens');
+  await page.screenshot({path:resolve(shots,'tournament-1440.png'),animations:'disabled'});
+  await page.setViewportSize({width:320,height:780});
+ }
  assert.equal((await actual.locator('td').last().textContent()).trim(),'3');
  await page.getByText('Симулятор группы · что если?',{exact:true}).tap();
  const simulator=page.locator('.tournament-scenario');

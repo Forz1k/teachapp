@@ -391,16 +391,59 @@ function mediaPanel(){
  const all=tournamentView(t);if(!all.teams.includes(tournamentTeam))tournamentTeam='';
  if(tournamentGroup!=='all'&&!t.games.some(g=>String(g.group)===tournamentGroup))tournamentGroup='all';
  const view=tournamentView(t,{status:tournamentStatus,team:tournamentTeam,group:tournamentGroup});
- const table=group=>{const th=(t.manual?['Место','Команда','Очки']:['Место','Команда','И','В','Н','П','Очки']).map(x=>{const n=el('th','',x);n.scope='col';return n;});const node=el('table','tournament-public-table'+(t.manual?' tournament-public-table--manual':''),null,el('thead','',null,el('tr','',null,...th)),el('tbody','',null,...group.rows.map(r=>el('tr',(t.rows.some(x=>x.own)?r.own:nameEqual(r.name,teamName()))?'own-team':'',null,...(t.manual?[r.place||'Вне зачёта',r.name+(r.own?' ★':''),r.points]:[r.place||'Вне зачёта',r.name+(r.own?' ★':''),r.played,r.won,r.draw,r.lost,r.points]).map(x=>el('td','',x))))));node.setAttribute('aria-label',group.group?'Таблица группы '+group.group:'Турнирная таблица');return el('div','table-wrap',null,node);};
- const tables=t.system==='knockout'?[]:clubTournamentGroups(t,teamName()).map(g=>el('section','tournament-group',null,el('h3','',g.group?'Группа '+(t.manual?(g.group===1?'А':'Б'):g.group):'Турнирная таблица'),table(g),tournamentScoreMatrix(t,g)));
- const tournamentCard=(...children)=>{const node=card(...children);node.classList.add('tournament-center');return node;};
+ const groups=t.system==='knockout'?[]:clubTournamentGroups(t,teamName());
+ const ownGroup=groups.find(g=>g.own),own=ownGroup?.rows.find(r=>r.name===ownGroup.ownName);
+ const groupTitle=g=>g.group?'Группа '+(t.manual?(g.group===1?'А':'Б'):g.group):'Турнирная таблица';
+ const standings=(group,index)=>{
+  const labels=t.manual?['Место','Команда','Очки']:['Место','Команда','И','В','Н','П','Очки'];
+  const header=el('thead','',null,el('tr','',null,...labels.map(label=>{const n=el('th','',label);n.scope='col';return n;})));
+  const rows=group.rows.map(r=>{
+   const ours=group.own&&r.name===group.ownName;
+   const rank=el('td','tournament-place',null,el('span',r.place?'tournament-rank-number':'tournament-rank-unranked',r.place||'Вне зачёта'));
+   if(r.place>0&&r.place<=3)rank.dataset.podium=String(r.place);
+   const name=el('td','tournament-team-cell',null,el('strong','',r.name),ours?el('span','tournament-own-tag','Наша команда'):null);
+   return el('tr',ours?'own-team':'',null,rank,name,...(t.manual?[]:[r.played,r.won,r.draw,r.lost].map(x=>el('td','',x))),
+    el('td','tournament-standing-points',r.points));
+  });
+  const table=el('table','tournament-public-table'+(t.manual?' tournament-public-table--manual':''),null,header,el('tbody','',null,...rows));
+  table.setAttribute('aria-label',group.group?'Таблица группы '+group.group:'Турнирная таблица');
+  const label=el('h3','',groupTitle(group));label.id='standings-heading-'+index;label.tabIndex=-1;
+  const strip=el('header','tournament-group-heading',null,label,group.own?el('span','tournament-group-club','Наша группа'):null);
+  const section=el('section','tournament-group',null,strip,el('div','table-wrap tournament-standings-wrap',null,table),tournamentScoreMatrix(t,group));
+  section.setAttribute('aria-labelledby',label.id);if(group.own)section.dataset.club='true';
+  return {section,label};
+ };
+ const tables=groups.map(standings);
+ const chooser=groups.length>1?el('nav','tournament-jumps'):null;
+ if(chooser){
+  chooser.setAttribute('aria-label','Перейти к группе');
+  for(const [index,g] of groups.entries()){
+   const button=el('button','sport-segment',groupTitle(g));button.type='button';
+   if(g.own)button.dataset.club='true';
+   button.onclick=()=>{const {label,section}=tables[index];section.scrollIntoView({block:'start'});label.focus({preventScroll:true});};
+   chooser.append(button);
+  }
+ }
  const outlook=playoffOutlook(t,teamName()),simulator=tournamentSimulator(t),dossier=tournamentOpponent(t),history=t.system==='groups'?p('Динамика мест по турам недоступна: исторические снимки таблицы не опубликованы.'):null;
- if(t.manual)return tournamentCard(head(t.name),p('Показаны опубликованные турнирные очки.'),!t.games.length?p('Счёт встреч пока не опубликован.'):null,outlook?p(outlook):null,...tables,simulator,dossier,history,refresh);
+ const notes=el('div','tournament-hero-copy',null,el('p','sport-eyebrow',t.format==='volleyball'?'ТУРНИР · ВОЛЕЙБОЛ':'ТУРНИР'),el('h1','',t.name),
+  p(t.manual?'Опубликованные турнирные очки и счёт встреч.':'Сыграно '+view.finished+' из '+view.total+' игр.','tournament-hero-meta'));
+ const stat=(label,value)=>el('div','tournament-hero-stat',null,el('dt','',label),el('dd','',value));
+ const snapshot=own?el('div','tournament-hero-snapshot',null,
+  el('p','tournament-hero-group',groupTitle(ownGroup)),el('strong','tournament-hero-club',own.name),
+  el('dl','tournament-hero-stats',null,stat('Место',own.place||'Вне зачёта'),stat('Очки',own.points))):
+  view.total>0?el('div','tournament-hero-snapshot',null,el('p','tournament-hero-group','Опубликованные матчи'),
+   el('dl','tournament-hero-stats',null,stat('Сыграно',view.finished),stat('Всего',view.total))):null;
+ const hero=el('header','tournament-hero',null,notes,snapshot,refresh);
+ const extras=simulator||dossier?el('div','tournament-tools-deck',null,simulator,dossier):null;
+ const tournamentCard=(...children)=>{const node=card(hero,chooser,...tables.map(x=>x.section),outlook?p(outlook,'tournament-outlook'):null,...children);node.classList.add('tournament-center');return node;};
+ if(t.manual)return tournamentCard(!t.games.length?p('Счёт встреч пока не опубликован.'):null,extras,history);
  const statusFilter=fanSelect('Статус игры',[['all','Все игры'],['scheduled','Ожидаются'],['finished','Завершены'],['waiting','Участники не определены']],tournamentStatus,v=>{tournamentStatus=v;draw();});
  const teamFilter=fanSelect('Команда турнира',[['','Все команды'],...view.teams.map(n=>[n,n])],tournamentTeam,v=>{tournamentTeam=v;draw();});
  const groupFilter=t.system==='groups'?fanSelect('Этап турнира',[['all','Все этапы'],['1','Группа 1'],['2','Группа 2'],['0','Плей-офф']],tournamentGroup,v=>{tournamentGroup=v;draw();}):null;
  const game=g=>el('article','media-news tournament-public-game'+([g.a,g.b].some(n=>nameEqual(n,teamName()))?' own-team':''),null,el('div','tournament-game-line',null,el('strong','',g.a+' — '+g.b),el('strong','tournament-score',g.status==='finished'?g.score:'—')),p([g.group?'Группа '+g.group:t.system==='groups'?'Плей-офф':'', 'Раунд '+g.round,g.date||'Дата не задана',g.time,g.venue].filter(Boolean).join(' · ')),p(g.status==='finished'?'Завершён':g.status==='waiting'?'Ожидаются участники':'Ожидается игра'));
- return tournamentCard(head(t.name),p('Сыграно '+view.finished+' из '+view.total+' игр.'),outlook?p(outlook):null,...tables,simulator,dossier,history,el('h3','','Расписание и результаты'),el('div','fan-filter-row',null,statusFilter,teamFilter,groupFilter),p('Показано '+view.games.length+' игр'),...view.games.slice(0,500).map(game),!view.games.length?p('Нет игр по выбранному фильтру.'):null,refresh);
+ return tournamentCard(el('section','tournament-fixtures',null,el('h3','','Расписание и результаты'),
+  el('div','fan-filter-row',null,statusFilter,teamFilter,groupFilter),p('Показано '+view.games.length+' игр'),
+  ...view.games.slice(0,500).map(game),!view.games.length?p('Нет игр по выбранному фильтру.'):null),extras,history);
 }
 function nameEqual(a,b){return String(a).trim().replace(/\s+/gu,' ').toLocaleLowerCase('ru')===String(b).trim().replace(/\s+/gu,' ').toLocaleLowerCase('ru');}
 function sharedChoicePanel(kind,id,options,title){

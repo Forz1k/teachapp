@@ -232,6 +232,7 @@ export function createLiveCourt(doc){
   }else for(const property of ['--home-disk','--away-disk','--away-ink'])host.style.removeProperty(property);
   for(const [side,slot] of [[left,leftBoard],[left==='ours'?'theirs':'ours',rightBoard]]){
    slot.node.dataset.side=side;
+   slot.points.dataset.side=side;
    const title=name(side)||'Команда',n=score?.[side];
    text(slot.monogram,Array.from(title.replace(/^команда\s+/iu,'').replace(/^[^\p{L}\p{N}]+/u,''))[0]?.toLocaleUpperCase('ru')||'•');
    text(slot.team,title);slot.team.title=title;
