@@ -1,6 +1,6 @@
 import {test} from 'node:test';
 import assert from 'node:assert/strict';
-import {confirmedSpectatorAwards,spectatorLineup,createSpectatorLineups} from '../js/public-spectator.js';
+import {spectatorTeam,spectatorOverview,confirmedSpectatorAwards,spectatorLineup,createSpectatorLineups} from '../js/public-spectator.js';
 import {JSDOM} from 'jsdom';
 
 test('awards only reflect a finished, coach-confirmed public projection',()=>{
@@ -48,4 +48,28 @@ test('lineup never animates catch-up, repeated snapshots or corrections',()=>{
  assert.equal(a.left.querySelector('[data-action=ace]')?.dataset.lineupKey,'ours:zone1');
  a.update({...state,moment:{...event,seq:4},animateEvent:false});
  assert.equal(a.left.querySelector('[data-action]'),null);
+});
+
+test('club archive limits links to five but counts all loaded matches, including draws',()=>{
+ const {document}=new JSDOM('').window;
+ function el(tag,cls,label,...children){
+  const node=document.createElement(tag);if(cls)node.className=cls;
+  if(label!=null)node.textContent=label;node.append(...children.filter(Boolean));return node;
+ }
+ const past=[3,0,1,3,3,3].map((ours,i)=>({id:'result_'+i,startedAt:1700000000000-i*86400000,
+  opponent:'Соперник '+i,setsWon:{ours,theirs:1},privateName:'PRIVATE'}));
+ const hub={team:'Клуб',crest:'crest.svg',past,upcoming:[],resultHref:r=>'#'+r.id,choose:()=>{}};
+ const page=el('main','',null,...spectatorTeam(el,hub));
+ assert.equal(page.querySelectorAll('.sport-games a').length,5);
+ assert.equal(page.querySelector('.sport-games a').getAttribute('href'),'#result_0');
+ assert.deepEqual([...page.querySelectorAll('.sport-outcome')].map(n=>n.textContent),['В','П','Н','В','В']);
+ assert.deepEqual([...page.querySelectorAll('dd')].map(n=>n.textContent),['6','4','1','1']);
+ assert.equal(page.querySelector('.sport-set-total strong').textContent,'13 : 6');
+ assert.equal(page.querySelector('.sport-game-sets'),null);
+ assert.ok(!page.outerHTML.includes('PRIVATE'));
+ const home=spectatorOverview(el,{...hub,mode:'upcoming',upcoming:[{id:'next'}]});
+ assert.equal(home.querySelector('.sport-next-line'),null);
+ const empty=el('main','',null,...spectatorTeam(el,{...hub,past:[]}));
+ assert.equal(empty.querySelector('.sport-balance'),null);
+ assert.match(empty.textContent,/Матчи пока не опубликованы/);
 });

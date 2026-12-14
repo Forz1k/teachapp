@@ -61,6 +61,10 @@ try {
   await page.locator('.fixture').waitFor(); await noOverflow();
   await page.getByRole('button',{name:'Завершённые',exact:true}).click(); await page.locator('.result-card').waitFor(); await noOverflow();
   await page.getByRole('button',{name:'Команды',exact:true}).click(); await page.locator('.sport-club-banner').waitFor();
+  await noOverflow();
+  assert.equal(await page.locator('.sport-games .sport-result').count(),1);
+  assert.equal(await page.locator('.sport-game-sets span').count(),4);
+  await screenshot('team');
   await page.getByRole('button',{name:'Главная',exact:true}).click();
   const court={version:1,left:'ours',ours:[7,8,2,6,9,10],theirs:[1,3,4,5,11,12]};
   const moment={seq:9,set:3,kind:'ace',actor:'ours',winner:'ours',history:court,serve:'ours',before:{ours:15,theirs:12},after:{ours:16,theirs:12},clean:false,number:7,from:{side:'ours',zone:1},to:{side:'theirs',zone:5},author:{side:'ours',zone:1}};

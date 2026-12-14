@@ -43,26 +43,56 @@ export function spectatorMatchNav(el,tab,choose){
  }
  return nav;
 }
-function resultLine(el,row,href,team){
- const sets=row.setsWon,score=sets?.ours!=null&&sets?.theirs!=null?sets.ours+' : '+sets.theirs:'—';
- const a=el('a','sport-result',null,el('span','',team+' — '+row.opponent),el('strong','',score));a.href=href;
- if(sets?.ours>sets?.theirs)a.dataset.outcome='win';return a;
+function outcome(row){
+ const {ours,theirs}=row.setsWon;
+ return ours>theirs?'win':ours<theirs?'loss':'draw';
+}
+function record(el,past){
+ const wins=past.filter(r=>outcome(r)==='win').length;
+ const lost=past.filter(r=>outcome(r)==='loss').length;
+ const draws=past.length-wins-lost;
+ const bar=el('div','sport-balance');
+ bar.setAttribute('aria-hidden','true');
+ for(const [key,count] of [['win',wins],['draw',draws],['loss',lost]]){
+  if(!count)continue;
+  const segment=el('span');segment.dataset.outcome=key;segment.style.flexGrow=String(count);bar.append(segment);
+ }
+ return el('div','sport-record-body',null,
+  publishedMetrics(el,[['Матчи',past.length],['Победы',wins],...(draws?[['Ничьи',draws]]:[]),['Поражения',lost]]),bar);
+}
+function resultLine(el,row,href,team,expanded=false){
+ const {ours,theirs}=row.setsWon;
+ const key=outcome(row),label={win:'Победа',loss:'Поражение',draw:'Ничья'}[key];
+ const date=new Date(row.startedAt).toLocaleDateString('ru-RU',{day:'numeric',month:'short',year:'numeric',...(row.id.startsWith('result_')?{timeZone:'UTC'}:{})});
+ const sets=expanded&&row.sets?.length?el('span','sport-game-sets',null,...row.sets.map(set=>{
+  const score=el('span','',set.ours+':'+set.theirs);
+  if(set.ours>set.theirs)score.dataset.won='true';
+  return score;
+ })):null;
+ const a=el('a','sport-result',null,el('b','sport-outcome',key==='win'?'В':label[0]),
+  el('span','sport-game-name',null,el('small','',date),el('b','',row.opponent)),sets,el('strong','',ours+' : '+theirs));
+ a.href=href;a.dataset.outcome=key;
+ a.setAttribute('aria-label',[date,team+' — '+row.opponent,label,ours+':'+theirs,sets?'По партиям '+row.sets.map(s=>s.ours+':'+s.theirs).join(', '):null].filter(Boolean).join(' · '));
+ return a;
+}
+function nextGame(el,future,dayLabel,fixtureHref){
+ return el('div','sport-next-line',null,el('time','sport-eyebrow',dayLabel(future.startAt)),link(el,future.opponent,fixtureHref(future.id)));
 }
 export function spectatorOverview(el,{team,upcoming,past,fixtureHref,resultHref,choose,dayLabel,tournament,matchHref,mode,match,crest}){
  const future=upcoming[0],award=confirmedSpectatorAwards(match,team)[0];
  const group=tournament?.find(g=>g.rows?.some(r=>r.own||same(r.name,team)));
  const standing=group?.rows?.find(r=>r.own||same(r.name,team));
- const next=future?el('div','sport-next-line',null,el('time','sport-eyebrow',dayLabel(future.startAt)),link(el,team+' — '+future.opponent,fixtureHref(future.id))):
-  el('p','muted','Расписание пока не опубликовано.');
+ const showNext=future&&mode!=='upcoming';
  const records=past.length?el('div','sport-results-mini',null,...past.slice(0,3).map(r=>resultLine(el,r,resultHref(r),team))):el('p','muted','Опубликованных результатов пока нет.');
  const label=standing?(standing.place?standing.place+' место · '+standing.points+' очк.':'Вне зачёта'):null;
  const standingBox=el('div','sport-standing',null,
   award?spectatorBadge(el,award):crest?el('img','sport-mini-crest'):null,
-  el('div','',null,el('strong','',award?'MVP · №'+award.number:label||team),el('p','muted',award?award.team:label?'Турнирная таблица':'Положение в группе смотрите в турнире')));
+  el('div','',null,el('strong','',award?'MVP · №'+award.number:label||team),el('p','muted',award?award.team:label?'Турнирная таблица':'Место в группе пока не опубликовано')));
  const standImage=standingBox.querySelector('img');if(standImage){standImage.alt='';standImage.width=42;standImage.height=42;standImage.src=crest;}
- const grid=el('div','sport-dashboard',null,smallCard(el,'Ближайшая встреча',next,control(el,'Расписание',()=>choose('schedule'))),
+ const grid=el('div','sport-dashboard',null,showNext?smallCard(el,'Ближайшая встреча',nextGame(el,future,dayLabel,fixtureHref),control(el,'Расписание',()=>choose('schedule'))):
+  smallCard(el,'Баланс встреч',past.length?record(el,past):el('p','muted','Пока нет завершённых матчей.'),control(el,'О команде',()=>choose('teams'))),
   smallCard(el,'Последние результаты',records,control(el,'Все результаты',()=>choose('results'))),
-  smallCard(el,award?'MVP матча':'Положение команды',standingBox,control(el,'Турниры',()=>choose('tournaments'))));
+  smallCard(el,award?'MVP матча':standing?'Положение команды':'Команда',standingBox,award?control(el,'Игроки',()=>choose('players')):control(el,'Турниры',()=>choose('tournaments'))));
  if(mode==='live'&&matchHref)grid.prepend(smallCard(el,'Матч идёт',el('p','muted','Счёт и события обновляются автоматически.'),link(el,'В матч-центр',matchHref,'sport-primary')));
  return grid;
 }
@@ -72,22 +102,33 @@ function publishedMetrics(el,rows){
 }
 export function spectatorTeam(el,{team,competition,crest,match,upcoming,past,dayLabel,resultHref,fixtureHref,choose,isClub,tournament}){
  const img=el('img','sport-club-crest');img.src=crest;img.width=88;img.height=88;img.alt='';
- const intro=el('header','sport-club-banner',null,img,el('div','',null,el('p','sport-eyebrow',competition||'Волейбол'),el('h1','',team),el('p','muted','Матчи и результаты команды')));
+ const intro=el('header','sport-club-banner',null,img,el('div','',null,el('p','sport-eyebrow',competition||'Волейбол'),el('h1','',team),el('p','muted','Профиль команды')));
  intro.dataset.club=isClub?'home':'other';
- const wins=past.filter(r=>r.setsWon.ours>r.setsWon.theirs).length;
- const lost=past.filter(r=>r.setsWon.ours<r.setsWon.theirs).length;
- const draws=past.filter(r=>r.setsWon.ours===r.setsWon.theirs).length;
  const group=tournament?.find(g=>g.rows?.some(r=>r.own||same(r.name,team)));
  const standing=group?.rows?.find(r=>r.own||same(r.name,team));
- const data=el('section','card sport-club-record',null,el('div','sport-section-heading',null,el('h2','','Команда в цифрах'),el('p','muted','По загруженному публичному архиву')),
-  past.length?publishedMetrics(el,[['Матчи',past.length],['Победы',wins],['Поражения',lost],...(draws?[['Ничьи',draws]]:[]),...(standing?.place?[['Место в группе',standing.place]]:[])]):el('p','muted','Матчи пока не опубликованы.'));
+ const mark=img.cloneNode();mark.className='sport-watermark';intro.append(mark);
+ if(standing?.place)intro.querySelector('.muted').textContent=standing.place+' место в группе · '+standing.points+' очк.';
+ const history=el('section','card sport-history',null,
+  el('div','sport-section-heading',null,el('h2','','Последние встречи'),control(el,'Все результаты',()=>choose('results'))),
+  past.length?el('div','sport-games',null,...past.slice(0,5).map(r=>resultLine(el,r,resultHref(r),team,true))):
+   el('p','muted','Матчи пока не опубликованы.'));
+ const sidebar=el('div','sport-club-side');
+ if(past.length){
+  const total=side=>past.reduce((n,r)=>n+r.setsWon[side],0);
+  sidebar.append(smallCard(el,'Баланс встреч',record(el,past),
+   el('div','sport-set-total',null,el('span','','Партии'),el('strong','',total('ours')+' : '+total('theirs'))),
+   el('small','muted','По загруженным результатам')));
+ }
+ if(upcoming.length)sidebar.append(smallCard(el,'Следующий соперник',nextGame(el,upcoming[0],dayLabel,fixtureHref),control(el,'Расписание',()=>choose('schedule'))));
+ if(standing)sidebar.append(control(el,'Турнирная таблица',()=>choose('tournaments'),'sport-segment'));
+ const data=el('div','sport-club-body',null,history,sidebar.childElementCount?sidebar:null);
  const rotation=match?.status==='live'?spectatorLineup(match.court?.ours,match.stats,'ours'):null;
  if(rotation?.active.some(entry=>entry.number!==null)){
   const published=rotation.active.filter(entry=>entry.number!==null);
-  data.append(el('div','sport-section-heading',null,el('h2','','Состав на площадке'),el('p','muted','По текущему матчу')),
+  history.append(el('div','sport-section-heading',null,el('h2','','Состав на площадке'),el('p','muted','По текущему матчу')),
    el('div','sport-jersey-strip',null,...published.map(entry=>spectatorBadge(el,{number:entry.number,side:'ours'}))));
  }
- return [intro,data,spectatorOverview(el,{team,upcoming,past,dayLabel,resultHref,fixtureHref,choose,match,crest,tournament})];
+ return [intro,data];
 }
 export function spectatorPlayerList(el,{team,match,rows,openStats,active=null,onSelect=()=>{}}){
  const detail=el('section','card sport-player-detail');detail.hidden=true;detail.setAttribute('aria-live','polite');detail.tabIndex=-1;
