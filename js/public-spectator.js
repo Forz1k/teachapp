@@ -1,4 +1,5 @@
 /* Presentation only. Identity, results and permissions remain in the public projection. */
+import {boardPalette} from './match-protocol.js';
 const sides=['ours','theirs'];
 const number=value=>Number.isInteger(value)&&value>=0&&value<=99;
 const same=(a,b)=>String(a??'').trim().toLocaleLowerCase('ru')===String(b??'').trim().toLocaleLowerCase('ru');
@@ -20,8 +21,12 @@ function link(el,label,href,style='sport-link'){
 function smallCard(el,label,body,...extra){
  return el('section','card sport-brief-card',null,el('h2','',label),body,...extra);
 }
-export function spectatorBadge(el,{number:jersey,side='ours'}={}){
+export function spectatorBadge(el,{number:jersey,side='ours'}={},match){
  const b=el('span','sport-portrait',null,number(jersey)?el('span','sport-portrait-number','№'+jersey):null);
+ const colors=match?.colors;
+ if(colors&&colors.ours!==colors.theirs&&sides.every(key=>Object.hasOwn(boardPalette,colors[key]))){
+  b.style.setProperty('--kit-color',boardPalette[colors[side]].end);
+ }
  b.dataset.side=side;b.setAttribute('aria-hidden','true');return b;
 }
 export function spectatorAwards(el,match,team){
@@ -29,7 +34,7 @@ export function spectatorAwards(el,match,team){
  return el('section','sport-award-section',null,
   el('div','sport-section-heading',null,el('h2','','MVP матча'),el('p','muted','Подтверждено тренером')),
   el('div','sport-award-grid',null,...entries.map(({team,number,side,stats})=>{
-   const player=el('article','sport-award',null,spectatorBadge(el,{number,side}),
+   const player=el('article','sport-award',null,spectatorBadge(el,{number,side},match),
     el('div','sport-award-body',null,el('span','sport-eyebrow','MVP команды'),el('strong','sport-award-title','Игрок №'+number),el('span','sport-award-team',team),
      stats?el('dl','sport-metrics',null,...[['Очки',stats.points],['Атаки',stats.attack],['Эйсы',stats.ace],['Блоки',stats.block]].map(([label,value])=>
       el('div','',null,el('dt','',label),el('dd','',safeCount(value))))):el('p','muted','Индивидуальная статистика не опубликована.')));
@@ -86,7 +91,7 @@ export function spectatorOverview(el,{team,upcoming,past,fixtureHref,resultHref,
  const records=past.length?el('div','sport-results-mini',null,...past.slice(0,3).map(r=>resultLine(el,r,resultHref(r),team))):el('p','muted','Опубликованных результатов пока нет.');
  const label=standing?(standing.place?standing.place+' место · '+standing.points+' очк.':'Вне зачёта'):null;
  const standingBox=el('div','sport-standing',null,
-  award?spectatorBadge(el,award):crest?el('img','sport-mini-crest'):null,
+  award?spectatorBadge(el,award,match):crest?el('img','sport-mini-crest'):null,
   el('div','',null,el('strong','',award?'MVP · №'+award.number:label||team),el('p','muted',award?award.team:label?'Турнирная таблица':'Место в группе пока не опубликовано')));
  const standImage=standingBox.querySelector('img');if(standImage){standImage.alt='';standImage.width=42;standImage.height=42;standImage.src=crest;}
  const grid=el('div','sport-dashboard',null,showNext?smallCard(el,'Ближайшая встреча',nextGame(el,future,dayLabel,fixtureHref),control(el,'Расписание',()=>choose('schedule'))):
@@ -126,7 +131,7 @@ export function spectatorTeam(el,{team,competition,crest,match,upcoming,past,day
  if(rotation?.active.some(entry=>entry.number!==null)){
   const published=rotation.active.filter(entry=>entry.number!==null);
   history.append(el('div','sport-section-heading',null,el('h2','','Состав на площадке'),el('p','muted','По текущему матчу')),
-   el('div','sport-jersey-strip',null,...published.map(entry=>spectatorBadge(el,{number:entry.number,side:'ours'}))));
+   el('div','sport-jersey-strip',null,...published.map(entry=>spectatorBadge(el,{number:entry.number,side:'ours'},match))));
  }
  return [intro,data];
 }
@@ -139,7 +144,7 @@ export function spectatorPlayerList(el,{team,match,rows,openStats,active=null,on
   detail.hidden=false;
   const award=confirmedSpectatorAwards(match,team).some(x=>x.side===side&&x.number===r.number);
   detail.replaceChildren(
-   el('div','sport-player-detail-hero',null,spectatorBadge(el,{number:r.number,side}),
+   el('div','sport-player-detail-hero',null,spectatorBadge(el,{number:r.number,side},match),
     el('div','',null,el('p','sport-eyebrow',award?'MVP команды':'Статистика матча'),el('h2','','Игрок №'+r.number),el('p','muted',label))),
    publishedMetrics(el,[['Очки',r.points],['Атаки',r.attack],['Скидки',r.tip],['Эйсы',r.ace],['Блоки',r.block]]),
    el('p','muted','Только зарегистрированные действия этого матча. Показатели не дополняются оценками.'));
@@ -149,7 +154,7 @@ export function spectatorPlayerList(el,{team,match,rows,openStats,active=null,on
   const label=side==='ours'?team:match?.opponent,stats=rows[side]||[];
   if(!label||!stats.length)return null;
   return el('section','card sport-player-list',null,el('h2','',label),el('div','sport-player-grid',null,...stats.map(r=>{
-   const button=el('button','sport-player',null,spectatorBadge(el,{number:r.number,side}),el('strong','','Игрок №'+r.number),el('small','muted','Очки: '+safeCount(r.points)));
+   const button=el('button','sport-player',null,spectatorBadge(el,{number:r.number,side},match),el('strong','','Игрок №'+r.number),el('small','muted','Очки: '+safeCount(r.points)));
    button.type='button';button.setAttribute('aria-label','Игрок №'+r.number+' · '+label);button.setAttribute('aria-pressed','false');
    button.onclick=()=>inspect(r,side,label,button);buttons.push(button);
    if(active?.side===side&&active.number===r.number)restore=()=>inspect(r,side,label,button,false);return button;
@@ -200,11 +205,12 @@ export function createSpectatorLineups(doc){
   const jersey=entry.number!=null?'№'+entry.number:'Номер не опубликован';
   const descriptor=entry.zone?(serving?'⬤ Подача':'Зона '+entry.zone):'Вне текущей шестёрки';
   const tag=el('span','live-lineup-caption',descriptor);
-  const title=el('span','live-lineup-jersey',jersey);
+  const title=el('span','live-lineup-jersey',entry.number==null?jersey:'Игрок '+jersey);
   const main=el('span','live-lineup-label',null,title,tag);
   const stat=entry.stats?el('span','live-lineup-stat',safeCount(entry.stats.points)):null;
   if(stat)stat.setAttribute('aria-label',safeCount(entry.stats.points)+' очков по опубликованным действиям');
-  const portrait=spectatorBadge(el,{number:null,side});
+  const portrait=el('span','lineup-kit',entry.number??'');
+  portrait.setAttribute('aria-hidden','true');
   const opts=[portrait,main,...(stat?[stat]:[])];
   const key=side+':'+(entry.zone?'zone'+entry.zone:'number'+entry.number);
   const n=entry.stats?

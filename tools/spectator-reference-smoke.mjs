@@ -79,6 +79,12 @@ try {
   const currentNavRow=await page.locator('#portal-nav button').evaluateAll(nodes=>new Set(nodes.map(n=>Math.round(n.getBoundingClientRect().top))).size);
   assert.equal(currentNavRow,1,'compact one-row navigation');
   assert.equal(await page.getByText('null',{exact:true}).count(),0,'no text tokens in placeholder');
+  assert.ok(await page.evaluate(()=>['ours','theirs'].every(side=>{
+   const read=selector=>getComputedStyle(document.querySelector(selector+'[data-side="'+side+'"]')).getPropertyValue('--kit').trim();
+   const color=read('.live-court-side');
+   return color&&color===read('.live-lineup')&&color===read('.live-court-player');
+  })),'consistent team colours');
+  assert.equal(await page.locator('.lineup-kit').first().textContent(),'7');
   await screenshot('live');
   if(width===1440&&engine==='chromium'){
    const arena=page.getByRole('button',{name:'3D-повтор',exact:true});await arena.click();

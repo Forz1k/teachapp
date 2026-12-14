@@ -95,8 +95,9 @@ export function createLiveCourt(doc){
   emblem.onerror=()=>{emblem.hidden=true;};
   const label=make('div','live-court-side-label');label.append(team,sets);
   const points=make('strong','live-court-points');
-  node.append(emblem,label,points);
-  return {node,team,sets,points,emblem};
+  const monogram=make('span','live-court-monogram');monogram.setAttribute('aria-hidden','true');
+  node.append(emblem,monogram,label,points);
+  return {node,team,sets,points,emblem,monogram};
  };
  const leftBoard=block(),rightBoard=block(),meta=make('div','live-court-board-meta');
  const stage=make('span','live-court-stage'),setsLine=make('span','live-court-series');
@@ -119,9 +120,14 @@ export function createLiveCourt(doc){
  const arena=createPublicArenaReplay(doc,{onOpen:()=>{if(replaying)exitReplay();ground.hidden=true;},onClose:()=>{ground.hidden=false;}});controls.prepend(arena.button);
  const ground=make('div','live-court-ground'),lines=svg('svg',{viewBox:'0 0 200 112',preserveAspectRatio:'none','aria-hidden':'true',class:'live-court-lines'});
  const defs=svg('defs'),light=svg('linearGradient',{id:'live-court-light',x1:'0%',x2:'0%',y1:'0%',y2:'100%'});
- const planks=svg('pattern',{id:'live-court-oak',patternUnits:'userSpaceOnUse',width:200,height:6});
- planks.append(svg('path',{d:'M0 5.85h200',stroke:'#783c30','stroke-width':.35,'stroke-opacity':.34}),
-  svg('path',{d:'M0 1.4h200',stroke:'#ffdbab','stroke-width':.25,'stroke-opacity':.28}));
+ // A small repeat tile keeps the timber joints fixed when the score changes.
+ const planks=svg('pattern',{id:'live-court-oak',patternUnits:'userSpaceOnUse',width:60,height:24});
+ for(let i=0;i<12;i++){
+  const y=i*2,joint=(i*17)%49+3;
+  planks.append(svg('path',{d:'M0 '+y+'h'+joint+'v2H0Z',fill:i%3?'#fff4c9':'#923c1d',opacity:.05+i%4*.019}),
+   svg('path',{d:'M0 '+y+'h60M'+joint+' '+y+'v2',stroke:'#783811','stroke-width':.12,opacity:.32}),
+   svg('path',{d:'M0 '+(y+.28)+'h60',stroke:'#fff8cc','stroke-width':.1,opacity:.42}));
+ }
  defs.append(planks);
  light.append(svg('stop',{offset:'0%','stop-color':'#fff3df','stop-opacity':.14}),
   svg('stop',{offset:'48%','stop-color':'#fff3df','stop-opacity':.025}),
@@ -133,8 +139,16 @@ export function createLiveCourt(doc){
   svg('rect',{x:10,y:11,width:180,height:90,fill:'url(#live-court-oak)'}),
   svg('rect',{x:10,y:11,width:180,height:90,class:'live-court-outline'}),
   svg('path',{d:'M70 11v90m60-90v90',class:'live-court-three'}),
-  svg('path',{d:'M100 6v100',class:'live-court-net'}),
-  svg('path',{d:'M99 7v98m2-98v98',class:'live-court-net-lines'}));
+  svg('path',{d:'M100 6v100l3 2V8Z',fill:'#642f19',opacity:.24}),
+  svg('path',{d:'M100 6v100h-2V6Z',fill:'#26334a',opacity:.75}),
+  svg('path',{d:'M99 6v100',stroke:'#ffffff','stroke-width':2,'stroke-dasharray':'.11 1.1',opacity:.75}),
+  svg('path',{d:'M98 6v100',class:'live-court-net'}),
+  svg('path',{d:'M100 6v100',stroke:'#fff4d7','stroke-width':.42}));
+ for(const y of [5,105]){
+  lines.append(svg('rect',{x:96.6,y:y-1,width:5,height:3.5,rx:.92,fill:'#14345c',stroke:'#8fceff','stroke-width':.35}),
+   svg('path',{d:'M98 '+(y+1)+'v-5',stroke:'#fff','stroke-width':.65}),
+   svg('path',{d:'M98 '+(y+1)+'v-5',stroke:'#c52748','stroke-width':.7,'stroke-dasharray':'1 1'}));
+ }
  const zoneLabels=svg('g',{class:'live-court-zone-labels'});
  for(let half=0;half<2;half++)for(const [i,n] of courtDisplayZones(half).entries()){
   const x=[13.4,73.4,126.6,186.6][half*2+i%2];
@@ -213,6 +227,7 @@ export function createLiveCourt(doc){
   for(const [side,slot] of [[left,leftBoard],[left==='ours'?'theirs':'ours',rightBoard]]){
    slot.node.dataset.side=side;
    const title=name(side)||'Команда',n=score?.[side];
+   text(slot.monogram,Array.from(title.replace(/^команда\s+/iu,'').replace(/^[^\p{L}\p{N}]+/u,''))[0]?.toLocaleUpperCase('ru')||'•');
    text(slot.team,title);slot.team.title=title;
    const crest=current.logos?.[side]||match.logos?.[side]||null;
    if(crest!==slot.emblem.getAttribute('src')){
@@ -404,7 +419,7 @@ export function createLiveCourt(doc){
   const fallback=showLatest?legacy:null;
   const number=moment?.number??fallback?.number;
   text(eventName,moment?momentLabel(moment):fallback?(playNames[fallback.kind]??reasons[fallback.kind]):showLatest?'Ожидаем розыгрыш':'Действие скрыто');
-  const route=moment?.from&&moment?.to?[locationText(moment.from),'→',locationText(moment.to)].join(' '):
+  const route=moment?.from&&moment?.to?[locationText(moment.from),'→',locationText(moment.to)].join('\u00a0'):
    moment?.from?'Исходная зона '+locationText(moment.from):moment?.to?'Зона назначения '+locationText(moment.to):'';
   text(eventInfo,[moment?name(moment.actor):fallback?name(fallback.actor):'',number!=null?'№'+number:'',
    route||((moment||fallback)?'Траектория не записана':''),moment?.assist?'Ассист · P'+moment.assist.zone:''].filter(Boolean).join(' · '));
