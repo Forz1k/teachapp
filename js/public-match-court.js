@@ -96,13 +96,17 @@ export function createLiveCourt(doc){
   const label=make('div','live-court-side-label');label.append(team,sets);
   const points=make('strong','live-court-points');
   const monogram=make('span','live-court-monogram');monogram.setAttribute('aria-hidden','true');
-  node.append(emblem,monogram,label,points);
-  return {node,team,sets,points,emblem,monogram};
+  const won=make('strong','live-won');
+  node.append(emblem,monogram,label,won);
+  return {node,team,sets,points,emblem,monogram,won};
  };
  const leftBoard=block(),rightBoard=block(),meta=make('div','live-court-board-meta');
  const stage=make('span','live-court-stage'),setsLine=make('span','live-court-series');
  const league=make('span','live-court-league');
- meta.append(league,tag,stage,setsLine);
+ const scorePair=make('div','live-score-pair'),status=make('div','live-score-status');
+ scorePair.append(leftBoard.points,make('span','live-score-colon',':'),rightBoard.points);
+ status.append(tag,stage);
+ meta.append(status,scorePair,setsLine,league);
  board.append(leftBoard.node,meta,rightBoard.node);
  const controls=make('div','live-court-controls'),actions=make('div','live-court-actions');
  const wide=button('На весь экран',()=>{try{
@@ -166,8 +170,10 @@ export function createLiveCourt(doc){
  const commentator=make('aside','live-court-comment');
  commentator.setAttribute('role','status');commentator.hidden=true;
  const commentKicker=make('small','','КОММЕНТАТОР'),commentTitle=make('strong'),commentDetail=make('span'),commentPoint=make('span','live-comment-point');
+ const heroNumber=make('b','live-event-number');
+ heroNumber.setAttribute('aria-hidden','true');
  const commentCopy=make('div','live-comment-copy');commentCopy.append(commentKicker,commentTitle,commentDetail);
- commentator.append(commentCopy,commentPoint);
+ commentator.append(heroNumber,commentCopy,commentPoint);
  const markers=make('div','live-court-players'),missing=make('span','live-court-missing','Расстановка соперника не опубликована');
  ground.append(lines,overlays,markers,missing,highlight,timeoutSlot);
  const detail=make('p','live-court-player-info','Нажми на номер, чтобы увидеть игрока и зону.');detail.setAttribute('aria-live','polite');
@@ -229,6 +235,11 @@ export function createLiveCourt(doc){
    const title=name(side)||'Команда',n=score?.[side];
    text(slot.monogram,Array.from(title.replace(/^команда\s+/iu,'').replace(/^[^\p{L}\p{N}]+/u,''))[0]?.toLocaleUpperCase('ru')||'•');
    text(slot.team,title);slot.team.title=title;
+   const won=match.setsWon?.[side];
+   slot.won.hidden=final||!Number.isInteger(won);
+   text(slot.won,slot.won.hidden?'':String(won));
+   slot.won.setAttribute('aria-label',title+' · выиграно партий '+slot.won.textContent);
+   slot.points.setAttribute('aria-label',title+' · '+(final?'партий ':'очков ')+(n??'–'));
    const crest=current.logos?.[side]||match.logos?.[side]||null;
    if(crest!==slot.emblem.getAttribute('src')){
     slot.emblem.hidden=!crest;
@@ -248,10 +259,16 @@ export function createLiveCourt(doc){
   text(setsLine,!final&&Number.isInteger(sets?.[left])&&Number.isInteger(sets?.[right])?sets[left]+' : '+sets[right]+' по партиям':'');
   tag.classList.toggle('is-live',fresh&&match.status==='live'&&!current.timeoutActive);
   const played=match.sets||[],spot=(!final&&fresh&&!current.timeoutActive&&['point','setPoint'].includes(match.spotlight?.kind))?match.spotlight:null;
-  const key=JSON.stringify([left,played,spot?.kind,spot?.ours,spot?.theirs]);
+  const activeSet=!final&&match.status==='live'&&match.set>played.length?match.set:null;
+  const key=JSON.stringify([left,played,activeSet,spot?.kind,spot?.ours,spot?.theirs]);
   if(key!==seriesKey){
    seriesKey=key;
    series.replaceChildren(...played.map((s,i)=>make('span','live-set-chip','П'+(i+1)+' · '+s[left]+':'+s[right])));
+   if(activeSet){
+    const chip=make('span','live-set-chip is-current','П'+activeSet);
+    chip.setAttribute('aria-label','Идёт партия '+activeSet);chip.setAttribute('aria-current','step');
+    series.append(chip);
+   }
    if(spot){
     const pressure=make('span','live-set-chip is-pressure',(spot.kind==='point'?'Матчбол':'Сетбол')+' · '+pairs.filter(side=>spot[side]).map(name).join(' / '));
     series.append(pressure);
@@ -389,9 +406,12 @@ export function createLiveCourt(doc){
   cancelDirector();
   commentator.dataset.kind=m?.clean?'clean':m?.kind||'commentary';
   commentator.dataset.side=m?.winner||'neutral';
+  const hero=m&&m.actor===m.winner&&Number.isInteger(m.number)&&['ace','kill','attack','block','tip'].includes(m.kind);
+  heroNumber.hidden=!hero;
+  text(heroNumber,hero?'№'+m.number:'');
   text(commentKicker,m?'РОЗЫГРЫШ · '+m.after.ours+':'+m.after.theirs:'КОММЕНТАТОР');
-  text(commentTitle,comment?.headline||(m&&momentLabel(m))||'Розыгрыш');
-  text(commentDetail,[m?name(m.actor):'',m?.number!=null?'№'+m.number:'',comment?.detail||''].filter(Boolean).join(' · '));
+  text(commentTitle,hero?momentLabel(m)+'!':comment?.headline||(m&&momentLabel(m))||'Розыгрыш');
+  text(commentDetail,hero?name(m.actor):comment?.detail||[m?name(m.actor):'',m?.number!=null?'№'+m.number:''].filter(Boolean).join(' · '));
   text(commentPoint,m?'+1':'');
   commentator.hidden=false;
   directorTimer=win?.setTimeout(()=>{

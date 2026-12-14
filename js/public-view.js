@@ -1078,13 +1078,15 @@ function draw({celebrate=null,spotlightKey=null}={}){
   else parts.push(card(head('Сейчас матчей нет'),p('Новые встречи появятся в расписании.')));
   mount(parts);return;
  }
- if(tab==='teams'){parts.push(...spectatorTeam(el,hub));mount(parts);return;}
- if(tab==='players'){
+ if(tab==='teams'||tab==='players'){
+  const profile=tab==='teams'?spectatorTeam(el,hub):[];
   if(primaryPage&&!testId&&location.origin===playerPublicationOrigin){
    const fallback=[...(m?.court?.ours??[]),...publicStatRows(m?.stats||[],'ours').map(row=>row.number)];
    if(!livePublishedRoster?.isConnected)livePublishedRoster=mountPublishedRoster(el,{fallback});
-   parts.push(livePublishedRoster);mount(parts);return;
+   if(profile.length)parts.push(profile.shift());
+   parts.push(livePublishedRoster,...profile);mount(parts);return;
   }
+  if(profile.length){parts.push(...profile);mount(parts);return;}
   const rows=Object.fromEntries(['ours','theirs'].map(side=>[side,publicStatRows(m?.stats||[],side)]));
   parts.push(...spectatorPlayerList(el,{...hub,rows,active:spectatorPlayer?.id===m?.id?spectatorPlayer:null,
    onSelect:(side,number)=>{spectatorPlayer={id:m.id,side,number};},openStats:()=>openSpectatorTab('overview',{focus:true})}));
@@ -1105,6 +1107,7 @@ function draw({celebrate=null,spotlightKey=null}={}){
   if(court){liveCourt.updateTimeout(null);liveCourt.actions.replaceChildren();parts.push(liveCourt.node);}
   if(tab==='overview')parts.push(fanTimeoutPanel(m,fresh,now));
  }
+ if(!latest&&m?.status==='finished')parts.push(spectatorAwards(el,m,teamName()));
  if(!['live','break'].includes(m?.status)&&!pinned&&!(!latest&&m?.status==='finished'))parts.push(spectatorOverview(el,hub));
  const predictionFixture=(state.mode==='upcoming'&&!state.preMatch)?state.next?.id:null;
  if(localFanCard&&(predictionFixture||localFanCard.enabled()))parts.push(localFanCardPanel(document,localFanCard,{
@@ -1120,7 +1123,6 @@ function draw({celebrate=null,spotlightKey=null}={}){
  if(fresh&&!latest&&reactionMatch(m))parts.push(reactionPanel(m));
  if(fresh&&state.mode==='upcoming'&&state.next)parts.push(predictionPanel(state.next));
   else if(fresh&&primaryPage&&location.origin===predictionHost&&m?.scheduledId)parts.push(commonPrediction({id:m.scheduledId,opponent:m.opponent}));
- if(!latest&&m?.status==='finished')parts.push(spectatorAwards(el,m,teamName()));
  if(m?.id===celebrate||latest?.id===celebrate)appendFinalCelebration(parts,current);
  if(fresh&&!latest&&m?.status==='finished'){const poll=mvpPanel(m);if(poll)parts.push(poll);}
  const liveSections=!latest&&m&&['live','break'].includes(m.status);

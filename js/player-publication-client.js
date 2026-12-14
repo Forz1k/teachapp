@@ -57,19 +57,63 @@ export function createCoachPublicationBinding({drafts,available,command,describe
  };
 }
 export function renderPublicRoster(el,rows){
- return el('div','sport-player-grid',null,...rows.map(row=>{
-  const title='№ '+row.number;
-  return el('article','card sport-player',null,el('h3','',title+(row.name?' · '+row.name:'')),
-   row.photo?Object.assign(el('img','sport-profile-photo'),{src:row.photo,alt:'',width:96,height:120,loading:'lazy',referrerPolicy:'no-referrer'}):null,
-   row.position?el('p','muted',row.position):null,
-   row.stats?el('dl','sport-metrics',null,...Object.entries(row.stats).map(([k,v])=>el('div','',null,el('dt','',metrics[k]),el('dd','',v)))):null);
- }));
+ const grid=el('div','sport-player-grid published-squad');
+ for(const row of rows){
+  const jersey='№ '+row.number;
+  const badge=el('span','squad-number',jersey);
+  if(row.name)badge.setAttribute('aria-hidden','true');
+  const art=el('div','squad-art',null,badge);
+  const card=el('article','squad-card',null,art);
+  if(row.photo){
+   const image=el('img','sport-profile-photo');
+   Object.assign(image,{alt:'',width:256,height:320,loading:'lazy',decoding:'async',referrerPolicy:'no-referrer'});
+   image.onload=()=>art.classList.add('has-photo');
+   image.onerror=()=>{art.classList.remove('has-photo');image.remove();};
+   art.prepend(image);image.src=row.photo;
+  }
+  if(row.name||row.position)card.append(el('div','squad-caption',null,
+   row.name?el('h3','',null,el('span','squad-prefix',jersey+' · '),row.name):null,row.position?el('p','',row.position):null));
+  if(row.stats){
+   const list=el('dl','squad-stats');
+   for(const [key,value] of Object.entries(row.stats))list.append(el('div','',null,el('dt','',metrics[key]),el('dd','',value)));
+   card.append(list);
+  }
+  if(row.name||row.position||row.photo||row.stats){
+   const toggle=el('button','squad-expand','↗');
+   toggle.type='button';
+   toggle.setAttribute('aria-label','Профиль · '+[jersey,row.name].filter(Boolean).join(' · '));
+   toggle.setAttribute('aria-expanded','false');
+   toggle.onclick=()=>{
+    const expand=toggle.getAttribute('aria-expanded')!=='true';
+    for(const button of grid.querySelectorAll('.squad-expand')){
+     const open=button===toggle&&expand;
+     button.setAttribute('aria-expanded',String(open));
+     button.textContent=open?'×':'↗';
+    }
+    toggle.focus({preventScroll:true});
+    card.scrollIntoView?.({block:'nearest'});
+   };
+   toggle.onkeydown=e=>{
+    if(e.key==='Escape'&&toggle.getAttribute('aria-expanded')==='true'){e.preventDefault();toggle.click();}
+   };
+   card.append(toggle);
+  }
+  grid.append(card);
+ }
+ return grid;
 }
 export function mountPublishedRoster(el,{fallback=[],origin=location.origin,doc=document,fetcher=globalThis.fetch}={}){
  const panel=el('section','card sport-player-list');
  const win=doc.defaultView;
  let numbers=[...new Set(fallback.filter(jersey))],interval=null,expiry=null,generation=0,pending=false,observer;
- const render=rows=>panel.replaceChildren(el('h2','','Игроки'),renderPublicRoster(el,rows));
+ let previous=null;
+ const render=rows=>{
+  const key=JSON.stringify(rows);
+  if(key===previous&&panel.querySelectorAll('img').length===rows.filter(r=>r.photo).length)return;
+  previous=key;
+  const heading=el('div','sport-section-heading',null,el('h2','','Игроки'),el('span','muted','Состав · '+rows.length));
+  panel.replaceChildren(heading,rows.length?renderPublicRoster(el,rows):el('p','muted','Состав пока не опубликован.'));
+ };
  const anonymize=()=>render(numbers.map(number=>({number})));
  const clear=()=>{generation++;pending=false;win.clearTimeout(expiry);anonymize();};
  async function refresh(){

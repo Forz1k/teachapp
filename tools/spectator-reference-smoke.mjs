@@ -85,6 +85,8 @@ try {
    return color&&color===read('.live-lineup')&&color===read('.live-court-player');
   })),'consistent team colours');
   assert.equal(await page.locator('.lineup-kit').first().textContent(),'7');
+  assert.deepEqual(await page.locator('.live-score-pair .live-court-points').allTextContents(),['16','12']);
+  assert.equal(await page.locator('.live-set-chip.is-current').textContent(),'П3');
   await screenshot('live');
   if(width===1440&&engine==='chromium'){
    const arena=page.getByRole('button',{name:'3D-повтор',exact:true});await arena.click();
@@ -123,11 +125,16 @@ try {
   const switched={...match,court:{...court,left:'theirs'},courtMotion:{...match.courtMotion,revision:13,transition:'changeEnds'}};
   await feed({...base,match:switched});
   assert.equal(await page.locator('.live-court-side').first().getAttribute('data-side'),'theirs');
+  assert.deepEqual(await page.locator('.live-score-pair .live-court-points').allTextContents(),['12','16']);
   if(width<900){await page.locator('.live-lineup-switch [data-side=theirs]').click();assert.equal(await page.locator('.live-lineup:visible').getAttribute('data-side'),'theirs');}
   const final={...match,status:'finished',court:undefined,courtMotion:undefined,setsWon:{ours:3,theirs:2},sets:[{ours:25,theirs:19},{ours:22,theirs:25},{ours:25,theirs:20},{ours:20,theirs:25},{ours:15,theirs:13}],spotlight:{kind:'mvp',ours:7,theirs:1}};
   await feed({...base,schedule:[],match:final});
   const awards=page.locator('.sport-award');
-  await awards.first().waitFor();assert.equal(await awards.count(),2);await noOverflow();await screenshot('final');
+  await awards.first().waitFor();assert.equal(await awards.count(),2);await noOverflow();
+  const totals=await page.locator('.day-stage .team-score').evaluateAll(nodes=>nodes.map(n=>n.getBoundingClientRect().top));
+  assert.equal(totals.length,2);
+  assert.ok(Math.abs(totals[0]-totals[1])<2,'aligned final score at '+width);
+  await screenshot('final');
   if(process.env.TA_SPECTATOR_SHOTS&&[390,1440].includes(width))await page.locator('.sport-award-section').screenshot({path:join(output,'mvp-'+width+'.png'),animations:'disabled'});
   const sweep={...final,setsWon:{ours:3,theirs:0},sets:[{ours:25,theirs:19},{ours:25,theirs:20},{ours:25,theirs:16}],spotlight:undefined};
   await feed({...base,schedule:[],match:sweep});

@@ -1,6 +1,7 @@
 import {test} from 'node:test';
 import assert from 'node:assert/strict';
 import {spectatorTeam,spectatorOverview,confirmedSpectatorAwards,spectatorLineup,createSpectatorLineups} from '../js/public-spectator.js';
+import {mountPublishedRoster} from '../js/player-publication-client.js';
 import {JSDOM} from 'jsdom';
 
 test('awards only reflect a finished, coach-confirmed public projection',()=>{
@@ -72,4 +73,33 @@ test('club archive limits links to five but counts all loaded matches, including
  const empty=el('main','',null,...spectatorTeam(el,{...hub,past:[]}));
  assert.equal(empty.querySelector('.sport-balance'),null);
  assert.match(empty.textContent,/Матчи пока не опубликованы/);
+});
+
+test('published roster keeps the expanded card on refresh and removes all details on withdrawal',async()=>{
+ const {window}=new JSDOM('<main></main>',{pretendToBeVisual:true});
+ const doc=window.document;
+ function el(tag,cls,label,...children){
+  const node=doc.createElement(tag);if(cls)node.className=cls;
+  if(label!=null)node.textContent=label;node.append(...children.filter(Boolean));return node;
+ }
+ const photo='/api/player-publication/public-team-0001/public-slot-0001/portrait/1/public-file-0001';
+ let players=[{number:7,name:'Учебный пример',position:'setter',photo,stats:{points:8}},{number:9}];
+ const panel=mountPublishedRoster(el,{doc,origin:'https://viewer.example',fallback:[7],
+  fetcher:async()=>({ok:true,json:async()=>({players})})});
+ const tick=()=>new Promise(resolve=>setTimeout(resolve,0));
+ try{
+  doc.body.append(panel);await tick();
+  assert.equal(panel.querySelectorAll('img').length,1);
+  assert.equal(panel.querySelectorAll('.squad-expand').length,1);
+  const toggle=panel.querySelector('.squad-expand');toggle.click();
+  window.dispatchEvent(new window.Event('online'));await tick();
+  assert.ok(toggle.isConnected);assert.equal(toggle.getAttribute('aria-expanded'),'true');
+  toggle.dispatchEvent(new window.KeyboardEvent('keydown',{key:'Escape'}));
+  assert.equal(toggle.getAttribute('aria-expanded'),'false');toggle.click();
+  players=[{number:7},{number:9}];
+  window.dispatchEvent(new window.Event('online'));await tick();
+  assert.equal(panel.querySelector('img,.squad-caption,.squad-stats,.squad-expand'),null);
+  assert.doesNotMatch(panel.outerHTML,/Учебный пример|public-file/);
+  assert.equal(panel.querySelector('.squad-number').textContent,'№ 7');
+ }finally{panel.remove();await tick();window.close();}
 });
