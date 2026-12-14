@@ -931,6 +931,7 @@ function showOfflineSummary(){
  if(connection.textContent!=='Нет актуальной связи')connection.textContent='Нет актуальной связи';connection.dataset.state='offline';
  root.replaceChildren(...[status,score,schedule,results].filter(Boolean));scoreboard.sync(root);watchFlames();
 }
+let awardStage=null;
 function draw({celebrate=null,spotlightKey=null}={}){
  if(summary&&(Date.now()<summary.savedAt||Date.now()-summary.savedAt>=summaryLifetime)){summary=null;clearViewerSummary(viewerStorage);}
  if(summary&&!data){showOfflineSummary();return;}
@@ -969,6 +970,7 @@ function draw({celebrate=null,spotlightKey=null}={}){
   const ordered=[...parts,el('div','publication-time',null,...stamps)];
   // Keep existing interactive cards attached across score updates.
   const keep=new Set(ordered);
+  if(awardStage?.node&&!keep.has(awardStage.node))awardStage=null;
   if(!keep.has(liveCourt.node))liveCourt.suspend();
   for(const n of [...root.children])if(!keep.has(n))n.remove();
   for(let i=0;i<ordered.length;i++)if(root.children[i]!==ordered[i])root.insertBefore(ordered[i],root.children[i]??null);
@@ -1010,6 +1012,19 @@ function draw({celebrate=null,spotlightKey=null}={}){
  if(resultFilter==='draw'&&!past.some(x=>resultOutcome(x)==='draw'))resultFilter='all';const latest=state.result||(!pinned&&!state.next&&!state.preMatch&&!['live','break'].includes(state.mode)&&past[0]&&(!m||past[0].id!==m.id)?past[0]:null);
  const parts=[];if(stale||!f.transport)parts.push(el('div','notice',null,p(!f.transport?'Соединение восстанавливается. Показаны последние данные.':f.clockMismatch?'Проверьте часы устройства. Актуальность счёта не подтверждена.':'Данные давно не обновлялись. Связь со страницей есть, но тренер давно не отправлял счёт. Показан последний полученный счёт.'),reconnectButton()));
  if(merged.conflicts.length&&['overview','results'].includes(tab))parts.push(el('div','notice','В архиве найдены противоречивые записи ('+merged.conflicts.length+'). Они исключены из сводки, если нет актуального опубликованного результата.'));
+ const awardsFor=game=>{
+  if(game.status!=='finished'||game.spotlight?.kind!=='mvp'){awardStage=null;return null;}
+  const team=teamName(),crest=primaryPage&&!testId?clubCrest:null;
+  const key=JSON.stringify([game.id,game.startedAt,game.spotlight,game.stats,team,game.opponent,game.colors,game.logos,crest]);
+  if(awardStage?.key!==key){
+   const reveal=fresh&&!document.hidden&&motionAllowed()&&document.documentElement.dataset.motion==='full'&&
+    (celebrate===game.id||spotlightKey!=null&&spotlightKey===homeMoment(game,team)?.key);
+   awardStage={key,node:spectatorAwards(el,game,team,{crest,reveal:Boolean(reveal)})};
+   const node=awardStage.node;
+   if(reveal&&node)node.addEventListener('animationend',e=>{if(e.animationName==='award-card-in'&&e.target===node.querySelector('.sport-award:last-child'))delete node.dataset.reveal;});
+  }
+  return awardStage.node;
+ };
  const hasCourt=game=>Boolean(game&&liveCourt.update({match:game,team:teamName(),fresh,deviceTest,test:Boolean(testId),logos:{...game.logos,...(primaryPage&&!testId?{ours:clubCrest}:{})},
   competition:data?.schedule?.find(f=>f.id===game.scheduledId)?.competition,commentary:liveCommentary(game,teamName()),timeoutActive:fresh&&publicTimeoutRemaining(game,now)!==null}));
  const courtPrimary=game=>['live','break'].includes(game?.status);
@@ -1039,7 +1054,7 @@ function draw({celebrate=null,spotlightKey=null}={}){
   if(!detailed&&(params.has('archive')||!past.some(x=>x.id===requested)))parts.push(retry);
   if(fresh&&reactionMatch(detailed))parts.push(reactionPanel(detailed));
   if(detailed){
-   parts.push(spectatorAwards(el,detailed,teamName()));
+   parts.push(awardsFor(detailed));
    if(celebrate===detailed.id)appendFinalCelebration(parts,detailed);
    const comment=commentaryPanel(detailed,fresh);if(comment)parts.push(comment);
    parts.push(...matchDetails(detailed,fresh));
@@ -1095,7 +1110,7 @@ function draw({celebrate=null,spotlightKey=null}={}){
   if(court){liveCourt.updateTimeout(null);liveCourt.actions.replaceChildren();parts.push(liveCourt.node);}
   if(tab==='overview')parts.push(fanTimeoutPanel(m,fresh,now));
  }
- if(!latest&&m?.status==='finished')parts.push(spectatorAwards(el,m,teamName()));
+ if(!latest&&m?.status==='finished')parts.push(awardsFor(m));
  if(!['live','break'].includes(m?.status)&&!pinned&&!(!latest&&m?.status==='finished'))parts.push(spectatorOverview(el,hub));
  const predictionFixture=(state.mode==='upcoming'&&!state.preMatch)?state.next?.id:null;
  if(localFanCard&&(predictionFixture||localFanCard.enabled()))parts.push(localFanCardPanel(document,localFanCard,{

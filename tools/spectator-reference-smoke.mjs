@@ -31,13 +31,13 @@ try {
   page.on('pageerror',err=>errors.push(err.message));
   await page.route('**/*',r=>new URL(r.request().url()).origin===origin?r.continue():r.abort());
   await page.addInitScript(()=>{window.EventSource=class {
-   constructor(){this.handlers={};window.__push=payload=>this.handlers.put?.({type:'put',data:JSON.stringify({path:'/',data:payload})});window.__drop=()=>this.onerror?.();window.__open=()=>this.onopen?.();setTimeout(()=>this.onopen?.(),0);}
+   constructor(){this.handlers={};window.__push=payload=>this.handlers.put?.({type:'put',data:JSON.stringify({path:'/',data:payload})});window.__drop=()=>this.onerror?.();window.__open=()=>this.onopen?.();setTimeout(()=>{this.onopen?.();window.__matchStreamReady=true;},0);}
    addEventListener(type,fn){this.handlers[type]=fn;}
    close(){}
   };});
   const now=Date.now();
   await page.goto(origin+'/live/?db=https%3A%2F%2Fdemo.firebaseio.com&owner=demo&team=volley');
-  await page.waitForFunction(()=>typeof window.__push==='function');
+  await page.waitForFunction(()=>window.__matchStreamReady===true);
   const scheduled={id:'fixture_demo',opponent:'Команда «Вектор»',startAt:now+8*3600000,competition:'Учебный кубок · Группа Б'};
   const archive={id:'result_demo',opponent:'Команда «Зенит»',startedAt:now-86400000,setsWon:{ours:3,theirs:1},sets:[{ours:25,theirs:18},{ours:25,theirs:16},{ours:20,theirs:25},{ours:25,theirs:17}]};
   const base={schema:1,team:'Команда «Импульс»',updatedAt:now,schedule:[scheduled],archive:[archive]};
@@ -137,11 +137,25 @@ try {
   await feed({...base,schedule:[],match:final});
   const awards=page.locator('.sport-award');
   await awards.first().waitFor();assert.equal(await awards.count(),2);await noOverflow();
+  assert.deepEqual(await awards.locator('.sport-award-title').allTextContents(),['Игрок №7','Игрок №1']);
+  assert.deepEqual(await awards.first().locator('.award-stat-plate dd').allTextContents(),['8','5','2','1']);
+  assert.equal(await awards.locator('.award-jersey svg').count(),2);
+  assert.equal(await awards.locator('img:not(.award-team-mark)').count(),0,'jersey alone never authorizes an identity photo');
+  if(reduced)assert.equal(await awards.first().evaluate(n=>getComputedStyle(n).animationName),'none');
+  const panel=await page.locator('.sport-award-section').elementHandle();
+  await feed({...base,updatedAt:Date.now(),schedule:[],match:final});
+  assert.equal(await panel.evaluate(n=>n.isConnected),true,'identical snapshot does not replay the award');
   const totals=await page.locator('.day-stage .team-score').evaluateAll(nodes=>nodes.map(n=>n.getBoundingClientRect().top));
   assert.equal(totals.length,2);
   assert.ok(Math.abs(totals[0]-totals[1])<2,'aligned final score at '+width);
   await screenshot('final');
   if(process.env.TA_SPECTATOR_SHOTS&&[390,1440].includes(width))await page.locator('.sport-award-section').screenshot({path:join(output,'mvp-'+width+'.png'),animations:'disabled'});
+  const single={...final,stats:[],spotlight:{kind:'mvp',theirs:1}};
+  await feed({...base,schedule:[],match:single});
+  assert.equal(await awards.count(),1);
+  assert.equal(await awards.locator('.award-stat-plate').count(),0,'missing metrics do not become zeroes');
+  await awards.getByText('Индивидуальная статистика не опубликована.').waitFor();
+  await noOverflow();
   const sweep={...final,setsWon:{ours:3,theirs:0},sets:[{ours:25,theirs:19},{ours:25,theirs:20},{ours:25,theirs:16}],spotlight:undefined};
   await feed({...base,schedule:[],match:sweep});
   assert.equal(await awards.count(),0);await noOverflow();
