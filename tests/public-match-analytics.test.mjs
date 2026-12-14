@@ -88,6 +88,11 @@ test('Real panel renders both charts, keeps selection, steps across parties and 
  try{
   const mount=(m,options)=>{const node=publicMatchAnalyticsPanel(m,'Синие',{fresh:true,...options});dom.window.document.body.replaceChildren(node);return node;};
   let view=mount(match);
+  view.querySelector('[data-match-control=flow-set-1]').click();
+  assert.equal(view.querySelector('[data-match-control=flow-set]').value,'1');
+  assert.match(view.querySelector('.match-flow-stats h3').textContent,/партия 1/);
+  assert.equal(view.querySelector('[data-match-control=flow-set-1]').getAttribute('aria-pressed'),'true');
+  view.querySelector('[data-match-control=flow-set-3]').click();
   const score=()=>view.querySelector('.rally-score')?.textContent;
   assert.equal(score(),'2:1');
   assert.match(view.querySelector('.match-flow-forecast').textContent,/недостаточно/);
@@ -111,5 +116,29 @@ test('Real panel renders both charts, keeps selection, steps across parties and 
   play.click();
   const archive={id:'no-points',opponent:'Красные',sets:[s(25,20)],setsWon:s(1,0)};
   assert.match(mount(archive).textContent,/График, повтор и детализация недоступны/);
+ }finally{globalThis.document=original;dom.window.close();}
+});
+
+test('Score areas stop at gaps and only confirmed target zones count once',()=>{
+ const original=globalThis.document,dom=new JSDOM('<body></body>');
+ globalThis.document=dom.window.document;
+ try{
+  const history={version:1,left:'ours',ours:[7,8,2,6,9,10],theirs:[1,3,4,5,11,12]};
+  const moment={seq:9,set:1,kind:'kill',actor:'ours',winner:'ours',history,serve:'ours',before:s(2,0),after:s(3,0),clean:false,number:7,from:{side:'ours',zone:1},to:{side:'theirs',zone:5},author:{side:'ours',zone:1}};
+  const render=(moments,kind='kill')=>publicMatchAnalyticsPanel({
+   id:'missing-point',opponent:'Красные',status:'live',set:1,score:s(3,0),sets:[],setsWon:s(0,0),court:history,
+   events:[rally(1,'1:0','ours','ace'),rally(1,'3:0','ours',kind)],
+   courtMotion:{version:1,revision:10,transition:'rally',moments}
+  },'Синие',{compact:true});
+  const panel=render([moment]);
+  const areas=panel.querySelectorAll('.flow-area');
+  assert.equal(areas.length,2);
+  for(const area of areas)assert.doesNotMatch(area.getAttribute('d'),/L388/);
+  const cells=panel.querySelectorAll('.flow-map-cell strong');
+  assert.equal(cells.length,12);
+  assert.deepEqual([...cells].map(cell=>cell.textContent).filter(v=>v!=='·'),['1']);
+  assert.equal(render([moment],'ace').querySelector('.flow-map'),null);
+  assert.equal(render([{...moment,to:{side:'theirs',zone:7}}]).querySelector('.flow-map'),null);
+  assert.equal(render([{...moment,seq:8},moment]).textContent.includes('указанной зоной · 2'),false);
  }finally{globalThis.document=original;dom.window.close();}
 });

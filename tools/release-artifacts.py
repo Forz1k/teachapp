@@ -25,7 +25,7 @@ REQUIRED = {"index.html", "live/index.html", "manifest.webmanifest", "sw.js",
             "js/app.js", "js/public-view.js", "js/version.js", "vendor/xlsx.full.min.js"}
 VIEWER_FILES = {"fan-sw.js", "live/fan-sw.js", "fan-viewer.webmanifest",
                 "live/fan-viewer.webmanifest"}
-SPECTATOR_SHELL = {"css/public-spectator.css", "js/public-spectator.js", "icons/spectator-court.webp"}
+SPECTATOR_SHELL = {"css/public-spectator.css", "js/public-spectator.js", "icons/spectator-court.webp","icons/match-huddle.webp"}
 ARENA_ADAPTER = "js/public-arena-replay.js"
 ARENA_LAZY = {"css/public-arena-replay.css", "js/arena.js", "js/arena-model.js", "js/arena-render.js"}
 
@@ -82,7 +82,7 @@ def safe_name(name):
 
 
 def static_name(name):
-    return name in REQUIRED or name in VIEWER_FILES or name in {".nojekyll", "live/obs.html", "live/admin/index.html", "icons/spectator-court.webp"} or re.fullmatch(
+    return name in REQUIRED or name in VIEWER_FILES or name in {".nojekyll", "live/obs.html", "live/admin/index.html", "icons/spectator-court.webp","icons/match-huddle.webp"} or re.fullmatch(
         r"(?:js/(?:[a-z0-9_-]+/)*[a-z0-9_-]+\.js|css/[a-z0-9_-]+\.css|icons/[a-z0-9_-]+\.(?:png|svg))", name) is not None
 
 

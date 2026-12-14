@@ -584,7 +584,10 @@ function liveHomeHero(state,latest,fresh,pinned,edition,presentation){
   }
  }
  const node=matchHero(state,latest,fresh,pinned);
- if(!pinned) dressHomeHero(node,presentation);
+ if(!pinned){
+  dressHomeHero(node,presentation);
+  if(primaryPage&&!testId&&['club','matchday'].includes(edition)&&!state.preMatch)node.classList.add('club-poster');
+ }
  liveHeroMemo=signature?{signature,node}:null;
  return node;
 }
@@ -834,27 +837,11 @@ const liveMatchTabKey='teachapp:viewer-live-section:v1';
 let liveMatchChoice=null;
 try{liveMatchChoice=JSON.parse(window.sessionStorage.getItem(liveMatchTabKey)||'null');}catch{}
 const liveDetailLabels={overview:'Обзор',stats:'Статистика',lineup:'Составы',timeline:'Ход матча'};
-const comparisonKinds=[['attack','Атаки'],['tip','Скидки'],['block','Блоки'],['ace','Эйсы'],['errors','Ошибки']];
-function publishedTeamCounts(bySide,opponent){
- if(!bySide)return null;
- const metrics=comparisonKinds.filter(([key])=>bySide.ours[key]||bySide.theirs[key]);
- if(!metrics.length)return null;
- const names=[teamName(),opponent];
- const table=el('table','live-detail-counts');
- const caption=el('caption','visually-hidden','Опубликованные действия команд');
- const row=el('tr','',null,...['Действие',...names].map(label=>{const cell=el('th','',label);cell.scope='col';return cell;}));
- table.append(caption,el('thead','',null,row),el('tbody','',null,...metrics.map(([key,label])=>{
-  const th=el('th','',label);th.scope='row';
-  return el('tr','',null,th,...['ours','theirs'].map(side=>el('td','',bySide[side][key]||'—')));
- })));
- return card(head('Действия команд'),table,p('Только опубликованные действия. «—» означает, что показатель не отмечен.'));
-}
 function liveMatchSections(match,fresh){
  const binding=viewerPageLink(shareLink),hasEvents=!!match.events?.length;
- const bySide=match.events?.some(e=>e.kind!=='point')?publicMatchAnalytics(match).bySide:null;
- const hasCountedEvents=!!bySide&&comparisonKinds.some(([k])=>bySide.ours[k]||bySide.theirs[k]);
+ const hasRallies=hasEvents&&publicMatchAnalytics(match).rallies>0;
  const hasMomentum=!!publicMomentum(match,{fresh});
- const hasStats=!!match.stats?.length||hasCountedEvents||hasMomentum;
+ const hasStats=!!match.stats?.length||hasRallies||hasMomentum;
  const hasCourt=match.status==='live'&&fresh&&!!readPublicCourt(match.court);
  const demoCourt=Boolean(testId&&match.status==='live'&&fresh&&!hasCourt);
  const entries=['overview',...(hasStats?['stats']:[]),...(hasCourt||demoCourt?['lineup']:[]),...(hasEvents?['timeline']:[])];
@@ -885,7 +872,8 @@ function liveMatchSections(match,fresh){
  if(selected==='overview')panel.append(publicBeginnerPanel(document));
  if(selected==='stats'){
   const stats=['ours','theirs'].map(side=>statTable(match.stats||[],side,side==='ours'?teamName():match.opponent,match.id)).filter(Boolean);
-  for(const node of [publishedTeamCounts(bySide,match.opponent),hasMomentum?publicMomentumPanel(document,match,teamName(),{fresh}):null,stats.length?el('div','details-grid',null,...stats):null].filter(Boolean))panel.append(node);
+  const analytics=hasRallies?publicMatchAnalyticsPanel(match,teamName(),{fresh,compact:true,rehearsal:Boolean(testId)}):null;
+  for(const node of [analytics,hasMomentum?publicMomentumPanel(document,match,teamName(),{fresh}):null,stats.length?el('div','details-grid',null,...stats):null].filter(Boolean))panel.append(node);
  }
  if(selected==='lineup'){
   const court=el('div','fan-court-panel');

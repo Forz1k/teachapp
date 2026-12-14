@@ -70,13 +70,13 @@ test('OBS Pages route is exact and its served bytes are verified',async()=>{
 });
 
 test('Pages accepts exact match-center WebP and verified lazy arena, not private or arbitrary WebP',async()=>{
- const shell=['css/public-spectator.css','js/public-spectator.js','icons/spectator-court.webp','js/public-arena-replay.js'];
+ const shell=['css/public-spectator.css','js/public-spectator.js','icons/spectator-court.webp','icons/match-huddle.webp','js/public-arena-replay.js'];
  const lazy=['css/public-arena-replay.css','js/arena.js','js/arena-model.js','js/arena-render.js'];
  const files={...data,...Object.fromEntries([...shell,...lazy].map(p=>[p,'synthetic '+p]))};
  files['sw.js']=data['sw.js'].replace('];',shell.map(p=>",'./"+p+"'").join('')+'];');
  const m={...manifest,files:Object.entries(files).map(([path,value])=>({path,bytes:Buffer.byteLength(value),sha256:createHash('sha256').update(value).digest('hex')}))};
  const serve=async url=>new Response(files[new URL(url).pathname.slice('/teachapp/'.length)]);
- assert.equal((await verifyPublishedPackage(m,sha,{fetcher:serve})).files,17);
+ assert.equal((await verifyPublishedPackage(m,sha,{fetcher:serve})).files,18);
  const wrong=structuredClone(m);
  wrong.files.find(x=>x.path.endsWith('.webp')).path='icons/portrait-private.webp';
  assert.throws(()=>validatePublicManifest(wrong,sha),/record/);

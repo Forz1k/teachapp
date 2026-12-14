@@ -23,12 +23,18 @@ test('Static artifact builds only reviewed files and refuses missing import, sym
  assert.equal(readFileSync(join(out,'index.html'),'utf8'),readFileSync(join(root,'index.html'),'utf8'));assert.equal(existsSync(join(out,'.nojekyll')),true);assert.equal(existsSync(join(out,'tools')),false);assert.equal(existsSync(join(out,'server')),false);
  assert.throws(()=>buildStaticRelease(root,out),/new directory/);
  put('js/app.js',"import './missing.js';");assert.throws(()=>buildStaticRelease(root,join(root,'bad')),/Missing packaged dependency/);assert.equal(existsSync(join(root,'bad')),false);
- put('js/app.js','');rmSync(join(root,'js/public-view.js'));symlinkSync(join(root,'server/key.txt'),join(root,'js/public-view.js'));
+ put('js/app.js','');const link=join(root,'js/public-view.js');rmSync(link);
+ try{symlinkSync(join(root,'server/key.txt'),link);}
+ catch(error){
+  // Windows can forbid file symlinks. A junction still exercises the same lstat guard.
+  if(process.platform!=='win32'||error.code!=='EPERM')throw error;
+  symlinkSync(join(root,'server'),link,'junction');
+ }
  assert.throws(()=>buildStaticRelease(root,join(root,'link')),/Symlink/);
 });
 
 test('Arena packages exact lazy assets without all-user precache and preserves rollback layout',()=>{
- const shell=['./css/public-spectator.css','./js/public-spectator.js','./icons/spectator-court.webp'];
+ const shell=['./css/public-spectator.css','./js/public-spectator.js','./icons/spectator-court.webp','./icons/match-huddle.webp'];
  const adapter='./js/public-arena-replay.js';
  const lazy=['css/public-arena-replay.css','js/arena.js','js/arena-model.js','js/arena-render.js'];
  assert.deepEqual(staticReleaseFiles(sw([])),['index.html','js/app.js','js/public-view.js','live/index.html','manifest.webmanifest','sw.js','vendor/xlsx.full.min.js']);

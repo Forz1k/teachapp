@@ -677,3 +677,32 @@ summary.live-lineup-line:focus-visible{outline:2px solid #9ed1ff;outline-offset:
  .squad-card:has([aria-expanded=true]) .squad-caption{align-self:center;padding:1.6rem .5rem .65rem}
  .squad-card:has([aria-expanded=true]) .squad-stats{grid-column:1/-1;margin:.6rem .65rem;gap:.5rem 1rem}
 }
+
+/* Editorial backdrop for the primary club only. No roster imagery is cached. */
+.spectator-v2 .club-poster .day-cover{isolation:isolate;grid-template-columns:minmax(0,1.08fr) minmax(0,1fr);align-items:end;min-height:clamp(21rem,32vw,31rem);gap:1.6rem}
+.spectator-v2 .club-poster .day-cover::before{
+ inset:0;transform:none;opacity:1;
+ background:linear-gradient(0deg,#050e21 0%,#050e2199 22%,transparent 65%),linear-gradient(90deg,transparent 26%,#040c1c55 47%,#04102450),url('../icons/match-huddle.webp') left 25%/cover no-repeat;
+}
+.spectator-v2 .club-poster .day-stage{align-self:center;background:linear-gradient(125deg,#0d213ecd,#09152ac9);border-color:#48699485;border-radius:18px;box-shadow:0 12px 50px #01081777}
+.spectator-v2 .club-poster .day-copy{gap:.65rem;max-width:100%;text-shadow:0 2px 16px #020515}
+.spectator-v2 .club-poster .day-copy h1{font-size:clamp(2rem,4.1vw,4.4rem);color:#fff}
+.spectator-v2 .club-poster .day-copy .cover-detail{max-width:none;color:#edf5ff;font-size:clamp(.85rem,1.15vw,1.13rem)}
+.spectator-v2 .club-poster .day-copy .day-label{color:#fff;letter-spacing:.14em}
+.spectator-v2 .club-poster .day-copy .day-action{margin-top:.4rem;text-shadow:none}
+.spectator-v2 .club-poster .countdown-row .clock strong{color:#f5f9ff;font-variant-numeric:tabular-nums}
+.spectator-v2 .club-poster .team-icon.club-crest{box-shadow:none;background:transparent}
+.spectator-v2 .club-poster .team-icon.club-crest img{padding:0}
+.sport-club-banner[data-club=home]::before{
+ transform:scaleX(-1);mask-image:none;
+ background:linear-gradient(90deg,#150d2022 0%,#410e28a8 40%,#48132ae8 59%,#390f25 95%),url('../icons/match-huddle.webp') left 26%/cover no-repeat;
+}
+.sport-club-banner[data-club=home] .sport-watermark{display:none}
+@media(max-width:850px){
+ .spectator-v2 .club-poster .day-cover{grid-template-columns:minmax(0,1fr);padding:1rem;gap:.88rem}
+ .spectator-v2 .club-poster .day-cover::before{background:linear-gradient(0deg,#041124 8%,#051020f0 36%,transparent 90%),url('../icons/match-huddle.webp') left top/auto 74% no-repeat;background-color:#041124}
+ .spectator-v2 .club-poster .day-copy{padding-top:clamp(6.7rem,25vw,12rem);gap:.45rem}
+ .spectator-v2 .club-poster .day-stage{width:100%;padding:.85rem}
+ .spectator-v2 .club-poster .day-copy .day-action{min-height:44px}
+ .sport-club-banner[data-club=home]::before{background:linear-gradient(90deg,#150d2022,#390f25e8 61%),url('../icons/match-huddle.webp') left top/auto 100% no-repeat}
+}

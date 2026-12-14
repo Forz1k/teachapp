@@ -1,5 +1,6 @@
 /* Spectator analysis. Only scores and bounded, already-public rally events;
  * never filled with guessed rallies, winning thresholds, or player data. */
+import {readPublicCourtMotion} from './public-court-data.js';
 import {reasons} from './match-protocol.js';
 
 const sides=['ours','theirs'];
@@ -132,7 +133,7 @@ function eventDescription(row,names){
  const kind=row.cleanAttack?'Атака в чистое поле':row.kind==='point'?'Очко без детализации':reasons[row.kind];
  return row.actor===row.side?kind:kind+' · '+names[row.actor];
 }
-function chart(rows,current,mode,names){
+function chart(rows,current,mode,names,select){
  const width=400,height=148,left=36,right=12,top=10,bottom=28,rep=height-bottom,chartWidth=width-left-right;
  const domain=rows[0].connected?[{index:0,score:zero(),connected:false},...rows]:rows;
  const isLead=mode==='lead';
@@ -141,6 +142,19 @@ function chart(rows,current,mode,names){
  const x=i=>left+(last===first?chartWidth/2:chartWidth*(i-first)/(last-first));
  const y=n=>top+(rep-top)*(max-n)/(max-min);
  const graphic=svg('svg',{viewBox:'0 0 '+width+' '+height,role:'img','aria-label':isLead?'Преимущество по опубликованным розыгрышам':'Изменение счёта по опубликованным розыгрышам',class:'match-flow-chart'});
+ // Convert taps to chart coordinates even inside a scaled or letterboxed SVG.
+ graphic.onclick=event=>{
+  const matrix=graphic.getScreenCTM?.();
+  if(!matrix)return;
+  const point=graphic.createSVGPoint();point.x=event.clientX;point.y=event.clientY;
+  const tap=point.matrixTransform(matrix.inverse()).x;
+  if(tap<left-4||tap>width-right+4)return;
+  let closest=0;
+  for(let i=1;i<rows.length;i++){
+   if(Math.abs(x(rows[i].index)-tap)<Math.abs(x(rows[closest].index)-tap))closest=i;
+  }
+  select(closest);
+ };
  const axes=isLead?[max,0,-max]:[max,Math.floor(max/2),0];
  for(const value of new Set(axes)){
   graphic.append(svg('line',{x1:left,x2:width-right,y1:y(value),y2:y(value),class:value===0?'flow-zero':'flow-grid'}));
@@ -153,13 +167,54 @@ function chart(rows,current,mode,names){
  const series=isLead?[['lead',r=>margin(r.score)]]:[['ours',r=>r.score.ours],['theirs',r=>r.score.theirs]];
  for(const [name,value] of series){
   const words=domain.map((r,i)=>(i>0&&r.connected?'L':'M')+x(r.index).toFixed(2)+' '+y(value(r)).toFixed(2));
+  // Each known sequence has its own area. Never shade across an unpublished gap.
+  let start=0;
+  for(let end=0;end<domain.length;end++){
+   if(domain[end+1]?.connected)continue;
+   if(start<end){
+    const d=words.slice(start,end+1).join(' ')+' L'+x(domain[end].index)+' '+y(0)+' H'+x(domain[start].index)+'Z';
+    graphic.append(svg('path',{d,class:'flow-area flow-'+name}));
+   }
+   start=end+1;
+  }
   graphic.append(svg('path',{d:words.join(' '),class:'flow-line flow-'+name}));
   for(const row of domain){
-   const dot=svg('circle',{cx:x(row.index),cy:y(value(row)),r:row===current?4.7:2,class:'flow-dot flow-'+name});
+   const dot=svg('circle',{cx:x(row.index),cy:y(value(row)),r:row===current?4.7:domain.length>42?1.2:1.9,class:'flow-dot flow-'+name});
    const label=svg('title');label.textContent=(name==='lead'?'Разница '+signed(value(row)):names[name]+': '+value(row))+' · '+scoreText(row.score);dot.append(label);graphic.append(dot);
   }
  }
  return graphic;
+}
+
+// A target is a schematic receiving zone, not a measured landing coordinate.
+function targetMap(moments,set,names){
+ const counts={ours:Array(7).fill(0),theirs:Array(7).fill(0)};
+ const seen=new Set();
+ for(const m of moments){
+  if(m.set!==set.number||!m.to||!['kill','ace','tip','receiveError'].includes(m.kind))continue;
+  if(m.to.side===m.winner||!set.rows.some(r=>r.kind===m.kind&&r.actor===m.actor&&r.side===m.winner&&same(r.score,m.after)))continue;
+  const key=scoreText(m.after);
+  if(seen.has(key))continue;
+  seen.add(key);counts[m.to.side][m.to.zone]++;
+ }
+ const sample=seen.size;
+ if(!sample)return null;
+ const block=el('section','flow-map'),court=el('div','flow-map-court');
+ block.append(el('h3','','Зоны приёма'),el('p','match-flow-note','Последние розыгрыши с указанной зоной · '+sample));
+ const peak=Math.max(...counts.ours,...counts.theirs);
+ for(const side of sides){
+  const half=el('div','flow-map-team'),grid=el('div','flow-map-grid');
+  const order=side==='ours'?[5,4,6,3,1,2]:[2,1,3,6,4,5];
+  for(const zone of order){
+   const count=counts[side][zone],cell=el('div','flow-map-cell');
+   cell.style.setProperty('--intensity',String(count/peak));
+   cell.append(el('small','','Зона '+zone),el('strong','',count||'·'));
+   grid.append(cell);
+  }
+  half.append(el('b','',names[side]),grid);court.append(half);
+ }
+ block.append(court,el('p','match-flow-note','Схема по данным розыгрышей. Число показывает, сколько раз мяч направляли в зону. Точка означает, что таких эпизодов в выборке нет.'));
+ return block;
 }
 
 function teamComparison(stats,names,title,{published,points,continuous}){
@@ -176,7 +231,12 @@ function teamComparison(stats,names,title,{published,points,continuous}){
  const body=table.createTBody();
  for(const [key,label] of observed){
   const row=body.insertRow(),title=el('th','',label);title.scope='row';row.append(title);
-  for(const side of sides)row.insertCell().textContent=stats[side][key]||(!complete?'—':'0');
+  const peak=Math.max(1,stats.ours[key],stats.theirs[key]);
+  for(const side of sides){
+   const count=stats[side][key],cell=row.insertCell();
+   cell.textContent=count||(!complete?'—':'0');
+   cell.style.setProperty('--extent',100*count/peak+'%');
+  }
  }
  block.append(table,el('p','match-flow-note',complete?'Только опубликованные причины очков, не все игровые действия.':'Только опубликованные причины очков. Прочерк означает, что данных нет, а не ноль.'));
  return block;
@@ -191,9 +251,16 @@ export function publicMatchAnalyticsPanel(match,teamName,options={}){
  const sectionTitle=el('h2','',options.compact?'График счёта':'Ход матча и статистика');
  panel.append(sectionTitle);
  const summaries=el('ol','match-flow-sets'),summaryTitle=el('h3','','Счёт по партиям');
+ const available=data.sets.filter(s=>s.rows.length);
  for(const s of data.sets){
-  const item=el('li','match-flow-set-result'),label=el('span','','Партия '+s.number+(s.finished?'':' · текущая')),value=el('strong','',scoreText(s.score)),diff=el('small','',s.score.ours===s.score.theirs?'Равный счёт':names[s.score.ours>s.score.theirs?'ours':'theirs']+' +'+Math.abs(margin(s.score)));
-  item.append(label,value,diff);summaries.append(item);
+  const row=el('li','flow-set-slot');
+  const selectable=available.length>1&&s.rows.length>0;
+  const item=selectable?createButton('','match-flow-set-result'):el('div','match-flow-set-result'),label=el('span','','Партия '+s.number+(s.finished?'':' · текущая')),value=el('strong','',scoreText(s.score)),diff=el('small','',s.score.ours===s.score.theirs?'Равный счёт':names[s.score.ours>s.score.theirs?'ours':'theirs']+' +'+Math.abs(margin(s.score)));
+  if(selectable){
+   item.dataset.matchControl='flow-set-'+s.number;
+   item.onclick=()=>selectSet(s);
+  }
+  item.append(label,value,diff);row.append(item);summaries.append(row);
  }
  panel.append(summaryTitle,summaries);
  if(data.sets.length>1)panel.append(el('p','match-flow-note','Очки по опубликованным партиям: '+scoreText(data.pointTotal)));
@@ -204,7 +271,7 @@ export function publicMatchAnalyticsPanel(match,teamName,options={}){
   if(estimate||!options.compact)forecastNote=el('p','match-flow-note match-flow-forecast',note);
   if(estimate){panel.append(forecastNote);forecastNote=null;}
  }
- const available=data.sets.filter(s=>s.rows.length);
+
  if(!available.length){
   panel.append(el('p','match-flow-note','Розыгрыши не опубликованы. График, повтор и детализация недоступны.'));
   if(forecastNote)panel.append(forecastNote);
@@ -219,7 +286,9 @@ export function publicMatchAnalyticsPanel(match,teamName,options={}){
  for(const s of available){const option=el('option','','Партия '+s.number);option.value=String(s.number);picker.append(option);}
  const scoreBtn=createButton('Счёт'),leadBtn=createButton('Преимущество');scoreBtn.dataset.matchControl='flow-score';leadBtn.dataset.matchControl='flow-lead';
  const modePicker=el('div','match-flow-actions match-flow-mode');modePicker.setAttribute('role','group');modePicker.setAttribute('aria-label','График');modePicker.append(scoreBtn,leadBtn);
- lottery.append(picker,modePicker);
+ if(available.length>1)lottery.append(picker);
+ else lottery.append(el('strong','flow-current-set','Партия '+available[0].number));
+ lottery.append(modePicker);
  const coverage=el('p','match-flow-note match-flow-coverage');
  const graph=el('div','match-flow-graph'),legend=el('div','match-flow-legend');
  const home=el('span','our-team',names.ours),away=el('span','away-team',names.theirs);
@@ -231,7 +300,10 @@ export function publicMatchAnalyticsPanel(match,teamName,options={}){
  previous.dataset.matchControl='flow-previous';next.dataset.matchControl='flow-next';play.dataset.matchControl='flow-play';
  const controls=el('div','match-flow-actions');controls.append(previous,next,latest);if(supportsReplay)controls.append(play);
  const comparison=el('div','match-flow-comparison');
- panel.append(lottery,coverage,legend,graph,detail,slider,controls,comparison);
+ const motion=match.courtMotion&&scoreOK(match.score)?readPublicCourtMotion(match.courtMotion,match):null;
+ const columns=el('div','flow-columns'),reader=el('div','flow-reader');
+ reader.append(lottery,legend,graph,slider,detail,controls,coverage);
+ columns.append(reader,comparison);panel.append(columns);
  if(supportsReplay)panel.append(el('p','match-flow-note','Повтор показывает только опубликованные события. Паузы между ними условные.'));
  if(available.length>1){
   const combined=el('details','match-flow-combined'),label=el('summary','','Сравнение за матч · '+data.rallies+' опубликованных розыгрышей');
@@ -262,10 +334,19 @@ export function publicMatchAnalyticsPanel(match,teamName,options={}){
   play.textContent=timer===null?'Начать повтор':'Приостановить';
   scoreBtn.setAttribute('aria-pressed',String(mode==='score'));leadBtn.setAttribute('aria-pressed',String(mode==='lead'));
   legend.hidden=mode==='lead';
-  graph.replaceChildren(chart(set.rows,row,mode,names));
+  graph.replaceChildren(chart(set.rows,row,mode,names,index=>{
+   stop();picked=index;remember();paint();slider.focus({preventScroll:true});
+  }));
+  [...summaries.children].forEach((slot,i)=>{
+   const item=slot.firstElementChild,active=data.sets[i]===set;
+   item.toggleAttribute('data-selected',active);
+   if(item.tagName==='BUTTON')item.setAttribute('aria-pressed',String(active));
+  });
   if(whole){
    coverage.textContent=set.complete?'История партии с первого розыгрыша до опубликованного счёта.':'Неполная история: опубликовано '+set.rows.length+' из '+totals(set.score)+' розыгрышей. Линии не соединяют разрывы.';
    comparison.replaceChildren(teamComparison(set.bySide,names,'Сравнение команд · партия '+set.number,{published:set.rows.length,points:totals(set.score),continuous:set.complete}));
+   const map=targetMap(motion?.moments??[],set,names);
+   if(map)comparison.append(map);
   }
  }
  function stop(){if(timer!==null)clearTimeout(timer);timer=null;play.textContent='Начать повтор';}
@@ -281,7 +362,10 @@ export function publicMatchAnalyticsPanel(match,teamName,options={}){
   if(!move(1)||next.disabled){stop();return;}
   timer=setTimeout(tick,1050);
  }
- picker.onchange=()=>{stop();set=available.find(s=>s.number===Number(picker.value))||available.at(-1);picked=set.rows.length-1;remember();paint({whole:true});};
+ function selectSet(target){
+  stop();set=target;picked=set.rows.length-1;remember();paint({whole:true});
+ }
+ picker.onchange=()=>selectSet(available.find(s=>s.number===Number(picker.value))||available.at(-1));
  scoreBtn.onclick=()=>{mode='score';remember();paint();};
  leadBtn.onclick=()=>{mode='lead';remember();paint();};
  slider.oninput=()=>{stop();picked=Number(slider.value);remember();paint();};

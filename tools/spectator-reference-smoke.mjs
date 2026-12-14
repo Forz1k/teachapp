@@ -88,6 +88,12 @@ try {
   assert.deepEqual(await page.locator('.live-score-pair .live-court-points').allTextContents(),['16','12']);
   assert.equal(await page.locator('.live-set-chip.is-current').textContent(),'П3');
   await screenshot('live');
+  await page.locator('[data-live-match-tab=stats]').click();
+  await page.locator('.flow-map').waitFor({timeout:4000});
+  assert.equal(await page.locator('.flow-map-cell').count(),12);
+  await noOverflow();
+  await page.locator('[data-live-match-tab=overview]').click();
+  await page.evaluate(()=>window.scrollTo(0,0));
   if(width===1440&&engine==='chromium'){
    const arena=page.getByRole('button',{name:'3D-повтор',exact:true});await arena.click();
    await page.locator('.arena-root canvas').waitFor();
