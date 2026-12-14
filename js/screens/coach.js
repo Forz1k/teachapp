@@ -475,7 +475,7 @@ export async function renderCoach(root,ctx={}){
         ]));
       }else if(section==='trainings'){
         body.append(sectionIntro('Тренировки',coachSections.trainings[1],'calendar',team.archived?null:btn('+ Тренировка',()=>trainingForm(team,view,null,refresh),'primary')));
-        body.append(quickLinks([['Календарь','calendar',()=>openWorkCalendar()],['План сезона','journal',()=>openSeasonPlans(team)],['Нагрузка','chart',()=>openTrainingOverview(team)],actions.ai]));
+        body.append(quickLinks([['Календарь','calendar',()=>openWorkCalendar()],['План сезона','journal',()=>openSeasonPlans(team)],['Нагрузка','chart',()=>openTrainingOverview(team,view)],actions.ai]));
         body.append(disclosure('Подготовка и конспекты','План сезона, библиотека и шаблоны',[
           btn('План сезона и недельные циклы',()=>openSeasonPlans(team)),
           btn('Библиотека и конспекты',()=>openLibrary('coach')),
