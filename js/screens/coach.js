@@ -1,4 +1,4 @@
-import {preference,directory,profilePages,schedule,results,quickLinks,performanceOverview} from './coach-studio.js';
+import {preference,directory,profilePages,bindLocalProfilePortrait,schedule,results,quickLinks,performanceOverview} from './coach-studio.js';
 import {moveExercise,studioSeasonSummary} from '../coach-studio.js';
 import {competitionOverview} from '../competition-center.js';
 import {replayDetailed} from '../match-protocol.js';
@@ -74,13 +74,13 @@ const sectionIntro=(title,description,glyph,action=null)=>el('section',{class:'c
   workspaceIcon(glyph),el('div',{class:'coach-desk-intro-copy'},[el('h2',{text:title}),p(description)]),action
 ]);
 let selectedTeam=preference('team')||null,selectedSection='home',showArchived=false;
-function form(title,children,save,refresh){
-  const content=el('div',{class:'coach-form'},[el('h2',{text:title}),...children]);
+function form(title,children,save,refresh,{className='',fullHeight=false}={}){
+  const content=el('div',{class:'coach-form '+className},[el('h2',{text:title}),...children]);
   const submit=btn('Сохранить',async()=>{
     submit.disabled=true;
     try{await save();closeSheet();toast('Сохранено');await refresh();}catch(e){toast(e.message);}finally{submit.disabled=false;}
   },'primary wide');
-  content.append(submit,btn('Отмена',closeSheet,'wide'));openSheet(content);
+  content.append(submit,btn('Отмена',closeSheet,'wide'));openSheet(content,{fullHeight});
 }
 async function confirm(title,text,action,refresh){
   if(!await ui.confirmDialog({title,text,ok:'Подтвердить',danger:true}))return;
@@ -186,9 +186,22 @@ function playerCard(team,player,view,refresh){
     const s=C.playerSeasonStats(view.matches,player.id,range);
     const n=s.errors,t=s.playingTime,c=s.capture;
     const percent=m=>m.value==null?'—':m.value.toFixed(1)+'% · '+m.n+'/'+m.total;
+    const history=s.chosen.filter(m=>Number.isFinite(m.stats[player.id]?.points)).map(m=>({date:m.date,value:m.stats[player.id].points})).sort((a,b)=>a.date.localeCompare(b.date)).slice(-20);
+    const indicators=[
+      ['Матчи в заявке',s.rosterMatches],['Личные очки',s.summary.sums.points],
+      ['Эфф. атаки',c.attackEfficiency.value==null?null:Math.round(c.attackEfficiency.value)+'%'],
+      ['Полож. приём',c.positiveReceive.value==null?null:Math.round(c.positiveReceive.value)+'%'],
+      ['Блоки',s.summary.sums.blocks]
+    ];
     content.replaceChildren(
-      el('div',{class:'dashboard-metrics'},[metric('Личные очки',format(s.summary.sums.points),'trophy','Зафиксировано'),metric('Ассисты',format(s.assists.assists),'chart','Отмеченные передачи'),metric('Баллы',format(s.assists.contribution),'trophy','Очки + ассисты'),metric('Эйсы',format(s.summary.sums.aces),'quick','Зафиксировано'),metric('Атаки',format(s.summary.sums.attackKills),'chart','Результативные'),metric('Блоки',format(s.summary.sums.blocks),'shield','Зафиксировано')]),
-      panel(1,'Матчи · выбранный период',[p('В заявке: '+s.rosterMatches+' · подробных протоколов: '+s.detailedMatches),p('Розыгрышей на площадке по подробным протоколам: '+s.rallies),trendChart(s.chosen.filter(m=>Number.isFinite(m.stats[player.id]?.points)).map(m=>({date:m.date,value:m.stats[player.id].points})).sort((a,b)=>a.date.localeCompare(b.date)).slice(-20),{unit:'очки',label:'Личные очки в матчах'}),p('График: последние 20 матчей с известным показателем.')]),
+      el('div',{class:'cs-profile-metrics'},indicators.map(([name,value])=>el('div',{},[el('small',{text:name}),el('strong',{text:format(value)})]))),
+      el('div',{class:'cs-profile-overview'},[
+        card('Динамика результативности',[history.length?trendChart(history,{unit:'очки',label:'Личные очки в матчах'}):p('Нет личных очков, записанных по матчам за этот период.')]),
+        card('Индивидуальные цели',[p('Цели, план развития и зафиксированные достижения.'),btn('Открыть цели',()=>openPlayerGoals(team,player,()=>playerCard(team,player,view,refresh)),'wide')]),
+        playerInsightCard(view,player.id,range)
+      ]),
+      panel(1,'Матчи · выбранный период',[p('В заявке: '+s.rosterMatches+' · подробных протоколов: '+s.detailedMatches),p('Розыгрышей на площадке по подробным протоколам: '+s.rallies),
+        el('div',{class:'dashboard-metrics'},[metric('Ассисты',format(s.assists.assists),'chart','Отмеченные передачи'),metric('Баллы',format(s.assists.contribution),'trophy','Очки + ассисты'),metric('Эйсы',format(s.summary.sums.aces),'quick','Зафиксировано'),metric('Атаки',format(s.summary.sums.attackKills),'chart','Результативные')])]),
       panel(1,'Игровое время',[el('div',{class:'dashboard-metrics'},[metric('Измерено LIVE',t.measuredMatches?courtTimeLabel(t.totalMs):'—','quick','Фактические замеры'),metric('Среднее LIVE',t.measuredMatches?courtTimeLabel(t.totalMs/t.measuredMatches):'—','chart','По замерам')]),p('LIVE-замеры: '+t.measuredMatches+' · частичные: '+t.partialMatches+' · доля измеренного времени команды: '+ratio(t.totalMs,t.teamMs)),panel(1,'Результативность за 10 минут LIVE',[p(t.pointsPer10==null?'Недостаточно данных: минимум 10 минут и 10 розыгрышей с включённым учётом.':'Отмеченные личные очки за 10 минут: '+Math.round(t.pointsPer10*100)/100),p('Выборка: '+courtTimeLabel(t.rateMs)+' · '+t.rateRallies+' розыгрышей · '+t.ratePoints+' личных очков · '+t.rateMatches+' матчей с розыгрышами'),p('При включённом учёте: выиграно командой '+t.timedWon+'/'+t.timedRallies+' · разница '+(t.timedWon-t.timedLost)+' · выигранных без полной атрибуции '+t.unattributedTimedWins),p('Только зафиксированные личные эйсы, атаки и блоки в измеренных интервалах. Не показатель качества всех попыток и не сравнение с PDF.')]),
       t.rows.length?el('details',{},[el('summary',{text:'LIVE · по матчам и партиям · '+t.rows.length}),...t.rows.map(r=>el('div',{class:'profile-result'},[p(fmtFull(r.date)+' · '+r.opponent+' · '+courtTimeLabel(r.ms)+(r.partial?' · частично':'')),p(r.sets.map((v,i)=>'П'+(i+1)+' '+courtTimeLabel(v.ms)+(v.partial?'*':'')).join(' · ')),playerTimeline(view.matches.find(m=>m.id===r.matchId),player.id)]))]):p('Включите измерение в подробном LIVE-матче.'),
       el('h3',{text:'VolleyPoint · восстановлено по PDF'}),p('По длительности партий: '+(t.historicalMatches?volleyTimeLabel({minMs:t.historicalMinMs,maxMs:t.historicalMaxMs}):'—')+' · матчей: '+t.historicalMatches+' · диапазон или неполные партии: '+t.historicalPartialMatches),p('Матчей без данных времени: '+t.unknownMatches+' из '+s.rosterMatches+'.'),t.historicalRows.length?el('details',{},[el('summary',{text:'VolleyPoint · по матчам и партиям · '+t.historicalRows.length}),...t.historicalRows.map(r=>el('div',{class:'profile-result'},[p(fmtFull(r.date)+' · '+r.opponent+' · '+volleyTimeLabel(r)+' · '+r.knownSets+'/'+r.sets.length+' партий'),p(r.sets.map(v=>'П'+v.set+' '+volleyTimeLabel(v)+(v.kind==='changed'?' (замена)':'')).join(' · '))]))]):p('Для старых матчей повторно выберите исходный PDF в протоколе.'),p('LIVE и PDF не суммируются как точный замер: в длительности партий PDF могут учитываться тайм-ауты и паузы. При заменах без меток времени — диапазон, при неполном составе — нет данных.')]),
@@ -206,16 +219,29 @@ function playerCard(team,player,view,refresh){
       panel(2,'Тренировочная нагрузка',[btn('Недельная динамика подготовки',()=>openTrainingDynamics(view,{playerId:player.id,back:()=>playerCard(team,player,view,refresh),initial:range}),'wide'),p('Заполнено '+load.known+' из '+load.attended+' посещённых тренировок · неизвестно '+load.unknown),p('Сумма по записанным занятиям: '+(load.total??'—')+' усл. ед.'),trendChart(load.rows.slice(-30),{unit:'усл. ед.',label:'Фактическая длительность × субъективная сложность'}),p('Фактические минуты × субъективная сложность 1–10. Не диагностика усталости или медицинский допуск.'),el('details',{},[el('summary',{text:'Записанные занятия · '+load.known}),...load.rows.map(r=>p(fmtFull(r.date)+' · '+r.title+' · '+r.minutes+' мин × '+r.rpe+' = '+r.value))])]),
       panel(3,'Тренировочные тесты и физподготовка',[...playerTestCards(view,player.id,range),!team.archived&&!player.archived?btn('+ Индивидуальный тест',()=>openTestForm(team,view,null,refresh,player.id),'wide'):null]),
       panel(4,'Индивидуальное развитие',[btn('Спортивные достижения',()=>openAchievements({area:'coach',subjectType:'player',subjectId:player.id},()=>playerCard(team,player,view,refresh)),'wide'),btn('Цели и план развития',()=>openPlayerGoals(team,player,()=>playerCard(team,player,view,refresh)),'primary wide')]),
-      playerInsightCard(view,player.id,range),
       panel(1,'История матчей',s.chosen.length?s.chosen.map(m=>p(fmtFull(m.date)+' · '+m.opponent+' · личные очки: '+format(m.stats[player.id]?.points))):[p('Матчей за период нет')]));
     pages.update();
   }
   from.onchange=draw;to.onchange=draw;draw();
-  openSheet(el('div',{class:'coach-form player-profile'},[el('div',{class:'player-profile-head'},[el('div',{class:'profile-avatar',text:player.number??'—'}),el('div',{},[el('small',{class:'profile-kicker',text:team.name+' · профиль спортсменки'}),el('h2',{text:player.name}),p(C.positions[player.position]+(player.archived?' · Архив':''))])]),disclosure('Публикация и разрешения','Данные игрока и фото',[coachPublicationPermissionCard(team,player,{drafts:publicationBinding(team,player,view)})]),el('div',{class:'coach-columns'},[field('Период с',from),field('По',to)]),btn('Весь архив',()=>{from.value='';to.value='';draw();},'wide'),pages.bar,content,
-    p('Ограничений внесено: '+player.restrictions.length),
-    ...player.restrictions.map(r=>p(activityName(r.activityId)+' · '+(r.type==='avoid'?'не выполнять':'адаптировать')+' · '+r.dateFrom+' — '+(r.dateTo||'бессрочно'))),
-    btn('Редактировать карточку',()=>playerForm(team,player,refresh),'wide'),
-    btn(player.archived?'Вернуть в состав':'В архив',()=>confirm('Изменить состав?', 'История тренировок и матчей сохранится.',()=>C.savePlayer({...player,archived:!player.archived}),refresh),'wide')]));
+  const portrait=el('div',{class:'cs-profile-portrait','aria-hidden':'true'},[
+    el('span',{class:'cs-profile-jersey',text:player.number??'—'})
+  ]);
+  const editor=btn('Редактировать карточку',()=>playerForm(team,player,refresh),'wide');
+  const sheet=el('div',{class:'coach-form player-profile'},[
+    el('header',{class:'cs-profile-hero'},[portrait,el('div',{class:'cs-profile-intro'},[
+      el('small',{class:'profile-kicker',text:team.name+' · профиль спортсменки'}),
+      el('h2',{text:player.name}),p((player.number==null?'':'№'+player.number+' · ')+(C.positions[player.position]||'Амплуа не указано')+(player.archived?' · Архив':'')),
+      disclosure('Публикация и разрешения','Данные игрока и фото',[coachPublicationPermissionCard(team,player,{drafts:publicationBinding(team,player,view)})])
+    ])]),
+    pages.bar,disclosure('Период статистики','По умолчанию текущий сезон',[
+      el('div',{class:'coach-columns'},[field('Период с',from),field('По',to)]),btn('Весь архив',()=>{from.value='';to.value='';draw();},'wide')]),
+    content,disclosure('Карточка и ограничения','Только для тренера',[
+      p('Ограничений внесено: '+player.restrictions.length),
+      ...player.restrictions.map(r=>p(activityName(r.activityId)+' · '+(r.type==='avoid'?'не выполнять':'адаптировать')+' · '+r.dateFrom+' — '+(r.dateTo||'бессрочно'))),
+      editor,btn(player.archived?'Вернуть в состав':'В архив',()=>confirm('Изменить состав?','История тренировок и матчей сохранится.',()=>C.savePlayer({...player,archived:!player.archived}),refresh),'wide')
+    ])
+  ]);
+  openSheet(sheet,{fullHeight:true});bindLocalProfilePortrait(sheet,portrait,team,player);
 }
 function metricTable(summary){
   return el('dl',{class:'coach-metrics'},entries(C.metrics).flatMap(([key,name])=>[el('dt',{text:name}),el('dd',{text:format(summary.sums[key])+(summary.recorded[key]?' ('+summary.recorded[key]+' записей)':'')})]));
@@ -235,7 +261,7 @@ function trainingForm(team,view,t,refresh,template=null){
     if(!exercises.length)warnings.append(p('В плане нет размеченных упражнений — сопоставление ограничений неполное.'));
   }
   const track=el('div',{'aria-live':'polite'});
-  const repaint=()=>track.replaceChildren(schedule(exercises));
+  const repaint=()=>track.replaceChildren(schedule(exercises,number(minutes)));
   function drawPlan(){
     plan.replaceChildren(track);repaint();
     exercises.forEach((x,i)=>{
@@ -247,8 +273,12 @@ function trainingForm(team,view,t,refresh,template=null){
           plan.children[i+step+1]?.querySelector('input')?.focus();
         }
       };
-      plan.append(card('Упражнение '+(i+1),[field('Название',name),field('Вид нагрузки',activity),field('Минуты',duration),
-        i?btn('Выше',()=>move(-1)):null,i+1<exercises.length?btn('Ниже',()=>move(1)):null,btn('Убрать',()=>{exercises.splice(i,1);drawPlan();})]));
+      const block=card('Упражнение '+(i+1),[
+        el('div',{class:'cs-training-exercise-fields'},[field('Название',name),field('Вид нагрузки',activity),field('Минуты',duration)]),
+        el('div',{class:'cs-tactic-controls'},[i?btn('Выше',()=>move(-1)):null,
+          i+1<exercises.length?btn('Ниже',()=>move(1)):null,btn('Убрать',()=>{exercises.splice(i,1);drawPlan();})])
+      ]);
+      plan.append(block);
     });warn();
   }
   function drawRoster(){
@@ -271,11 +301,14 @@ function trainingForm(team,view,t,refresh,template=null){
       roster.append(item);
     }
   }
-  held.onchange=drawRoster;date.oninput=warn;drawPlan();drawRoster();
-  form(t?'Тренировка':'Запланировать тренировку',[field('Название',title),field('Дата',date),field('Время',time),field('Продолжительность, мин',minutes),
-    el('h3',{text:'План занятия'}),plan,btn('+ Упражнение',()=>{exercises.push({name:'',activityId:'volley',minutes:10});drawPlan();}),
-    el('h3',{text:'Состав'}),field('Тренировка проведена',held),roster,warnings],
-    ()=>C.saveTraining({...t,teamId:team.id,title:title.value,date:date.value,time:time.value,minutes:number(minutes),exercises,roster:[...selected],held:held.checked,attendance:held.checked?attendance:{},effort:held.checked?effort:{}}),refresh);
+  held.onchange=drawRoster;date.oninput=warn;minutes.oninput=repaint;drawPlan();drawRoster();
+  form(t?'Тренировка':'Конструктор тренировки',[
+    el('div',{class:'cs-training-meta'},[field('Название',title),field('Дата',date),field('Время',time),field('Продолжительность, мин',minutes)]),
+    el('div',{class:'cs-training-builder'},[
+      el('h3',{text:'План занятия'}),plan,btn('+ Упражнение',()=>{exercises.push({name:'',activityId:'volley',minutes:10});drawPlan();plan.lastElementChild?.querySelector('input')?.focus();},'wide')
+    ]),
+    field('Тренировка проведена',held),disclosure('Состав и посещаемость','Заявка на занятие и фактическая нагрузка',[roster]),warnings],
+    ()=>C.saveTraining({...t,teamId:team.id,title:title.value,date:date.value,time:time.value,minutes:number(minutes),exercises,roster:[...selected],held:held.checked,attendance:held.checked?attendance:{},effort:held.checked?effort:{}}),refresh,{className:'cs-training-form',fullHeight:true});
 }
 function matchForm(team,view,m,refresh){
   const date=input(m?.date||todayIso(),'date'),opponent=input(m?.opponent||''),competition=input(m?.competition||'');

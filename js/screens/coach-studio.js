@@ -1,4 +1,7 @@
 import {el,icon} from '../ui.js';
+import {coachPortraitRepository} from '../coach-portraits.js';
+import {isEncryptedStorage} from '../db.js';
+import {PRIVACY_VISIBILITY_EVENT} from '../privacy-shield.js';
 import {matchScore,playerAttendance,indexPlayerRecords} from '../coach-analytics.js';
 import {filterPlayers,timeline,season} from '../coach-studio.js';
 import {seasonCapture} from '../match-capture.js';
@@ -70,11 +73,50 @@ export function profilePages(content){
   return {bar,update};
 }
 
-export function schedule(exercises){
+// The profile reads only a local derivative. Closing or covering the sheet drops its URL.
+export function bindLocalProfilePortrait(sheet,frame,team,player){
+  let active=true,revision=0,url=null;
+  const permitted=()=>active&&sheet.isConnected&&sheet.closest('.sheet')?.classList.contains('show')&&
+    !document.hidden&&!isEncryptedStorage()&&!document.body.classList.contains('privacy-covered');
+  const repo=coachPortraitRepository({permitted});
+  function clear(){
+    revision++;
+    frame.querySelector('img')?.remove();
+    if(url)URL.revokeObjectURL(url);
+    url=null;
+  }
+  async function refresh(){
+    clear();
+    if(!permitted())return;
+    const generation=revision;
+    try{
+      const saved=await repo.read(team,player);
+      const variant=saved?.variants.find(x=>x.width===512)??saved?.variants.find(x=>x.width===256);
+      if(!variant||generation!==revision||!permitted())return;
+      url=URL.createObjectURL(variant.blob);
+      frame.prepend(el('img',{src:url,alt:''}));
+    }catch{/* The number remains visible without a local portrait. */}
+  }
+  function stop(){
+    active=false;clear();
+    window.removeEventListener('teachapp:sheet-content',onSheetChange);
+    window.removeEventListener('pagehide',stop);
+    window.removeEventListener(PRIVACY_VISIBILITY_EVENT,refresh);
+    document.removeEventListener('visibilitychange',refresh);
+  }
+  function onSheetChange(){if(!sheet.isConnected||!sheet.closest('.sheet')?.classList.contains('show'))stop();}
+  window.addEventListener('teachapp:sheet-content',onSheetChange);
+  window.addEventListener('pagehide',stop,{once:true});
+  window.addEventListener(PRIVACY_VISIBILITY_EVENT,refresh);
+  document.addEventListener('visibilitychange',refresh);
+  requestAnimationFrame(refresh);
+}
+
+export function schedule(exercises,planned=null){
   const {blocks,total}=timeline(exercises);
   const known=total!==null&&total>0&&blocks.length<=6;
   return el('div',{class:'cs-timeline'},[
-    strong('План · '+(total===null?'уточни длительность':total+' мин')),
+    el('div',{class:'cs-timeline-head'},[strong('Хронометраж'),small((total===null?'Не все минуты указаны':total+' мин в плане')+(planned>0?' · занятие '+planned+' мин':''))]),
     blocks.length?el('ol',{
       class:'cs-timeline-blocks'+(known?' cs-timeline-scaled':''),
       'aria-label':'Последовательность упражнений',
