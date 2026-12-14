@@ -1076,7 +1076,13 @@ try{
  await page.waitForFunction(async f=>{const C=await import('./js/coach.js'),matches=(await C.loadCoach()).coachMatches.filter(m=>m.teamId===f.teamId);return matches.length===1&&matches[0].id===f.matchId&&!!matches[0].imported.timing;},vpFixture);
  await page.evaluate(async f=>{const C=await import('./js/coach.js'),S=await import('./js/screens/coach.js');S.openCoachSearchResult(await C.loadCoach(),{kind:'player',teamId:f.teamId,id:f.playerId},async()=>{});},vpFixture);
  await shown.getByRole('group',{name:'Профиль игрока',exact:true}).getByRole('button',{name:'Матчи',exact:true}).click();
- await shown.getByRole('heading',{name:'VolleyPoint · восстановлено по PDF',exact:true}).waitFor();await shown.getByRole('button',{name:'Весь архив',exact:true}).click();
+ await shown.getByRole('heading',{name:'VolleyPoint · восстановлено по PDF',exact:true}).waitFor();
+ const profilePeriod=shown.locator('.player-profile details').filter({has:page.getByText('Период статистики',{exact:true})});
+ await profilePeriod.locator('summary').click();
+ const profileDates=profilePeriod.locator('input[type=date]');
+ assert.equal(await profileDates.count(),2);
+ await profilePeriod.getByRole('button',{name:'Весь архив',exact:true}).click();
+ assert.deepEqual(await profileDates.evaluateAll(inputs=>inputs.map(input=>input.value)),['','']);
  assert.match(await shown.textContent(),/По длительности партий: 7:00/);assert.ok(await page.evaluate(()=>document.documentElement.scrollWidth-innerWidth<=3),'historical time overflow');
  await page.evaluate(async()=>{(await import('./js/ui.js')).closeSheet();});
  console.log('WEBKIT VOLLEYPOINT TIME PASS: actual synthetic PDF upload, timing preview, re-import same ID with preserved record, historical player profile and mobile layout.');
