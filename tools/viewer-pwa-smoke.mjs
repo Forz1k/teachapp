@@ -12,7 +12,7 @@ import gateway from '../server/public-domain-gateway.mjs';
 const root=process.cwd(),prefix='/teachapp/',custom=process.argv.includes('--custom-domain');
 const viewerHost='live.myteachapp.ru',viewerOrigin='https://'+viewerHost;
 const engine=custom||process.argv.includes('--chromium')?'chromium':'webkit';
-const types={'.html':'text/html','.js':'text/javascript','.css':'text/css','.svg':'image/svg+xml','.webmanifest':'application/manifest+json','.png':'image/png'};
+const types={'.html':'text/html','.js':'text/javascript','.css':'text/css','.svg':'image/svg+xml','.webmanifest':'application/manifest+json','.png':'image/png','.webp':'image/webp'};
 const upstream='https://forz1k.github.io';
 async function pages(request,method='GET'){
  try{
@@ -103,11 +103,12 @@ try{
  for(const icon of installManifest.data.icons)assert.deepEqual(await fetchPage(new URL(icon.src,manifest).href),{status:200,type:'image/png',data:null});
  assert.match((await fetchPage(url+'fan-sw.js')).type,/^(?:application|text)\/javascript/);
  assert.equal(await page.locator('#fan-install a[href^="https://forz1k.github.io"]').count(),0);
+ // A newly activated worker does not claim an already open first visit.
+ await page.reload();
+ await page.waitForFunction(script=>navigator.serviceWorker.controller?.scriptURL===script,url+'fan-sw.js');
  if(custom){
   assert.equal((await fetchPage(url+'sw.js')).status,404);
   assert.equal((await fetchPage(url+'manifest.webmanifest')).status,404);
-  await page.reload();
-  await page.waitForFunction(()=>navigator.serviceWorker.controller?.scriptURL===location.origin+'/fan-sw.js');
   const cdp=await context.newCDPSession(page);
   try{
    assert.deepEqual((await cdp.send('Page.getInstallabilityErrors')).installabilityErrors,[]);
@@ -126,7 +127,8 @@ try{
  await page.locator('#fan-notices summary').click();await page.getByLabel('Завершение партии',{exact:true}).check();
  const setEnd=snap({...match,status:'break',setsWon:{ours:1,theirs:0},score:{ours:25,theirs:19}},100);
  await feed(setEnd);await page.locator('#fan-notice').filter({hasText:'Партия 1 завершена'}).waitFor();
- await page.getByRole('button',{name:'Расписание',exact:true}).click();
+ await page.getByRole('navigation',{name:'Разделы портала'}).getByRole('button',{name:'Матчи',exact:true}).click();
+ await page.getByRole('navigation',{name:'Разделы матчей'}).getByRole('button',{name:'Предстоящие',exact:true}).click();
  await page.getByRole('button',{name:'Скачать расписание (.ics)',exact:true}).waitFor();
  const tooWide=await page.evaluate(()=>document.documentElement.scrollWidth>innerWidth+2);assert.equal(tooWide,false);
  if(process.env.VIEWER_PROOF)await page.screenshot({path:process.env.VIEWER_PROOF,fullPage:true});

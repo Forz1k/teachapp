@@ -10,6 +10,13 @@ import {openAccount} from './account.js';
 import {openStudio} from './studio.js';
 /* Тренерский интерфейс: отдельная навигация и данные, без связи со школьным журналом. */
 import * as C from '../coach.js';
+import * as db from '../db.js';
+import {playerPublicationPermissionDrafts} from '../public-player-preview.js';
+import {createCoachPublicationBinding,encodeCoachPortrait} from '../player-publication-client.js';
+import {publishedPlayerPermissionAvailable,sendPlayerPermission} from '../public-publisher.js';
+import {coachPortraitRepository} from '../coach-portraits.js';
+
+
 import {catalog} from '../health.js';
 import {todayIso,fmtFull} from '../model.js';
 import * as ui from '../ui.js';
@@ -116,6 +123,47 @@ function playerTimeline(match,playerId){
  });
  return details;
 }
+export function coachPublicationPermissionCard(team,player,{drafts=playerPublicationPermissionDrafts(db),confirm=ui.confirmDialog,encrypted=db.isEncryptedStorage()}={}){
+ const button=btn('Разрешение: нет',null,'wide');
+ const message=el('p',{role:'status'});
+ const mode=p('Проверяем доступность сервера…');
+ const panel=card('Показ на зрительском сайте',[button,message,mode]);
+ let allowed=false,busy=false,unknown=false;
+ const editable=team.archived===false&&player.archived===false&&Number.isInteger(player.number);
+ const update=()=>{button.textContent='Разрешение: '+(unknown?'не проверено':allowed?'есть':'нет');button.setAttribute('aria-pressed',String(allowed&&!unknown));button.disabled=busy||encrypted||unknown||(!editable&&!allowed);};
+ if(encrypted){message.textContent='Редактирование недоступно в защищённом режиме.';mode.textContent='';update();return panel;}
+ const hint=()=>{message.textContent=allowed?'Разрешение на фото и спортивные данные отмечено.':'Без разрешения в публичной карточке будет только номер.';
+  mode.textContent=drafts.online?'Состояние подтверждается сервером.':'Локальная отметка. Она сама не публикует данные.';};
+ busy=true;update();
+ void drafts.read(team.id,player.id).then(value=>{allowed=value===true;hint();}).catch(()=>{unknown=true;message.textContent='Не удалось проверить состояние. Открой карточку снова.';mode.textContent='';}).finally(()=>{busy=false;update();});
+ button.onclick=async()=>{
+  if(busy||!panel.isConnected)return;
+  busy=true;update();
+  try{
+   const next=!allowed;
+   if(next&&!editable)return;
+   if(next&&!await confirm({title:'Разрешение получено?',text:'Отметь только если есть разрешение на публичный показ фото, имени и спортивных данных. Эта кнопка не заменяет согласие.',ok:'Да, разрешение есть'}))return;
+   if(!panel.isConnected)return;
+   allowed=await drafts.set(team.id,player.id,next,next);
+   hint();
+  }catch{unknown=true;message.textContent='Не удалось подтвердить изменение. Открой карточку снова.';}
+  finally{busy=false;update();}
+ };
+ return panel;
+}
+function publicationBinding(team,player,view){
+ const drafts=playerPublicationPermissionDrafts(db);
+ const disabled=()=>db.isEncryptedStorage()||document.hidden||document.body.classList.contains('privacy-covered');
+ const portrait=coachPortraitRepository({permitted:()=>!disabled()});
+ return createCoachPublicationBinding({drafts,disabled,available:publishedPlayerPermissionAvailable,command:sendPlayerPermission,
+  describe:async()=>{
+   const saved=await portrait.read(team,player);
+   const item=saved?.variants?.find(v=>v.width===256&&v.blob.size<=96*1024)??saved?.variants?.find(v=>v.width===96);
+   const sums=C.playerSeasonStats(view.matches,player.id).summary.sums;
+   const photo=item?await encodeCoachPortrait(item.blob):undefined;
+   return {name:player.name,number:player.number,position:player.position,stats:sums,...(photo?{photo}:{})};
+  }});
+}
 function playerCard(team,player,view,refresh){
   const now=todayIso(),year=Number(now.slice(0,4))-(Number(now.slice(5,7))<9?1:0);
   const from=input(year+'-09-01','date'),to=input((year+1)+'-08-31','date');
@@ -153,7 +201,7 @@ function playerCard(team,player,view,refresh){
       card('История матчей',s.chosen.length?s.chosen.map(m=>p(fmtFull(m.date)+' · '+m.opponent+' · личные очки: '+format(m.stats[player.id]?.points))):[p('Матчей за период нет')]));
   }
   from.onchange=draw;to.onchange=draw;draw();
-  openSheet(el('div',{class:'coach-form player-profile'},[el('div',{class:'player-profile-head'},[el('div',{class:'profile-avatar',text:player.number??'—'}),el('div',{},[el('small',{class:'profile-kicker',text:team.name+' · профиль спортсменки'}),el('h2',{text:player.name}),p(C.positions[player.position]+(player.archived?' · Архив':''))])]),el('div',{class:'coach-columns'},[field('Период с',from),field('По',to)]),btn('Весь архив',()=>{from.value='';to.value='';draw();},'wide'),content,
+  openSheet(el('div',{class:'coach-form player-profile'},[el('div',{class:'player-profile-head'},[el('div',{class:'profile-avatar',text:player.number??'—'}),el('div',{},[el('small',{class:'profile-kicker',text:team.name+' · профиль спортсменки'}),el('h2',{text:player.name}),p(C.positions[player.position]+(player.archived?' · Архив':''))])]),coachPublicationPermissionCard(team,player,{drafts:publicationBinding(team,player,view)}),el('div',{class:'coach-columns'},[field('Период с',from),field('По',to)]),btn('Весь архив',()=>{from.value='';to.value='';draw();},'wide'),content,
     p('Ограничений внесено: '+player.restrictions.length),
     ...player.restrictions.map(r=>p(activityName(r.activityId)+' · '+(r.type==='avoid'?'не выполнять':'адаптировать')+' · '+r.dateFrom+' — '+(r.dateTo||'бессрочно'))),
     btn('Редактировать карточку',()=>playerForm(team,player,refresh),'wide'),

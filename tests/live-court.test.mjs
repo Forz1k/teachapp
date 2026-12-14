@@ -70,7 +70,7 @@ test('viewer keeps marker identity, replay is historical, and back returns to la
   update(a);
   const marker=ui.node.querySelector('[data-side=ours][data-zone="1"]');
   assert.match(marker.getAttribute('aria-label'),/номер 1, Игрок А 1, Подача/);
-  assert.match(ui.node.querySelector('.live-court-event-info').textContent,/P1 → P6/);
+  assert.match(ui.node.querySelector('.live-court-event-info').textContent,/P1\u00a0→\u00a0P6/);
   update(b);assert.equal(ui.node.querySelector('[data-side=ours][data-zone="1"]'),marker);
   assert.equal(ui.node.querySelector('.live-court-side').dataset.side,'theirs');
   button('Повтор').click();
@@ -78,7 +78,9 @@ test('viewer keeps marker identity, replay is historical, and back returns to la
   assert.equal(ui.node.querySelector('.live-court-side').dataset.side,'ours');
   const c=advance(b,{type:'rally',side:'ours',kind:'kill',player:'test-a-4'});
   update(c);assert.equal(ui.node.dataset.view,'replay');
-  assert.equal(ui.node.querySelector('.live-court-side[data-side=ours] .live-court-points').textContent,'2');
+  const displayedScore=[...ui.node.querySelectorAll('.live-score-pair .live-court-points')];
+  assert.deepEqual(displayedScore.map(n=>n.textContent),['2','0']);
+  assert.match(displayedScore[0].getAttribute('aria-label'),/Синие · очков 2$/);
   assert.equal(ui.node.querySelector('.live-court-stage').textContent,'Счёт сейчас · партия 1');
   assert.match(ui.node.querySelector('.live-court-event-score').textContent,/0:0 → 1:0/);
   button('Вернуться к LIVE').click();

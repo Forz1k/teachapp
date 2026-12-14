@@ -1,0 +1,105 @@
+import {test} from 'node:test';
+import assert from 'node:assert/strict';
+import {spectatorTeam,spectatorOverview,confirmedSpectatorAwards,spectatorLineup,createSpectatorLineups} from '../js/public-spectator.js';
+import {mountPublishedRoster} from '../js/player-publication-client.js';
+import {JSDOM} from 'jsdom';
+
+test('awards only reflect a finished, coach-confirmed public projection',()=>{
+ const base={opponent:'Команда B',status:'live',stats:[{side:'ours',number:8,points:17}],spotlight:{kind:'mvp',ours:8,theirs:5}};
+ assert.deepEqual(confirmedSpectatorAwards(base,'Команда A'),[]);
+ assert.deepEqual(confirmedSpectatorAwards({...base,status:'finished',spotlight:null},'Команда A'),[]);
+ assert.deepEqual(confirmedSpectatorAwards({...base,status:'finished'},'Команда A').map(x=>[x.side,x.number,x.stats?.points]),[['ours',8,17],['theirs',5,undefined]]);
+ assert.equal(confirmedSpectatorAwards({...base,status:'finished',spotlight:{kind:'mvp',ours:'<img>',theirs:0}},'A')[0].number,0);
+});
+test('rotation uses only public jersey numbers and match-local stats',()=>{
+ const stats=[{side:'ours',number:0,points:1},{side:'theirs',number:0,points:6},{side:'ours',number:17,points:2}];
+ const model=spectatorLineup([0,-1,3,4,5,6],stats,'ours');
+ assert.equal(model.active.length,6);assert.equal(model.active[0].number,0);assert.equal(model.active[0].stats.points,1);
+ assert.equal(model.active[1].number,null);assert.deepEqual(model.other.map(x=>x.number),[17]);
+ assert.equal(spectatorLineup(null,stats,'ours'),null);
+});
+test('lineup never requests photos, keeps active side on update and flips court sides without swapping identities',()=>{
+ const {window:{document}}=new JSDOM();
+ const a=createSpectatorLineups(document);
+ const match={id:'match-demo',set:2,opponent:'Команда B',stats:[{side:'ours',number:0,points:4,attack:3,ace:1,block:0,photoUrl:'https://private.invalid/a'}]};
+ const view={left:'ours',ours:[0,-1,3,4,5,6],theirs:[0,2,3,4,5,6]};
+ document.body.append(a.toolbar,a.left,a.right);
+ a.update({match,team:'Команда A',view,serving:'ours'});
+ assert.equal(document.images.length,0);
+ assert.equal(a.left.querySelector('.live-lineup-name').textContent,'Команда A');
+ assert.match(a.left.querySelector('[data-serving]')?.textContent,/Подача/);
+ const n=a.left.querySelector('summary');n.focus();
+ const stable=a.left.querySelector('[data-lineup-key="ours:zone1"]');
+ a.update({match:{...match,score:{ours:7,theirs:4}},team:'Команда A',view,serving:'ours'});
+ assert.equal(a.left.querySelector('[data-lineup-key="ours:zone1"]'),stable);
+ a.toolbar.querySelector('[data-side=theirs]').click();
+ a.update({match,team:'Команда A',view:{...view,left:'theirs'},serving:null});
+ assert.equal(a.left.dataset.mobileActive,'true');assert.equal(a.left.querySelector('.live-lineup-name').textContent,'Команда B');
+ assert.equal(a.right.querySelector('.live-lineup-name').textContent,'Команда A');
+ assert.doesNotMatch(document.body.innerHTML,/private\.invalid|photoUrl/);
+});
+test('lineup never animates catch-up, repeated snapshots or corrections',()=>{
+ const {window:{document}}=new JSDOM();
+ const a=createSpectatorLineups(document),match={id:'synthetic-rallies',set:2,opponent:'Команда B',stats:[]};
+ const view={left:'ours',ours:[7,1,2,3,4,5],theirs:[1,2,3,4,5,6]};
+ const state={match,team:'Команда A',view,showMoment:true},event={kind:'ace',actor:'ours',number:7,author:{zone:1}};
+ a.update({...state,moment:{...event,seq:4}});
+ assert.equal(a.left.querySelector('[data-action]'),null);
+ a.update({...state,moment:{...event,seq:5},animateEvent:true});
+ assert.equal(a.left.querySelector('[data-action=ace]')?.dataset.lineupKey,'ours:zone1');
+ a.update({...state,moment:{...event,seq:4},animateEvent:false});
+ assert.equal(a.left.querySelector('[data-action]'),null);
+});
+
+test('club archive limits links to five but counts all loaded matches, including draws',()=>{
+ const {document}=new JSDOM('').window;
+ function el(tag,cls,label,...children){
+  const node=document.createElement(tag);if(cls)node.className=cls;
+  if(label!=null)node.textContent=label;node.append(...children.filter(Boolean));return node;
+ }
+ const past=[3,0,1,3,3,3].map((ours,i)=>({id:'result_'+i,startedAt:1700000000000-i*86400000,
+  opponent:'Соперник '+i,setsWon:{ours,theirs:1},privateName:'PRIVATE'}));
+ const hub={team:'Клуб',crest:'crest.svg',past,upcoming:[],resultHref:r=>'#'+r.id,choose:()=>{}};
+ const page=el('main','',null,...spectatorTeam(el,hub));
+ assert.equal(page.querySelectorAll('.sport-games a').length,5);
+ assert.equal(page.querySelector('.sport-games a').getAttribute('href'),'#result_0');
+ assert.deepEqual([...page.querySelectorAll('.sport-outcome')].map(n=>n.textContent),['В','П','Н','В','В']);
+ assert.deepEqual([...page.querySelectorAll('dd')].map(n=>n.textContent),['6','4','1','1']);
+ assert.equal(page.querySelector('.sport-set-total strong').textContent,'13 : 6');
+ assert.equal(page.querySelector('.sport-game-sets'),null);
+ assert.ok(!page.outerHTML.includes('PRIVATE'));
+ const home=spectatorOverview(el,{...hub,mode:'upcoming',upcoming:[{id:'next'}]});
+ assert.equal(home.querySelector('.sport-next-line'),null);
+ const empty=el('main','',null,...spectatorTeam(el,{...hub,past:[]}));
+ assert.equal(empty.querySelector('.sport-balance'),null);
+ assert.match(empty.textContent,/Матчи пока не опубликованы/);
+});
+
+test('published roster keeps the expanded card on refresh and removes all details on withdrawal',async()=>{
+ const {window}=new JSDOM('<main></main>',{pretendToBeVisual:true});
+ const doc=window.document;
+ function el(tag,cls,label,...children){
+  const node=doc.createElement(tag);if(cls)node.className=cls;
+  if(label!=null)node.textContent=label;node.append(...children.filter(Boolean));return node;
+ }
+ const photo='/api/player-publication/public-team-0001/public-slot-0001/portrait/1/public-file-0001';
+ let players=[{number:7,name:'Учебный пример',position:'setter',photo,stats:{points:8}},{number:9}];
+ const panel=mountPublishedRoster(el,{doc,origin:'https://viewer.example',fallback:[7],
+  fetcher:async()=>({ok:true,json:async()=>({players})})});
+ const tick=()=>new Promise(resolve=>setTimeout(resolve,0));
+ try{
+  doc.body.append(panel);await tick();
+  assert.equal(panel.querySelectorAll('img').length,1);
+  assert.equal(panel.querySelectorAll('.squad-expand').length,1);
+  const toggle=panel.querySelector('.squad-expand');toggle.click();
+  window.dispatchEvent(new window.Event('online'));await tick();
+  assert.ok(toggle.isConnected);assert.equal(toggle.getAttribute('aria-expanded'),'true');
+  toggle.dispatchEvent(new window.KeyboardEvent('keydown',{key:'Escape'}));
+  assert.equal(toggle.getAttribute('aria-expanded'),'false');toggle.click();
+  players=[{number:7},{number:9}];
+  window.dispatchEvent(new window.Event('online'));await tick();
+  assert.equal(panel.querySelector('img,.squad-caption,.squad-stats,.squad-expand'),null);
+  assert.doesNotMatch(panel.outerHTML,/Учебный пример|public-file/);
+  assert.equal(panel.querySelector('.squad-number').textContent,'№ 7');
+ }finally{panel.remove();await tick();window.close();}
+});

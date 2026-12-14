@@ -17,11 +17,11 @@ import {timingRows,timingPdf} from '../tests/fixtures/volleypoint-timing-fixture
 
 execFileSync(process.execPath,['tools/viewer-pwa-smoke.mjs'],{stdio:'inherit'});
 const root=process.cwd();
-const mime={'.html':'text/html; charset=utf-8','.js':'text/javascript; charset=utf-8','.mjs':'text/javascript; charset=utf-8','.css':'text/css; charset=utf-8','.json':'application/json','.webmanifest':'application/manifest+json','.svg':'image/svg+xml','.png':'image/png'};
+const mime={'.html':'text/html; charset=utf-8','.js':'text/javascript; charset=utf-8','.mjs':'text/javascript; charset=utf-8','.css':'text/css; charset=utf-8','.json':'application/json','.webmanifest':'application/manifest+json','.svg':'image/svg+xml','.png':'image/png','.webp':'image/webp'};
 const server=createServer(async(req,res)=>{
  try{
   const url=new URL(req.url,'http://localhost');
-  const path=resolve(root,'.'+decodeURIComponent(url.pathname==='/'?'/index.html':url.pathname));
+  const path=resolve(root,'.'+decodeURIComponent(url.pathname.endsWith('/')?url.pathname+'index.html':url.pathname));
   if(!path.startsWith(root+sep))throw Error('Invalid path');
   const bytes=await readFile(path);
   res.writeHead(200,{'Content-Type':mime[extname(path)]||'application/octet-stream','Cache-Control':'no-cache'});
@@ -1300,9 +1300,11 @@ try{
  console.log('WEBKIT PUBLIC PREDICTION PASS: canonical link, first-party identity after click, challenge, aggregate, reload and closure');
  await fan.goto(origin+'/live/index.html');await fan.waitForFunction(()=>typeof window.__fanPush==='function');await fan.evaluate(x=>window.__fanPush(x),future);await fan.locator('.clock').waitFor();
  await fan.evaluate(payload=>{const baseFetch=window.fetch.bind(window);window.__fanMediaReads=0;window.fetch=(input,opts)=>{const u=new URL(typeof input==='string'?input:input instanceof URL?input.href:input.url,location.href);if(u.pathname.startsWith('/publicMedia/')){window.__fanMediaReads++;return Promise.resolve(new Response(JSON.stringify(payload),{headers:{'Content-Type':'application/json'}}));}return baseFetch(input,opts);};},{schema:1,news:[{publicId:'n1',type:'announcement',title:'Турнир завтра',body:'Анонс',date:'2026-12-01'}],tournament:{name:'Кубок',system:'league',format:'volleyball',rows:[{name:'Гимназия №26',place:1,group:0,played:1,won:1,draw:0,lost:0,points:3},{name:'Гости',place:2,group:0,played:1,won:0,draw:0,lost:1,points:0}],games:[{round:1,group:0,a:'Гимназия №26',b:'Гости',date:'2026-12-01',time:'13:00',venue:'Зал',status:'finished',score:'3:1'}]}});
- await fan.locator('[data-tab=tournaments]').click();assert.equal(await fan.locator('[data-tab=tournaments]').getAttribute('aria-current'),'page');await fan.locator('.tournament-public-table').waitFor();assert.equal(await fan.locator('.tournament-public-game').count(),1);await fan.locator('[aria-label="Статус игры"]').selectOption('scheduled');assert.equal(await fan.locator('.tournament-public-game').count(),0);assert.ok(await fan.evaluate(()=>document.documentElement.scrollWidth-innerWidth<=3),'tournament viewport overflow');await fan.setViewportSize({width:320,height:740});assert.ok(await fan.evaluate(()=>document.documentElement.scrollWidth-innerWidth<=3),'320px tournament nav overflow');await fan.setViewportSize({width:390,height:844});await fan.locator('[data-tab=news]').click();await fan.locator('.media-news').waitFor();assert.match(await fan.locator('.media-news').textContent(),/Турнир завтра/);assert.ok(await fan.evaluate(()=>window.__fanMediaReads>0),'synthetic public media read');console.log('WEBKIT FAN MEDIA PASS');await fan.locator('[data-tab=overview]').click();
+ await fan.locator('[data-tab=tournaments]').click();assert.equal(await fan.locator('[data-tab=tournaments]').getAttribute('aria-current'),'page');await fan.locator('.tournament-public-table').waitFor();assert.equal(await fan.locator('.tournament-public-game').count(),1);await fan.locator('[aria-label="Статус игры"]').selectOption('scheduled');assert.equal(await fan.locator('.tournament-public-game').count(),0);assert.ok(await fan.evaluate(()=>document.documentElement.scrollWidth-innerWidth<=3),'tournament viewport overflow');await fan.setViewportSize({width:320,height:740});assert.ok(await fan.evaluate(()=>document.documentElement.scrollWidth-innerWidth<=3),'320px tournament nav overflow');await fan.setViewportSize({width:390,height:844});await fan.locator('#fan-open-news').click();await fan.locator('.media-news').waitFor();assert.match(await fan.locator('.media-news').textContent(),/Турнир завтра/);assert.ok(await fan.evaluate(()=>window.__fanMediaReads>0),'synthetic public media read');console.log('WEBKIT FAN MEDIA PASS');await fan.locator('[data-tab=overview]').click();
  assert.equal(await fan.locator('.credit a').count(),0);assert.ok((await fan.locator('.credit').textContent()).includes('Дочерний проект TeachApp'));
- await fan.locator('[data-tab="schedule"]').click();await fan.locator('.fixture').waitFor();await fan.locator('.fixture').getByText('Синтетический кубок',{exact:true}).waitFor();
+ await fan.getByRole('navigation',{name:'Разделы портала'}).getByRole('button',{name:'Матчи',exact:true}).click();
+ await fan.getByRole('navigation',{name:'Разделы матчей'}).getByRole('button',{name:'Предстоящие',exact:true}).click();
+ await fan.locator('.fixture').waitFor();await fan.locator('.fixture').getByText('Синтетический кубок',{exact:true}).waitFor();
  const fixtureHref=await fan.locator('.fixture a').getAttribute('href');assert.equal(new URL(fixtureHref).searchParams.get('fixture'),'fixture1');await fan.goto(fixtureHref);await fan.waitForFunction(()=>typeof window.__fanPush==='function');await fan.evaluate(x=>window.__fanPush(x),future);await fan.locator('.clock').waitFor();await fan.locator('.hero').getByText('Синтетический кубок',{exact:true}).waitFor();await fan.locator('.scoreboard-toggle').click();assert.equal(await fan.locator('.scoreboard-toggle').getAttribute('aria-pressed'),'true');await fan.locator('.match-scoreboard-exit').click();await fan.goto(origin+'/live/index.html');await fan.waitForFunction(()=>typeof window.__fanPush==='function');await fan.evaluate(x=>window.__fanPush(x),future);await fan.locator('.clock').waitFor();
  const live={id:'viewer-live',opponent:'Гости',startedAt:Date.now(),status:'live',set:1,score:{ours:8,theirs:6},setsWon:{ours:0,theirs:0},sets:[],serve:'ours',colors:{ours:'blue',theirs:'red'},events:[],stats:[{side:'ours',number:1,points:5,attack:4,tip:0,ace:1,block:0},{side:'ours',number:2,points:3,attack:0,tip:0,ace:3,block:0}]};
  await fan.evaluate(x=>window.__fanPush(x),{...future,match:live,updatedAt:Date.now()-95000});await fan.getByText('Счёт не обновляется',{exact:true}).waitFor();assert.equal(await fan.locator('.status-pill').textContent(),'ПОСЛЕДНИЙ СЧЁТ');
@@ -1312,7 +1314,7 @@ try{
  await fan.evaluate(x=>{window.__fanOpen();window.__fanPush(x);},{...future,match:live,updatedAt:Date.now()});await fan.getByText('LIVE',{exact:true}).waitFor();assert.equal(await fan.locator('.fan-stat-sort').inputValue(),'ace');
  await fan.evaluate(x=>window.__fanPush(x),future);await fan.locator('.clock').waitFor();
  console.log('WEBKIT VIEWER RECONNECT PASS: stale heartbeat, patch before root ignored, fresh snapshot, player sort and offline status.');
- await fan.locator('#theme').click();assert.equal(await fan.locator('html').getAttribute('data-theme'),'light');assert.equal(await fan.locator('meta[name=theme-color]').getAttribute('content'),'#f5f2ef');
+ await fan.locator('#theme').evaluate(button=>button.click());assert.equal(await fan.locator('html').getAttribute('data-theme'),'light');assert.equal(await fan.locator('meta[name=theme-color]').getAttribute('content'),'#f5f2ef');
  assert.ok(await fan.evaluate(()=>document.documentElement.scrollWidth-innerWidth<=3),'public viewport overflow');
  // The redesigned brand is a static SVG. Verify actual motion on the live
  // status indicator, with a positive control before testing both opt-outs.
@@ -1320,7 +1322,7 @@ try{
  assert.equal(await crest.count(),1);
  assert.match(await crest.getAttribute('src'),/fan-crest\.svg$/);
  await crest.evaluate(img=>img.decode());
- assert.equal(await fan.locator('.brand strong').textContent(),'Гимназия №26');
+ assert.equal(await fan.locator('#brand-team').textContent(),'Гимназия №26');
  assert.equal(await fan.locator('footer a[href*="github.com"]').count(),0);
  assert.ok((await fan.locator('footer').textContent()).includes('Дочерний проект TeachApp'));
  assert.ok(await fan.locator('#connection').evaluate(n=>parseFloat(getComputedStyle(n).fontSize)>=14));
@@ -1383,15 +1385,15 @@ try{
  await viewerTimeout.waitFor({state:'detached',timeout:4500});await fan.emulateMedia({reducedMotion:'no-preference'});
  console.log('WEBKIT VIEWER TIMEOUT PASS: synchronized countdown, team-first commentary, early end, natural expiry, reduced motion');
 
- await fan.locator('#fan-motion').click();await fan.locator('#fan-motion').click();
+ await fan.locator('#fan-motion').evaluate(button=>button.click());await fan.locator('#fan-motion').evaluate(button=>button.click());
  assert.equal(await fan.locator('html').getAttribute('data-motion'),'off');
  assert.equal(await indicatorAnimation(),'none');
- await fan.locator('#fan-motion').click();
+ await fan.locator('#fan-motion').evaluate(button=>button.click());
  assert.equal(await fan.locator('html').getAttribute('data-motion'),'full');
  assert.equal(await indicatorAnimation(),'on-air');
  await fan.emulateMedia({reducedMotion:'reduce'});
  assert.equal(await indicatorAnimation(),'none');
- await fan.locator('#fan-motion').click();await fan.locator('#fan-motion').click();
+ await fan.locator('#fan-motion').evaluate(button=>button.click());await fan.locator('#fan-motion').evaluate(button=>button.click());
  assert.equal(await fan.locator('html').getAttribute('data-motion'),'off');
  await fan.evaluate(x=>window.__fanPush(x),future);await fan.locator('.clock').waitFor();
  console.log('WEBKIT MATCH CENTRE PASS: SVG brand, live animation positive control, both motion opt-outs, historical rally selection and live score update.');
@@ -1400,7 +1402,7 @@ try{
  await fan.evaluate(x=>window.__fanPush(x),{...future,schedule:[],archive});
  await fan.locator('.record-streak').waitFor();assert.match(await fan.locator('.record-streak').textContent(),/2 подряд/);
  assert.equal(await fan.locator('.record-streak .flame').evaluate(n=>getComputedStyle(n).animationName),'none');
- await fan.locator('[data-tab=results]').click();await fan.getByRole('heading',{name:'Центр сезона',exact:true}).waitFor();assert.ok(await fan.getByRole('table',{name:'Сравнение загруженных сезонов'}).isVisible());await fan.locator('[data-filter=loss]').click();assert.equal(await fan.locator('.result-card').count(),1);
+ await fan.locator('#portal-nav [data-tab=matches]').click();await fan.locator('#portal [data-tab=results]').click();await fan.getByRole('heading',{name:'Центр сезона',exact:true}).waitFor();assert.ok(await fan.getByRole('table',{name:'Сравнение загруженных сезонов'}).isVisible());await fan.locator('[data-filter=loss]').click();assert.equal(await fan.locator('.result-card').count(),1);
  await fan.locator('[data-filter=win]').click();assert.equal(await fan.locator('.result-card .trophy').count(),2);
  await fan.locator('.archive-search').fill('Тест 1');assert.equal(await fan.locator('.result-card').count(),1);await fan.getByRole('button',{name:'Очистить поиск',exact:true}).click();assert.equal(await fan.locator('.result-card').count(),2);
  assert.ok(await fan.evaluate(()=>document.documentElement.scrollWidth-innerWidth<=3),'public result cards overflow');

@@ -5,7 +5,7 @@ import {mkdir,readFile} from 'node:fs/promises';
 import {resolve,sep,extname,join} from 'node:path';
 import {chromium,webkit} from 'playwright';
 const root=resolve(process.argv[2]||process.cwd());
-const mime={'.html':'text/html; charset=utf-8','.js':'text/javascript; charset=utf-8','.css':'text/css; charset=utf-8','.json':'application/json','.webmanifest':'application/manifest+json','.svg':'image/svg+xml','.png':'image/png'};
+const mime={'.html':'text/html; charset=utf-8','.js':'text/javascript; charset=utf-8','.css':'text/css; charset=utf-8','.json':'application/json','.webmanifest':'application/manifest+json','.svg':'image/svg+xml','.png':'image/png','.webp':'image/webp'};
 const server=createServer(async(req,res)=>{
  try{
   const path=new URL(req.url,'http://127.0.0.1').pathname;
@@ -173,7 +173,7 @@ try{
     assert.equal(await optNews.isChecked(),false);
     assert.equal(await optSchedule.isChecked(),false);
     await optNews.check();await optSchedule.check();
-    await page.locator('[data-tab=news]').click();
+    await page.locator('#fan-open-news').click();
     await page.getByText(old.title,{exact:true}).waitFor();
     assert.equal(await notice.isVisible(),false,'opt-in is not a replay of existing news');
     const refresh=async(next,title)=>{
@@ -234,7 +234,7 @@ try{
     await page.locator('.fan-final').waitFor();
     const archived={...idle,updatedAt:now+8,archive:[result]};
     await feed(archived);
-    await page.locator('[data-tab=results]').click();
+    await page.locator('#portal-nav [data-tab=matches]').click();await page.locator('#portal [data-tab=results]').click();
     const open=page.locator('.result-card a',{hasText:fixture.opponent});
     const href=await open.getAttribute('href');
     assert.equal(new URL(href,origin).searchParams.get('match'),id);
@@ -258,7 +258,7 @@ try{
     await page.goto(origin+'/live/?db='+encodeURIComponent(host)+'&owner=demo&team=team');
     await page.waitForFunction(()=>typeof window.__feedScore==='function');
     await feed({...archived,archive:[result,unrelated]});
-    await page.locator('[data-tab=results]').click();
+    await page.locator('#portal-nav [data-tab=matches]').click();await page.locator('#portal [data-tab=results]').click();
     await page.getByRole('button',{name:'Проверить связи с турнирами',exact:true}).click();
     const choose=page.getByRole('combobox',{name:'Турнир',exact:true});
     await choose.selectOption('all');
@@ -285,7 +285,7 @@ try{
     const example={...data,team:'ТЕСТ · Синие',match:{...data.match,id:rehearsalId,opponent:'ТЕСТ · Красные'}};
     await feed(example);
     await page.getByText('ТЕСТОВЫЙ МАТЧ',{exact:true}).waitFor();
-    await page.locator('[data-tab=news]').click();
+    await page.locator('#fan-open-news').click();
     await page.getByRole('heading',{name:'ТЕСТ · Анонс кубка',exact:true}).waitFor();
     await page.locator('[data-tab=tournaments]').click();
     await page.getByRole('heading',{name:'ТЕСТ · Кубок',exact:true}).waitFor();
@@ -321,7 +321,7 @@ try{
      await liveCourt.waitFor();
      assert.equal(await liveCourt.locator('.live-court-player').count(),12);
      assert.equal(await liveCourt.locator('.live-court-player.is-serving').count(),1);
-     const points=side=>liveCourt.locator('.live-court-side[data-side='+side+'] .live-court-points');
+     const points=side=>liveCourt.locator('.live-score-pair .live-court-points[data-side='+side+']');
      assert.equal(await page.locator('.hero.broadcast,.day-stage').count(),0,'no duplicate LIVE hero when the court is present');
      assert.equal(await liveCourt.locator('.live-court-zone-labels text').count(),12);
      assert.equal(await liveCourt.locator('.live-court-settings').count(),0);
@@ -336,7 +336,16 @@ try{
      await expand.evaluate((button)=>{button.closest('.live-court').requestFullscreen=undefined;});
      await expand.click();
      assert.ok(await liveCourt.evaluate(node=>node.classList.contains('live-court-expanded')));
+     const visiblePoints=()=>liveCourt.locator('.live-court-points').evaluateAll(nodes=>nodes.length===2&&nodes.every(n=>{
+      const score=n.getBoundingClientRect(),board=n.closest('.live-court-board').getBoundingClientRect();
+      return score.width>0&&score.height>0&&score.top>=Math.max(board.top,-.5)&&score.bottom<=Math.min(board.bottom,innerHeight)+.5
+       &&n.contains(document.elementFromPoint(score.x+score.width/2,score.y+score.height/2));
+     }));
      assert.equal(await points('ours').innerText(),'0','court fullscreen retains the score');
+     assert.ok(await visiblePoints(),'both points are painted inside the expanded board');
+     await liveCourt.evaluate(node=>{node.scrollTop=node.scrollHeight;});
+     assert.ok(await visiblePoints(),'expanded board keeps both points visible when the court scrolls');
+     await liveCourt.evaluate(node=>{node.scrollTop=0;});
      await liveCourt.getByRole('button',{name:'Свернуть',exact:true}).click();
      assert.equal(await liveCourt.evaluate(node=>node.classList.contains('live-court-expanded')),false);
      assert.ok(await liveCourt.evaluate(node=>node.getBoundingClientRect().right<=innerWidth),'court fits at 320 px');
@@ -381,7 +390,7 @@ try{
      if(screens)await page.screenshot({path:join(screens,'court-320.png')});
      await page.setViewportSize({width:1321,height:1050});
      const history=liveCourt.locator('.live-court-history');
-     await history.locator('summary').click();
+     assert.equal(await history.evaluate(panel=>panel.open),true,'recent rallies are visible without an extra tap');
      const ace=history.getByRole('button',{name:'Партия 1 · 1:0 · Эйс',exact:true});
      await page.emulateMedia({reducedMotion:'no-preference'});
      await ace.click();

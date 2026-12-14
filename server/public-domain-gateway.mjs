@@ -15,8 +15,12 @@ function route(host,path,search){
   if(path==="/favicon.ico")return {upstream:"/teachapp/icons/fan-brand.svg"};
   return {status:404};
 }
-export default {async fetch(request){
+export default {async fetch(request,env={}){
 const u=new URL(request.url);
+if(u.origin==='https://live.myteachapp.ru'&&u.pathname.startsWith('/api/player-publication/')){
+  if(!env.PLAYER_PUBLICATION)return new Response(null,{status:404,headers:{'Cache-Control':'no-store'}});
+  return env.PLAYER_PUBLICATION.fetch(request);
+}
 if(request.method!=="GET"&&request.method!=="HEAD") return new Response("Method not allowed",{status:405,headers:{"Allow":"GET, HEAD","Cache-Control":"no-store"}});
 const r=route(u.hostname,u.pathname,u.search);
 if(r.redirect)return new Response(null,{status:302,headers:{Location:r.redirect,"Cache-Control":"no-store","Referrer-Policy":"no-referrer"}});

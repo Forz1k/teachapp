@@ -122,7 +122,7 @@ test('actual live entry connects voice and momentum to the viewer stream',async(
   source.onerror();assert.equal(window.document.querySelector('.fan-momentum'),null);
   source.onopen();push('abaababaab');assert.equal(spoken.length,1);
   push('abaababaaba');assert.equal(spoken.length,2);
-  window.document.querySelector('[data-tab=schedule]').click();
+  window.document.querySelector('#portal-nav [data-tab=matches]').click();window.document.querySelector('#portal [data-tab=schedule]').click();
   push('abaababaabab');assert.equal(spoken.length,2);
  }finally{
   window.dispatchEvent(new window.Event('pagehide'));

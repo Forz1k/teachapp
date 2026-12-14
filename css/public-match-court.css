@@ -151,7 +151,8 @@
 .live-court-event-score{font-variant-numeric:tabular-nums;font-size:.95rem;color:var(--lc-action)}
 .live-court-history summary{cursor:pointer;color:var(--lc-quiet);font-size:.82rem}
 .live-court-history ol{display:grid;margin:.5em 0;gap:5px;padding-inline-start:24px}
-.live-court:fullscreen,.live-court.live-court-expanded{background:#1d101c;color:var(--lc-ink);overflow:auto;align-content:start}
+/* The expanded court scrolls; its automatic rows must not crush the sticky score. */
+.live-court:fullscreen,.live-court.live-court-expanded{background:#1d101c;color:var(--lc-ink);overflow:auto;align-content:start;grid-auto-rows:max-content}
 .live-court.live-court-expanded{position:fixed;inset:0;z-index:50}
 .live-court:fullscreen .live-court-board,.live-court.live-court-expanded .live-court-board{position:sticky;top:0}
 .live-court:fullscreen .live-court-ground,.live-court.live-court-expanded .live-court-ground{max-width:min(100%,160vh);justify-self:center}

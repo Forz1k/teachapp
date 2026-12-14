@@ -1,0 +1,92 @@
+/* Bundle-level test. SQLite and signature verification are real; the
+ * identity provider is an intercepted fixture. No cloud requests or accounts. */
+import assert from 'node:assert/strict';
+import {generateKeyPairSync,sign} from 'node:crypto';
+import {mkdtemp,readFile,readdir,rm} from 'node:fs/promises';
+import {tmpdir} from 'node:os';
+import {join,resolve} from 'node:path';
+import {Miniflare,Response,convertV4MiniflareOptions} from 'miniflare';
+import {primaryPortal} from '../js/public-portal.js';
+import {FIREBASE_JWKS} from '../server/platform-firebase-identity.mjs';
+
+assert.equal(process.argv.length,3,'Expected publication bundle directory');
+const out=resolve(process.argv[2]),files=(await readdir(out)).filter(n=>/\.m?js$/.test(n));
+assert.equal(files.length,1);
+const script=await readFile(join(out,files[0]),'utf8');
+const root=await mkdtemp(join(tmpdir(),'teachapp-publication-workerd-'));
+const origin='https://live.myteachapp.ru',base=origin+'/api/player-publication/';
+const {privateKey,publicKey}=generateKeyPairSync('rsa',{modulusLength:2048});
+const kid='closed-publication-test',key={...publicKey.export({format:'jwk'}),kid,alg:'RS256',use:'sig'};
+const project='teachapp-96626',now=Math.floor(Date.now()/1000),owner=primaryPortal.owner;
+const encode=x=>Buffer.from(JSON.stringify(x)).toString('base64url');
+function token(sub,overrides={}){
+ const data=encode({alg:'RS256',typ:'JWT',kid})+'.'+encode({sub,iss:'https://securetoken.google.com/'+project,
+  aud:project,iat:now,auth_time:now,exp:now+600,firebase:{sign_in_provider:'password'},...overrides});
+ return data+'.'+sign('sha256',Buffer.from(data),privateKey).toString('base64url');
+}
+const other='fictional-not-owner',ownerToken=token(owner),otherToken=token(other);
+const revokedToken=token(owner,{auth_time:now-5});
+const records=new Map([[ownerToken,owner],[otherToken,other],[revokedToken,owner]]);
+const badSignature=ownerToken.slice(0,ownerToken.lastIndexOf('.')+1)+Buffer.alloc(256).toString('base64url');
+let mf,grant=true,enabled=true,redirect=false,unexpected=0,lookups=0,grantReads=0;
+const json=(value,headers={})=>new Response(JSON.stringify(value),{headers:{'Content-Type':'application/json',...headers}});
+const start=async(mode='enabled')=>{
+ mf=new Miniflare(convertV4MiniflareOptions({name:'teachapp-player-publication-candidate',modules:true,script,compatibilityDate:'2026-03-01',
+  bindings:{PLAYER_PUBLICATION_MODE:mode,PLAYER_IDENTITY_EPOCH:'8'.repeat(64),PLAYER_PUBLIC_TEAM:'fictional-public-scope',
+   PLAYER_PRIVATE_TEAM:'fictional-private-team'},durableObjects:{PLAYER_ROSTER:{className:'PlayerPublicationObject',useSQLite:true}},
+  resourcePersistencePath:root,enableDevRegistry:false,upstream:origin,cf:{colo:'TST',country:'GB'},
+  async outboundService(req){
+   const url=new URL(req.url);
+   if(req.url===FIREBASE_JWKS&&req.method==='GET')return json({keys:[key]},{'Cache-Control':'public, max-age=300'});
+   if(url.origin==='https://identitytoolkit.googleapis.com'&&url.pathname==='/v1/accounts:lookup'&&
+      url.searchParams.get('key')===primaryPortal.apiKey&&req.method==='POST'){
+    lookups++;
+    const {idToken}=await req.json(),uid=records.get(idToken);
+    return uid?json({users:[{localId:uid,validSince:String(now),disabled:!enabled}]}):json({});
+   }
+   if(url.origin===primaryPortal.origin&&url.pathname==='/publishers/'+owner+'.json'&&
+     req.method==='GET'&&url.searchParams.get('auth')===ownerToken){
+    grantReads++;return redirect?new Response(null,{status:302,headers:{Location:'https://must-not-follow.invalid/'}}):json(grant);
+   }
+   unexpected++;return new Response(null,{status:403});
+  }}));await mf.ready;
+};
+const stop=async()=>{if(mf){await mf.dispose();mf=null;}};
+const teamId='fictional-private-team',playerId='fixture-athlete';
+const body={action:'set',teamId,playerId,expected:0,allowed:true,confirmed:true,number:17,name:'Спортсменка из теста',
+ position:'outside',stats:{points:8},photo:'UklGRiIAAABXRUJQVlA4IBYAAAAwAQCdASoBAAEADsD+JaQAA3AAAAAA'};
+const read=(path='roster')=>mf.dispatchFetch(new URL(path,base));
+const command=(data=body,to=ownerToken)=>mf.dispatchFetch(base+'coach',{method:'POST',
+ headers:{Origin:'https://forz1k.github.io',Authorization:'Bearer '+to,'Content-Type':'application/json'},body:JSON.stringify(data)});
+try{
+ await start('off');assert.equal((await read()).status,404);assert.equal((await command()).status,404);await stop();
+ await start();
+ assert.deepEqual(await (await read()).json(),{players:[]});
+ assert.equal((await command(body,badSignature)).status,403);
+ assert.equal(lookups,0,'invalid signature cannot reach account provider');
+ assert.equal((await command(body,otherToken)).status,403);
+ assert.equal((await command(body,revokedToken)).status,403);
+ enabled=false;assert.equal((await command()).status,403);enabled=true;
+ assert.equal(grantReads,0,'other or disabled identities cannot check publishing grant');
+ grant=false;assert.equal((await command()).status,403);grant=true;
+ redirect=true;assert.equal((await command()).status,403);redirect=false;
+ assert.equal((await command()).status,200);
+ const roster=await read();assert.match(roster.headers.get('Cache-Control'),/no-store/);
+ const [row]=(await roster.json()).players;
+ assert.equal(row.name,body.name);assert.equal(row.number,17);assert.equal(row.stats.points,8);
+ assert.doesNotMatch(JSON.stringify(row),/fictional-private-team|fixture-athlete/);
+ const path=row.photo;
+ const picture=await read(path);assert.equal(picture.headers.get('Content-Type'),'image/webp');
+ assert.match(picture.headers.get('Cache-Control'),/no-store/);
+ assert.equal(Buffer.from(await picture.arrayBuffer()).toString('base64'),body.photo);
+ await stop();await start();
+ assert.equal((await (await read()).json()).players[0].name,body.name);
+ assert.equal((await command({...body,action:'set',allowed:false,expected:0})).status,409);
+ assert.equal((await command({action:'set',teamId,playerId,allowed:false,expected:1,number:17})).status,200);
+ assert.equal((await read(path)).status,404);
+ await stop();await start();
+ assert.deepEqual(await (await read()).json(),{players:[{number:17}]});
+ assert.equal((await read(path)).status,404);
+ assert.equal(unexpected,0);
+ console.log('PLAYER PUBLICATION WORKERD PASS: signed owner only, publisher grant, SQLite persistence, revocation and disabled gate');
+}finally{await stop();await rm(root,{recursive:true,force:true});}

@@ -1,6 +1,7 @@
 # GitHub Pages builds main:/ with Jekyll. Keep the published files in sync
 # with the static release manifest generated from the service worker.
 exclude:
+  - icons/fan-court.png
   - .git
   - .github
   - .gitignore
@@ -39,4 +40,5 @@ exclude:
   - wrangler.migration-source-dev.jsonc
   - wrangler.platform-candidate.jsonc
   - wrangler.platform-dev.jsonc
+  - wrangler.player-publication-candidate.jsonc
   - wrangler.teach-ai-candidate.jsonc

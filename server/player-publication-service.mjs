@@ -1,0 +1,97 @@
+/* One private roster, explicit owner authorization, CAS at the commit point.
+ * The storage adapter is a private Durable Object or a synthetic transaction
+ * store. This module never writes to the public Firebase match feeds. */
+import {createPlayerPublicationGate,projectPlayerCard} from './player-publication-gate.mjs';
+import {inspectPortrait} from '../js/coach-portraits.js';
+const base='/api/player-publication/';
+const athleteKey=v=>typeof v==='string'&&/^[\w-]{1,120}$/.test(v);
+const opaque=v=>typeof v==='string'&&/^[\w-]{16,80}$/.test(v);
+const jersey=v=>Number.isInteger(v)&&v>=0&&v<=99;
+const positions=new Set(['setter','outside','opposite','middle','libero','universal']);
+const names=['points','attackKills','aces','blocks','assists'];
+const secure={'Cache-Control':'private, no-store, max-age=0','X-Content-Type-Options':'nosniff'};
+const maxPortrait=96*1024,maxBody=142*1024;
+const nowRecord=(r,clock)=>({allowed:r?.consent?.allowed===true&&r.consent.expiresAt>clock(),revision:r?.consent?.revision??0});
+async function boundedJSON(request){
+ const reader=request.body?.getReader();if(!reader)throw Error('missing body');
+ let size=0,body='';const decoder=new TextDecoder('utf-8',{fatal:true});
+ try{for(;;){const {done,value}=await reader.read();if(done)break;size+=value.length;
+  if(size>maxBody){await reader.cancel();throw Error('body too large');}body+=decoder.decode(value,{stream:true});
+ }return JSON.parse(body+decoder.decode());}finally{reader.releaseLock();}
+}
+function picture(input){
+ if(input===undefined)return null;
+ if(typeof input!=='string'||input.length>maxPortrait*4/3+4||!/^[-A-Za-z0-9+/]+={0,2}$/.test(input))throw Error('invalid portrait');
+ const bytes=Uint8Array.from(atob(input),c=>c.charCodeAt(0));
+ const p=inspectPortrait(bytes,{encoded:true});
+ if(bytes.length>maxPortrait||p.type!=='image/webp'||p.width>256||p.height>320)throw Error('invalid portrait');
+ return bytes;
+}
+export function createPlayerPublicationService({origin,coachOrigins,scope,privateTeam,storage,authorize,clock=Date.now,identifier=()=>crypto.randomUUID()}){
+ if(new URL(origin).origin!==origin||!opaque(scope)||!athleteKey(privateTeam)||!Array.isArray(coachOrigins)||typeof authorize!=='function')throw TypeError('Invalid private roster binding');
+ const readSlot=async(team,id)=>team!==scope?null:storage.get('slot:'+id);
+ const gate=createPlayerPublicationGate({origin,readSlot,readPortrait:key=>storage.get('portrait:'+key),clock});
+ const response=(status,body,cors='')=>new Response(body===null?null:JSON.stringify(body),{status,headers:{
+  ...secure,'Content-Type':'application/json; charset=utf-8',...(cors?{'Access-Control-Allow-Origin':cors,'Vary':'Origin'}:{})
+ }});
+ return async request=>{
+  const u=new URL(request.url),cors=request.headers.get('Origin');
+  if(u.origin!==origin||u.search||u.hash||!u.pathname.startsWith(base))return response(404,null);
+  if(u.pathname===base+'coach'){
+   if(!coachOrigins.includes(cors))return response(403,null);
+   if(request.method==='OPTIONS')return new Response(null,{status:204,headers:{...secure,Vary:'Origin','Access-Control-Allow-Origin':cors,
+    'Access-Control-Allow-Methods':'POST','Access-Control-Allow-Headers':'Authorization, Content-Type'}});
+   if(request.method!=='POST'||!/^application\/json(?:;|$)/i.test(request.headers.get('Content-Type')??''))return response(405,null,cors);
+   const bearer=request.headers.get('Authorization')??'';
+   try{if(!/^Bearer [A-Za-z0-9._-]{1,8192}$/.test(bearer)||!await authorize(bearer.slice(7)))return response(403,null,cors);}
+   catch{return response(503,null,cors);}
+   let input;
+   try{input=await boundedJSON(request);}catch{return response(400,null,cors);}
+   if(!input||!athleteKey(input.playerId)||input.teamId!==privateTeam)return response(404,null,cors);
+   try{
+    if(input.action==='read'){
+     const id=await storage.get('player:'+input.playerId);
+     return response(200,nowRecord(id&&await storage.get('slot:'+id),clock),cors);
+    }
+    if(input.action!=='set'||typeof input.allowed!=='boolean'||(!Number.isSafeInteger(input.expected)||input.expected<0))return response(400,null,cors);
+    let name=null,photo=null,position=null,stats={};
+    if(input.allowed){
+     if(input.confirmed!==true||!jersey(input.number)||typeof input.name!=='string'||!input.name.trim()||input.name.length>120||/[\x00-\x1f\x7f]/.test(input.name))return response(400,null,cors);
+     name=input.name.trim();position=positions.has(input.position)?input.position:null;
+     stats=Object.fromEntries(names.filter(k=>Number.isInteger(input.stats?.[k])&&input.stats[k]>=0&&input.stats[k]<=9999).map(k=>[k,input.stats[k]]));
+     try{photo=picture(input.photo);}catch{return response(400,null,cors);}
+    }
+    const result=await storage.transaction(async tx=>{
+     const priorId=await tx.get('player:'+input.playerId),prior=priorId&&await tx.get('slot:'+priorId);
+     const previous=nowRecord(prior,clock);
+     if(previous.revision!==input.expected)return {status:409,data:previous};
+     if(!prior&&!input.allowed)return {status:200,data:previous};
+     const roster=await tx.get('roster-v1')??[];
+     if(input.allowed&&(!prior&&roster.length>=48||roster.some(r=>r.publicSlot!==priorId&&r.number===input.number)))return {status:409,data:previous};
+     const id=priorId??identifier(),stamp=clock(),revision=previous.revision+1;
+     const assetVersion=photo?identifier():null;
+     const row={publicTeam:scope,publicSlot:id,teamId:privateTeam,active:true,number:input.allowed?input.number:prior.number,
+      consent:{allowed:input.allowed,playerId:input.playerId,teamId:privateTeam,revision,grantedAt:stamp,expiresAt:stamp+180*86400000}};
+     if(input.allowed){row.athlete={id:input.playerId,teamId:privateTeam,number:input.number,name,position,archived:false};row.stats=stats;}
+     if(assetVersion){row.portrait={playerId:input.playerId,teamId:privateTeam,assetKey:assetVersion,version:assetVersion};await tx.put('portrait:'+assetVersion,photo);}
+     if(prior?.portrait)await tx.delete('portrait:'+prior.portrait.assetKey);
+     await tx.put('player:'+input.playerId,id);await tx.put('slot:'+id,row);
+     await tx.put('roster-v1',[...roster.filter(r=>r.publicSlot!==id),row]);
+     return {status:200,data:nowRecord(row,clock)};
+    });
+    return response(result.status,result.data,cors);
+   }catch{return response(503,null,cors);}
+  }
+  if(request.method!=='GET')return response(405,null);
+  if(u.pathname===base+'capability')return response(200,{schema:1});
+  if(u.pathname===base+'roster'){
+   try{
+    const rows=await storage.get('roster-v1')??[];
+    const now=clock();
+    const profiles=rows.filter(row=>row.publicTeam===scope).map(row=>projectPlayerCard(row,now));
+    return response(200,{players:profiles.filter(Boolean).sort((a,b)=>a.number-b.number)});
+   }catch{return response(503,null);}
+  }
+  return gate(request);
+ };
+}

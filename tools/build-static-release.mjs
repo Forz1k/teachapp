@@ -4,7 +4,11 @@ import {readFileSync,writeFileSync,mkdirSync,lstatSync,realpathSync,copyFileSync
 import {resolve,relative,dirname,sep,posix} from 'node:path';
 import {pathToFileURL} from 'node:url';
 const check=(ok,msg)=>{if(!ok)throw Error(msg);};
-const allowed=p=>['fan-sw.js','live/fan-sw.js','fan-viewer.webmanifest','live/fan-viewer.webmanifest','index.html','live/index.html','live/obs.html','live/admin/index.html','manifest.webmanifest','sw.js','vendor/xlsx.full.min.js'].includes(p)||/^(?:js\/(?:[a-z0-9_-]+\/)*[a-z0-9_-]+\.js|css\/[a-z0-9_-]+\.css|icons\/[a-z0-9_-]+\.(?:png|svg))$/.test(p);
+// Reviewed viewer resources: the shell works offline, while Arena WebGL is opt-in.
+const spectatorShell=['css/public-spectator.css','js/public-spectator.js','icons/spectator-court.webp','icons/match-huddle.webp','icons/match-huddle-mobile.webp'];
+const arenaAdapter='js/public-arena-replay.js';
+const arenaLazy=['css/public-arena-replay.css','js/arena.js','js/arena-model.js','js/arena-render.js'];
+const allowed=p=>['fan-sw.js','live/fan-sw.js','fan-viewer.webmanifest','live/fan-viewer.webmanifest','index.html','live/index.html','live/obs.html','live/admin/index.html','manifest.webmanifest','sw.js','vendor/xlsx.full.min.js','icons/spectator-court.webp','icons/match-huddle.webp','icons/match-huddle-mobile.webp'].includes(p)||/^(?:js\/(?:[a-z0-9_-]+\/)*[a-z0-9_-]+\.js|css\/[a-z0-9_-]+\.css|icons\/[a-z0-9_-]+\.(?:png|svg))$/.test(p);
 const required=['index.html','live/index.html','manifest.webmanifest','sw.js','js/app.js','js/public-view.js','vendor/xlsx.full.min.js'];
 export function staticReleaseFiles(worker){
  const m=typeof worker==='string'&&worker.match(/const PRECACHE = \[([\s\S]*?)\];/);
@@ -22,7 +26,12 @@ export function staticReleaseFiles(worker){
   const reviewed=['live/admin/index.html','css/public-admin.css','css/public-admin-tournaments.css','js/public-admin.js','js/public-admin-service.js','js/public-admin-tournaments.js','js/public-tournament-edit.js'];
   check(extras.length===reviewed.length&&reviewed.every(p=>extras.includes(p)),'Unexpected online-only release assets');
  }
- const result=['sw.js',...paths.filter(Boolean),...extras].sort();
+ const spectator=spectatorShell.some(p=>paths.includes(p));
+ check(!spectator||spectatorShell.every(p=>paths.includes(p)),'Incomplete spectator shell');
+ check(arenaLazy.every(p=>!paths.includes(p)),'Arena payload must be lazy, not precached');
+ const lazy=paths.includes(arenaAdapter)?arenaLazy:[];
+ check(!lazy.length||spectator,'Missing spectator shell for Arena');
+ const result=['sw.js',...paths.filter(Boolean),...extras,...lazy].sort();
  check(new Set(result).size===result.length&&result.every(allowed),'Forbidden static release path');
  check(required.every(p=>result.includes(p)),'Incomplete static release');
  return result;

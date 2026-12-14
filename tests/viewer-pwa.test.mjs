@@ -117,4 +117,9 @@ test('every static viewer module dependency is included in the offline shell',()
   const source=readFileSync(module,'utf8');
   for(const [,dependency] of source.matchAll(/(?:\bfrom\s*|^\s*import\s*)['"](\.[^'"]+)['"]/gm))pending.push(new URL(dependency,module));
  }
+ for(const teacherModule of ['js/db.js','js/model.js']){
+  const href=new URL(teacherModule,root).href;
+  assert.ok(!visited.has(href),'Teacher storage entered the public startup graph: '+teacherModule);
+  assert.ok(!cached.has(href),'Teacher storage entered the viewer precache: '+teacherModule);
+ }
 });

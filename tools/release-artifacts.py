@@ -25,6 +25,9 @@ REQUIRED = {"index.html", "live/index.html", "manifest.webmanifest", "sw.js",
             "js/app.js", "js/public-view.js", "js/version.js", "vendor/xlsx.full.min.js"}
 VIEWER_FILES = {"fan-sw.js", "live/fan-sw.js", "fan-viewer.webmanifest",
                 "live/fan-viewer.webmanifest"}
+SPECTATOR_SHELL = {"css/public-spectator.css", "js/public-spectator.js", "icons/spectator-court.webp","icons/match-huddle.webp","icons/match-huddle-mobile.webp"}
+ARENA_ADAPTER = "js/public-arena-replay.js"
+ARENA_LAZY = {"css/public-arena-replay.css", "js/arena.js", "js/arena-model.js", "js/arena-render.js"}
 
 
 def require(ok, message):
@@ -79,7 +82,7 @@ def safe_name(name):
 
 
 def static_name(name):
-    return name in REQUIRED or name in VIEWER_FILES or name in {".nojekyll", "live/obs.html", "live/admin/index.html"} or re.fullmatch(
+    return name in REQUIRED or name in VIEWER_FILES or name in {".nojekyll", "live/obs.html", "live/admin/index.html", "icons/spectator-court.webp","icons/match-huddle.webp","icons/match-huddle-mobile.webp"} or re.fullmatch(
         r"(?:js/(?:[a-z0-9_-]+/)*[a-z0-9_-]+\.js|css/[a-z0-9_-]+\.css|icons/[a-z0-9_-]+\.(?:png|svg))", name) is not None
 
 
@@ -253,8 +256,23 @@ def verify_archives(review, sha, paths, expected_pr=116):
         online = set(entries)
         require(len(entries) == len(online) and online == admin and not online.intersection(precache),
                 "Missing, excess or cached online-only release assets")
-    require(len(precache) == len(set(precache)) and "" in precache and "index.html" in precache and
-            set(package) == (set(precache) - {""}) | {"sw.js", ".nojekyll"} | online, "Static precache mismatch")
+    cached = set(precache)
+    require(not cached.intersection(SPECTATOR_SHELL) or SPECTATOR_SHELL <= cached,
+            "Incomplete spectator shell")
+    require(not cached.intersection(ARENA_LAZY), "Arena payload must be lazy, not precached")
+    lazy = ARENA_LAZY if ARENA_ADAPTER in cached else set()
+    require(not lazy or SPECTATOR_SHELL <= cached, "Missing spectator shell for Arena")
+    if lazy:
+        # The independently scoped viewer worker must not pre-cache the Arena payload either.
+        require("fan-sw.js" in package, "Missing Arena viewer worker")
+        fan = package["fan-sw.js"].decode("utf-8")
+        marker = re.search(r"const shellFiles=\[([\s\S]*?)\];", fan)
+        require(marker is not None, "Missing viewer shell asset list")
+        viewer_cache = set(re.findall(r"'([^']+)'", marker.group(1)))
+        require((SPECTATOR_SHELL | {ARENA_ADAPTER}) <= viewer_cache
+                and not (ARENA_LAZY & viewer_cache), "Invalid Arena viewer cache")
+    require(len(precache) == len(cached) and "" in cached and "index.html" in cached and
+            set(package) == (cached - {""}) | {"sw.js", ".nojekyll"} | online | lazy, "Static precache mismatch")
     # UI artifact provenance and bounded structure only; never interpret screenshots.
     ui = inspect_zip(raw["teachapp-ui-smoke"], total_limit=MAX_ZIP, entry_limit=1000,
                      file_limit=MAX_FILE, read_contents=account)
