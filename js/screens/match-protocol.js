@@ -785,9 +785,21 @@ export function openDetailedMatch(initial,back,refresh,rehearsal=null){
      z===1&&serving?el('span',{class:'vp-service-ball','aria-hidden':'true',text:'🏐'}):null,
      pl?.name?el('span',{class:'vp-mini-name',text:pl.name}):null,caption?el('span',{class:'vp-layer-value','data-court-measure':measure===null?'unknown':String(measure),text:caption}):null]);
    })):null;
+   const emblem=teamEmblem(d,side),teamLabel=el('span',{class:'vp-score-team',text:sideName(d,side)}),
+    scoreNode=el('strong',{class:'vp-score-number','data-score-side':side,text:String(s.score[side])}),
+    setCount=el('small',{text:'Партии '+(side==='ours'?won:s.sets.length-won)});
    return el('div',{class:'vp-score-side '+side+(serving?' score-serving':''),'data-court-half':index===0?'left':'right'},[
-    teamEmblem(d,side),el('span',{text:sideName(d,side)}),el('strong',{class:'vp-score-number','data-score-side':side,text:String(s.score[side])}),
-    el('small',{text:'Партии '+(side==='ours'?won:s.sets.length-won)}),mini,
+    ...(active?[el('div',{class:'cs-live-scorecard'},[
+      el('div',{class:'cs-live-team-label'},[emblem,teamLabel,setCount]),scoreNode
+    ]),mini,el('div',{class:'cs-live-roster','aria-hidden':'true'},[
+      el('b',{text:side==='ours'?'Наш состав':'Соперник'}),
+      ...ids.map((id,i)=>{
+       const item=roster(d,side).find(p=>p.id===id);
+       return el('span',{class:i===0&&serving?'cs-roster-server':null},[
+        el('span',{text:String(item?.number??'—')}),el('span',{text:item?.name||'Зона '+(i+1)})
+       ]);
+      })
+    ])]:[emblem,teamLabel,scoreNode,setCount]),
     active?el('div',{class:'vp-board-indicators'},[
      el('div',{class:'vp-pips','aria-label':judgeMode?'Осталось замен: '+(V.matchLimits(d).substitutions-s.subCounts[side]):'Замены '+s.subCounts[side]+' из '+V.matchLimits(d).substitutions},[el('span',{text:judgeMode?'Замены: '+(V.matchLimits(d).substitutions-s.subCounts[side])+' осталось':'Замены'}),...(!judgeMode?Array.from({length:V.matchLimits(d).substitutions},(_,i)=>el('i',{class:i<s.subCounts[side]?'used':''})):[])]),
      el('button',{type:'button',class:'vp-timeout-button','data-timeout-side':side,disabled:s.timeouts[side]>=V.matchLimits(d).timeouts||!!pointDraft||!!s.activeTimeout,onclick:()=>perform({type:'timeout',side},()=>{selected=null;timeoutAutoFailed=false;}),'aria-label':'Тайм-аут '+sideName(d,side)},[el('span',{text:judgeMode?'Тайм-аут · '+(V.matchLimits(d).timeouts-s.timeouts[side]):'Тайм-аут'}),...(!judgeMode?Array.from({length:V.matchLimits(d).timeouts},(_,i)=>el('i',{class:i<s.timeouts[side]?'used':''})):[])]),
@@ -837,7 +849,7 @@ export function openDetailedMatch(initial,back,refresh,rehearsal=null){
    }else controls.append(btn('Показать тест на сайте',async()=>{if(busy||stopped)return;try{Portal.setRehearsalPublicEnabled(d.id,true);testEnabled=true;testStatus='ТЕСТ · отправка счёта';draw();queueTest();}catch(e){toast(e.message);}},'primary wide'));
    body.querySelector('.vp-match-head').append(controls);
   }
-  for(const [side,kind] of Object.entries(changes)){const n=displayScore.querySelector('[data-score-side="'+side+'"]');if(n){animateOnce(n,kind,{duration:280});if(kind==='score')animateOnce(n.parentElement,'pulse',{duration:210});}}
+  for(const [side,kind] of Object.entries(changes)){const n=displayScore.querySelector('[data-score-side="'+side+'"]');if(n){animateOnce(n,kind,{duration:280});if(kind==='score')animateOnce(n.closest('.vp-score-side'),'pulse',{duration:210});}}
   if(rotation&&!pointDraft&&!scoutOpen)animatePositions(displayScore,oldPositions);
   if(newSetEnd)animateOnce(body.querySelector('.vp-match-title'),'enter',{duration:360});
   if(section==='match'&&!s.finished&&!pointDraft&&!scoutOpen&&!s.activeTimeout&&s.changeDue){const change=btn('Зафиксировать смену сторон',()=>perform({type:'changeEnds'},()=>{selected=null;swapped=false;}),'wide');body.append(el('div',{class:'card-block vp-stack'},[p(s.changeDue?'По выбранному регламенту пора проверить смену сторон. Подтвердите только фактическую смену.':'Фактическая смена сторон записывается в историю. Переворот табло не меняет счёт.'),change]));}

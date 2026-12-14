@@ -32,30 +32,51 @@ export function boardGraphic(board,{selected='',pending=null,onPoint=null,onSele
  return svg;
 }
 function playback(board){
- const graphic=boardGraphic(board);
- if(!board.arrows.length)return graphic;
- let animation;
- const play=btn('Показать направления',()=>{
-   animation?.cancel();
-   const lines=[...graphic.querySelectorAll('line[marker-end]')];
-   if(!lines.length)return;
-   for(const line of lines)line.style.opacity='0.25';
-   let index=0;
-   const step=()=>{
-     const line=lines[index++];
-     if(!line||!graphic.isConnected)return;
-     line.style.opacity='1';
-     if(matchMedia('(prefers-reduced-motion: reduce)').matches||document.documentElement.dataset.motion==='off'||!line.animate){
-       for(const item of lines)item.style.opacity='1';
-       return;
-     }
-     const length=line.getTotalLength();
-     animation=line.animate([{strokeDasharray:length+'px',strokeDashoffset:length+'px'},{strokeDasharray:length+'px',strokeDashoffset:'0px'}],{duration:320});
-     animation.onfinish=step;
-   };
-   step();
+ const graphic=boardGraphic(board),lines=[...graphic.querySelectorAll('line[marker-end]')];
+ if(!lines.length)return graphic;
+ let current=-1,playing=false,animation=null;
+ const status=p('Готово к просмотру · '+lines.length+' шагов');
+ status.setAttribute('role','status');
+ const previous=btn('Назад на шаг',()=>show(current-1,false));
+ const next=btn('Вперёд на шаг',()=>show(current+1,false));
+ const play=btn('Воспроизвести',()=>{
+  if(playing){animation?.pause();playing=false;update();return;}
+  if(animation?.playState==='paused'){playing=true;animation.play();update();return;}
+  const reduced=globalThis.matchMedia?.('(prefers-reduced-motion: reduce)').matches||document.documentElement.dataset.motion==='off';
+  show(current>=lines.length-1||current<0?0:current+1,!reduced);
  });
- return stack([graphic,play]);
+ function update(){
+  previous.disabled=current<0;
+  next.disabled=current>=lines.length-1;
+  play.textContent=playing?'Пауза':animation?.playState==='paused'?'Продолжить':'Воспроизвести';
+  if(current<0){status.textContent='Готово к просмотру · '+lines.length+' шагов';return;}
+  const arrow=board.arrows[current];
+  status.textContent='Шаг '+(current+1)+' из '+lines.length+' · '+(arrow.style==='ball'?'Траектория мяча':'Перемещение');
+ }
+ function show(index,auto){
+  animation?.cancel();animation=null;playing=false;
+  current=Math.max(-1,Math.min(index,lines.length-1));
+  lines.forEach((line,i)=>{
+   line.classList.toggle('cs-tactic-current',i===current);
+   line.classList.toggle('cs-tactic-muted',current>=0&&i!==current);
+  });
+  const line=lines[current];
+  if(!auto||!line?.animate){update();return;}
+  const length=line.getTotalLength(),motion=line.animate(
+   [{opacity:.12,strokeDasharray:length+'px',strokeDashoffset:length+'px'},
+    {opacity:1,strokeDasharray:length+'px',strokeDashoffset:'0px'}],{duration:720,easing:'ease-out'});
+  playing=true;animation=motion;update();
+  motion.onfinish=()=>{
+   if(animation!==motion||!graphic.isConnected)return;
+   animation=null;
+   if(playing&&current+1<lines.length&&!document.hidden)show(current+1,true);
+   else{playing=false;update();}
+  };
+ }
+ graphic.classList.add('cs-tactic-preview');update();
+ return el('div',{class:'cs-tactic-playback'},[graphic,status,
+  el('div',{class:'cs-tactic-controls',role:'group','aria-label':'Шаги тактической схемы'},[previous,play,next]),
+  p('Порядок стрелок задан тренером. Это схема, а не запись перемещений игроков.')]);
 }
 export function openBoardView(board,back=closeSheet){openSheet(stack([el('h2',{text:board.name}),playback(board),p(board.note),btn('Назад',back)]));}
 function boardForm(team,existing,back){

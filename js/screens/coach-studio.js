@@ -1,6 +1,8 @@
 import {el,icon} from '../ui.js';
 import {matchScore,playerAttendance,indexPlayerRecords} from '../coach-analytics.js';
 import {filterPlayers,timeline,season} from '../coach-studio.js';
+import {seasonCapture} from '../match-capture.js';
+import {replayDetailed,courtDisplayZones} from '../match-protocol.js';
 
 const action=(text,onclick,cls='btn')=>el('button',{type:'button',class:cls,text,onclick});
 const small=text=>el('small',{text});
@@ -70,8 +72,18 @@ export function profilePages(content){
 
 export function schedule(exercises){
   const {blocks,total}=timeline(exercises);
-  return el('div',{class:'cs-timeline'},[strong('План · '+(total===null?'уточни длительность':total+' мин')),
-    ...blocks.map(({start,end},i)=>el('div',{},[small(end===null?'—':start+'–'+end+' мин'),strong(exercises[i].name||'Упражнение '+(i+1))]))]);
+  const known=total!==null&&total>0&&blocks.length<=6;
+  return el('div',{class:'cs-timeline'},[
+    strong('План · '+(total===null?'уточни длительность':total+' мин')),
+    blocks.length?el('ol',{
+      class:'cs-timeline-blocks'+(known?' cs-timeline-scaled':''),
+      'aria-label':'Последовательность упражнений',
+      style:known?'--cs-track:'+blocks.map(({start,end})=>'minmax(68px,'+(end-start)+'fr)').join(' '):null
+    },blocks.map(({start,end},i)=>el('li',{},[
+      small(end===null?'Время не указано':start+'–'+end+' мин'),
+      strong(exercises[i].name||'Упражнение '+(i+1))
+    ]))):small('Добавь упражнение, чтобы увидеть план.')
+  ]);
 }
 
 export function results(matches,open){
@@ -92,4 +104,36 @@ export function results(matches,open){
 export function quickLinks(items){
   return el('div',{class:'cs-links'},items.filter(Boolean).map(([label,glyph,onclick])=>
     el('button',{type:'button',class:'btn',onclick},[icon(glyph),label])));
+}
+
+export function performanceOverview(matches,openDetails){
+  const limit=12,timelines=[];
+  const selected=matches.filter(m=>m.detail).slice().sort((a,b)=>b.date.localeCompare(a.date)).slice(0,limit);
+  for(const match of selected){
+    try{timelines.push(replayDetailed(match.detail).timeline);}
+    catch{/* Invalid old protocols cannot be used as evidence. */}
+  }
+  const {summary,zones}=seasonCapture(timelines,{action:'attack'});
+  const indicators=[
+    ['Атака',summary.attackEfficiency],['Подача',summary.serveEfficiency],
+    ['Положительный приём',summary.positiveReceive],['Очки после защиты',summary.defenseConversion]
+  ];
+  const stats=el('section',{class:'card-block cs-performance-card'},[
+    el('h2',{text:'Профиль команды'}),
+    el('p',{text:'Полные розыгрыши: '+summary.complete+' из '+summary.rallies+' · протоколов: '+timelines.length+' (до '+limit+' последних)'}),
+    el('div',{class:'cs-performance-stats'},indicators.map(([label,value])=>el('div',{},[
+      small(label),strong(value.value==null?'—':Math.round(value.value)+'%'),small(value.total?'Действий: '+value.total:'Нет данных')
+    ])))
+  ]);
+  const max=Math.max(1,...zones.zones.map(z=>z.count));
+  const heat=el('section',{class:'card-block cs-performance-card'},[
+    el('h2',{text:'Зоны завершения атак'}),
+    el('p',{text:'Указана зона у '+zones.known+' из '+zones.total+' записанных атак. Неизвестные зоны не распределяются.'}),
+    zones.known?el('div',{class:'cs-attack-map','aria-label':'Число атак с известной зоной на стороне соперника'},courtDisplayZones(1).map(z=>{
+      const n=zones.zones[z-1].count;
+      return el('div',{class:'cs-attack-cell',style:'--cs-heat:'+(n/max)},[small('Зона '+z),strong(String(n))]);
+    })):el('p',{class:'cs-performance-empty',text:'Нет атак с указанной зоной.'}),
+    action('Подробная карта и фильтры',openDetails,'btn wide')
+  ]);
+  return el('div',{class:'cs-performance-grid'},[stats,heat]);
 }
