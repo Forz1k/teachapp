@@ -846,9 +846,9 @@ summary.live-lineup-line:focus-visible{outline:2px solid #9ed1ff;outline-offset:
 .sport-club-banner[data-club=home] .sport-watermark{display:none}
 @media(max-width:850px){
  .spectator-v2 .club-poster .day-cover{grid-template-columns:minmax(0,1fr);padding:1rem;gap:.88rem}
- .spectator-v2 .club-poster .day-cover::before{background:linear-gradient(0deg,#041124 8%,#051020f0 36%,transparent 90%),url('../icons/match-huddle.webp') left top/auto 74% no-repeat;background-color:#041124}
+ .spectator-v2 .club-poster .day-cover::before{background:linear-gradient(0deg,#041124 8%,#051020f0 36%,transparent 90%),url('../icons/match-huddle-mobile.webp') left top/auto 74% no-repeat;background-color:#041124}
  .spectator-v2 .club-poster .day-copy{padding-top:clamp(6.7rem,25vw,12rem);gap:.45rem}
  .spectator-v2 .club-poster .day-stage{width:100%;padding:.85rem}
  .spectator-v2 .club-poster .day-copy .day-action{min-height:44px}
- .sport-club-banner[data-club=home]::before{background:linear-gradient(90deg,#150d2022,#390f25e8 61%),url('../icons/match-huddle.webp') left top/auto 100% no-repeat}
+ .sport-club-banner[data-club=home]::before{background:linear-gradient(90deg,#150d2022,#390f25e8 61%),url('../icons/match-huddle-mobile.webp') left top/auto 100% no-repeat}
 }
