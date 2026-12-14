@@ -1102,7 +1102,7 @@ async function makeBackup() {
   if(!allowFullBackup)throw Error('Полная копия недоступна в школьном сеансе');
   const data = await db.dumpAll();
   // Device-specific encrypted sync checkpoints are never portable backup data.
-  data.meta=data.meta.filter(r=>!r.id.startsWith('sync-checkpoint-'));
+  data.meta=data.meta.filter(r=>!r.id.startsWith('sync-checkpoint-')&&!r.id.startsWith('player-publication-draft:'));
   const payload = {
     app: 'teachapp',
     version: BACKUP_VERSION,
@@ -1117,7 +1117,7 @@ async function restoreBackup(payload) {
   if(payload?.scope)throw Error('Это выборочная копия. Используйте выборочное восстановление; полная замена запрещена');
   const copy = typeof structuredClone === 'function' ? structuredClone(payload) : JSON.parse(JSON.stringify(payload));
   const snapshot = validateBackup(copy);
-  snapshot.meta=snapshot.meta.filter(r=>!r.id.startsWith('sync-checkpoint-'));
+  snapshot.meta=snapshot.meta.filter(r=>!r.id.startsWith('sync-checkpoint-')&&!r.id.startsWith('player-publication-draft:'));
   await db.replaceAll(snapshot,{guardMigration:true});
   applySnapshot(snapshot);
   return true;

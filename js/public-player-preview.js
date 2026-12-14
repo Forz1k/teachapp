@@ -78,3 +78,37 @@ export function playerPreviewPreferences(store){
   }
  };
 }
+
+// A trainer's local confirmation is a draft, never an authorization token.
+// Keep it out of portable copies so restoring a device cannot revive it.
+export const publicationPermissionDraftPrefix='player-publication-draft:';
+export function playerPublicationPermissionDrafts(db){
+ const transact=(mode,job)=>{
+  if(db.isEncryptedStorage?.())throw Error('Отметка недоступна в защищённом режиме.');
+  return db.transaction(['meta','coachTeams','coachPlayers'],mode,job);
+ };
+ function target(teamId,playerId){
+  if(typeof teamId!=='string'||!teamId||teamId==='test-rehearsal'||typeof playerId!=='string'||!playerId)throw Error('Не удалось определить спортсменку.');
+  return publicationPermissionDraftPrefix+JSON.stringify([teamId,playerId]);
+ }
+ return {
+  async read(teamId,playerId){
+   const id=target(teamId,playerId);
+   return transact('readonly',async stores=>{
+    const [team,player,draft]=await Promise.all([stores.coachTeams.get(teamId),stores.coachPlayers.get(playerId),stores.meta.get(id)]);
+    return Boolean(activePlayer(team,player)&&draft?.allowed===true&&draft.number===player.number&&Number.isSafeInteger(draft.reviewedAt)&&draft.reviewedAt>0);
+   });
+  },
+  async set(teamId,playerId,allowed,confirmed=false){
+   const id=target(teamId,playerId);
+   if(typeof allowed!=='boolean'||allowed&&confirmed!==true)throw Error('Подтвердите, что разрешение получено.');
+   return transact('readwrite',async stores=>{
+    if(!allowed){await stores.meta.delete(id);return false;}
+    const [team,player]=await Promise.all([stores.coachTeams.get(teamId),stores.coachPlayers.get(playerId)]);
+    if(!activePlayer(team,player))throw Error('Нужны действующая спортсменка и игровой номер.');
+    await stores.meta.put({id,allowed:true,number:player.number,reviewedAt:Date.now()});
+    return true;
+   });
+  }
+ };
+}

@@ -10,6 +10,9 @@ import {openAccount} from './account.js';
 import {openStudio} from './studio.js';
 /* Тренерский интерфейс: отдельная навигация и данные, без связи со школьным журналом. */
 import * as C from '../coach.js';
+import * as db from '../db.js';
+import {playerPublicationPermissionDrafts} from '../public-player-preview.js';
+
 import {catalog} from '../health.js';
 import {todayIso,fmtFull} from '../model.js';
 import * as ui from '../ui.js';
@@ -116,6 +119,32 @@ function playerTimeline(match,playerId){
  });
  return details;
 }
+export function coachPublicationPermissionCard(team,player,{drafts=playerPublicationPermissionDrafts(db),confirm=ui.confirmDialog,encrypted=db.isEncryptedStorage()}={}){
+ const button=btn('Разрешение: нет',null,'wide');
+ const message=el('p',{role:'status'});
+ const panel=card('Показ на зрительском сайте',[button,message,p('Это отметка тренера на этом устройстве. Публичная выдача фото и профиля пока не подключена.')]);
+ let allowed=false,busy=false;
+ const update=()=>{button.textContent='Разрешение: '+(allowed?'есть':'нет');button.setAttribute('aria-pressed',String(allowed));button.disabled=busy||encrypted;};
+ if(encrypted){message.textContent='Редактирование недоступно в защищённом режиме.';update();return panel;}
+ const editable=team.archived===false&&player.archived===false&&Number.isInteger(player.number);
+ const hint=()=>{message.textContent=allowed?'Разрешение на фото и данные отмечено.':'Без разрешения в публичной карточке будет только номер.';};
+ if(!editable){message.textContent='Для отметки нужна действующая карточка с игровым номером.';update();button.disabled=true;return panel;}
+ busy=true;update();hint();
+ void drafts.read(team.id,player.id).then(value=>{allowed=value===true;hint();}).catch(()=>{message.textContent='Не удалось прочитать отметку. Публичный показ закрыт.';}).finally(()=>{busy=false;update();});
+ button.onclick=async()=>{
+  if(busy||!panel.isConnected)return;
+  busy=true;update();
+  try{
+   const next=!allowed;
+   if(next&&!await confirm({title:'Разрешение получено?',text:'Отметь только если есть разрешение на публичный показ фото, имени и спортивных данных. Эта кнопка не заменяет согласие.',ok:'Да, разрешение есть'}))return;
+   if(!panel.isConnected)return;
+   allowed=await drafts.set(team.id,player.id,next,next);
+   hint();
+  }catch{message.textContent='Не удалось сохранить отметку. Предыдущее состояние не изменилось.';}
+  finally{busy=false;update();}
+ };
+ return panel;
+}
 function playerCard(team,player,view,refresh){
   const now=todayIso(),year=Number(now.slice(0,4))-(Number(now.slice(5,7))<9?1:0);
   const from=input(year+'-09-01','date'),to=input((year+1)+'-08-31','date');
@@ -153,7 +182,7 @@ function playerCard(team,player,view,refresh){
       card('История матчей',s.chosen.length?s.chosen.map(m=>p(fmtFull(m.date)+' · '+m.opponent+' · личные очки: '+format(m.stats[player.id]?.points))):[p('Матчей за период нет')]));
   }
   from.onchange=draw;to.onchange=draw;draw();
-  openSheet(el('div',{class:'coach-form player-profile'},[el('div',{class:'player-profile-head'},[el('div',{class:'profile-avatar',text:player.number??'—'}),el('div',{},[el('small',{class:'profile-kicker',text:team.name+' · профиль спортсменки'}),el('h2',{text:player.name}),p(C.positions[player.position]+(player.archived?' · Архив':''))])]),el('div',{class:'coach-columns'},[field('Период с',from),field('По',to)]),btn('Весь архив',()=>{from.value='';to.value='';draw();},'wide'),content,
+  openSheet(el('div',{class:'coach-form player-profile'},[el('div',{class:'player-profile-head'},[el('div',{class:'profile-avatar',text:player.number??'—'}),el('div',{},[el('small',{class:'profile-kicker',text:team.name+' · профиль спортсменки'}),el('h2',{text:player.name}),p(C.positions[player.position]+(player.archived?' · Архив':''))])]),coachPublicationPermissionCard(team,player),el('div',{class:'coach-columns'},[field('Период с',from),field('По',to)]),btn('Весь архив',()=>{from.value='';to.value='';draw();},'wide'),content,
     p('Ограничений внесено: '+player.restrictions.length),
     ...player.restrictions.map(r=>p(activityName(r.activityId)+' · '+(r.type==='avoid'?'не выполнять':'адаптировать')+' · '+r.dateFrom+' — '+(r.dateTo||'бессрочно'))),
     btn('Редактировать карточку',()=>playerForm(team,player,refresh),'wide'),
