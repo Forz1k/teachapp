@@ -7,7 +7,11 @@ export async function checkMatchCentre102(context,origin){
   // Explicit iPhone-style fallback even in WebKit builds supporting the API.
   Object.defineProperty(Document.prototype,'fullscreenEnabled',{configurable:true,value:false});
   window.EventSource=class{
-   constructor(url){window.__matchStream=this;this.url=url;this.events=new Map();setTimeout(()=>this.onopen?.(),0);}
+   constructor(url){
+    window.__matchStream=this;this.url=url;this.events=new Map();this.opened=false;
+    // Native EventSource always dispatches open before its first message.
+    setTimeout(()=>{this.onopen?.();this.opened=true;},0);
+   }
    addEventListener(name,fn){this.events.set(name,fn);}
    close(){}
    feed(data){this.events.get('put')?.({type:'put',data:JSON.stringify({path:'/',data})});}
@@ -16,7 +20,7 @@ export async function checkMatchCentre102(context,origin){
  const page=await context.newPage(),error=[];
  page.on('pageerror',err=>error.push(err.message));
  await page.goto(origin+'/live/index.html');
- await page.waitForFunction(()=>window.__matchStream);
+ await page.waitForFunction(()=>window.__matchStream?.opened===true);
  const now=Date.now(),point=(set,score,side,kind='point',actor=side)=>({set,score,side,actor,kind});
  const rows=[point(1,'1:0','ours','ace'),point(1,'1:1','theirs','block'),point(1,'2:1','ours','serveError','theirs'),point(2,'5:5','theirs'),point(2,'6:5','ours','kill')];
  const live={id:'match_test_102',opponent:'Гости',startedAt:now-60000,status:'live',set:2,sets:[{ours:2,theirs:1}],setsWon:{ours:1,theirs:0},score:{ours:6,theirs:5},serve:'ours',colors:{ours:'blue',theirs:'red'},events:rows,court:{version:1,left:'ours',ours:[1,2,3,4,5,6],theirs:[7,8,9,10,11,12]}};
@@ -53,12 +57,12 @@ export async function checkMatchCentre102(context,origin){
  // while preserving sessionStorage. The public route canonicalizer drops it.
  const restored=await page.goto(origin+'/live/index.html?check=restore-match-tab');
  assert.ok(restored?.ok(),'reload receives the viewer document');
- await page.waitForFunction(()=>typeof window.__matchStream?.feed==='function');
+ await page.waitForFunction(()=>window.__matchStream?.opened===true);
  await feed(snapshot(rotated));
  assert.equal(await detail('Ход матча').getAttribute('aria-selected'),'true');
  const reopened=await context.newPage();
  try{
-  await reopened.goto(origin+'/live/index.html');await reopened.waitForFunction(()=>window.__matchStream);
+  await reopened.goto(origin+'/live/index.html');await reopened.waitForFunction(()=>window.__matchStream?.opened===true);
   await reopened.evaluate(value=>window.__matchStream.feed(value),snapshot(rotated));
   assert.equal(await reopened.locator('.fan-reaction-panel').getByRole('button',{name:'❤️ Верю в команду',exact:true}).getAttribute('aria-pressed'),'true');
  }finally{await reopened.close();}
@@ -100,7 +104,7 @@ export async function checkMatchCentre102(context,origin){
  const trialUrl=new URL(rehearsalLink(origin+'/','test-centre102'));
  trialUrl.pathname+='index.html'; // The built-in smoke server serves explicit index files.
  await page.goto(trialUrl.href);
- await page.waitForFunction(()=>window.__matchStream);
+ await page.waitForFunction(()=>window.__matchStream?.opened===true);
  const trial={...live,id:'test-centre102',opponent:'ТЕСТ · Красные'};
  await feed({schema:1,team:'ТЕСТ · Синие',updatedAt:Date.now(),match:trial,schedule:[],archive:[]});
  await page.locator('.rehearsal-notice').waitFor();

@@ -40,4 +40,5 @@ exclude:
   - wrangler.migration-source-dev.jsonc
   - wrangler.platform-candidate.jsonc
   - wrangler.platform-dev.jsonc
+  - wrangler.player-publication-candidate.jsonc
   - wrangler.teach-ai-candidate.jsonc
