@@ -31,7 +31,33 @@ export function boardGraphic(board,{selected='',pending=null,onPoint=null,onSele
  if(onPoint)svg.addEventListener('click',e=>{const r=svg.getBoundingClientRect();if(!r.width||!r.height)return;const x=Math.max(15,Math.min(285,Math.round((e.clientX-r.left)*300/r.width))),y=Math.max(15,Math.min(585,Math.round((e.clientY-r.top)*600/r.height)));onPoint({x,y});});
  return svg;
 }
-export function openBoardView(board,back=closeSheet){openSheet(stack([el('h2',{text:board.name}),boardGraphic(board),p(board.note),btn('Назад',back)]));}
+function playback(board){
+ const graphic=boardGraphic(board);
+ if(!board.arrows.length)return graphic;
+ let animation;
+ const play=btn('Показать направления',()=>{
+   animation?.cancel();
+   const lines=[...graphic.querySelectorAll('line[marker-end]')];
+   if(!lines.length)return;
+   for(const line of lines)line.style.opacity='0.25';
+   let index=0;
+   const step=()=>{
+     const line=lines[index++];
+     if(!line||!graphic.isConnected)return;
+     line.style.opacity='1';
+     if(matchMedia('(prefers-reduced-motion: reduce)').matches||document.documentElement.dataset.motion==='off'||!line.animate){
+       for(const item of lines)item.style.opacity='1';
+       return;
+     }
+     const length=line.getTotalLength();
+     animation=line.animate([{strokeDasharray:length+'px',strokeDashoffset:length+'px'},{strokeDasharray:length+'px',strokeDashoffset:'0px'}],{duration:320});
+     animation.onfinish=step;
+   };
+   step();
+ });
+ return stack([graphic,play]);
+}
+export function openBoardView(board,back=closeSheet){openSheet(stack([el('h2',{text:board.name}),playback(board),p(board.note),btn('Назад',back)]));}
 function boardForm(team,existing,back){
  const b=existing||{},name=inp(b.name||''),note=el('textarea',{rows:3,maxlength:2000},[b.note||'']),draft={markers:structuredClone(b.markers||initialMarkers()),arrows:structuredClone(b.arrows||[])},undo=[],redo=[],holder=el('div',{class:'tactic-board-holder'}),markers=select([]),label=inp(''),side=select([['ours','Наши'],['theirs','Соперник']]),mode=select([['place','Переместить фишку'],['move','Стрелка перемещения'],['ball','Траектория мяча']]),status=p('');
  let pending=null,selected=draft.markers[0]?.id||'';
@@ -48,7 +74,7 @@ function boardForm(team,existing,back){
  openSheet(stack([el('h2',{text:'Тактическая доска'}),field('Название',name),field('Режим',mode),status,holder,field('Фишка',markers),el('div',{class:'coach-columns'},[field('Подпись (номер / роль)',label),field('Сторона',side)]),btn('Изменить фишку',()=>{const m=draft.markers.find(m=>m.id===selected);if(m&&label.value.trim()&&label.value.length<=12){checkpoint();m.label=label.value.trim();m.side=side.value;draw();}}),btn('+ Фишка',()=>{if(draft.markers.length<24){checkpoint();selected=uid('marker');draft.markers.push({id:selected,label:String(draft.markers.length+1),side:side.value,x:150,y:side.value==='ours'?500:100});draw();}}),btn('Убрать выбранную фишку',()=>{if(selected){checkpoint();draft.markers=draft.markers.filter(m=>m.id!==selected);draw();}}),btn('Убрать последнюю стрелку',()=>{if(draft.arrows.length){checkpoint();draft.arrows.pop();pending=null;draw();}}),btn('Отменить изменение',()=>{const prev=undo.pop();if(prev){redo.push(structuredClone(draft));Object.assign(draft,prev);pending=null;draw();}}),btn('Повторить изменение',()=>{const next=redo.pop();if(next){undo.push(structuredClone(draft));Object.assign(draft,next);pending=null;draw();}}),field('Методические заметки',note),save,btn('Назад',back)]),{fullHeight:true});
 }
 export async function openTacticBoards(team){
- async function draw(){try{const rows=(await W.listWork('tacticBoard')).filter(b=>b.teamId===team.id);openSheet(stack([el('h2',{text:'Тактические схемы · '+team.name}),p('Фишки, перемещения и траектория мяча. Схемы можно прикрепить к конспекту тренировки.'),team.archived?null:btn('+ Схема',()=>boardForm(team,null,draw),'primary'),...rows.map(b=>card(b.name,[boardGraphic(b),p(b.note),btn('Открыть / редактировать',()=>boardForm(team,b,draw)),btn('Копировать',()=>boardForm(team,{...b,id:undefined,name:b.name+' (копия)'},draw)),btn('Удалить',async()=>{if(!await confirmDialog({title:'Удалить схему?',text:'Снимки в конспектах останутся.',ok:'Удалить',danger:true}))return;try{await W.deleteWork(b.id,'tacticBoard');await draw();}catch(e){toast(e.message);}})])),btn('Закрыть',closeSheet)]));}catch(e){toast(e.message);}}
+ async function draw(){try{const rows=(await W.listWork('tacticBoard')).filter(b=>b.teamId===team.id);openSheet(stack([el('h2',{text:'Тактические схемы · '+team.name}),p('Фишки, перемещения и траектория мяча. Схемы можно прикрепить к конспекту тренировки.'),team.archived?null:btn('+ Схема',()=>boardForm(team,null,draw),'primary'),...rows.map(b=>card(b.name,[playback(b),p(b.note),btn('Открыть / редактировать',()=>boardForm(team,b,draw)),btn('Копировать',()=>boardForm(team,{...b,id:undefined,name:b.name+' (копия)'},draw)),btn('Удалить',async()=>{if(!await confirmDialog({title:'Удалить схему?',text:'Снимки в конспектах останутся.',ok:'Удалить',danger:true}))return;try{await W.deleteWork(b.id,'tacticBoard');await draw();}catch(e){toast(e.message);}})])),btn('Закрыть',closeSheet)]));}catch(e){toast(e.message);}}
  await draw();
 }
 const labelPlayer=p=>p?(p.number==null?'':'№'+p.number+' ')+p.name:'—';

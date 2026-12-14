@@ -1,0 +1,134 @@
+/* Coach Studio. Keep the school palette, layout and dialogs independent. */
+:root[data-workspace="coach"] {
+  --sidebar-width:228px;
+  --bg:#f4f4f7;--card:#fff;--card-2:#f8f8fb;--text:#171922;--text-2:#515969;--text-3:#666c7a;
+  --sep:#dedfe6;--sep-strong:#bfc3cf;--cs-brand:#8c2448;--cs-rose:#ac365e;
+  --shadow-1:none;
+  font-variant-numeric:tabular-nums;
+}
+:root[data-workspace="coach"][data-theme="dark"] {
+  --bg:#0b0d12;--card:#141820;--card-2:#1b202a;--text:#f2f4f8;--text-2:#b3bcca;--text-3:#a9b2c0;
+  --sep:#2a303c;--sep-strong:#495265;--cs-rose:#ff94b1;
+}
+:root[data-workspace="coach"]:not([data-accent="orange"]){
+  --accent:#982c51;--accent-deep:#842044;--accent-soft:#fae7ee;--accent-ink:#872446
+}
+:root[data-workspace="coach"][data-theme="dark"]:not([data-accent="orange"]){
+  --accent:#a63259;--accent-deep:#ffadc4;--accent-soft:#402033;--accent-ink:#ffadc4
+}
+[data-workspace="coach"] :is(button,input,select,summary,textarea):focus-visible{outline:3px solid var(--cs-rose);outline-offset:2px}
+[data-workspace="coach"] :is(.app-shell,.screen>.coach-desk-topbar,.coach-desk,.coach-desk-topbar .topbar-row){max-width:1580px;width:100%;margin-inline:auto}
+[data-workspace="coach"] .coach-desk-topbar .topbar-row{align-items:center;flex-wrap:wrap}
+[data-workspace="coach"] .coach-desk-topbar .coach-desk-kicker{color:var(--cs-rose)}
+[data-workspace="coach"] .coach-desk{display:grid;grid-template-columns:minmax(0,1fr);gap:16px;padding-bottom:calc(86px + var(--safe-b))}
+.coach-desk :is(.btn,input:not([type=checkbox]),select),.coach-desk-topbar .btn,.cs-pages .btn,.cs-links .btn{min-height:44px}
+.coach-desk :is(.card-block,.coach-desk-disclosure,.coach-desk-intro),.cs-player{border:1px solid var(--sep);border-radius:18px;background:var(--card);box-shadow:none;min-width:0}
+.coach-desk .coach-desk-hero{border:1px solid #883957;box-shadow:none;border-radius:20px;background:radial-gradient(ellipse at 92% 98%,#aa355c,transparent 58%),linear-gradient(112deg,#161821,#431629 80%)}
+.coach-desk .coach-desk-hero-content{padding:clamp(18px,3vw,40px)}
+.coach-desk .coach-desk-hero-court{color:#ffdcea63;right:-5%;width:48%;transform:translateY(-46%) rotate(-24deg) skewX(9deg)}
+.coach-desk .coach-desk-hero h2{font-size:clamp(27px,3.8vw,52px);max-width:19ch;letter-spacing:-.04em}
+.coach-desk .coach-desk-hero .coach-desk-kicker{color:#ffb6cc}
+.cs-actions,.cs-pages,.cs-links{display:flex;flex-wrap:wrap;gap:8px}
+.cs-actions .btn{color:#fff;background:#291522;border-color:#ffffff69}
+.cs-actions .btn.coach-desk-live{background:white;border-color:white;color:#53182f}
+.cs-stat,.cs-result,.cs-player{font:inherit;color:var(--text);cursor:pointer;padding:0;min-width:0;text-align:left}
+.cs-stat{border:none;background:none;border-radius:16px}
+.cs-stat .dashboard-metric{height:100%;border:1px solid var(--sep);background:var(--card);box-shadow:none}
+.cs-results .cs-result{width:100%;display:grid;grid-template-columns:auto minmax(0,1fr) 24% auto;align-items:center;gap:12px;min-height:48px;border:none;border-top:1px solid var(--sep);background:none;font-size:14px}
+.cs-result strong{overflow-wrap:anywhere}
+.cs-result small,.cs-player small,.cs-timeline small,.cs-controls+small{color:var(--text-2);font-size:13px}
+.cs-bars{display:flex;gap:3px;height:7px}
+.cs-bars i{border-radius:5px;background:var(--cs-rose)}
+.cs-bars i+i{background:#828da2}
+.cs-controls,.cs-players{display:grid;gap:12px;grid-template-columns:repeat(auto-fit,minmax(min(100%,160px),1fr))}
+.cs-players{grid-template-columns:repeat(auto-fill,minmax(min(100%,195px),1fr))}
+.cs-controls>*{min-width:0;width:100%}
+.cs-player{display:grid;grid-template-columns:minmax(0,1fr) auto;align-content:start;align-items:center;gap:6px;padding:16px;overflow-wrap:anywhere}
+.cs-player strong,.cs-player small{grid-column:1/-1}
+.cs-player strong{font-size:17px;margin-top:8px;letter-spacing:-.02em}
+.cs-player b{align-self:start;color:var(--cs-rose);font-size:22px;letter-spacing:-.04em}
+.cs-initials{display:grid;place-items:center;border-radius:50%;width:60px;height:60px;background:linear-gradient(140deg,#323846,#691f40);color:white;font-size:19px;font-weight:800}
+.cs-player small:last-child{padding-top:10px;border-top:1px solid var(--sep);margin-top:5px}
+.cs-compact{grid-template-columns:minmax(0,1fr);gap:0}
+.cs-compact .cs-player{grid-template-columns:58px minmax(0,2fr) minmax(0,1fr) minmax(0,1fr);padding:10px 4px;min-height:48px;border:0;border-bottom:1px solid var(--sep);border-radius:0}
+.cs-compact .cs-player>*{grid-column:auto;font-size:14px;margin:0;padding:0;border:0}
+.cs-compact .cs-initials{display:none}
+.cs-pages .btn[aria-pressed=true]{color:var(--accent-ink);background:var(--accent-soft);border-color:var(--accent-ink)}
+.cs-links .btn{display:flex;justify-content:center;align-items:center;gap:8px;flex:1 1 148px}
+.cs-links svg{width:19px;height:19px;color:var(--cs-rose)}
+.cs-timeline{display:grid;gap:12px;padding:16px;border-radius:14px;background:var(--card-2)}
+.cs-timeline>div{display:grid;grid-template-columns:minmax(74px,20%) 1fr;border-left:3px solid var(--cs-rose);gap:8px;padding-left:12px;overflow-wrap:anywhere}
+.cs-preview{align-self:start;white-space:pre-wrap;overflow-wrap:anywhere}
+.cs-editor:not(.cs-reading)>.cs-preview,.cs-reading>.vb-stack,.player-profile [hidden]{display:none}
+[data-workspace="coach"] .profile-avatar{background:var(--cs-brand);color:#fff}
+[data-workspace="coach"] .coach-live-console .vp-mini-player small{font-size:10px;line-height:1.15}
+[data-workspace="coach"] .coach-live-console .vp-score-number{letter-spacing:-.04em}
+[data-workspace="coach"] .coach-live-console .vp-match-head{box-shadow:none}
+@media(min-width:1000px){
+  [data-workspace="coach"] .workspace-nav{padding-top:calc(24px + var(--safe-t));overflow-y:auto;box-shadow:none}
+  [data-workspace="coach"] .workspace-nav::before{content:"Coach Studio";font-size:19px;font-weight:800;padding:12px 14px 22px;color:var(--text);letter-spacing:-.04em}
+  [data-workspace="coach"] .workspace-nav .tab{flex:none;min-height:44px;padding:10px 14px}
+  [data-workspace="coach"] .workspace-nav .tab.active{background:var(--accent-soft);color:var(--accent-ink);border-left:3px solid var(--accent)}
+  [data-workspace="coach"] .coach-desk{padding:8px 24px 32px}
+  [data-workspace="coach"] .coach-desk[data-section=home]{grid-template-columns:minmax(0,1.55fr) minmax(300px,1fr)}
+  .coach-desk[data-section=home]>.coach-desk-context{grid-column:1/-1}
+  .coach-desk[data-section=home]>.coach-desk-agenda{grid-column:2;grid-row:2/4;grid-template-columns:minmax(0,1fr);align-content:start}
+  .coach-desk[data-section=home]>.coach-desk-stats{grid-column:1}
+  .coach-desk[data-section=home]>.cs-results{grid-column:1;grid-row:4/6;align-self:start}
+  .coach-desk[data-section=home]>.coach-desk-disclosure{align-self:start}
+  .sheet:has(.cs-editor){max-width:1000px}
+  .cs-editor.vb-stack{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:20px}
+  .cs-editor>.btn{display:none}
+  .cs-editor.cs-reading>.vb-stack,.cs-editor:not(.cs-reading)>.cs-preview{display:grid}
+  [data-workspace=coach] .sheet:has(.player-profile,.teach-ai-body){max-width:890px}
+}
+@media(max-width:999px){
+  [data-workspace=coach] .workspace-nav :is(.cs-nav-analytics,.cs-nav-tournaments,.cs-nav-media,.cs-nav-ai,.cs-nav-tactics){display:none}
+  [data-workspace=coach] .workspace-nav .tab{min-height:48px;letter-spacing:-.025em}
+  .coach-desk[data-section=home]>.coach-desk-agenda{grid-row:3}
+}
+@media(max-width:600px){
+  .cs-players:not(.cs-compact){grid-template-columns:repeat(2,minmax(0,1fr));gap:8px}
+  .cs-player{padding:10px;gap:4px}
+  .cs-initials{width:36px;height:36px;font-size:14px}
+  .cs-player strong,.cs-player b{font-size:15px}
+  .cs-controls{grid-template-columns:repeat(2,minmax(0,1fr));gap:8px}
+  .cs-controls input{grid-column:1/-1}
+  .cs-compact .cs-player{grid-template-columns:42px minmax(0,1fr)}
+  .cs-compact .cs-player small{grid-column:2}
+  .cs-result .cs-bars{display:none}
+  .cs-results .cs-result{grid-template-columns:auto minmax(0,1fr) auto}
+  .coach-desk-topbar .btn{padding-inline:8px}
+  [data-workspace=coach] .coach-desk{gap:12px}
+  [data-workspace=coach] .workspace-nav .tab span{font-size:clamp(9px,2.7vw,12px)}
+}
+@media(hover:hover){
+  .cs-player:hover,.cs-result:hover,.cs-stat:hover .dashboard-metric{background:var(--accent-soft)}
+}
+@media(prefers-reduced-motion:no-preference){
+  :root:not([data-motion=off]) :is(.cs-player,.cs-result,.cs-stat .dashboard-metric){transition:background-color 160ms ease}
+}
+
+[data-workspace=coach] .player-profile-head{background:linear-gradient(118deg,#2c1729,#812643);color:white}
+[data-workspace=coach] .player-profile-head :is(h2,p,small){color:white}
+[data-workspace=coach] .cs-stat{width:100%;display:block}
+[data-workspace=coach] .cs-stat .dashboard-metric{width:100%;display:grid}
+[data-workspace=coach] .cs-results,[data-workspace=coach] .cs-preview{padding:16px;display:grid;gap:8px}
+[data-workspace=coach] .cs-results h2{margin:0 0 6px;font-size:18px}
+[data-workspace=coach] .cs-editor:not(.cs-reading)>.cs-preview{display:none}
+@media(min-width:1000px){
+  [data-workspace=coach] .cs-editor:not(.cs-reading)>.cs-preview{display:grid}
+  [data-workspace=coach] .app-shell{justify-content:flex-end;gap:16px}
+  [data-workspace=coach] .app-brand{margin-right:auto}
+}
+@media(max-width:600px){
+  [data-workspace=coach] .coach-desk-context{grid-template-columns:minmax(0,1fr) auto;align-items:center}
+  .coach-desk-context .coach-desk-disclosure:has([type=checkbox])[open]{grid-column:1/-1}
+  .coach-desk-context .coach-desk-disclosure:not([open]) summary{padding:10px;min-height:44px}
+  .coach-desk-context .coach-desk-disclosure:not([open]) summary :is(small,strong),.coach-desk-picker>span:not(.coach-desk-icon){display:none}
+  .coach-desk-context .coach-desk-disclosure:not([open]) summary::before{content:'Команды';font-size:12px}
+  .coach-desk .coach-desk-intro{display:flex;flex-wrap:wrap;gap:10px;padding:12px}
+  .coach-desk .coach-desk-intro-copy{flex:1;min-width:120px}
+  .coach-desk .coach-desk-intro-copy h2,.coach-desk .coach-desk-intro .coach-desk-icon{display:none}
+  .coach-desk .coach-desk-intro .btn{width:auto}
+}

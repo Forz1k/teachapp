@@ -191,7 +191,7 @@ function render() {
   } else if (tab === 'analytics') {
     renderAnalytics(screen,{onBack:()=>setTab('settings')});
   } else if (tab === 'coach') {
-    renderCoach(screen,{section:navigation.coach,onSettings:()=>setTab('settings'),onBack:()=>switchWorkspace('school'),onSection:id=>{navigation=saveNavigation({...navigation,coach:id});renderTabbar();}});
+    renderCoach(screen,{onNavigate:setCoachSection,section:navigation.coach,onSettings:()=>setTab('settings'),onBack:()=>switchWorkspace('school'),onSection:id=>{navigation=saveNavigation({...navigation,coach:id});renderTabbar();}});
   } else if (tab === 'settings') {
     renderSettings(screen, { onChanged: render,onCoach:()=>setTab('coach'),onAnalytics:()=>setTab('analytics') });
   }
@@ -267,10 +267,16 @@ function renderTabbar(){
  const previousArea=tabbarEl?.dataset.area;
  if(tabbarEl)tabbarEl.remove();
  const coach=store.state.currentTab==='coach',active=coach?navigation.coach:store.state.currentTab;
- const tabs=coach?coachTabs:schoolTabs;
+ const tabs=coach?[...coachTabs,
+   {id:'tournaments',label:'Турниры',icon:'trophy'},{id:'tactics',label:'Тактика',icon:'journal'},
+   {id:'ai',label:'TeachAI',icon:'quick'},{id:'media',label:'Медиацентр',icon:'calendar'},
+   {id:'other',label:'Ещё',icon:'menu'}]:schoolTabs;
  tabbarEl=el('nav',{class:'tabbar workspace-nav','aria-label':coach?'Навигация тренера':'Навигация учителя'},tabs.map(t=>{
   const current=active===t.id||!coach&&t.id==='more'&&!schoolTabs.some(x=>x.id===active);
-  return el('button',{type:'button',class:'tab'+(current?' active':''),'aria-label':t.label,'aria-current':current?'page':null,onclick:()=>{if(coach)setCoachSection(t.id);else if(t.id==='more')openMore();else setTab(t.id);ui.haptic(6);}},[icon(t.icon),el('span',{text:t.label})]);
+  return el('button',{type:'button',class:'tab'+(coach?' cs-nav-'+t.id:'')+(current?' active':''),'aria-label':t.label,'aria-current':current?'page':null,onclick:()=>{if(coach){
+    if(coachRoutes.includes(t.id))setCoachSection(t.id);
+    else appRoot.querySelector('.coach-desk')?.studioAction?.(t.id);
+  }else if(t.id==='more')openMore();else setTab(t.id);ui.haptic(6);}},[icon(t.icon),el('span',{text:t.label})]);
  }));
  tabbarEl.dataset.area=coach?'coach':'school';
  const current=[...tabbarEl.querySelectorAll('.tab')].findIndex(n=>n.classList.contains('active'));
@@ -293,8 +299,19 @@ function switchWorkspace(id){
  if(id==='coach')setCoachSection(navigation.coach);
  else setTab(navigation.school);
 }
-function setCoachSection(id){
+window.addEventListener('popstate',event=>{
+ const id=event.state?.coachSection;
+ if(store.state.currentTab!=='coach'||!coachRoutes.includes(id)||document.body.classList.contains('privacy-covered')||ui.isSheetOpen())return;
+ setCoachSection(id,false);
+});
+function setCoachSection(id,record=true){
  if(!coachRoutes.includes(id))return;
+ if(record&&store.state.currentTab==='coach'&&navigation.coach!==id){
+   try{
+     history.replaceState({...history.state,coachSection:navigation.coach},'');
+     history.pushState({coachSection:id},'');
+   }catch{/* Standalone contexts can block the History API. */}
+ }
  navigation=saveNavigation({...navigation,workspace:'coach',coach:id});
  store.state.currentTab='coach';render();
 }

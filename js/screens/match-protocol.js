@@ -781,7 +781,7 @@ export function openDetailedMatch(initial,back,refresh,rehearsal=null){
     const id=ids[z-1],pl=roster(d,side).find(p=>p.id===id);
     const measure=layerData?.values[side][z-1]??null,caption=layerData?layerText[layer]+': '+(measure===null?'—':measure+(layer==='weakness'?'%':'')):null;
     return el('button',{type:'button',class:'vp-mini-player'+(z===1&&serving?' serving':'')+(side==='ours'&&V.liberoIds(d).includes(id)?' libero':''),'data-motion-player':pl?side+':'+pl.id:null,'data-court-zone':String(z),'aria-description':[z===1&&serving?'Подача':null,caption].filter(Boolean).join(' · ')||null,style:layerData?'--vp-layer-heat:'+(measure===null?0:measure/layerData.max):null,disabled:!pl||!!pointDraft||!!layerData,onclick:()=>choose(side,id),'aria-label':sideName(d,side)+', зона '+z+', '+(pl?playerLabel(pl):'нет игрока'),title:pl?.name||null},[
-     el('span',{class:'vp-mini-number',text:pl?.number??'—'}),el('small',{text:'P'+z}),
+     el('span',{class:'vp-mini-number',text:pl?.number??'—'}),el('small',{text:'Зона '+z}),
      z===1&&serving?el('span',{class:'vp-service-ball','aria-hidden':'true',text:'🏐'}):null,
      pl?.name?el('span',{class:'vp-mini-name',text:pl.name}):null,caption?el('span',{class:'vp-layer-value','data-court-measure':measure===null?'unknown':String(measure),text:caption}):null]);
    })):null;
