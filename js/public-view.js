@@ -1,6 +1,6 @@
 import {mountPublishedRoster,playerPublicationOrigin} from './player-publication-client.js';
 let livePublishedRoster=null;
-import {spectatorAwards,spectatorMatchNav,spectatorOverview,spectatorTeam,spectatorPlayerList} from './public-spectator.js';
+import {spectatorAwards,spectatorMatchNav,spectatorOverview,spectatorTeam,spectatorPlayerList,spectatorPlayerBreakdown} from './public-spectator.js';
 import {audienceIntervalMs,audienceOrigin,createAudienceClient} from './public-audience.js';
 import {archiveTournamentLimit,fetchArchiveTournamentLinks,supportsArchiveTournamentLinks,tournamentArchiveView} from './public-archive-tournaments.js';
 import {homeEdition, dressHomeHero, editionNews, homeMoment} from './public-matchday.js';
@@ -143,7 +143,7 @@ function statTable(rows,side,team,matchId=''){const a=publicStatRows(rows,side,s
   return el('td','',null,button);
  }
  profile.setAttribute('aria-live','polite');
- function showPlayer(player){profile.replaceChildren(el('h3','','№'+player.number+' · '+team),p('Очки: '+player.points+' · Атаки: '+player.attack+' · Скидки: '+player.tip+' · Эйсы: '+player.ace+' · Блоки: '+player.block),p('Только опубликованные действия этого матча. Номер не является идентификатором спортсмена в других матчах.'));}
+ function showPlayer(player){profile.replaceChildren(...spectatorPlayerBreakdown(el,{row:player,side,team,heading:'h3'}));}
  const selected=a.find(x=>x.number===playerSelections.get(matchId+':'+side));if(selected)showPlayer(selected);
  function paint(){const sorted=publicStatRows(rows,side,statSort[side]),k=statSort[side],top=sorted[0][k];table.tBodies[0].replaceChildren(...sorted.map(x=>el('tr','',null,playerNumber(x),...[x.points,x.attack,x.tip,x.ace,x.block].map(v=>el('td','',v)))));lead.textContent=top>0?publicStatMetrics[k]+': '+top+' · '+sorted.filter(x=>x[k]===top).map(x=>'№'+x.number).join(', '):'Нет отмеченных действий по показателю.';}sort.onchange=()=>{statSort[side]=sort.value;paint();};paint();return card(head('Игроки · '+team),sort,lead,el('div','table-wrap',null,table),profile,p('* Результативные атаки включают скидки. Только опубликованные номера и отмеченные действия; сумма личных очков не равна счёту команды.'));}
 const preMatchTitle=phase=>phase==='toss'?'Идёт жеребьёвка':'Матч подготовлен';
@@ -898,7 +898,7 @@ function liveMatchSections(match,fresh){
  const hasStats=!!match.stats?.length||hasRallies||hasMomentum;
  const hasCourt=match.status==='live'&&fresh&&!!readPublicCourt(match.court);
  const demoCourt=Boolean(testId&&match.status==='live'&&fresh&&!hasCourt);
- const entries=['overview',...(hasStats?['stats']:[]),...(hasCourt||demoCourt?['lineup']:[]),...(hasEvents?['timeline']:[])];
+ const entries=['overview',...(hasCourt||demoCourt?['lineup']:[]),...(hasStats?['stats']:[]),...(hasEvents?['timeline']:[])];
  const saved=liveMatchChoice?.binding===binding&&liveMatchChoice.id===match.id?liveMatchChoice.section:null;
  const selected=entries.includes(saved)?saved:'overview';
  const voice=fresh&&match.status==='live'?liveVoice.panel:null;
@@ -909,12 +909,17 @@ function liveMatchSections(match,fresh){
   try{window.sessionStorage.setItem(liveMatchTabKey,JSON.stringify(liveMatchChoice));}catch{}
   draw();
   root.querySelector('[data-live-match-tab="'+section+'"]')?.focus({preventScroll:true});
+  if(window.matchMedia('(max-width: 700px)').matches){
+   const destination=section==='overview'?root.querySelector('.live-court-board'):root.querySelector('#fan-match-panel');
+   destination?.scrollIntoView({block:'start',behavior:'instant'});
+  }
  };
  const tabs=el('div','live-detail-tabs');
  tabs.setAttribute('role','tablist');tabs.setAttribute('aria-label','Разделы матча');
  for(const [index,key] of entries.entries()){
-  const button=el('button','',liveDetailLabels[key]);button.type='button';button.id='fan-match-tab-'+key;button.dataset.liveMatchTab=key;
+  const button=el('button','',key==='overview'?null:liveDetailLabels[key]);button.type='button';button.id='fan-match-tab-'+key;button.dataset.liveMatchTab=key;
   button.setAttribute('role','tab');button.setAttribute('aria-controls','fan-match-panel');
+  if(key==='overview'){button.append(el('span','live-detail-tab-wide','Обзор'),el('span','live-detail-tab-phone','Матч'));}
   button.setAttribute('aria-selected',String(key===selected));button.tabIndex=key===selected?0:-1;
   button.onclick=()=>select(key);button.onkeydown=event=>{
    const n=event.key==='Home'?0:event.key==='End'?entries.length-1:event.key==='ArrowRight'?(index+1)%entries.length:event.key==='ArrowLeft'?(index-1+entries.length)%entries.length:null;
@@ -1111,9 +1116,9 @@ function draw({celebrate=null,spotlightKey=null}={}){
    parts.push(awardsFor(detailed));
    if(celebrate===detailed.id)appendFinalCelebration(parts,detailed);
    const comment=commentaryPanel(detailed,fresh);if(comment)parts.push(comment);
-   parts.push(...matchDetails(detailed,fresh));
+   parts.push(...(court&&courtPrimary(detailed)?liveMatchSections(detailed,fresh):matchDetails(detailed,fresh)));
   }
-  if(detailed?.stats.length)parts.push(...[statTable(detailed.stats,'ours',teamName(),detailed.id),statTable(detailed.stats,'theirs',detailed.opponent,detailed.id)].filter(Boolean));
+  if(detailed?.stats.length&&!(court&&courtPrimary(detailed)))parts.push(...[statTable(detailed.stats,'ours',teamName(),detailed.id),statTable(detailed.stats,'theirs',detailed.opponent,detailed.id)].filter(Boolean));
   if(fresh&&detailed?.status==='finished'){const poll=mvpPanel(detailed);if(poll)parts.push(poll);}
   mount(parts);return;
  }

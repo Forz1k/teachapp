@@ -57,7 +57,11 @@ try {
   const archive={id:'result_demo',opponent:'Команда «Зенит»',startedAt:now-86400000,setsWon:{ours:3,theirs:1},sets:[{ours:25,theirs:18},{ours:25,theirs:16},{ours:20,theirs:25},{ours:25,theirs:17}]};
   const base={schema:1,team:'Команда «Импульс»',updatedAt:now,schedule:[scheduled],archive:[archive]};
   const feed=s=>page.evaluate(x=>window.__push(x),s);
-  const screenshot=async name=>{if(process.env.TA_SPECTATOR_SHOTS&&[390,1440].includes(width)){await page.evaluate(()=>window.scrollTo(0,0)); await page.screenshot({path:join(output,name+'-'+width+'.png'),animations:'disabled'});}};
+  const screenshot=async (name,target)=>{if(process.env.TA_SPECTATOR_SHOTS&&[390,1440].includes(width)){
+   if(target)await page.locator(target).evaluate(node=>node.scrollIntoView({block:'start',behavior:'instant'}));
+   else await page.evaluate(()=>window.scrollTo(0,0));
+   await page.screenshot({path:join(output,name+'-'+width+'.png'),animations:'disabled'});
+  }};
   const noOverflow=async()=>assert.ok(await page.evaluate(expected=>document.documentElement.scrollWidth<=expected+1,width),'width '+width);
   const navFits=async()=>assert.ok(await page.locator('#portal-nav button').evaluateAll(nodes=>nodes.length===5&&nodes.every(button=>{
    const range=document.createRange();range.selectNodeContents(button);
@@ -73,8 +77,8 @@ try {
   await feed(base); await page.locator('.sport-dashboard').waitFor(); await noOverflow(); await screenshot('home');
   await page.getByRole('button',{name:'Матчи',exact:true}).click();
   await page.getByRole('button',{name:'Предстоящие',exact:true}).click();
-  await page.locator('.fixture').waitFor(); await noOverflow();
-  await page.getByRole('button',{name:'Завершённые',exact:true}).click(); await page.locator('.result-card').waitFor(); await noOverflow();
+  await page.locator('.fixture').waitFor(); await noOverflow(); await screenshot('schedule');
+  await page.getByRole('button',{name:'Завершённые',exact:true}).click(); await page.locator('.result-card').waitFor(); await noOverflow(); await screenshot('archive');
   await page.getByRole('button',{name:'Команды',exact:true}).click(); await page.locator('.sport-club-banner').waitFor();
   await noOverflow();
   assert.equal(await page.locator('.sport-games .sport-result').count(),1);
@@ -103,6 +107,28 @@ try {
   assert.deepEqual(await page.locator('.live-score-pair .live-court-points').allTextContents(),['16','12']);
   assert.equal(await page.locator('.live-set-chip.is-current').textContent(),'П3');
   await screenshot('live');
+  const matchTabs=page.getByRole('tablist',{name:'Разделы матча'});
+  assert.equal(await matchTabs.evaluate(n=>getComputedStyle(n).position),width<=700?'fixed':'static');
+  for(const tab of await matchTabs.getByRole('tab').all())assert.ok((await tab.boundingBox()).height>=44);
+  await matchTabs.getByRole('tab',{name:'Статистика'}).click();
+  await page.getByRole('tabpanel',{name:'Статистика'}).locator('.details-grid').waitFor();
+  await noOverflow();await screenshot('stats','#fan-match-panel');
+  await matchTabs.getByRole('tab',{name:'Составы',exact:true}).click();
+  const lineup=page.locator('#fan-match-panel .fan-court');
+  await lineup.waitFor();
+  if(width<=700){
+   assert.equal(await lineup.locator('.fan-court-half:visible').getAttribute('data-side'),'ours');
+   await lineup.locator('.fan-court-team-switch [data-side=theirs]').click();
+   assert.equal(await lineup.locator('.fan-court-half:visible').getAttribute('data-side'),'theirs');
+  }
+  await noOverflow();await screenshot('lineup','#fan-match-panel');
+  await matchTabs.getByRole('tab',{name:width<=700?'Матч':'Обзор',exact:true}).click();
+  await page.getByRole('button',{name:'Игроки',exact:true}).click();
+  await page.getByRole('button',{name:/Игрок №7 · Команда «Импульс»/}).click();
+  await page.locator('.sport-player-detail').waitFor();
+  assert.equal(await page.locator('.sport-player-detail img').count(),0);
+  await noOverflow();await screenshot('player');
+  await page.getByRole('button',{name:'Главная',exact:true}).click();
   if(width===390||width===1440){
    await page.evaluate(()=>{window.__holdPresentation=true;});
    const next={...moment,seq:10,before:moment.after,after:{ours:17,theirs:12}};

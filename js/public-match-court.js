@@ -5,7 +5,7 @@ import {createSpectatorLineups} from './public-spectator.js';
 import {boardPalette,courtDisplayZones,reasons} from './match-protocol.js';
 const front=zone=>zone===2||zone===3||zone===4;
 const label=zone=>front(zone)?'передняя линия':'задняя линия';
-let remembered=null;
+let remembered=null,rosterView=null;
 const el=(doc,tag,cls,value)=>{
  const node=doc.createElement(tag);if(cls)node.className=cls;if(value!==undefined)node.textContent=value;return node;
 };
@@ -17,7 +17,20 @@ export function mountPublicMatchCourt(container,{match,team,opponent,fresh=true}
  if(!court)return false;
  const doc=container.ownerDocument,teams={ours:team||'Наша команда',theirs:opponent||match.opponent||'Соперник'};
  const section=el(doc,'section','card fan-court'),title=el(doc,'h2','','Расстановка на площадке');
- const view=el(doc,'div','fan-court-layout'),legend=el(doc,'p','fan-court-note',court.left==='unknown'?
+ const view=el(doc,'div','fan-court-layout'),switcher=el(doc,'div','fan-court-team-switch');
+ switcher.setAttribute('role','group');switcher.setAttribute('aria-label','Чья расстановка');
+ const chosen=rosterView?.matchId===match.id?rosterView.side:'ours';
+ const show=side=>{
+  view.dataset.activeSide=side;
+  for(const b of switcher.children)b.setAttribute('aria-pressed',String(b.dataset.side===side));
+ };
+ for(const side of ['ours','theirs']){
+  const b=el(doc,'button','sport-segment',teams[side]);b.type='button';b.dataset.side=side;b.dataset.matchControl='roster-'+side;
+  b.onclick=()=>{rosterView={matchId:match.id,side};remembered=null;for(const btn of buttons.values())btn.setAttribute('aria-pressed','false');show(side);detail.textContent='Выбрана расстановка: '+teams[side]+'.';};
+  switcher.append(b);
+ }
+ show(chosen);
+ const legend=el(doc,'p','fan-court-note',court.left==='unknown'?
   'Стороны площадки не опубликованы. На схеме показан условный порядок команд.':
   'Схема зон P1–P6, а не фактические координаты игроков.');
  const detail=el(doc,'p','fan-court-detail','Нажмите на зону, чтобы увидеть её номер и линию.');
@@ -50,7 +63,7 @@ export function mountPublicMatchCourt(container,{match,team,opponent,fresh=true}
   }
   half.append(grid);view.append(half);
  }
- section.append(title,view,detail,legend);container.append(section);
+ section.append(title,switcher,view,detail,legend);container.append(section);
  if(remembered?.matchId===match.id){const b=buttons.get(remembered.side+remembered.zone);if(b)b.onclick();}
  return true;
 }

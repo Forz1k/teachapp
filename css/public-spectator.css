@@ -413,13 +413,6 @@ summary.live-lineup-line:focus-visible{outline:2px solid #9ed1ff;outline-offset:
  .spectator-v2 .live-court-ground :is(.live-court-lines,.live-court-players,.live-court-overlay){transform:perspective(490px) rotateX(14deg) scale(.98)}
 }
 @container(max-width:32rem){.live-studio-center .arena-root{order:2}}
-.sport-player-detail .sport-metrics{gap:.46rem;margin:0}
-.sport-player-detail .sport-metrics>div{min-width:5.2rem;padding:.53rem .65rem;background:var(--surface);border:1px solid var(--line);border-radius:8px}
-.sport-player-detail .sport-metrics dt{color:var(--muted)}
-.sport-player-detail .sport-metrics dd{color:var(--ink);font-size:clamp(1.13rem,2.1vw,1.58rem)}
-.sport-player-detail-hero{display:flex;align-items:center;gap:.8rem}
-.sport-player-detail-hero .sport-eyebrow{color:var(--muted)}
-.sport-player-detail-hero .sport-portrait{width:3.75rem;height:4.7rem}
 .sport-jersey-strip{display:flex;flex-wrap:wrap;gap:.42rem}
 .sport-player{text-align:start;color:var(--ink)}
 .sport-player[aria-pressed=true]{border-color:var(--accent);box-shadow:0 0 0 1px var(--accent)}
@@ -1031,3 +1024,30 @@ summary.live-lineup-line:focus-visible{outline:2px solid #9ed1ff;outline-offset:
  content:"";position:absolute;inset:-1px 0 0;z-index:-1;pointer-events:none;opacity:.5;
  background:url('../icons/volley26-mvp-frame.svg') center 53%/cover no-repeat;
 }
+
+/* Match-local profile: readable jersey art, not a substitute identity or photo. */
+.sport-player-detail,.fan-player-profile:not(:empty){display:grid;gap:.7rem;min-width:0}
+.sport-player-detail[hidden],.fan-player-profile:empty{display:none}
+.sport-player-profile-banner{
+ display:grid;grid-template-columns:clamp(5.5rem,16vw,11rem) minmax(0,1fr);align-items:center;
+ min-height:clamp(7.5rem,16vw,11rem);gap:clamp(.65rem,2.4vw,1.8rem);overflow:hidden;
+ border:1px solid #78374e;border-radius:12px;color:#f4f7fc;
+ background:repeating-linear-gradient(123deg,transparent 0 16px,#fff1 17px 18px,transparent 19px 72px),linear-gradient(116deg,#761834,#1c1c31 67%,#101b2c);
+}
+.sport-player-profile-banner[data-side=theirs]{
+ border-color:#326594;
+ background:repeating-linear-gradient(123deg,transparent 0 16px,#fff1 17px 18px,transparent 19px 72px),linear-gradient(116deg,#154775,#172336 67%,#101b2c);
+}
+.sport-player-profile-art{display:grid;place-items:center;min-width:0;height:100%;isolation:isolate;position:relative}
+.sport-player-profile-art .award-jersey{width:clamp(4.5rem,12vw,8rem);aspect-ratio:220/236;--jersey:#9d3051;--jersey-rim:#d95c80;--award:#fdc0d0;--award-flare:#ec5a8570}
+.sport-player-profile-art[data-side=theirs] .award-jersey{--jersey:#225891;--jersey-rim:#448bcc;--award:#88c7fe;--award-flare:#6aaffc70}
+.sport-player-profile-title{padding:.8rem .7rem .8rem 0;overflow-wrap:anywhere}
+.sport-player-profile-title :is(h2,h3){margin:0;color:#f4f7fc;font-size:clamp(1.38rem,4.6vw,2.55rem);line-height:1.04}
+.sport-player-profile-title p{margin:.25rem 0;color:#d5e0ed}
+.sport-player-profile-title .sport-eyebrow{color:#f5bccd}
+.sport-player-profile-banner[data-side=theirs] .sport-eyebrow{color:#a7d1fd}
+:is(.sport-player-detail,.fan-player-profile) .sport-metrics{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,4.15rem),1fr));gap:.35rem;margin:0}
+:is(.sport-player-detail,.fan-player-profile) .sport-metrics>div{min-width:0;padding:.52rem .55rem;border:1px solid var(--line);border-radius:8px;background:var(--surface)}
+:is(.sport-player-detail,.fan-player-profile) .sport-metrics dt{color:var(--muted)}
+:is(.sport-player-detail,.fan-player-profile) .sport-metrics dd{color:var(--ink);font-size:clamp(1.12rem,2.8vw,1.65rem)}
+.sport-player-profile-note{margin:0;font-size:.81rem}

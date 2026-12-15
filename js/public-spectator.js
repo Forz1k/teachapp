@@ -191,6 +191,17 @@ export function spectatorTeam(el,{team,competition,crest,match,upcoming,past,day
    Number.isSafeInteger(stats?.points)?el('span','sport-club-roster-points',stats.points+' очк.'):null)))):null;
  return [intro,...(roster?[roster]:[]),data];
 }
+/** Number and recorded actions belong to this match, not a season identity. */
+export function spectatorPlayerBreakdown(el,{row,side,team,match,heading='h2'}){
+ const award=confirmedSpectatorAwards(match,side==='ours'?team:null).some(x=>x.side===side&&x.number===row.number);
+ const art=el('div','sport-player-profile-art',null,awardJersey(el,row.number));
+ art.dataset.side=side;
+ const banner=el('div','sport-player-profile-banner',null,art,el('div','sport-player-profile-title',null,
+  el('p','sport-eyebrow',award?'MVP команды':'Статистика матча'),el(heading,'','Игрок №'+row.number),el('p','',team)));
+ banner.dataset.side=side;
+ const metrics=publishedMetrics(el,[['Очки',row.points],['Атаки*',row.attack],['Скидки',row.tip],['Эйсы',row.ace],['Блоки',row.block]]);
+ return [banner,metrics,el('p','muted sport-player-profile-note','Только зарегистрированные действия этого матча. * Скидки входят в результативные атаки.')];
+}
 export function spectatorPlayerList(el,{team,match,rows,openStats,active=null,onSelect=()=>{}}){
  const detail=el('section','card sport-player-detail');detail.hidden=true;detail.setAttribute('aria-live','polite');detail.tabIndex=-1;
  const buttons=[];
@@ -198,12 +209,7 @@ export function spectatorPlayerList(el,{team,match,rows,openStats,active=null,on
  function inspect(r,side,label,button,interactive=true){
   for(const other of buttons)other.setAttribute('aria-pressed',String(other===button));
   detail.hidden=false;
-  const award=confirmedSpectatorAwards(match,team).some(x=>x.side===side&&x.number===r.number);
-  detail.replaceChildren(
-   el('div','sport-player-detail-hero',null,spectatorBadge(el,{number:r.number,side},match),
-    el('div','',null,el('p','sport-eyebrow',award?'MVP команды':'Статистика матча'),el('h2','','Игрок №'+r.number),el('p','muted',label))),
-   publishedMetrics(el,[['Очки',r.points],['Атаки',r.attack],['Скидки',r.tip],['Эйсы',r.ace],['Блоки',r.block]]),
-   el('p','muted','Только зарегистрированные действия этого матча. Показатели не дополняются оценками.'));
+  detail.replaceChildren(...spectatorPlayerBreakdown(el,{row:r,side,team:label,match}));
   if(interactive){onSelect(side,r.number);detail.focus({preventScroll:match?.status==='live'});}
  }
  const blocks=sides.map(side=>{

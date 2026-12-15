@@ -109,3 +109,24 @@
 .live-detail-counts { width:100%; table-layout:fixed; text-align:center; }
 .live-detail-counts :is(th,td) { min-width:0; padding:.35rem .25rem; overflow-wrap:anywhere; }
 .live-detail-counts tbody th { text-align:start; }
+
+/* One set of accessible tabs: inline on desktop, at thumb level during LIVE on phones. */
+.live-detail-tab-phone,.fan-court-team-switch{display:none}
+@media(max-width:700px){
+ #portal:has(.live-detail-tabs){padding-bottom:calc(4.5rem + env(safe-area-inset-bottom))}
+ .live-detail-tabs{
+  position:fixed;z-index:20;inset:auto max(.45rem,env(safe-area-inset-right)) env(safe-area-inset-bottom) max(.45rem,env(safe-area-inset-left));
+  box-shadow:0 -.25rem 1rem #060d1938;flex-wrap:nowrap;
+ }
+ .live-detail-tabs button{flex:1 1 0;font-size:clamp(.65rem,2.7vw,.84rem);line-height:1.2}
+ .live-detail-tab-wide{display:none}
+ .live-detail-tab-phone{display:inline}
+ #fan-match-panel,.live-court-board{scroll-margin-block-start:.5rem}
+ .fan-court-team-switch{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:.35rem}
+ .fan-court-team-switch button{min-width:0;min-height:44px;white-space:normal;overflow-wrap:anywhere}
+ .fan-court-layout:has(>[data-side])[data-active-side]{grid-template-columns:minmax(0,1fr)}
+ .fan-court-layout[data-active-side=ours] > [data-side=theirs],
+ .fan-court-layout[data-active-side=theirs] > [data-side=ours]{display:none}
+ .fan-court-layout[data-active-side=ours] > [data-side=ours]{border-inline-end:3px double var(--accent)}
+ .fan-court-layout[data-active-side=theirs] > [data-side=theirs]{border-inline-start:3px double var(--accent)}
+}
