@@ -1,9 +1,8 @@
 $ErrorActionPreference = 'Stop'
 $script:Pkg = 'ru.myteachapp.matchlauncher'
 function Invoke-Adb {
-    param([Parameter(ValueFromRemainingArguments=$true)][string[]]$Arguments)
-    & adb -s $script:DeviceSerial @Arguments
-    if ($LASTEXITCODE -ne 0) { throw "ADB failed ($LASTEXITCODE): $Arguments" }
+    & adb -s $script:DeviceSerial @args
+    if ($LASTEXITCODE -ne 0) { throw "ADB failed ($LASTEXITCODE): $args" }
 }
 function Select-Device([string]$Serial) {
     if (-not (Get-Command adb -ErrorAction SilentlyContinue)) { throw 'adb not found in PATH' }
