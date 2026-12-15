@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import {replayCamera,motionPose,release,arrival,camera,positions,flight,zonePoint,qualityAfter} from '../js/arena-model.js';
+import {volleyLeg,replayCamera,motionPose,release,arrival,camera,positions,flight,zonePoint,qualityAfter} from '../js/arena-model.js';
 import {liveCourtAdvance,liveCourtPoint} from '../js/public-match-court.js';
 import {readPublicCourtMotion,restrictPublicCourt} from '../js/public-court-data.js';
 
@@ -96,4 +96,15 @@ test('broadcast replay uses distinct camera paths and returns to a neutral shot'
   assert.deepEqual(final.angles,base);assert.equal(final.focus,null);
  }
  assert.equal(replayCamera(view,base,make('serveError'),.7).label,null);
+});
+
+test('volley leg rig has fixed limb lengths and bends toward the net',()=>{
+ const hip=[1,.94,.18],ankle=[1,.11,.21],near=volleyLeg(hip,ankle,-1);
+ const length=(a,b)=>Math.hypot(...a.map((v,i)=>v-b[i]));
+ assert.ok(Math.abs(length(hip,near.knee)-.435)<1e-8);
+ assert.ok(Math.abs(length(near.knee,near.ankle)-.445)<1e-8);
+ assert.ok(near.knee[0]<hip[0]);
+ assert.deepEqual(near.ankle,ankle);
+ const stretch=volleyLeg(hip,[2,-1,.21],1);
+ assert.ok(length(hip,stretch.ankle)<.88);
 });

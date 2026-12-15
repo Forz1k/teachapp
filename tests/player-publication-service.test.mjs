@@ -4,18 +4,22 @@ import {createPlayerPublicationService} from '../server/player-publication-servi
 import {createPrimaryCoachAuthorizer} from '../server/player-publication-worker.mjs';
 import gateway from '../server/public-domain-gateway.mjs';
 import {createCoachPublicationBinding,publicRosterRows} from '../js/player-publication-client.js';
-import {primaryPortal} from '../js/public-portal.js';
+import {privateMatchIdentityFrame} from '../js/public-match-identity.js';
+import {makeRehearsal} from '../js/volleyball.js';
+import {detailEvent} from '../js/match-protocol.js';
+import {COURT_PUBLIC} from '../js/public-court-data.js';
+import {projectMatch,primaryPortal} from '../js/public-portal.js';
 
 const origin='https://viewer.example',coach='https://coach.example',base='/api/player-publication/';
 const scope='demo-scope-public1',privateTeam='team-fixture';
 const record='player-fixture';
 const photo='UklGRiIAAABXRUJQVlA4IBYAAAAwAQCdASoBAAEADsD+JaQAA3AAAAAA';
-function fixture(){
+function fixture({matchIdentityEnabled=false,clock=Date.now}={}){
  const map=new Map();let seq=0,tail=Promise.resolve(),owner=true;
  const get=async k=>structuredClone(map.get(k));
  const storage={get,put:async(k,v)=>map.set(k,structuredClone(v)),delete:async k=>map.delete(k)};
  storage.transaction=fn=>{const job=tail.then(()=>fn(storage));tail=job.catch(()=>null);return job;};
- const service=createPlayerPublicationService({origin,scope,privateTeam,coachOrigins:[coach],storage,authorize:async token=>owner&&token==='trusted-coach',
+ const service=createPlayerPublicationService({origin,scope,privateTeam,coachOrigins:[coach],storage,matchIdentityEnabled,clock,authorize:async token=>owner&&token==='trusted-coach',
   identifier:()=>('unique-public-id-'+ ++seq)});
  const command=async(body,token='trusted-coach',src=coach)=>service(new Request(origin+base+'coach',{method:'POST',
   headers:{Origin:src,Authorization:'Bearer '+token,'Content-Type':'application/json'},body:JSON.stringify(body)}));
@@ -117,4 +121,39 @@ test('server permission rejection cannot fall back to a local acknowledgement',a
  await assert.rejects(client.read(privateTeam,record),/rejected/);
  await assert.rejects(client.set(privateTeam,record,true,true),/заново/);
  assert.equal(localCalls,0);assert.equal(describeCalls,0);assert.equal(client.localOnly,false);
+});
+
+test('closed match identity resolves by private match ID then rechecks consent on every read',async()=>{
+ const initial={...makeRehearsal({short:true,ourSide:'left',now:new Date('2026-10-10T12:00:00Z')}),teamId:privateTeam};
+ const detail={...detailEvent(initial,{type:'rally',side:'ours',kind:'kill',player:initial.lineup[3]}),revision:1};
+ const match=projectMatch(detail,{numbers:true,courtCapability:COURT_PUBLIC});
+ const frame=privateMatchIdentityFrame({detail,publication:match,privateTeam});
+ assert.ok(frame.actor);
+ const href=base+'match/'+frame.match;
+ const payload={action:'match-bind',teamId:privateTeam,expected:0,frame};
+ const closed=fixture();
+ assert.equal((await closed.command(payload)).status,404);
+ assert.equal((await closed.read(href)).status,404);
+ assert.deepEqual(await (await closed.read(base+'capability')).json(),{schema:1});
+ let now=Date.now();
+ const f=fixture({matchIdentityEnabled:true,clock:()=>now});
+ assert.deepEqual(await (await f.read(base+'capability')).json(),{schema:1,matchIdentity:1});
+ const consent={...data,playerId:initial.lineup[3],number:4};
+ await f.command(consent);
+ assert.equal((await f.command(payload,'other')).status,403);
+ assert.equal((await f.command(payload)).status,200);
+ assert.equal((await f.command(payload)).status,409);
+ const first=await f.read(href);
+ assert.equal(first.status,200);assert.match(first.headers.get('Cache-Control'),/no-store/);
+ const resolved=await first.json();
+ assert.equal(resolved.actor.card.number,4);
+ assert.ok(resolved.actor.card.photo);
+ assert.doesNotMatch(JSON.stringify(resolved),/test-a-4|team-fixture/);
+ await f.command({...consent,expected:1,allowed:false});
+ assert.equal((await f.read(resolved.actor.card.photo)).status,404);
+ const redacted=await (await f.read(href)).json();
+ assert.equal(redacted.actor,null);assert.equal(redacted.starting[3],null);assert.equal(redacted.onCourt[3],null);
+ assert.deepEqual(redacted.roster,[]);
+ now+=15_001;
+ assert.equal((await f.read(href)).status,404);
 });

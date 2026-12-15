@@ -116,3 +116,10 @@
 .volley-flow-teams li[data-side=theirs]{border-inline-start-color:#6db9ff}
 .match-flow-stats td::before{inset:auto auto 0 0;height:.25rem;opacity:.72;border-radius:4px}
 .match-flow-stats td:nth-child(2)::before{left:auto;right:0}
+.v4-flow-map-slot{grid-column:1/-1;min-width:0}
+.v4-flow-map-slot[hidden]{display:none}
+@media(min-width:1080px){
+ .spectator-v2 .flow-columns[data-placement]{grid-template-columns:minmax(0,1.36fr) minmax(0,.92fr) minmax(0,.8fr)}
+ .spectator-v2 .v4-flow-map-slot{grid-column:auto}
+ .spectator-v2 .v4-flow-map-slot .flow-map{gap:.52rem}
+}

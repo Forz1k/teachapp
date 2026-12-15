@@ -4,6 +4,7 @@ import {mediaTarget,readMediaVersion,writePublicMedia,removePublicMedia,mediaPro
 import {archiveTarget,archiveKey,equalArchiveResult,queueArchiveResult,archiveProjection,resolveArchiveRoute,routedArchivePage,routedArchiveVersion,routedArchiveFind,routedArchiveWrite,requireWritableArchive,inspectArchiveV3Control,transitionArchiveV3,capturePublicMigrationBundle,preparePublicMigrationBundle,copyPublicMigrationBundle,activatePublicMigrationBundle} from './public-archive.js';
 /* Team portal state is separate from school/coach records. Opt-in publishing only. */
 import {primaryPortal,buildPortal,readPortal,projectMatch,archiveMatch,matchingSchedule,sortedSchedule,scheduleItem,publicCompetitionName,firebaseOrigin,portalAddress,shareUrl,savedResult,sortedArchive,resultFixtures,checkHandoffMatch,rehearsalSlug,rehearsalLink,rehearsalProjection,readRehearsalPortal,writeHighlightCompatible,writeLiveCourtCompatible,PREMATCH_CANDIDATE,preMatchTtl,readPreMatch,samePreMatch} from './public-portal.js';
+import {privateMatchIdentityFrame,publicIdentityFrameKey} from './public-match-identity.js';
 import {playerPublicationOrigin,rosterCapability} from './player-publication-client.js';
 import {firebaseSignIn,firebaseResume,firebasePublisher,samePortalContent} from './firebase-portal.js';
 import {portalSessionStorage} from './portal-session-storage.js';
@@ -211,6 +212,44 @@ function snapshot(e,match=e.data.match){
  const d=e.data;
  return buildPortal(d.team,d.schedule,restrictPublicCourt(match,d.settings),d.archive,Date.now(),{courtCapability:liveCourtSupported(e)?COURT_PUBLIC:undefined,preMatch:d.preMatch,preMatchCapability:PREMATCH_CANDIDATE});
 }
+/** Disabled by default. An isolated owner-session pilot can provide the
+ * separately scoped transport. The live score still follows its normal CAS. */
+export function configureClosedMatchIdentityPublisher(id,{capability,command}){
+ const e=entry(id),d=e.data,session=e.session,epoch=e.epoch;
+ if(!session||session.uid!==primaryPortal.owner||d.origin!==primaryPortal.origin||
+    d.owner!==primaryPortal.owner||d.slug!==primaryPortal.slug||
+    typeof capability!=='function'||typeof command!=='function')throw Error('Для закрытого теста нужен владелец основной страницы.');
+ const pilot={epoch,session,capability,command,detail:null,last:null,busy:false,next:null};e.identityPilot=pilot;
+ return ()=>{if(e.identityPilot===pilot)e.identityPilot=null;};
+}
+function publishClosedIdentity(e,result,client,epoch){
+ const pilot=e.identityPilot,match=readPortal(result?.data)?.match;
+ if(!pilot||!match||!pilot.detail)return;
+ const d=e.data,guard=()=>e.identityPilot===pilot&&e.epoch===epoch&&pilot.epoch===epoch&&e.publisher===client&&
+  pilot.session===e.session&&e.session?.uid===primaryPortal.owner&&d.enabled&&d.settings.numbers===true&&
+  d.origin===primaryPortal.origin&&d.owner===primaryPortal.owner&&d.slug===primaryPortal.slug&&
+  !isPaused(e)&&!e.conflict&&!e.accessDenied&&!d.pendingDelete&&!e.dirty;
+ if(!guard()||match.id!==d.match?.id)return;
+ const frame=privateMatchIdentityFrame({detail:pilot.detail,publication:match,privateTeam:e.id,trustArchive:true});
+ if(!frame||frame.key!==publicIdentityFrameKey(snapshot(e).match))return;
+ // Keep only the newest score acknowledgement if the optional CAS is busy.
+ if(pilot.busy){pilot.next=result;return;}
+ const stillCurrent=()=>guard()&&frame.key===publicIdentityFrameKey(snapshot(e).match);
+ if(pilot.last?.key===frame.key&&Date.now()-pilot.last.at<6500)return;
+ pilot.busy=true;
+ void (async()=>{
+  if(!await pilot.capability()||!stillCurrent())return;
+  const token=await e.session.getToken();
+  if(!stillCurrent())return;
+  const current=await pilot.command({action:'match-version',teamId:e.id,match:frame.match},token);
+  if(!stillCurrent()||!Number.isSafeInteger(current?.version)||current.version<0)return;
+  const answer=await pilot.command({action:'match-bind',teamId:e.id,expected:current.version,frame},token);
+  if(stillCurrent()&&answer?.version===current.version+1)pilot.last={key:frame.key,at:Date.now()};
+ })().catch(()=>{ /* Optional visuals must not block or retry the score. */ }).finally(()=>{
+  pilot.busy=false;const next=pilot.next;pilot.next=null;
+  if(next&&e.identityPilot===pilot)publishClosedIdentity(e,next,client,epoch);
+ });
+}
 function ensurePublishingAllowed(e){if(isPaused(e))throw Error('Отправка с этого устройства приостановлена. Сначала явно продолжите управление или примите завершённую серверную версию.');}
 function enqueue(e){
  if(isPaused(e))return;
@@ -260,7 +299,7 @@ async function flush(e){
      if(e.epoch!==epoch)return;isPaused(e);e.data.confirmedEtag=result.etag;e.data.confirmedAt=result.data?.updatedAt??null;e.data.pendingWrite=null;
      if(desired===null)e.data.pendingDelete=false;
      e.data.queued=e.dirty;
-     if(save(e))status(e,preMatchRejected?'Статус подготовки не опубликован · основной сайт обновлён':desired===null?'Страница снята с публикации':'Опубликовано · '+new Date(e.data.confirmedAt??Date.now()).toLocaleTimeString('ru-RU'));else{e.dirty=true;e.data.queued=true;notify(e);break;}
+     if(save(e)){status(e,preMatchRejected?'Статус подготовки не опубликован · основной сайт обновлён':desired===null?'Страница снята с публикации':'Опубликовано · '+new Date(e.data.confirmedAt??Date.now()).toLocaleTimeString('ru-RU'));if(desired!==null&&e.identityPilot)publishClosedIdentity(e,result,client,epoch);}else{e.dirty=true;e.data.queued=true;notify(e);break;}
     }
     else{e.data.queued=false;save(e);status(e,'Не опубликовано');}
    }catch(error){if(e.epoch!==epoch)return;e.dirty=true;if(isPaused(e)){status(e,'Отправка остановлена на этом устройстве');break;}if(error.status===412){e.conflict=true;status(e,'Конфликт публикации · изменения на другом устройстве. Проверьте серверную версию.');break;}if([401,403].includes(error.status)){e.accessDenied=true;status(e,'Доступ к публикации отклонён · проверьте вход и права');break;}status(e,'Нет связи · изменения ожидают отправки');if(globalThis.navigator?.onLine!==false)e.timer=setTimeout(()=>{e.timer=null;void flush(e);},15000);break;}
@@ -621,6 +660,7 @@ export function syncPortalMatch(match,{start=false,finish=false,discard=false,pr
   }
   if(!start&&(!d.settings.auto||!scheduled))return false;
  }
+ if(e.identityPilot?.epoch===e.epoch)e.identityPilot.detail=discard?null:match;
  if(discard){d.match=null;d.activeId=null;}
  else {
   const scheduledId=continuing&&d.match?d.match.scheduledId:scheduled?.id;

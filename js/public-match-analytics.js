@@ -284,7 +284,7 @@ export function publicMatchAnalyticsPanel(match,teamName,options={}){
  }
 
  const supportsReplay=match.status==='finished'||(!['live','break','finished'].includes(match.status)&&data.sets.every(s=>s.finished));
- let set=available.find(s=>s.number===saved?.set)||available.at(-1),mode=saved?.mode==='lead'?'lead':'score',picked=selectInitial(),timer=null;
+ let set=available.find(s=>s.number===saved?.set)||available.at(-1),mode=['lead','score'].includes(saved?.mode)?saved.mode:options.broadcast?'lead':'score',picked=selectInitial(),timer=null;
  function selectInitial(){return set.rows.findIndex(r=>r.index===saved?.index)>=0?set.rows.findIndex(r=>r.index===saved.index):set.rows.length-1;}
  const lottery=el('div','match-flow-actions');
  const picker=el('select','match-flow-select');picker.dataset.matchControl='flow-set';picker.setAttribute('aria-label','Выберите партию для графика');
@@ -306,9 +306,9 @@ export function publicMatchAnalyticsPanel(match,teamName,options={}){
  const controls=el('div','match-flow-actions');controls.append(previous,next,latest);if(supportsReplay)controls.append(play);
  const comparison=el('div','match-flow-comparison');
  const motion=match.courtMotion&&scoreOK(match.score)?readPublicCourtMotion(match.courtMotion,match):null;
- const columns=el('div','flow-columns'),reader=el('div','flow-reader');
+ const columns=el('div','flow-columns'),reader=el('div','flow-reader'),mapSlot=el('div','v4-flow-map-slot');
  reader.append(lottery,legend,graph,slider,detail,controls,coverage);
- columns.append(reader,comparison);panel.append(columns);
+ columns.append(reader,comparison,mapSlot);mapSlot.hidden=true;panel.append(columns);
  if(supportsReplay)panel.append(el('p','match-flow-note','Повтор показывает только опубликованные события. Паузы между ними условные.'));
  if(available.length>1){
   const combined=el('details','match-flow-combined'),label=el('summary','','Сравнение за матч · '+data.rallies+' опубликованных розыгрышей');
@@ -351,7 +351,7 @@ export function publicMatchAnalyticsPanel(match,teamName,options={}){
    coverage.textContent=set.complete?'История партии с первого розыгрыша до опубликованного счёта.':'Неполная история: опубликовано '+set.rows.length+' из '+totals(set.score)+' розыгрышей. Линии не соединяют разрывы.';
    comparison.replaceChildren(teamComparison(set.bySide,names,'Сравнение команд · партия '+set.number,{published:set.rows.length,points:totals(set.score),continuous:set.complete}));
    const map=targetMap(motion?.moments??[],set,names);
-   if(map)comparison.append(map);
+   mapSlot.replaceChildren(...(map?[map]:[]));mapSlot.hidden=!map;columns.toggleAttribute('data-placement',Boolean(map));
   }
  }
  function stop(){if(timer!==null)clearTimeout(timer);timer=null;play.textContent='Начать повтор';}

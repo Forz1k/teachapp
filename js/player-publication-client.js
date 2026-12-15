@@ -1,3 +1,4 @@
+import {publicIdentityFrameKey} from './public-match-identity.js';
 const root='/api/player-publication/';
 export const playerPublicationOrigin='https://live.myteachapp.ru';
 const jersey=v=>Number.isInteger(v)&&v>=0&&v<=99;
@@ -24,6 +25,73 @@ export function publicRosterRows(value){
   out.push(row);
  }
  return out;
+}
+function frameCard(raw){
+ if(raw===null)return null;
+ const card=publicRosterRows({players:[raw]})?.[0];
+ if(!card?.name||!card.profile)return null;
+ if(card.photo&&card.photo.split('/')[4]!==card.profile)delete card.photo;
+ return card;
+}
+/** Available only on the canonical primary page, never from generic or
+ * rehearsal links. The caller expires the displayed result on a short lease. */
+export async function readMatchIdentityView(match,{origin=globalThis.location?.origin,primary=false,fresh=false,fetcher=globalThis.fetch}={}){
+ if(!primary||!fresh||origin!==playerPublicationOrigin||!/^match_\d{10,16}$/.test(match?.id??''))return null;
+ const key=publicIdentityFrameKey(match);
+ if(!key)return null;
+ try{
+  const result=await fetcher(origin+root+'match/'+match.id,requestOptions());
+  if(!result.ok)return null;
+  const raw=await result.json(),seq=match.courtMotion?.moments?.at(-1)?.seq??null;
+  if(raw?.schema!==1||raw.match!==match.id||raw.key!==key||!Array.isArray(raw.roster)||raw.roster.length>48||
+     !Array.isArray(raw.onCourt)||raw.onCourt.length!==(match.status==='live'?6:0)||
+     !Array.isArray(raw.starting)||raw.starting.length!==6)return null;
+  return {key,roster:raw.roster.map(frameCard).filter(Boolean),
+   starting:raw.starting.map(frameCard),onCourt:raw.onCourt.map(frameCard),
+   actorSeq:seq,actor:seq!==null&&raw.actor?.seq===seq?frameCard(raw.actor.card):null,
+   mvp:match.status==='finished'&&match.spotlight?.kind==='mvp'?frameCard(raw.mvp):null};
+ }catch{return null;}
+}
+
+/** Short in-memory lease only. Clear synchronously on network loss, frame
+ * mismatch, hidden page or dispose. Never recover a cached private card. */
+export function createMatchIdentityLease({read,onChange=()=>{},clock=Date.now,maxAge=4500}={}){
+ if(typeof read!=='function')throw TypeError('Expected a scoped identity reader');
+ let generation=0,key=null,current=null,validUntil=0;
+ function set(value){
+  if(current===value)return;
+  current=value;onChange(value);
+ }
+ function clear(){generation++;key=null;validUntil=0;set(null);}
+ function select(match,allowed){
+  const next=allowed?publicIdentityFrameKey(match):null;
+  if(!next){clear();return null;}
+  if(next!==key){generation++;key=next;validUntil=0;set(null);}
+  if(current&&clock()>=validUntil)set(null);
+  return current;
+ }
+ async function refresh(match,allowed){
+  select(match,allowed);
+  if(!allowed||!key)return null;
+  const stamp=++generation,wanted=key;
+  let next;
+  try{next=await read(match);}catch{next=null;}
+  if(generation!==stamp||key!==wanted)return null;
+  if(next?.key!==wanted){validUntil=0;set(null);return null;}
+  validUntil=clock()+maxAge;set(next);
+  return next;
+ }
+ return {select,refresh,clear};
+}
+
+export async function matchIdentityCapability(fetcher=globalThis.fetch,origin=playerPublicationOrigin){
+ if(origin!==playerPublicationOrigin)return false;
+ try{
+  const response=await fetcher(origin+root+'capability',requestOptions());
+  if(!response.ok)return false;
+  const result=await response.json();
+  return result?.schema===1&&result.matchIdentity===1;
+ }catch{return false;}
 }
 export async function rosterCapability(fetcher=globalThis.fetch,origin=playerPublicationOrigin){
  const response=await fetcher(origin+root+'capability',requestOptions());
@@ -114,22 +182,46 @@ function profilePanel(el,row,back){
  const chart=()=>{
   const games=[...row.history].reverse(),values=games.map(g=>g.stats.points).filter(Number.isSafeInteger);
   if(values.length<2)return none('Недостаточно опубликованных данных для графика очков.');
-  const high=Math.max(2,Math.ceil(Math.max(...values)/4)*4),axis=el('ol','v3-profile-yaxis');
+  const high=Math.max(4,Math.ceil(Math.max(...values)/4)*4),axis=el('ol','v3-profile-yaxis');
+  const graph=el('div','v4-profile-line'),doc=graph.ownerDocument,ns='http://www.w3.org/2000/svg';
+  const svg=(tag,attrs)=>{const n=doc.createElementNS(ns,tag);for(const [k,v] of Object.entries(attrs))n.setAttribute(k,String(v));return n;};
   axis.setAttribute('aria-hidden','true');
   [high,high*.75,high*.5,high*.25,0].forEach(value=>axis.append(el('li','',value)));
-  const bars=el('ol','volley-profile-trend'),readout=el('p','v3-profile-chart-note','Выбери матч, чтобы увидеть соперника и очки.');
+  const w=Math.max(280,(games.length-1)*49+36),h=144,x=i=>18+(w-36)*i/(games.length-1),y=n=>h-12-(h-22)*n/high;
+  const mesh=svg('svg',{viewBox:'0 0 '+w+' '+h,preserveAspectRatio:'none','aria-hidden':'true'});
+  for(const n of [high,high*.75,high*.5,high*.25,0]){
+   mesh.append(svg('line',{x1:0,x2:w,y1:y(n),y2:y(n),class:'v4-profile-axis'}));
+  }
+  const average=values.length>=4?values.reduce((sum,n)=>sum+n,0)/values.length:null;
+  if(average!==null)mesh.append(svg('line',{x1:0,x2:w,y1:y(average),y2:y(average),class:'v4-profile-average'}));
+  let path='',prior=false;
+  for(const [i,g] of games.entries()){
+   const n=g.stats.points;if(!Number.isSafeInteger(n)){prior=false;continue;}
+   path+=(prior?'L':'M')+x(i)+' '+y(n)+' ';prior=true;
+  }
+  mesh.append(svg('path',{d:path,class:'v4-profile-series',fill:'none'}));
+  for(const [i,g] of games.entries())if(Number.isSafeInteger(g.stats.points)){
+   mesh.append(svg('circle',{cx:x(i),cy:y(g.stats.points),r:3.2,class:'v4-profile-dot'}));
+  }
+  const bars=el('ol','v4-profile-points'),readout=el('p','v3-profile-chart-note','Выбери матч, чтобы увидеть соперника и очки.');
   bars.setAttribute('aria-label','Очки по опубликованным матчам');readout.setAttribute('role','status');
-  for(const game of games){
+  for(const [i,game] of games.entries()){
    const value=game.stats.points,known=Number.isSafeInteger(value);
    const detail=game.date.split('-').reverse().join('.')+' · '+game.opponent+' · '+(known?value+' очк.':'очки не опубликованы');
-   const point=el('button','v3-profile-chart-point',null,el('strong','',known?value:'—'),el('span','v3-profile-bar'),el('small','',game.date.slice(5).split('-').reverse().join('.')));
+   const point=el('button','v3-profile-chart-point',null,el('small','',game.date.slice(5).split('-').reverse().join('.')));
    point.type='button';point.setAttribute('aria-label',detail);point.title=detail;
    const update=()=>{readout.textContent=detail;};
    point.onfocus=point.onpointerenter=point.onclick=update;
-   point.style.setProperty('--level',known?String(value/high):'0');
+   point.style.setProperty('--x',100*x(i)/w+'%');
    bars.append(el('li','',null,point));
   }
-  return el('div','v3-profile-chart',null,el('h3','','Набранные очки'),el('div','v3-profile-plot',null,axis,bars),readout);
+  graph.style.minWidth=Math.min(w,1040)+'px';graph.append(mesh,bars);
+  const viewport=el('div','v4-profile-chart-scroll',null,graph);viewport.tabIndex=0;
+  viewport.setAttribute('role','region');viewport.setAttribute('aria-label','График очков по матчам');
+  return el('div','v3-profile-chart',null,el('h3','','Набранные очки'),
+   el('div','v3-profile-plot',null,axis,viewport),
+   average!==null?el('p','muted v4-profile-average-label','Среднее по опубликованным матчам: '+average.toLocaleString('ru-RU',{maximumFractionDigits:1})+' очк.'):null,
+   readout);
  };
  const sections=[
   ['Обзор',()=>[el('h2','','Последние встречи'),...(row.history.length?row.history.slice(0,3).map(gameCard):[none('Публичной истории матчей пока нет.')])]],

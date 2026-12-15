@@ -1457,3 +1457,146 @@ summary.live-lineup-line:focus-visible{outline:2px solid #9ed1ff;outline-offset:
 .sport-award .award-laurel{width:clamp(.65rem,2.1vw,1.96rem)}
 .sport-award-section[data-reveal] .v3-award-crown{animation:volley-v3-art .48s .3s ease-out both}
 @media(prefers-reduced-motion:reduce){.sport-award-section[data-reveal] .v3-award-crown{animation:none}}
+
+/* V4: three distinct screens on the official club's mobile match route.
+   The desktop studio and separately hosted/test portals retain their original
+   four-tab composition. The lightweight court stays mounted for LIVE updates. */
+@media(max-width:700px){
+ .spectator-v2 #portal:has(.live-detail-tabs[data-compact-section])>.fan-commentary,
+ .spectator-v2 #portal:has(.live-detail-tabs[data-compact-section])>.fan-live-audio,
+ .spectator-v2 #portal:has(.live-detail-tabs[data-compact-section])>.fan-live-glossary,
+ .spectator-v2 #portal:has(.live-detail-tabs[data-compact-section]:not([data-compact-section=overview]))>.live-court,
+ .spectator-v2 #portal:has(.live-detail-tabs[data-compact-section]:not([data-compact-section=overview]))>.fan-reaction-panel,
+ .spectator-v2 #portal:has(.live-detail-tabs[data-compact-section=overview])>.live-detail-panel:empty,
+ .spectator-v2 #portal:has(.live-detail-tabs[data-compact-section=overview]) .live-studio>.live-lineup,
+ .spectator-v2 #portal:has(.live-detail-tabs[data-compact-section=overview]) .live-lineup-switch{display:none}
+ .spectator-v2 #portal:has(.live-detail-tabs[data-compact-section=overview]) .live-studio-feed{grid-row:2}
+ .spectator-v2 #portal:has(.live-detail-tabs[data-compact-section=overview]) .live-court-history li:nth-child(n+5){display:none}
+ .spectator-v2 .live-detail-tabs[data-compact-section]{inset-inline:max(.4rem,env(safe-area-inset-left)) max(.4rem,env(safe-area-inset-right))}
+ .spectator-v2 .live-detail-tabs[data-compact-section] button{min-height:46px;font-size:.81rem}
+ .spectator-v2 .live-detail-tabs[data-compact-section] [aria-selected=true]{background:#183c62;box-shadow:inset 0 -2px #76adf6}
+}
+
+/* V4 sports graphic: minimize generic panels, keep depth in the plate itself. */
+.spectator-v2 .live-court-ground .live-court-comment[data-broadcast]{
+ --v3-cut:polygon(5.2% 0,100% 0,96.8% 84%,93% 100%,0 100%,0 17%);
+ grid-template-columns:33% minmax(0,1fr) 19%;
+ gap:clamp(.19rem,1cqw,.72rem);
+}
+.spectator-v2 .live-court-ground .live-court-comment[data-broadcast]::after{
+ background:
+  linear-gradient(113deg,var(--event-tint) -14%,transparent 42%),
+  radial-gradient(ellipse at 87% -13%,color-mix(in srgb,var(--event-signal),transparent 30%),transparent 23%),
+  repeating-linear-gradient(124deg,transparent 0 46px,#fff1 47px 48px,transparent 49px 93px),
+  var(--volley-frame,linear-gradient(90deg,transparent,#ffffff0b)) center/100% 100% no-repeat,
+  linear-gradient(103deg,var(--event-ink) 1%,#080b1b 66%,var(--event-ink));
+}
+.spectator-v2 .live-court-ground .live-court-comment[data-broadcast] .live-comment-copy strong{
+ font-size:clamp(1.63rem,9.3cqw,5.9rem);line-height:.89;letter-spacing:-.043em;
+ text-shadow:0 .055em .13em #0b0315af;
+}
+.spectator-v2 .live-court-ground .live-court-comment[data-kind=error][data-broadcast] .live-comment-copy strong{
+ font-size:clamp(1.03rem,5.7cqw,3.8rem);line-height:1;
+}
+.spectator-v2 .live-court-ground .live-court-comment[data-broadcast] .live-event-jersey{
+ width:95%;max-height:92%;transform:translate(-3%,-4%) rotate(-5deg);
+}
+.spectator-v2 .live-court-ground .live-court-comment[data-broadcast] .live-event-crest{width:89%}
+@container(max-width:25rem){
+ .spectator-v2 .live-court-ground .live-court-comment[data-broadcast] .live-comment-copy strong{
+  font-size:clamp(1.37rem,8.35cqw,2.95rem)
+ }
+ .spectator-v2 .live-court-ground .live-court-comment[data-kind=error][data-broadcast] .live-comment-copy strong{
+  font-size:clamp(.98rem,5.25cqw,2.1rem)
+ }
+}
+.v4-profile-chart-scroll{min-width:0;overflow-x:auto;background:#111b2d;border:1px solid #354969;border-radius:10px}
+.v4-profile-line{min-height:180px;position:relative}
+.v4-profile-line svg{display:block;width:100%;height:144px;overflow:visible}
+.v4-profile-axis{stroke:#7088a545;stroke-width:1;vector-effect:non-scaling-stroke}
+.v4-profile-average{stroke:#ffd380a8;stroke-width:1;stroke-dasharray:3 5;vector-effect:non-scaling-stroke}
+.v4-profile-series{stroke:#fd78a4;stroke-width:2.6;vector-effect:non-scaling-stroke;stroke-linecap:round;stroke-linejoin:round}
+.v4-profile-dot{fill:#fff0fa;stroke:#d7528d;stroke-width:1.55;vector-effect:non-scaling-stroke}
+.v4-profile-points{list-style:none;padding:0;margin:0}
+.v4-profile-points .v3-profile-chart-point{
+ position:absolute;display:grid;grid-template-rows:1fr;align-items:end;left:var(--x);transform:translateX(-50%);
+ inset-block:.15rem .1rem;width:40px;min-width:0;color:#d4deed;
+}
+.v4-profile-points .v3-profile-chart-point small{color:#d4deed}
+.v4-profile-average-label{font-size:.77rem}
+.v4-event-portrait{position:absolute;inset:auto 0 0;width:100%;height:111%;object-fit:contain;object-position:center bottom;filter:drop-shadow(0 4px 8px #010613a6)}
+.v4-lineup-portrait{position:absolute;inset:0;width:100%;height:100%;object-fit:cover;border-radius:inherit}
+.award-art .v4-award-portrait{position:absolute;inset:0;width:100%;height:100%;object-fit:contain;object-position:center bottom;z-index:1;filter:drop-shadow(0 3px 12px #16091288)}
+.volley-finish-studio{
+ display:grid;gap:clamp(.4rem,1.2vw,1.15rem);min-width:0;
+ margin:0;padding:clamp(.32rem,.9vw,.9rem);
+ border:1px solid #a4774d;border-radius:16px;
+ background:radial-gradient(ellipse at 50% 105%,#8d4a3f45,transparent 58%),linear-gradient(145deg,#16182b,#101a2b 61%,#311c2a);
+ box-shadow:inset 0 1px #ffcf7560;
+}
+.volley-finish-studio>.hero{margin:0;width:100%}
+.volley-finish-studio>.sport-award-section{margin:0;padding-block-start:.34rem}
+@media(min-width:350px) and (max-width:620px){
+ .volley-finish-studio .sport-award-grid[data-count="2"]{grid-template-columns:repeat(2,minmax(0,1fr));gap:.3rem}
+ .volley-finish-studio .sport-award-grid[data-count="2"] .award-player-scene{grid-template-columns:1fr;min-height:0}
+ .volley-finish-studio .sport-award-grid[data-count="2"] .award-art{padding:.32rem 0 0;min-height:5.8rem}
+ .volley-finish-studio .sport-award-grid[data-count="2"] .award-jersey{width:4.7rem}
+ .volley-finish-studio .sport-award-grid[data-count="2"] .sport-award-body{padding:.28rem .3rem .46rem;justify-items:center;text-align:center}
+ .volley-finish-studio .sport-award-grid[data-count="2"] .award-role{display:none}
+ .volley-finish-studio .sport-award-grid[data-count="2"] .sport-award-title{font-size:.87rem}
+ .volley-finish-studio .sport-award-grid[data-count="2"] .sport-award-team{justify-content:center;text-align:center;font-size:.67rem}
+ .volley-finish-studio .sport-award-grid[data-count="2"] .award-stat-plate{grid-template-columns:repeat(2,minmax(0,1fr));padding:.22rem}
+}
+.v4-compact-roster,.v4-starting-roster{border:1px solid #253d5b;border-radius:10px;padding:.7rem;background:#101b30}
+.v4-compact-roster h3{margin:0 0 .4rem;font-size:.95rem}
+.v4-compact-roster ol{list-style:none;padding:0;margin:0}
+.v4-compact-roster li{display:grid;grid-template-columns:2.15rem minmax(0,1fr) auto;align-items:center;gap:.45rem;padding:.38rem 0;border-top:1px solid #263850;min-width:0}
+.v4-compact-roster li strong{font-size:.84rem;overflow-wrap:anywhere}
+.v4-compact-roster li p{font-size:.72rem;margin:0}
+.v4-compact-profile,.v4-jersey{width:2.1rem;height:2.45rem;border-radius:6px;object-fit:cover}
+.v4-jersey{display:grid;place-items:center;background:linear-gradient(140deg,#4d203b,#182748);font-size:.87rem;font-variant-numeric:tabular-nums}
+.v4-server-pill{color:#ffdc95;font-size:.64rem;border:1px solid #6d5835;border-radius:5px;padding:.15rem .25rem}
+.v4-starting-roster{margin-top:.45rem}
+.v4-starting-roster summary{min-height:44px;align-content:center;cursor:pointer}
+#fan-match-panel:has(.fan-court-layout[data-active-side=ours]) .v4-compact-roster[data-side=theirs],
+#fan-match-panel:has(.fan-court-layout[data-active-side=theirs]) :is(.v4-compact-roster[data-side=ours],.v4-starting-roster){display:none}
+
+/* V4 arena: deep blue free zone, warm playing surface and quiet grandstand. */
+.spectator-v2 .live-court .live-court-ground{
+ --floor:linear-gradient(180deg,#07152a 0%,#102b4e 36%,#124f79 76%,#0a3457 100%);
+ background:radial-gradient(ellipse at 50% 40%,#77b3f01c,transparent 58%),var(--floor);
+ border-color:#314a67;box-shadow:inset 0 0 41px #060e20b8;
+}
+.spectator-v2 .live-court-ground:not([data-set-win])::before{
+ opacity:.39;height:33%;
+ background:repeating-linear-gradient(175deg,transparent 0 5px,#09112299 5px 7px,transparent 7px 12px),
+ radial-gradient(circle,#7194bd8c .4px,transparent 1.4px) 2px 6px/15px 11px,linear-gradient(#050a13,#09213a);
+}
+.spectator-v2 .live-court .live-court-ground .live-court-surface:is(.left,.right){fill:#c78050}
+.spectator-v2 .live-court-ground .live-court-outline{filter:drop-shadow(0 .3px .38px #231514a6)}
+.spectator-v2 .live-court-ground .live-court-zone-labels{fill-opacity:.6;font-size:2.1px}
+.spectator-v2 .live-court-board .live-court-side{border-radius:0}
+@media(min-width:1050px){
+ .spectator-v2 .live-court .live-studio{grid-template-columns:minmax(10rem,.71fr) minmax(0,3.05fr) minmax(10rem,.71fr);gap:.65rem}
+ .spectator-v2 .live-court-board .live-court-emblem,.spectator-v2 .live-court-board .live-court-monogram{width:clamp(3.1rem,5.25cqw,5.15rem);height:clamp(3.1rem,5.25cqw,5.15rem)}
+ .spectator-v2 .live-score-pair{font-size:clamp(3.25rem,6.1vw,6.7rem)}
+}
+.spectator-v2[data-identity=volley26] .sport-dashboard .sport-brief-card{
+ background:radial-gradient(ellipse at 8% 0%,#2c274d6b,transparent 69%),linear-gradient(145deg,#17263e,#0c172a);
+ border-color:#344b68;border-radius:12px;min-height:8.85rem;
+}
+.spectator-v2[data-identity=volley26] .sport-brief-card:nth-child(3n){border-top-color:#a25077}
+.spectator-v2[data-identity=volley26] .sport-brief-card h2{color:#f4f7ff}
+.spectator-v2[data-identity=volley26] .sport-dashboard .sport-section-heading{gap:.22rem}
+.spectator-v2 .squad-card:has(.squad-art.has-photo){
+ background:linear-gradient(149deg,#432240,#111e35 69%);border-color:#9c6280;
+}
+.spectator-v2 .squad-art.has-photo{background:radial-gradient(ellipse at 62% 24%,#6e375d,transparent 73%),#172031}
+.spectator-v2 .squad-art.has-photo .squad-number{font-style:italic;bottom:2%;left:5%;color:#fff3f9}
+@media(min-width:1024px){
+ .spectator-v2 .published-squad{grid-template-columns:repeat(auto-fill,minmax(9.4rem,1fr));gap:.68rem}
+ .spectator-v2 .squad-art{aspect-ratio:1/1}
+ .spectator-v2 .squad-card .squad-caption{padding:.52rem .6rem .65rem}
+ .spectator-v2 .squad-card .squad-caption h3{font-size:.92rem}
+ .spectator-v2 .squad-stats{margin:.2rem .6rem .65rem;padding-top:.36rem}
+}

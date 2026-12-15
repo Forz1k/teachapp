@@ -101,6 +101,20 @@ function ease(a,b,t){
 
 // Model time, not match time. Keep contact and pose on the same clock when seeking.
 export const release=.36,arrival=.76;
+/** Two-bone leg rig with planted foot target. Neutralized at small fidelity
+ * levels by the renderer; the math never depends on screen or camera. */
+export function volleyLeg(hip,ankle,dir,upper=.435,lower=.445){
+ const ax=ankle[0]-hip[0],ay=ankle[1]-hip[1],az=ankle[2]-hip[2];
+ const distance=Math.hypot(ax,ay,az);
+ if(distance<.001)return {knee:[hip[0]+dir*upper,hip[1],hip[2]],ankle:[...ankle]};
+ const length=clamp(distance,.045,upper+lower-.002),u=[ax/distance,ay/distance,az/distance];
+ const along=(upper*upper-lower*lower+length*length)/(2*length);
+ const out=Math.sqrt(Math.max(0,upper*upper-along*along));
+ const facing=u[0]*dir,v=[dir-u[0]*facing,-u[1]*facing,-u[2]*facing];
+ const side=Math.hypot(...v)||1;
+ return {knee:hip.map((n,i)=>n+u[i]*along+v[i]*out/side),
+  ankle:length===distance?[...ankle]:hip.map((n,i)=>n+u[i]*length)};
+}
 export function motionPose(player,m,t,route,progress=1){
  const {side,zone,p}=player,dir=-Math.sign(p[0]);
  const active=m?.author?.side===side&&m.author.zone===zone;
@@ -120,10 +134,13 @@ export function motionPose(player,m,t,route,progress=1){
   ease(.11,.145,phase)*(1-ease(.145,.235,phase)):0;
  const reach=(jumping||service||dig)?ease(-.095,0,phase)*(1-ease(.02,.135,phase)):0;
  const wind=(attack||service)?ease(-.205,-.105,phase)*(1-ease(-.09,-.01,phase)):0;
- const stride=player.travel>0?Math.sin(progress*Math.PI*4)*Math.sin(progress*Math.PI):
-  Math.sin(move*Math.PI*4)*Math.sin(move*Math.PI);
+ const walking=player.travel>0&&progress<1;
+ const run=target&&(jumping||service)?ease(-.39,-.13,phase):0;
+ const stride=walking?Math.sin(progress*Math.PI*4)*Math.sin(progress*Math.PI):
+  Math.sin(run*Math.PI*4)*Math.sin(run*Math.PI);
+ const stepHeight=(walking?.12:jumping?.15:.07)*Math.abs(stride);
  const jump=lift*(block? .55:.66);
  const bend=load*.19+(dig?reach*.22:0)+Math.abs(stride)*.04;
  const lean=.115+bend*.55-.105*reach*(dig?0:1)-wind*.13;
- return {active,dir,x,z,jump,bend,lean,wind,reach,stride,block,dig,service,tip:kind==='tip'};
+ return {active,dir,x,z,jump,bend,lean,wind,reach,stride,stepHeight,block,dig,service,tip:kind==='tip'};
 }

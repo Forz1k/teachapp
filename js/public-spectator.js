@@ -66,7 +66,7 @@ function awardCrown(doc){
  outline.setAttribute('d','M4 5 13 12 21 3l8 9 9-7-4 14H8ZM10 22h22');outline.setAttribute('fill','none');outline.setAttribute('stroke','currentColor');outline.setAttribute('stroke-width','2.1');outline.setAttribute('stroke-linejoin','round');outline.setAttribute('stroke-linecap','round');
  svg.append(outline);return svg;
 }
-export function spectatorAwards(el,match,team,{crest=null,reveal=false}={}){
+export function spectatorAwards(el,match,team,{crest=null,reveal=false,identity=null}={}){
  const entries=confirmedSpectatorAwards(match,team);if(!entries.length)return null;
  const heading=el('h2','award-stage-title','MVP матча');heading.id='match-mvp-title';
  const intro=el('header','award-stage-header',null,el('span','award-stage-preamble','✦  Награды матча  ✦'),heading,
@@ -75,11 +75,17 @@ export function spectatorAwards(el,match,team,{crest=null,reveal=false}={}){
   const teamLogo=side==='ours'&&crest?crest:match.logos?.[side];
   const mark=teamLogo?el('img','award-team-mark'):null;
   if(mark){Object.assign(mark,{src:teamLogo,alt:'',width:32,height:32,decoding:'async',loading:'lazy'});mark.onerror=()=>mark.remove();}
-  const stage=el('div','award-art',null,awardJersey(el,number));
+  const who=side==='ours'?identity:null;
+  const kit=awardJersey(el,number),stage=el('div','award-art',null,kit);
+  if(who?.photo){
+   const image=el('img','v4-award-portrait');
+   Object.assign(image,{src:who.photo,alt:'',decoding:'async',referrerPolicy:'no-referrer',width:256,height:320});
+   image.onload=()=>{kit.hidden=true;};image.onerror=()=>{kit.hidden=false;image.remove();};stage.append(image);
+  }
   const tag=el('span','award-wordmark','MVP');tag.setAttribute('aria-hidden','true');
   const laurel=awardLaurel(tag.ownerDocument),mirror=laurel.cloneNode(true);mirror.classList.add('award-laurel-mirror');
   const copy=el('div','sport-award-body',null,el('div','award-heading-lockup',null,laurel,el('div','v3-award-seal',null,awardCrown(tag.ownerDocument),tag),mirror),el('p','award-role','Игрок матча · '+(side==='ours'?team:'команда соперника')),
-   el('h3','sport-award-title','Игрок №'+number),el('p','sport-award-team',null,mark,el('span','',team)));
+   el('h3','sport-award-title',who?.name??'Игрок №'+number),el('p','sport-award-team',null,mark,el('span','',team)));
   const metrics=[['Очки',stats?.points],['Атаки',stats?.attack],['Эйсы',stats?.ace],['Блоки',stats?.block]]
    .filter(([,v])=>Number.isSafeInteger(v)&&v>=0);
   const plate=metrics.length?el('dl','award-stat-plate',null,...metrics.map(([label,value])=>
@@ -297,16 +303,21 @@ export function createSpectatorLineups(doc){
   right.node.dataset.mobileActive=String(focusSide!==leftSide);
   for(const [i,b] of marks.entries())b.setAttribute('aria-pressed',String(focusSide===order[i]));
  }
- function row(entry,side,serving,moment,changed){
+ function row(entry,side,serving,moment,changed,who){
   const jersey=entry.number!=null?'№'+entry.number:'Номер не опубликован';
   const descriptor=entry.zone?(serving?'⬤ Подача':'Зона '+entry.zone):'Вне текущей шестёрки';
   const tag=el('span','live-lineup-caption',descriptor);
-  const title=el('span','live-lineup-jersey',entry.number==null?jersey:'Игрок '+jersey);
+  const title=el('span','live-lineup-jersey',who?.name??(entry.number==null?jersey:'Игрок '+jersey));
+  if(who?.position)tag.textContent=[descriptor,who.position].filter(Boolean).join(' · ');
   const main=el('span','live-lineup-label',null,title,tag);
   const stat=entry.stats?el('span','live-lineup-stat',safeCount(entry.stats.points)):null;
   if(stat)stat.setAttribute('aria-label',safeCount(entry.stats.points)+' очков по опубликованным действиям');
   const portrait=el('span','lineup-kit',entry.number??'');
   portrait.setAttribute('aria-hidden','true');
+  if(who?.photo){
+   const photo=el('img','v4-lineup-portrait');Object.assign(photo,{src:who.photo,alt:'',width:42,height:52,loading:'lazy',decoding:'async',referrerPolicy:'no-referrer'});
+   photo.onerror=()=>photo.remove();portrait.append(photo);
+  }
   const opts=[portrait,main,...(stat?[stat]:[])];
   const key=side+':'+(entry.zone?'zone'+entry.zone:'number'+entry.number);
   const n=entry.stats?
@@ -323,7 +334,7 @@ export function createSpectatorLineups(doc){
   if(changed&&moment?.actor===side&&((entry.zone&&moment.author?.zone===entry.zone)||entry.number!=null&&moment.number===entry.number))n.dataset.action=moment.kind;
   return n;
  }
- return {left:left.node,right:right.node,toolbar,update({match,team,view,moment,showMoment=false,animateEvent=false,serving=null}){
+ return {left:left.node,right:right.node,toolbar,update({match,team,view,moment,identities=null,showMoment=false,animateEvent=false,serving=null}){
   if(matchId!==match.id){matchId=match.id;focusSide='ours';selected=null;previousKey='';lastMomentKey=null;}
   const labels=[team,match.opponent];
   leftSide=view.left==='theirs'?'theirs':'ours';
@@ -331,7 +342,7 @@ export function createSpectatorLineups(doc){
   const nextMomentKey=showMoment&&moment?.seq!=null?match.set+':'+moment.seq:null;
   const animate=animateEvent&&nextMomentKey!=null&&nextMomentKey!==lastMomentKey;
   if(nextMomentKey!=null)lastMomentKey=nextMomentKey;
-  const key=JSON.stringify([labels,leftSide,data,serving,nextMomentKey]);
+  const key=JSON.stringify([labels,leftSide,data,serving,nextMomentKey,identities?.onCourt]);
   for(const [i,b] of marks.entries())if(b.textContent!==labels[i])b.textContent=labels[i];
   switchSide();
   if(key===previousKey)return;
@@ -342,7 +353,7 @@ export function createSpectatorLineups(doc){
    place.node.dataset.side=side;place.node.setAttribute('aria-label','Состав: '+label);
    if(place.header.textContent!==label)place.header.textContent=label;
    const roster=data[side];
-   const content=roster?[el('p','live-lineup-group','На площадке'),...roster.active.map(entry=>row(entry,side,serving===side&&entry.zone===1,moment,animate)),
+   const content=roster?[el('p','live-lineup-group','На площадке'),...roster.active.map(entry=>row(entry,side,serving===side&&entry.zone===1,moment,animate,side==='ours'?identities?.onCourt?.[entry.zone-1]:null)),
     ...(roster.other.length?[el('p','live-lineup-group','Другие игроки матча'),...roster.other.map(entry=>row(entry,side,false,moment,animate))]:[])]:
     [el('p','live-lineup-empty','Расстановка команды не опубликована.')];
    place.list.replaceChildren(...content);

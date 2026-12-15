@@ -1,4 +1,4 @@
-import {camera,clamp,flight,mix,positions,zonePoint,motionPose,release,arrival} from './arena-model.js';
+import {camera,clamp,flight,mix,positions,zonePoint,motionPose,release,arrival,volleyLeg} from './arena-model.js';
 const kits={ours:[.84,.12,.33],theirs:[.12,.47,.86]};
 const white=[1,.97,.94],gold=[1,.79,.24],dark=[.09,.075,.15],skin=[.88,.62,.47];
 const shade=(color,k)=>color.map(v=>v*k);
@@ -161,12 +161,13 @@ export function renderer(canvas){
  }
  function athlete(player,pose,server){
   const {side}=player,kit=kits[side];
-  const {active,dir,x,z,jump,bend,lean,wind,reach,stride,block,dig,service,tip}=pose;
+  const {active,dir,x,z,jump,bend,lean,wind,reach,stride,stepHeight,block,dig,service,tip}=pose;
   const at=(a,b,c)=>[x+a*dir,b+jump,z+c];
-  const hip=.89-bend,chest=hip+.52,head=chest+.225;
+  const hip=.915-bend,chest=hip+.49,head=chest+.20;
   const hair=side==='ours'?[.18,.075,.075]:[.16,.11,.09];
   const shadow=.38-jump*.08;
-  rod([x,.03,z],[x,.034,z],shadow,[.51,.29,.21],shadow,12);
+  rod([x,.028,z],[x,.03,z],shadow*1.13,[.57,.32,.205],shadow*1.13,12);
+  rod([x+.065,.033,z-.028],[x+.065,.035,z-.028],shadow*.82,[.44,.245,.173],shadow*.82,12);
   if(active||server)ring([x,.042,z],.42,.065,gold);
   const band=(height,depth,width,forward=0)=>[...at(forward,height,0),depth,width];
   profile([band(hip-.12,.13,.19),band(hip+.04,.145,.2)],dark);
@@ -189,15 +190,19 @@ export function renderer(canvas){
    ball(tie,.055,kit);
   }
   for(const sign of [-1,1]){
-   const step=sign*stride,shoe=at(-.04+sign*.095+step*.29,.09+Math.max(0,step)*.19,sign*.205);
-   const knee=at(.135+bend*.66+step*.16,.49-bend*.38,sign*.17);
-   const thigh=at(.04,hip-.104,sign*.116);
-   rod(at(0,hip,sign*.1),thigh,.106,dark,.097);
-   rod(thigh,knee,.093,skin,.074);
-   rod(knee,shoe,.077,white,.05);
-   rod(offset(knee,0,-.074,0),offset(knee,0,.055,0),.086,dark);
-   rod(shoe,offset(shoe,.191*dir,-.012,0),.078,white,.061);
-   if(level)rod(offset(shoe,0,-.055,0),offset(shoe,.191*dir,-.059,0),.037,kit);
+   const step=sign*stride;
+   const hipJoint=at(.018,hip-.038,sign*.109);
+   const target=at(-.04+sign*.115+step*.255,.083+Math.max(0,step)*stepHeight,sign*.181);
+   const planted=volleyLeg(hipJoint,target,dir),knee=planted.knee,shoe=planted.ankle;
+   const short=hipJoint.map((v,i)=>mix(v,knee[i],.34));
+   rod(hipJoint,short,.105,dark,.093);
+   rod(short,knee,.085,skin,.07);
+   const shin=knee.map((v,i)=>mix(v,shoe[i],.69));
+   rod(knee,shin,.071,skin,.045);
+   rod(shin,shoe,.056,white,.049);
+   rod(offset(knee,.023*dir,-.07,0),offset(knee,.031*dir,.054,0),.081,dark);
+   rod(shoe,offset(shoe,.201*dir,-.012,0),.075,white,.054);
+   if(level)rod(offset(shoe,0,-.055,0),offset(shoe,.198*dir,-.056,0),.036,kit);
    const lift=block||sign===1?reach:0;
    const pull=sign===1?wind:0;
    const digReach=dig?reach:0;
