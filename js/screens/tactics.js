@@ -5,7 +5,7 @@ import {testDefinitions} from '../coach-season.js';
 import {opponentHistory} from '../match-tactics.js';
 import {todayIso,uid} from '../model.js';
 import {initialMarkers,saveBoard,lineupOptions,lineupRoles,roleNames} from '../tactics.js';
-import {el,openSheet,openCoachWorkspace,closeSheet,toast,confirmDialog} from '../ui.js';
+import {el,openSheet,openCoachWorkspace,closeCoachWorkspace,coachWorkspaceId,closeSheet,toast,confirmDialog} from '../ui.js';
 const p=text=>el('p',{text}),btn=(text,onclick,kind='')=>el('button',{type:'button',class:'btn wide '+kind,text,onclick});
 const inp=(value='',type='text',props={})=>el('input',{value,type,...props});
 const field=(name,node)=>el('label',{class:'field'},[el('span',{text:name}),node]);
@@ -44,7 +44,7 @@ export function boardGraphic(board,{selected='',pending=null,onPoint=null,onSele
  });
  return svg;
 }
-function playback(board,{wide=false}={}){
+export function playback(board,{wide=false}={}){
  const graphic=boardGraphic(board,{wide}),lines=[...graphic.querySelectorAll('line[marker-end]')];
  if(!lines.length)return graphic;
  let current=-1,playing=false,animation=null;
@@ -59,6 +59,8 @@ function playback(board,{wide=false}={}){
  };
  const control=(name,kind,action)=>el('button',{class:'btn cs-v5-tactic-control',type:'button','aria-label':name,title:name,onclick:action},[el('span',{class:'cs-v5-sr-label',text:name}),transportIcon(kind)]);
  const position=el('span',{class:'cs-v5-tactic-position','aria-hidden':'true'});
+ const markers=lines.length<=12?el('div',{class:'cs-v7-tactic-steps',role:'group','aria-label':'Сохранённые шаги'},lines.map((_,i)=>el('button',{
+  class:'btn',type:'button','aria-label':'Шаг '+(i+1),text:String(i+1),onclick:()=>show(i,false)}))):null;
  const previous=control('Назад на шаг','back',()=>show(current-1,false));
  const next=control('Вперёд на шаг','next',()=>show(current+1,false));
  const play=control('Воспроизвести','play',()=>{
@@ -74,9 +76,11 @@ function playback(board,{wide=false}={}){
   const action=playing?'Пауза':animation?.playState==='paused'?'Продолжить':'Воспроизвести';
   play.setAttribute('aria-label',action);play.title=action;play.firstChild.textContent=action;if(play.dataset.icon!==action){play.dataset.icon=action;play.lastChild.replaceWith(transportIcon(playing?'pause':'play'));}
   position.textContent=Math.max(0,current+1)+' / '+lines.length;
+  if(markers)for(const [i,button] of [...markers.children].entries())button.setAttribute('aria-pressed',String(i===current));
   if(current<0){status.textContent='Готово к просмотру · '+lines.length+' шагов';return;}
   const arrow=board.arrows[current];
-  status.textContent='Шаг '+(current+1)+' из '+lines.length+' · '+(arrow.style==='ball'?'Траектория мяча':'Перемещение');
+  const state=playing?'Воспроизводится':animation?.playState==='paused'?'Пауза':current===lines.length-1?'Завершено':'Готово';
+  status.textContent=state+' · Шаг '+(current+1)+' из '+lines.length+' · '+(arrow.style==='ball'?'Траектория мяча':'Перемещение');
  }
  function show(index,auto){
   animation?.cancel();animation=null;playing=false;
@@ -100,7 +104,7 @@ function playback(board,{wide=false}={}){
  }
  graphic.classList.add('cs-tactic-preview');update();
  return el('div',{class:'cs-tactic-playback'},[graphic,
-  el('div',{class:'cs-v5-tactic-transport',role:'group','aria-label':'Шаги тактической схемы'},[play,previous,position,next,progress]),status,
+  el('div',{class:'cs-v5-tactic-transport',role:'group','aria-label':'Шаги тактической схемы'},[play,previous,position,next,progress]),markers,status,
   p('Порядок стрелок задан тренером. Это схема, а не запись перемещений игроков.')]);
 }
 export function openBoardView(board,back=closeSheet){openSheet(stack([el('h2',{text:board.name}),playback(board),p(board.note),btn('Назад',back)]));}
@@ -159,10 +163,11 @@ export async function openTacticBoards(team){
     [...list.querySelectorAll('button[data-board]')].forEach(b=>b.setAttribute('aria-pressed',String(b.dataset.board===id)));
     detail.replaceChildren(...(board?[
      el('h3',{text:board.name}),playback(board,{wide:true}),board.note?p(board.note):null,
-     el('div',{class:'cs-tactic-controls'},[
-      btn('Открыть / редактировать',()=>boardForm(team,board,draw)),
-      btn('Копировать',()=>boardForm(team,{...board,id:undefined,name:board.name+' (копия)'},draw)),
-      btn('Удалить',async()=>{if(!await confirmDialog({title:'Удалить схему?',text:'Снимки в конспектах останутся.',ok:'Удалить',danger:true}))return;try{await W.deleteWork(board.id,'tacticBoard');await draw();}catch(e){toast(e.message);}})
+     el('div',{class:'cs-tactic-controls cs-v7-tactic-actions'},[
+      team.archived?null:btn('Открыть / редактировать',()=>boardForm(team,board,draw),'primary'),
+      team.archived?null:el('details',{},[el('summary',{text:'Действия'}),
+       btn('Копировать',()=>boardForm(team,{...board,id:undefined,name:board.name+' (копия)'},draw)),
+       btn('Удалить',async()=>{if(!await confirmDialog({title:'Удалить схему?',text:'Снимки в конспектах останутся.',ok:'Удалить',danger:true}))return;try{await W.deleteWork(board.id,'tacticBoard');await draw();}catch(e){toast(e.message);}})])
      ])
     ]:[p('Сохрани первую схему, чтобы открыть площадку и воспроизведение.')]).filter(Boolean));
    }
@@ -173,8 +178,8 @@ export async function openTacticBoards(team){
    if(create)list.append(create);
    change(rows.find(b=>b.id===selected)?.id??rows[0]?.id??null);
    const sheet=stack([
-    el('header',{class:'cs-v5-workspace-head'},[el('h2',{text:'Тактические схемы'}),p(team.name)]),
-    el('div',{class:'cs-tactical-workspace'},[picker,el('div',{class:'cs-v5-tactic-library'},[el('strong',{text:'Мои схемы'}),list]),detail]),btn('Закрыть',closeSheet)
+    el('header',{class:'cs-v5-workspace-head'},[el('h2',{text:'Тактические схемы'}),p(team.name),document.documentElement.dataset.workspace==='coach'?null:el('button',{class:'btn',type:'button',text:'Закрыть',onclick:()=>coachWorkspaceId()?closeCoachWorkspace():closeSheet()})]),
+    el('div',{class:'cs-tactical-workspace'},[picker,el('div',{class:'cs-v5-tactic-library'},[el('strong',{text:'Мои схемы'}),list]),detail])
    ]);
    sheet.classList.add('cs-tactic-sheet');openCoachWorkspace('tactics',sheet,{fullHeight:true});
   }catch(e){toast(e.message);}

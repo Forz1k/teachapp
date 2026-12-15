@@ -35,3 +35,7 @@ body{margin:0;background:var(--bg);color:var(--text);font:14px/1.5 var(--kit-fon
 .lab-production-samples{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,310px),1fr));gap:20px;align-items:start}
 .lab-production-samples article{min-width:0;justify-items:stretch}
 .lab-production-samples .cs-players{grid-template-columns:repeat(auto-fit,minmax(min(100%,140px),1fr))}
+.lab-production-samples>article{background:var(--card);border:1px solid var(--sep);border-radius:var(--kit-radius);padding:10px}
+#lab-tactics .cs-tactic-wide{width:100%;height:auto;max-height:300px}
+#lab-publications .cs-viewer-preview{width:100%}
+#lab-tactics .cs-tactic-playback{min-width:0;width:100%}

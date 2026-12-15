@@ -7,13 +7,13 @@
 .cs-v5-tactic-library .cs-tactical-list .btn{min-height:44px;background:transparent;white-space:normal;text-align:start}
 .cs-v5-tactic-library .cs-tactical-list .btn[aria-pressed=true]{background:var(--accent-soft)}
 .cs-workspace-page[data-page=tactics] .cs-tactical-detail{padding:12px}
-.cs-workspace-page[data-page=tactics] .cs-tactic-wide{border:0;background:#191c22;border-radius:10px;overflow:hidden}
-.cs-workspace-page[data-page=tactics] .cs-tactic-wide>g>rect:first-child:not([fill^="url"]){fill:#ae6c45}
-.cs-workspace-page[data-page=tactics] .cs-tactic-wide>g>line:not([marker-end]){stroke:#fff1d9;stroke-width:2}
-.cs-workspace-page[data-page=tactics] .cs-tactic-wide>g>line[y1="300"]:not([marker-end]){stroke-width:4}
-.cs-workspace-page[data-page=tactics] .cs-tactic-wide>g>line[marker-end]{stroke:#fff3df}
-.cs-workspace-page[data-page=tactics] .cs-tactic-wide>g>circle[stroke="#FFF2A0"]{stroke:#ffe487;stroke-width:5}
-.cs-workspace-page[data-page=tactics] .cs-tactic-wide>g>circle[role=button]:focus-visible{outline:2px solid #fff3a7;outline-offset:3px}
+:is(.cs-workspace-page[data-page=tactics],#lab-tactics) .cs-tactic-wide{border:0;background:#191c22;border-radius:10px;overflow:hidden}
+:is(.cs-workspace-page[data-page=tactics],#lab-tactics) .cs-tactic-wide>g>rect:first-child:not([fill^="url"]){fill:#ae6c45}
+:is(.cs-workspace-page[data-page=tactics],#lab-tactics) .cs-tactic-wide>g>line:not([marker-end]){stroke:#fff1d9;stroke-width:2}
+:is(.cs-workspace-page[data-page=tactics],#lab-tactics) .cs-tactic-wide>g>line[y1="300"]:not([marker-end]){stroke-width:4}
+:is(.cs-workspace-page[data-page=tactics],#lab-tactics) .cs-tactic-wide>g>line[marker-end]{stroke:#fff3df}
+:is(.cs-workspace-page[data-page=tactics],#lab-tactics) .cs-tactic-wide>g>circle[stroke="#FFF2A0"]{stroke:#ffe487;stroke-width:5}
+:is(.cs-workspace-page[data-page=tactics],#lab-tactics) .cs-tactic-wide>g>circle[role=button]:focus-visible{outline:2px solid #fff3a7;outline-offset:3px}
 .cs-v5-tactic-transport{display:grid;grid-template-columns:repeat(2,44px) max-content 44px minmax(30px,1fr);align-items:center;gap:6px;min-width:0;padding:4px 0}
 .cs-v5-tactic-transport .cs-v5-tactic-control{display:grid;place-items:center;min-height:44px;width:44px;padding:0;font-size:23px}
 .cs-v5-tactic-control::before{content:attr(data-glyph)}
@@ -118,3 +118,49 @@
  .cs-workspace-page[data-page=tactics] .cs-tactical-workspace:has(.cs-tactic-mobile-picker) .cs-tactical-detail{grid-column:1/-1}
  .cs-workspace-page[data-page=tactics] .cs-tactical-workspace:has(.cs-tactic-mobile-picker) .cs-v5-tactic-library .btn{min-height:44px;width:auto;padding-inline:12px}
 }
+
+/* V7: source-bound editorial covers, not shadows of a news-list row. */
+.cs-v7-media-feature{display:grid;gap:12px;padding:12px 0 16px;border-bottom:1px solid var(--sep);min-width:0}
+.cs-v7-media-feature>header{display:flex;align-items:end;justify-content:space-between;gap:8px}
+.cs-v7-media-feature>header>div>small{font-size:.68rem;letter-spacing:.13em;color:var(--text-2);font-weight:750}
+.cs-v7-media-feature h3{margin:3px 0 0;font-size:clamp(1.25rem,3vw,1.9rem)}
+.cs-v7-media-spotlights{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,19rem),1fr));gap:10px}
+.cs-v7-event-cover{position:relative;overflow:hidden;isolation:isolate;min-width:0;display:grid;gap:14px;padding:14px;border:1px solid #86566c;border-radius:12px;color:#fff4f7;background:radial-gradient(ellipse at 58% -15%,#7d3451 0%,transparent 72%),linear-gradient(145deg,#321c2b,#16131b)}
+.cs-v7-event-cover[data-type=announcement]{border-color:#5c6986;background:radial-gradient(ellipse at 58% -15%,#4a5173 0%,transparent 72%),linear-gradient(145deg,#22293d,#17151e)}
+.cs-v7-event-stripe{position:absolute;inset:0;z-index:-1;background:repeating-linear-gradient(123deg,transparent 0 20px,#edc9df20 21px 22px,transparent 23px 46px);mask-image:linear-gradient(120deg,transparent 5%,#000 85%);pointer-events:none}
+.cs-v7-event-cover>header{display:flex;align-items:baseline;justify-content:space-between;flex-wrap:wrap;gap:6px;color:#f0d7e3;font-size:.81rem}
+.cs-v7-event-cover>header>span{letter-spacing:.08em;text-transform:uppercase;font-weight:800;font-size:.69rem}
+.cs-v7-event-teams{display:grid;grid-template-columns:minmax(0,1fr) auto minmax(0,1fr);align-items:center;text-align:center;gap:9px}
+.cs-v7-cover-side{display:grid;justify-items:center;gap:5px;line-height:1.15;overflow-wrap:anywhere;min-width:0;font-size:clamp(.79rem,2vw,1rem)}
+.cs-v7-cover-side>.cs-kit-icon{width:37px;height:37px;color:#f4c9d6}
+.cs-v7-event-score{font-variant-numeric:tabular-nums;font-size:clamp(2rem,7vw,3.8rem);line-height:1;letter-spacing:-.08em;white-space:nowrap}
+.cs-v7-event-cover footer{padding-top:7px;border-top:1px solid #efd0df40;font-size:.81rem;font-weight:680;overflow-wrap:anywhere}
+.cs-v5-media-health>small{display:block;color:var(--text-2);font-size:.68rem;font-weight:700;letter-spacing:.1em;margin-top:.7rem}
+.cs-v5-media-card-tools>.cs-v5-media-view[aria-pressed=true]{border-color:#a66b82}
+.cs-v7-tactic-actions{display:flex;align-items:start;gap:8px;flex-wrap:wrap}
+.cs-v7-tactic-actions>.btn{width:auto;min-width:0;flex:0 1 auto}
+.cs-v7-tactic-actions details{max-width:100%;min-width:0}
+.cs-v7-tactic-actions summary{cursor:pointer;min-height:44px;padding:9px 10px;border:1px solid var(--sep);border-radius:8px}
+.cs-v7-tactic-actions details .btn{display:block;margin-top:3px}
+.cs-v7-tactic-steps{display:flex;gap:3px;flex-wrap:wrap;padding-top:4px}
+.cs-v7-tactic-steps>.btn{width:44px;min-height:44px;padding:0;font-variant-numeric:tabular-nums}
+.cs-v7-tactic-steps>.btn[aria-pressed=true]{background:#743349;border-color:#ac627e;color:#fff4f7}
+.cs-v5-ai-section>details{border-top:1px solid var(--sep);padding-top:5px;font-size:.86rem}
+.cs-v5-ai-section>details>summary{cursor:pointer;min-height:44px;display:list-item;padding-block:8px}
+@media(max-width:560px){
+ .cs-v7-event-cover{gap:7px;padding:10px}
+ .cs-v7-cover-side>img,.cs-v7-cover-side>.cs-kit-icon{width:32px;height:32px}
+ .cs-v7-media-feature>header{align-items:center}.cs-v7-media-feature>header>.btn{width:auto;max-width:52%}
+ .cs-v7-media-spotlights:has(> :nth-child(2)){grid-auto-flow:column;grid-auto-columns:min(83%,310px);grid-template-columns:none;overflow-x:auto;scroll-snap-type:x proximity;padding-bottom:5px}
+ .cs-v7-media-spotlights>.cs-v7-event-cover{scroll-snap-align:start}
+ .cs-v7-tactic-actions details{flex:0 1 auto}.cs-v7-tactic-steps{overflow-x:auto;flex-wrap:nowrap}.cs-v7-tactic-steps>.btn{flex-shrink:0}
+}
+/* Production spectator v2 article palette; the surrounding editor remains Coach Studio. */
+.cs-viewer-preview{background:#0e192b;color:#f4f7ff;border-color:#223249;font-family:Inter,system-ui,"Segoe UI",Roboto,Arial,sans-serif}
+.cs-viewer-preview .media-news{border-color:#223249}
+.cs-viewer-preview .media-news h3{font-size:1.1rem;line-height:1.25}
+.cs-viewer-preview .media-body{line-height:1.6}
+.cs-viewer-preview .cs-viewer-preview-kind{color:#a9b9cf}
+.cs-viewer-preview-phone{max-width:375px}
+.cs-media-preview{scroll-margin-block-start:12px}
+.cs-media-preview:focus-visible{outline:2px solid var(--kit-focus);outline-offset:3px}

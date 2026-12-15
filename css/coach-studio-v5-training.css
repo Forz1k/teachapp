@@ -88,3 +88,33 @@
 .cs-training-form [data-exercise-tone=pass]{--exercise-accent:#71aacb}
 .cs-training-form .cs-timeline-blocks :is(.cs-segment-button,.cs-segment-description)>:is(strong,small){max-width:100%;margin-inline:auto}
 @container(max-width:17px){.cs-training-form :is(.cs-segment-button,.cs-segment-description) .cs-segment-short{visibility:hidden}}
+.cs-training-parameters{border:1px solid var(--sep);border-radius:8px;background:var(--card-2)}
+.cs-training-parameters summary{display:flex;align-items:center;justify-content:space-between;gap:8px;list-style:none;padding:7px 10px;cursor:pointer;min-height:44px}
+.cs-training-parameters summary::-webkit-details-marker{display:none}
+.cs-training-parameters-text{display:grid;min-width:0;gap:1px}
+.cs-training-parameters-text strong{font-size:.92rem;overflow-wrap:anywhere;line-height:1.2}
+.cs-training-parameters-text small{color:var(--text-2);font-size:.76rem;font-variant-numeric:tabular-nums}
+.cs-training-parameters-edit{display:flex;align-items:center;gap:4px;color:var(--accent-ink);font-size:.78rem}
+.cs-training-parameters-edit svg{width:13px;height:13px}
+.cs-training-parameters[open]>.cs-training-meta{padding:7px 10px 10px;border-top:1px solid var(--sep)}
+.cs-training-segment-detail{display:flex;gap:4px 14px;flex-wrap:wrap;margin:2px 0 0}
+.cs-training-segment-detail>div{display:grid;align-content:start}
+.cs-training-segment-detail dt{font-size:.68rem;color:var(--text-2)}
+.cs-training-segment-detail dd{margin:0;color:var(--text);font-size:.82rem;font-weight:700;font-variant-numeric:tabular-nums}
+.cs-training-touch-track{display:none}
+.cs-training-library .cs-training-library-note{grid-column:2;display:-webkit-box;-webkit-box-orient:vertical;-webkit-line-clamp:2;overflow:hidden;font-size:.73rem;line-height:1.18;color:var(--text-2)}
+.cs-training-library-add{grid-column:2;justify-self:start;margin-top:3px;color:var(--accent-ink);font-size:.76rem;font-weight:740}
+.cs-training-editor-heading{display:flex;justify-content:space-between;align-items:center;gap:6px;margin-bottom:5px}
+.cs-training-editor-heading h4{margin:0}
+.cs-training-editor-heading button{min-height:44px;min-width:80px;padding-inline:8px}
+@media(max-width:730px),(pointer:coarse){
+ .cs-training-form .cs-training-touch-track{display:flex;gap:4px;overflow-x:auto;max-width:100%;padding-block:3px;scrollbar-width:thin}
+ .cs-training-touch-track button{display:inline-flex;flex:0 0 44px;gap:3px;align-items:center;justify-content:center;min-height:44px;padding:3px;border:1px solid var(--sep);border-block-start:2px solid var(--exercise-accent,var(--sep));border-radius:6px;background:var(--card);color:var(--text);font:inherit;font-size:.74rem;cursor:pointer}
+ .cs-training-touch-track button[aria-pressed=true]{border-color:var(--accent-ink);background:color-mix(in srgb,var(--exercise-accent,var(--accent-ink)) 23%,var(--card))}
+}
+@media(max-width:730px){
+ .cs-training-form .cs-training-builder>.coach-stack{display:flex;flex-direction:column}
+ .cs-training-form [data-selected=true]>.cs-training-library-panel{order:1}
+ .cs-training-form [data-selected=true]>.cs-training-plan-grid{order:0}
+ .cs-training-form [data-selected=true] .cs-training-editor{grid-row:1}
+}

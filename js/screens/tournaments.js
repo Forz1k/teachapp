@@ -68,8 +68,11 @@ function tournamentTable(rows,{title='Турнирная таблица',manual=
   return el('tr',{class:r.own?'is-own':''},[rank,team,...numeric,el('td',{class:'standing-points',text:String(r.points)}),
    !manual?el('td',{text:r.for+':'+r.against}):null]);
  }));
- return rows.length?el('div',{class:'tournament-table-wrap cs-v5-tournament-table-wrap',role:'region',tabindex:'0','aria-label':title},[
+ const panel=el('div',{class:'tournament-table-wrap cs-v5-tournament-table-wrap',role:'region',tabindex:'0','aria-label':title},[
   el('table',{class:'tournament-table cs-v5-tournament-table'+(manual?' is-manual':'')},[header,body])
+ ]);
+ return rows.length?el('div',{class:'cs-v7-tournament-table-frame'},[
+  !manual?el('p',{class:'cs-v7-overflow-hint',text:'Сдвинь таблицу для остальных показателей.'}):null,panel
  ]):p('В группе пока нет команд.');
 }
 function tournamentGroup(g,{manual=false,tools=[]}={}){

@@ -139,3 +139,41 @@
  .cs-v5-analysis-metric>small:first-child{grid-column:1/-1;min-width:0;overflow-wrap:anywhere}
  .cs-v5-analysis-metric>small:last-child{grid-column:2;min-width:0;overflow-wrap:anywhere}
 }
+
+/* V7: keep denominators above the fold, leave the radar available as an explicit view. */
+.cs-v7-profile-switch,.cs-v7-overflow-hint,.cs-v5-analysis-radar select { display:none; }
+.cs-v5-radar-grid { stroke-opacity:.47; }
+.cs-v5-radar-zero { stroke-opacity:.78; }
+.cs-v5-radar-label { fill:var(--text); }
+.cs-v7-comparison-sample { display:block; margin-top:5px; font-size:.72rem; color:var(--text-2); overflow-wrap:anywhere; }
+.cs-v5-analysis .cs-v5-attack-court .cs-v5-attack-origin { display:flex; flex-direction:column; justify-content:center; align-items:center; gap:4px; background:repeating-linear-gradient(45deg,#262831 0 6px,#2d303a 6px 7px); }
+.cs-v5-attack-origin small { max-width:90%; background:#262831f0; line-height:1.15; }
+.cs-v5-attack-origin small+small { font-size:.6rem; color:#d5d7e0; }
+.cs-v5-analysis .cs-v5-attack-destination .cs-attack-cell[data-heat=zero] {
+ background:repeating-linear-gradient(135deg,#402c37 0 5px,#48333e 5px 6px);
+}
+.cs-v5-analysis .cs-v5-attack-destination .cs-attack-cell[aria-pressed=true] { position:relative; outline:2px solid #fff4d8; }
+.cs-v5-analysis .cs-v5-attack-destination .cs-attack-cell[aria-pressed=true]::after {
+ content:''; position:absolute; inset-block-start:5px; inset-inline-end:5px; width:6px; height:6px;
+ border-block-end:2px solid #fff4d8; border-inline-end:2px solid #fff4d8; transform:rotate(45deg);
+}
+.cs-v7-tournament-table-frame { min-width:0; }
+.cs-v7-tournament-table-frame .cs-v5-table-team { hyphens:auto; overflow-wrap:anywhere; }
+@media (max-width:740px) {
+ .cs-v7-profile-switch { display:flex; align-items:center; gap:5px; }
+ .cs-v7-profile-switch .btn { flex:1 1 0; justify-content:center; min-height:40px; }
+ .cs-v7-profile-switch [aria-pressed=true] { border-color:var(--cs-analysis-tone); color:var(--cs-analysis-tone); background:var(--card-2); }
+ .cs-v5-analysis-profile-body[data-analytics-view=values] .cs-v5-analysis-radar,
+ .cs-v5-analysis-profile-body[data-analytics-view=radar] .cs-performance-stats { display:none; }
+ .cs-v5-analysis .cs-v5-radar.cs-team-radar { max-height:clamp(145px,44vw,200px); }
+ .cs-v5-analysis-radar select { display:block; min-height:40px; margin-block:3px; }
+ .cs-v5-analysis .cs-performance-stats { gap:0 6px; }
+ .cs-v5-analysis-metric { padding-block:6px; }
+ .cs-v5-analysis-metric strong { font-size:clamp(1rem,4vw,1.23rem); }
+ .cs-v5-analysis-metric small { font-size:.73rem; }
+ .cs-v5-analysis-selection { min-height:0; }
+ .cs-v5-performance-empty { margin:0; }
+ .cs-v5-tournament .cs-v7-overflow-hint { display:block; font-size:.72rem; margin:0 0 5px; color:var(--text-2); }
+ .cs-v5-tournament .cs-v5-tournament-table:not(.is-manual) { --cs-rank-col:clamp(3.2rem,14vw,4.15rem); --cs-team-col:clamp(6.6rem,30vw,8.6rem); min-width:var(--cs-table-min,450px); }
+ .cs-v5-tournament .cs-v5-tournament-table:not(.is-manual) :is(td,th):nth-child(2) { border-inline-end:2px solid var(--sep); }
+}

@@ -23,7 +23,7 @@ export function trendDomain(values,{min,max}={}){
 }
 let trendSequence=0;
 export function trendChart(entries,{unit='',min,max,label='Динамика',area=false,dateTicks=false}={}){
- const rows=entries.filter(r=>Number.isFinite(r.value)),wrap=el('div',{class:'trend-chart'});
+ const rows=entries.filter(r=>Number.isFinite(r.value)),wrap=el('div',{class:'trend-chart'+(dateTicks?' cs-v7-dated-chart':'')});
  if(!rows.length)return el('p',{class:'profile-note',text:'Нет сопоставимых записей для графика.'});
  const {low,high}=trendDomain(rows.map(r=>r.value),{min,max}),ns='http://www.w3.org/2000/svg';
  const node=(tag,props={})=>{const n=document.createElementNS(ns,tag);for(const [k,v] of Object.entries(props))n.setAttribute(k,String(v));return n;};
@@ -43,7 +43,7 @@ export function trendChart(entries,{unit='',min,max,label='Динамика',are
  }
  if(area&&rows.length>1){
   const stops=node('linearGradient',{id:fillId,x1:'0%',y1:'0%',x2:'0%',y2:'100%'});
-  stops.append(node('stop',{offset:'0%','stop-color':'#b33b60','stop-opacity':'.24'}),node('stop',{offset:'100%','stop-color':'#b33b60','stop-opacity':'0'}));
+  stops.append(node('stop',{offset:'0%','stop-color':'#b33b60','stop-opacity':dateTicks?'.34':'.24'}),node('stop',{offset:'100%','stop-color':'#b33b60','stop-opacity':'0'}));
   const defs=node('defs');defs.append(stops);svg.append(defs,node('polygon',{
    points:[x(0)+',104',...rows.map((r,i)=>x(i)+','+y(r.value)),x(rows.length-1)+',104'].join(' '),
    fill:'url(#'+fillId+')'
@@ -53,9 +53,10 @@ export function trendChart(entries,{unit='',min,max,label='Динамика',are
  const annotation=area?el('output',{class:'cs-trend-selection','aria-live':'polite'}):null;
  rows.forEach((r,i)=>{
   const description=[r.date,r.opponent,r.result,Math.round(r.value*100)/100+unit].filter(Boolean).join(' · ');
-  const dot=node('circle',{cx:x(i),cy:y(r.value),r:3.4,class:'trend-dot'});
+  const dot=node('circle',{cx:x(i),cy:y(r.value),r:dateTicks&&i===rows.length-1?4.7:3.4,class:'trend-dot'});
+  if(dateTicks&&i===rows.length-1)svg.append(node('circle',{cx:x(i),cy:y(r.value),r:8,class:'cs-v7-chart-last','aria-hidden':'true'}));
   if(annotation){
-   const target=node('circle',{cx:x(i),cy:y(r.value),r:14,class:'cs-trend-hit',role:'button',tabindex:'0','aria-label':description});
+   const target=node('circle',{cx:x(i),cy:y(r.value),r:dateTicks&&rows.length<9?18:14,class:'cs-trend-hit',role:'button',tabindex:'0','aria-label':description});
    const update=()=>{annotation.textContent=description;for(const old of svg.querySelectorAll('.cs-trend-active'))old.classList.remove('cs-trend-active');dot.classList.add('cs-trend-active');};
    for(const event of ['pointerenter','focus','click'])target.addEventListener(event,update);
    target.addEventListener('keydown',e=>{if(e.key==='Enter'||e.key===' '){e.preventDefault();update();}});

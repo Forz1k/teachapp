@@ -231,7 +231,10 @@ await viewport(390,844);await theme('light');await nav('Матчи');await expan
  await viewport(390,844);
 
  assert.ok(await evalJs('document.querySelector(".court-time-panel").textContent.includes("Пауза времени")'));
- await click('.vp-score-side.ours .vp-timeout-button');await ready('[data-timeout-remaining]');
+ const ownTimeout='.vp-live button[data-timeout-side=ours]';
+ await ready(ownTimeout);
+ assert.ok(await evalJs('(()=>{const n=document.querySelector('+JSON.stringify(ownTimeout)+');return n.getClientRects().length>0&&!n.disabled&&n.getAttribute("aria-label")?.startsWith("Тайм-аут ")})()'),'our actual timeout button is visible and enabled');
+ await click(ownTimeout);await ready('.vp-timeout-screen[data-side=ours] [data-timeout-remaining]');
  assert.ok(await evalJs('document.querySelector(".vp-points .vp-ours").disabled'));
  const heldClock=await evalJs('document.querySelector(".court-time-panel [data-court-time]").textContent');await sleep(1100);assert.equal(await evalJs('document.querySelector(".court-time-panel [data-court-time]").textContent'),heldClock);
  assert.ok(await evalJs('(()=>{const n=document.querySelector(".vp-timeout-screen"),r=n.getBoundingClientRect();return Math.abs(r.width-innerWidth)<2&&Math.abs(r.height-innerHeight)<2})()'));

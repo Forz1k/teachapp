@@ -1,6 +1,11 @@
 import {studioIcon, studioButton, studioTeamPicker} from '../../js/coach-studio-design.js';
 import {openSheet,closeSheet,toast,el} from '../../js/ui.js';
 import {directory,schedule} from '../../js/screens/coach-studio.js';
+import * as MatchUI from '../../js/screens/match-protocol.js';
+import {eventCover,newsPreview} from '../../js/screens/public-media.js';
+import {aiEvidence} from '../../js/screens/teach-ai.js';
+import {playback} from '../../js/screens/tactics.js';
+import {initialMarkers} from '../../js/tactics.js';
 const query=s=>[...document.querySelectorAll(s)];
 const notice=document.querySelector('#lab-notice');
 const dialog=document.querySelector('#lab-dialog');
@@ -26,6 +31,20 @@ const drawTimeline=selected=>{
  segment?.remove();segment=schedule(plan,45,drawTimeline,selected);timeline.append(segment);
 };
 drawTimeline(-1);
+{
+ const d={teamName:'Демо «Северные совы»',opponent:'Демо «Волна»',competition:'Тестовый турнир',date:'2026-12-15'};
+ const sets=[{ours:25,theirs:20},{ours:25,theirs:19}];
+ const node=document.querySelector('#lab-scoreboard');
+ node.append(el('div',{class:'cs-result-pane'},[MatchUI.matchResultHero(d,{sets,timeline:[]},{saved:true,rehearsal:true})]));
+ const pubs=document.querySelector('#lab-publications');
+ pubs.append(eventCover({type:'result',team:d.teamName,opponent:d.opponent,score:'2:0',date:d.date,competition:d.competition,winner:d.teamName}));
+ pubs.append(el('div',{class:'cs-viewer-preview'},[newsPreview({type:'news',date:d.date,title:'Локальный пример статьи',body:'Так выглядит текстовая публикация. Она не отправляется на сайт.'})]));
+ document.querySelector('#lab-tactics').append(playback({markers:initialMarkers(),arrows:[
+  {id:'step-a',style:'move',from:{x:150,y:530},to:{x:220,y:370}},
+  {id:'step-b',style:'ball',from:{x:220,y:370},to:{x:135,y:95}}
+ ]},{wide:true}));
+ document.querySelector('#lab-insight').append(aiEvidence({coverage:{known:16,total:22},ownPositive:[{kind:'kill',count:6}]}));
+}
 for(const button of query('[data-theme-choice]'))button.addEventListener('click',()=>{
  document.documentElement.dataset.theme=button.dataset.themeChoice;
  for(const other of query('[data-theme-choice]')){

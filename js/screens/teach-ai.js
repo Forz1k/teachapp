@@ -25,7 +25,7 @@ function aiScore(match,view,report){
   el('div',{class:'cs-v5-ai-scoreline'},[shield(team),el('div',{class:'cs-v5-ai-score-value'},[
    el('strong',{class:'teach-ai-score','aria-label':'Счёт по партиям',text:score.setsOurs+':'+score.setsTheirs}),el('small',{text:'Мячи '+score.ours+':'+score.theirs})]),shield(opponent)])]);
 }
-function aiEvidence(report){
+export function aiEvidence(report){
  const coverage=report.coverage,attack=report.ownPositive.find(x=>x.kind==='kill');
  return el('div',{class:'cs-v5-ai-evidence'},[
   el('div',{},[el('small',{text:'Известные причины:'}),el('strong',{text:(coverage.total?' '+coverage.known+'/'+coverage.total:' —')}),el('small',{text:coverage.total?'Отмечено в протоколе':'Нет последовательности розыгрышей'})]),
@@ -72,23 +72,26 @@ export function openTeachAIHub(view,back=closeSheet){
  const kind=m=>m.detail?'live':m.imported?'volleypoint':'manual';
  const names={live:'LIVE',volleypoint:'PDF',manual:'Результат'};
  const open=m=>openTeachAI(m,view,()=>openTeachAIHub(view,back));
- const recent=matches[0];
+ const headline=el('div',{class:'coach-stack'});
+ function showHeadline(recent){
+  let summary=null;
+  if(recent)try{summary=analyzeMatch(recent,{set:0,min:10});}catch{/* Keep the protocol selector usable. */}
+  const fact=summary?.strengths[0];
+  const rec=summary?.recommendations[0];
+  headline.replaceChildren(...(summary?[aiScore(recent,view,summary),aiEvidence(summary),
+   fact?aiSection('finding','Наблюдение',[el('strong',{text:fact.title}),details('Основание и ограничения',[p(fact.evidence)])]):null,
+   aiSection('recommendation','Следующая тренировка',rec?[el('strong',{text:rec.title}),p(rec.action),details('На каких данных основано',[p(rec.evidence),p('Рекомендация относится к этому протоколу; причинный эффект не установлен.')])]:[p('Чтобы получить адресную рекомендацию, фиксируй причины розыгрышей и число попыток.')]),
+   btn('Открыть разбор',()=>open(recent),'primary')]:[aiSection('limit','Начни с протокола',[p(recent?'Не удалось построить сводку. Выбери другой сохранённый матч.':'Нет завершённого матча по выбранному источнику.')])]).filter(Boolean));
+ }
  function draw(){
   const q=query.value.trim().toLocaleLowerCase('ru'),rows=matches.filter(m=>(source.value==='all'||kind(m)===source.value)&&(!q||(m.opponent+' '+m.date).toLocaleLowerCase('ru').includes(q)));
+  showHeadline(rows[0]);
   out.replaceChildren(el('small',{role:'status',text:'Найдено: '+rows.length}));
   if(rows.length)out.append(el('ol',{class:'cs-ai-recent'},rows.slice(0,limit).map(m=>el('li',{},[btn(m.date+' · '+m.opponent+' · '+names[kind(m)],()=>open(m))]))));
   if(rows.length>limit)out.append(btn('Показать ещё',()=>{limit+=30;draw();}));
   if(!rows.length)out.append(p('Нет завершённых матчей по фильтру.'));
  }
  query.oninput=source.onchange=()=>{limit=30;draw();};draw();
- let summary=null;
- if(recent)try{summary=analyzeMatch(recent,{set:0,min:10});}catch{/* Keep the protocol selector usable. */}
- const headline=summary?el('div',{class:'coach-stack'},[
-  aiScore(recent,view,summary),aiEvidence(summary),
-  aiSection('finding','Ключевое наблюдение',rows(summary.strengths.slice(0,1),'Для уверенных наблюдений нужен подробный протокол.')),
-  aiSection('recommendation','Следующая тренировка',summary.recommendations.length?summary.recommendations.slice(0,2).map(item=>el('div',{class:'teach-ai-finding'},[el('strong',{text:item.title}),p(item.action),p('Основание: '+item.evidence)])):[p('Недостаточно данных для адресной рекомендации. При следующем матче отмечайте причины розыгрышей и число попыток.')]),
-  btn('Открыть разбор',()=>open(recent),'primary')
- ]):aiSection('limit','Начни с протокола',[p(recent?'Не удалось построить сводку. Выбери другой сохранённый матч.':'Здесь появится разбор, когда будет сохранён результат матча.')]);
  const history=details('Протоколы · '+matches.length,[field('Источник',source),field('Поиск',query),out]);
  history.classList.add('cs-v5-ai-history');history.open=globalThis.matchMedia?.('(min-width: 861px)').matches??false;
  const hub=stack([aiHead('TeachAI · Анализ матчей'),el('div',{class:'cs-ai-workspace'},[

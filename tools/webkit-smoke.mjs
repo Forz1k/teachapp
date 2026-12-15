@@ -976,7 +976,9 @@ try{
  assert.equal(await shown.locator('.court-time-panel [data-court-time]').first().textContent(),beforeClock);
  await endTimeout.click();await coachTimeout.waitFor({state:'detached'});
  assert.equal(await shown.locator('.vp-live').evaluate(n=>n.inert),false);
- assert.equal(await shown.getByRole('button',{name:'Тайм-аут Тест времени',exact:true}).evaluate(n=>n===document.activeElement),true);
+ await page.waitForFunction(()=>{const button=document.querySelector('.vp-live button[data-timeout-side="ours"]');
+  return button?.getAttribute('aria-label')==='Тайм-аут Тест времени'&&button===document.activeElement;
+ },null,{timeout:3000});
  await shown.getByRole('button',{name:'Пауза времени',exact:true}).waitFor();
  await shown.getByRole('button',{name:'Пауза времени',exact:true}).click();await shown.getByRole('button',{name:'Возобновить время',exact:true}).waitFor();
  await shown.getByRole('button',{name:'Статистика',exact:true}).click();await shown.getByRole('heading',{name:'Игровое время',exact:true}).waitFor();assert.ok(await page.evaluate(()=>document.documentElement.scrollWidth-innerWidth<=3),'court time overflow');
