@@ -92,5 +92,15 @@ export class PlayerPublicationObject{
 export default {fetch(request,env){
  const u=new URL(request.url);
  if(env.PLAYER_PUBLICATION_MODE!=='enabled'||u.origin!==origin||!u.pathname.startsWith(base)||!env.PLAYER_ROSTER)return unpublished();
- return env.PLAYER_ROSTER.get(env.PLAYER_ROSTER.idFromName('primary-player-publication-v1')).fetch(request);
+ const response=env.PLAYER_ROSTER.get(env.PLAYER_ROSTER.idFromName('primary-player-publication-v1')).fetch(request);
+ // Only the non-sensitive capability probe is shared with the teacher origin.
+ // Roster, portraits and identity responses remain same-origin, and writes keep their own auth/CORS.
+ const source=request.headers.get('Origin');
+ if(request.method!=='GET'||u.pathname!==base+'capability'||u.search||!coachOrigins.includes(source))return response;
+ return response.then(result=>{
+  const headers=new Headers(result.headers);
+  headers.set('Access-Control-Allow-Origin',source);
+  headers.append('Vary','Origin');
+  return new Response(result.body,{status:result.status,statusText:result.statusText,headers});
+ });
 }};
