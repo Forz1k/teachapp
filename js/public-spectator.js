@@ -72,7 +72,7 @@ export function spectatorAwards(el,match,team,{crest=null,reveal=false}={}){
   const stage=el('div','award-art',null,awardJersey(el,number));
   const tag=el('span','award-wordmark','MVP');tag.setAttribute('aria-hidden','true');
   const laurel=awardLaurel(tag.ownerDocument),mirror=laurel.cloneNode(true);mirror.classList.add('award-laurel-mirror');
-  const copy=el('div','sport-award-body',null,el('div','award-heading-lockup',null,laurel,tag,mirror),el('p','award-role','Игрок матча · '+(side==='ours'?'наша команда':'соперник')),
+  const copy=el('div','sport-award-body',null,el('div','award-heading-lockup',null,laurel,tag,mirror),el('p','award-role','Игрок матча · '+(side==='ours'?team:'команда соперника')),
    el('h3','sport-award-title','Игрок №'+number),el('p','sport-award-team',null,mark,el('span','',team)));
   const metrics=[['Очки',stats?.points],['Атаки',stats?.attack],['Эйсы',stats?.ace],['Блоки',stats?.block]]
    .filter(([,v])=>Number.isSafeInteger(v)&&v>=0);
@@ -83,7 +83,13 @@ export function spectatorAwards(el,match,team,{crest=null,reveal=false}={}){
   player.dataset.side=side;return player;
  }));
  awards.dataset.count=String(entries.length);
- const section=el('section','sport-award-section',null,intro,awards);
+ const particles=el('div','volley-award-particles');particles.setAttribute('aria-hidden','true');
+ for(let i=0;i<14;i++){
+  const spark=el('i','');spark.style.setProperty('--x',((i*37+9)%100)+'%');
+  spark.style.setProperty('--y',((i*23+14)%83)+'%');spark.style.setProperty('--d',(i%5*80)+'ms');
+  particles.append(spark);
+ }
+ const section=el('section','sport-award-section',null,particles,intro,awards);
  section.setAttribute('aria-labelledby',heading.id);
  if(reveal)section.dataset.reveal='true';
  return section;
@@ -155,10 +161,13 @@ function publishedMetrics(el,rows){
  return el('dl','sport-metrics',null,...rows.map(([label,value])=>
   el('div','',null,el('dt','',label),el('dd','',safeCount(value)))));
 }
-export function spectatorTeam(el,{team,competition,crest,match,upcoming,past,dayLabel,resultHref,fixtureHref,choose,isClub,tournament}){
+export function spectatorTeam(el,{team,competition,crest,match,upcoming,past,dayLabel,resultHref,fixtureHref,choose,isClub,tournament,achievements=[],season=null}){
  const img=el('img','sport-club-crest');img.src=crest;img.width=88;img.height=88;img.alt='';
  const caption=competition||(isClub?'Волейбол · Челябинск':'Волейбол');
- const intro=el('header','sport-club-banner',null,img,el('div','sport-club-copy',null,el('p','sport-eyebrow',caption),el('h1','',team),el('p','muted','Профиль команды')));
+ const intro=el('header','sport-club-banner',null,img,el('div','sport-club-copy',null,
+  el('p','sport-eyebrow',isClub?'Волейбол · Челябинск':'Волейбол'),el('h1','',team),
+  competition?el('p','sport-club-competition',caption):null,season?el('p','sport-club-season',season):null,el('p','muted','Профиль команды')));
+ intro.id='volley-team-overview';
  intro.dataset.club=isClub?'home':'other';
  const group=tournament?.find(g=>g.rows?.some(r=>r.own||same(r.name,team)));
  const standing=group?.rows?.find(r=>r.own||same(r.name,team));
@@ -173,11 +182,13 @@ export function spectatorTeam(el,{team,competition,crest,match,upcoming,past,day
   past.length?el('div','sport-games',null,...past.slice(0,5).map(r=>resultLine(el,r,resultHref(r),team,true))):
    el('p','muted','Матчи пока не опубликованы.'));
  const sidebar=el('div','sport-club-side');
+ history.id='volley-team-matches';
  if(past.length){
   const total=side=>past.reduce((n,r)=>n+r.setsWon[side],0);
-  sidebar.append(smallCard(el,'Баланс встреч',record(el,past),
+  const summary=smallCard(el,'Статистика команды',record(el,past),
    el('div','sport-set-total',null,el('span','','Партии'),el('strong','',total('ours')+' : '+total('theirs'))),
-   el('small','muted','По загруженным результатам')));
+   el('small','muted','По опубликованной части архива'));
+  summary.id='volley-team-stats';sidebar.append(summary);
  }
  if(upcoming.length)sidebar.append(smallCard(el,'Следующий соперник',nextGame(el,upcoming[0],dayLabel,fixtureHref),control(el,'Расписание',()=>choose('schedule'))));
  const data=el('div','sport-club-body',null,history,sidebar.childElementCount?sidebar:null);
@@ -189,7 +200,24 @@ export function spectatorTeam(el,{team,competition,crest,match,upcoming,past,day
   el('ul','sport-club-roster-grid',null,...active.map(({number,zone,stats})=>el('li','sport-club-roster-item',null,
    spectatorBadge(el,{number,side:'ours'},match),el('div','',null,el('strong','','Игрок №'+number),el('small','muted','Зона '+zone)),
    Number.isSafeInteger(stats?.points)?el('span','sport-club-roster-points',stats.points+' очк.'):null)))):null;
- return [intro,...(roster?[roster]:[]),data];
+ if(roster)roster.id='volley-team-lineup';
+ const honors=achievements.length?el('section','card volley-club-honors',null,el('h2','','Достижения'),
+  ...achievements.slice(0,4).map(n=>el('article','volley-club-honor',null,el('b','volley-medal','✦'),
+   el('div','',null,el('h3','',n.title),el('p','muted',n.date.split('-').reverse().join(' · '))))),
+  control(el,'Новости команды',()=>choose('news'))):null;
+ if(honors)honors.id='volley-team-honors';
+ const nav=el('nav','sport-subnav volley-team-nav');nav.setAttribute('aria-label','Разделы команды');
+ const jump=(title,ids,otherwise)=>control(el,title,()=>{
+  const target=[ids].flat().map(id=>intro.ownerDocument.getElementById(id)).find(Boolean);
+  if(!target){otherwise?.();return;}
+  target.tabIndex=-1;target.focus({preventScroll:true});target.scrollIntoView?.({block:'start'});
+ },'sport-segment');
+ nav.append(jump('Обзор','volley-team-overview'),
+  jump('Состав',['volley-published-roster','volley-team-lineup'],()=>choose('players')),
+  jump('Матчи','volley-team-matches'));
+ if(past.length)nav.append(jump('Статистика','volley-team-stats'));
+ if(honors)nav.append(jump('Достижения','volley-team-honors'));
+ return [intro,nav,...(roster?[roster]:[]),data,...(honors?[honors]:[])];
 }
 /** Number and recorded actions belong to this match, not a season identity. */
 export function spectatorPlayerBreakdown(el,{row,side,team,match,heading='h2'}){

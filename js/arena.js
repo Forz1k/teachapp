@@ -1,5 +1,5 @@
 import {reasons} from './match-protocol.js';
-import {clamp,flight,qualityAfter} from './arena-model.js';
+import {clamp,flight,qualityAfter,replayCamera} from './arena-model.js';
 import {renderer} from './arena-render.js';
 
 const overhead=[0,Math.PI/2,1];
@@ -19,6 +19,8 @@ export function mountArena(root,onFailure,onLive){
   node.onclick=fn;return node;
  }
  const stage=element(root,'div','arena-stage'),canvas=element(stage,'canvas','');
+ const cameraBadge=element(stage,'div','arena-camera-badge','Реконструкция');
+ cameraBadge.setAttribute('aria-hidden','true');
  if(typeof win?.ResizeObserver!=='function'||typeof win.IntersectionObserver!=='function'||typeof win.matchMedia!=='function')
   throw Error('Arena capabilities unavailable');
  const engine=renderer(canvas);
@@ -26,7 +28,10 @@ export function mountArena(root,onFailure,onLive){
  const info=element(root,'p','arena-info');
  const tools=element(root,'div','arena-tools');
  const reduced=win.matchMedia('(prefers-reduced-motion: reduce)');
- let angles=null,quality=2,top=false;
+ const lowPower=reduced.matches||Boolean(win.navigator.connection?.saveData)||
+  (typeof win.navigator.hardwareConcurrency==='number'&&win.navigator.hardwareConcurrency<=4)||
+  (typeof win.navigator.deviceMemory==='number'&&win.navigator.deviceMemory<=4);
+ let angles=null,quality=lowPower?0:2,top=false;
  let state,prior,progress=1,rows=[],moment=null,t=0,playing=false,automatic=false;
  let frame=0,last=0,frames=0,total=0,visible=true,disposed=false;
  const viewButton=button(tools,'Сверху',()=>{
@@ -144,8 +149,12 @@ export function mountArena(root,onFailure,onLive){
   const width=stage.clientWidth,height=stage.clientHeight;
   if(width&&height)try{
    stage.classList.toggle('arena-compact',width<560);
-   const points=engine.draw({view:moment?.history??state.view,prior:moment?null:prior,progress:moment?1:progress,m:moment,t,
-    net:2.24,angles:angles??defaultView(),quality,
+   const detail=quality===0?'light':'full';
+   if(stage.dataset.detail!==detail)stage.dataset.detail=detail;
+   const view=moment?.history??state.view;
+   const shot=angles||reduced.matches?{angles:angles??defaultView(),focus:null}:replayCamera(view,defaultView(),moment,t);
+   const points=engine.draw({view,prior:moment?null:prior,progress:moment?1:progress,m:moment,t,
+    net:2.24,...shot,quality,
     serve:state.serve,width,height,dpr:Math.min(win.devicePixelRatio||1,[1,1.25,1.75,2][quality])});
    place(points,width,height);
   }catch{onFailure();return;}

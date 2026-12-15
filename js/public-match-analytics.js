@@ -243,13 +243,18 @@ function teamComparison(stats,names,title,{published,points,continuous}){
 }
 
 export function publicMatchAnalyticsPanel(match,teamName,options={}){
- const data=publicMatchAnalytics(match,options);if(!data.sets.length)return null;
+ const data=options.analysis??publicMatchAnalytics(match,options);if(!data.sets.length)return null;
  const names={ours:teamName||'Наша команда',theirs:match.opponent||'Соперник'};
  const key=(options.rehearsal?'test:':'match:')+String(match.id??'');
  let saved=choices.get(key)??null;
  const panel=el('section','card match-flow-panel');
  const sectionTitle=el('h2','',options.compact?'График счёта':'Ход матча и статистика');
- panel.append(sectionTitle);
+ const header=el('header','volley-flow-header');
+ const title=el('div','volley-flow-title');
+ title.append(el('p','sport-eyebrow','АНАЛИТИКА МАТЧА'),sectionTitle);
+ const teams=el('ul','volley-flow-teams');
+ for(const side of sides){const item=el('li','',names[side]);item.dataset.side=side;teams.append(item);}
+ header.append(title,teams);panel.append(header);
  const summaries=el('ol','match-flow-sets'),summaryTitle=el('h3','','Счёт по партиям');
  const available=data.sets.filter(s=>s.rows.length);
  for(const s of data.sets){

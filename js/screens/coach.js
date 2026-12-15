@@ -159,7 +159,7 @@ export function coachPublicationPermissionCard(team,player,{drafts=playerPublica
   try{
    const next=!allowed;
    if(next&&!editable)return;
-   if(next&&!await confirm({title:'Разрешение получено?',text:'Отметь только если есть разрешение на публичный показ фото, имени и спортивных данных. Эта кнопка не заменяет согласие.',ok:'Да, разрешение есть'}))return;
+   if(next&&!await confirm({title:'Разрешение получено?',text:'Отметь только если есть разрешение на публичный показ фото, имени, спортивных показателей и истории матчей. Эта кнопка не заменяет согласие.',ok:'Да, разрешение есть'}))return;
    if(!panel.isConnected)return;
    allowed=await drafts.set(team.id,player.id,next,next);
    hint();
@@ -176,9 +176,23 @@ function publicationBinding(team,player,view){
   describe:async()=>{
    const saved=await portrait.read(team,player);
    const item=saved?.variants?.find(v=>v.width===256&&v.blob.size<=96*1024)??saved?.variants?.find(v=>v.width===96);
-   const sums=C.playerSeasonStats(view.matches,player.id).summary.sums;
+   // Only the stable private player ID links matches. Send no internal IDs,
+   // raw protocols, participation estimates, contact or training information.
+   const rows=view.matches.filter(m=>m.teamId===team.id&&m.roster?.includes(player.id));
+   const keys=['points','attackKills','aces','blocks','assists'];
+   const entries=rows.flatMap(m=>{
+    const recorded=m.stats?.[player.id];
+    const mvp=m.detail?.mvp?.ours?.playerId===player.id;
+    if((!recorded&&!mvp)||!Array.isArray(m.sets)||!m.sets.length||m.sets.length>5||
+     typeof m.date!=='string'||typeof m.opponent!=='string'||!m.opponent.trim())return [];
+    const result=m.sets.reduce(([a,b],set)=>[a+Number(set.ours>set.theirs),b+Number(set.theirs>set.ours)],[0,0]);
+    if(result[0]===result[1])return [];
+    const stats=Object.fromEntries(keys.filter(k=>Number.isSafeInteger(recorded?.[k])&&recorded[k]>=0&&recorded[k]<=9999).map(k=>[k,recorded[k]]));
+    return [{date:m.date,opponent:m.opponent.trim().slice(0,120),score:result.join(':'),stats,...(mvp?{mvp:true}:{})}];
+   }).sort((a,b)=>b.date.localeCompare(a.date)).slice(0,24);
+   const sums=C.playerSeasonStats(rows,player.id).summary.sums;
    const photo=item?await encodeCoachPortrait(item.blob):undefined;
-   return {name:player.name,number:player.number,position:player.position,stats:sums,...(photo?{photo}:{})};
+   return {name:player.name,number:player.number,position:player.position,stats:sums,history:entries,...(photo?{photo}:{})};
   }});
 }
 function playerCard(team,player,view,refresh,{publication:showPermission=false}={}){

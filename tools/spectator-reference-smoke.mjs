@@ -56,7 +56,9 @@ try {
   const scheduled={id:'fixture_demo',opponent:'Команда «Вектор»',startAt:now+8*3600000,competition:'Учебный кубок · Группа Б'};
   const archive={id:'result_demo',opponent:'Команда «Зенит»',startedAt:now-86400000,setsWon:{ours:3,theirs:1},sets:[{ours:25,theirs:18},{ours:25,theirs:16},{ours:20,theirs:25},{ours:25,theirs:17}]};
   const base={schema:1,team:'Команда «Импульс»',updatedAt:now,schedule:[scheduled],archive:[archive]};
-  const feed=s=>page.evaluate(x=>window.__push(x),s);
+  // Each emitted fixture is an actual new publication; keep its heartbeat
+  // fresh even while software WebGL or screenshot encoding slows this agent.
+  const feed=s=>page.evaluate(x=>window.__push({...x,updatedAt:Date.now()}),s);
   const screenshot=async (name,target)=>{if(process.env.TA_SPECTATOR_SHOTS&&[390,1440].includes(width)){
    if(target)await page.locator(target).evaluate(node=>node.scrollIntoView({block:'start',behavior:'instant'}));
    else await page.evaluate(()=>window.scrollTo(0,0));

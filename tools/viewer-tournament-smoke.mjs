@@ -67,9 +67,10 @@ try{
   const geometry=await page.locator('.tournament-public-table--manual').first().evaluate(table=>{
    const wrap=table.parentElement,viewport=wrap.getBoundingClientRect(),tableBox=table.getBoundingClientRect();
    const cells=[...table.rows].map(row=>{
-    const cell=row.cells[2],range=document.createRange();range.selectNodeContents(cell);
+    const shown=[...row.cells].filter(cell=>getComputedStyle(cell).display!=='none');
+    const cell=row.cells[row.cells.length-1],range=document.createRange();range.selectNodeContents(cell);
     const box=cell.getBoundingClientRect(),text=range.getBoundingClientRect();
-    return {columns:row.cells.length,boxRight:box.right,textLeft:text.left,textRight:text.right};
+    return {columns:shown.length,boxRight:box.right,textLeft:text.left,textRight:text.right};
    });
    return {left:viewport.left,right:viewport.right,tableRight:tableBox.right,scroll:wrap.scrollWidth,client:wrap.clientWidth,cells};
   });
@@ -77,6 +78,12 @@ try{
   assert.ok(geometry.tableRight<=geometry.right+.125&&geometry.scroll===geometry.client,JSON.stringify(geometry));
   assert.ok(geometry.cells.every(c=>c.columns===3&&c.textLeft>=geometry.left-.125&&c.textRight<=c.boxRight+.125&&c.boxRight<=geometry.right+.125),JSON.stringify(geometry));
  };
+ await assertManualPointsVisible();
+ const metrics=page.getByRole('button',{name:'Все показатели',exact:true}).first();
+ await metrics.tap();
+ const visibleColumns=await page.locator('.tournament-public-table--manual').first().evaluate(table=>[...table.rows[0].cells].filter(cell=>getComputedStyle(cell).display!=='none').map(c=>c.textContent));
+ assert.deepEqual(visibleColumns,['Место','Команда','И','В','П','Партии','Очки']);
+ await page.getByRole('button',{name:'Краткая таблица',exact:true}).first().tap();
  await assertManualPointsVisible();
  assert.equal(await page.locator('.tournament-matrix-panel').first().getAttribute('open'),'');
  const matrix=page.getByRole('table',{name:'Счёт встреч · Группа Б'});
@@ -112,6 +119,12 @@ try{
   if(await page.locator('html').getAttribute('data-theme')!==theme&&theme==='light')await page.locator('#theme').evaluate(button=>button.click());
   assert.ok(await page.evaluate(()=>document.documentElement.scrollWidth<=visualViewport.width),'Unexpected document overflow at 320px');
   await assertManualPointsVisible();
+ const metrics=page.getByRole('button',{name:'Все показатели',exact:true}).first();
+ await metrics.tap();
+ const visibleColumns=await page.locator('.tournament-public-table--manual').first().evaluate(table=>[...table.rows[0].cells].filter(cell=>getComputedStyle(cell).display!=='none').map(c=>c.textContent));
+ assert.deepEqual(visibleColumns,['Место','Команда','И','В','П','Партии','Очки']);
+ await page.getByRole('button',{name:'Краткая таблица',exact:true}).first().tap();
+ await assertManualPointsVisible();
  }
  tournament={...base,games:schedules};
  await page.getByRole('button',{name:'Обновить',exact:true}).tap();

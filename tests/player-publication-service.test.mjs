@@ -31,7 +31,8 @@ test('coach switch binds to persisted server CAS; public roster and old photo tu
  assert.equal(await client.read(privateTeam,record),false);
  assert.equal(await client.set(privateTeam,record,true,true),true);
  const roster=await (await f.read(base+'roster')).json(),view=publicRosterRows(roster);
- assert.deepEqual(view.map(({photo,...v})=>v),[{number:7,name:'Тестовая спортсменка',position:'Доигровщица',stats:{points:8}}]);
+ assert.deepEqual(view.map(({photo,profile,...v})=>v),[{number:7,name:'Тестовая спортсменка',position:'Доигровщица',stats:{points:8}}]);
+ assert.match(view[0].profile,/^[\w-]{16,80}$/);
  assert.doesNotMatch(JSON.stringify(roster),/PRIVATE|player-fixture|team-fixture/);
  const photoPath=view[0].photo;assert.equal((await f.read(photoPath)).status,200);
  assert.equal((await f.command({...data,allowed:false})).status,409,'stale tab cannot change the current grant');
@@ -39,6 +40,21 @@ test('coach switch binds to persisted server CAS; public roster and old photo tu
  assert.deepEqual(await (await f.read(base+'roster')).json(),{players:[{number:7}]});
  assert.equal((await f.read(photoPath)).status,404);
  assert.doesNotMatch(JSON.stringify([...f.map]),/Тестовая спортсменка|portrait:|PRIVATE/);
+});
+test('one opaque public profile keeps identity across jersey changes but drops the match history on revoke',async()=>{
+ const f=fixture(),history=[{date:'2026-12-01',opponent:'Команда макета',score:'3:2',mvp:true,stats:{points:7,aces:2,privateMetric:42},notes:'PRIVATE'}];
+ assert.equal((await f.command({...data,history})).status,200);
+ const roster=await (await f.read(base+'roster')).json(),id=roster.players[0].profile,href=base+'profile/'+id;
+ const before=await f.read(href);
+ assert.equal(before.status,200);assert.match(before.headers.get('Cache-Control'),/no-store/);
+ assert.deepEqual((await before.json()).history,[{date:'2026-12-01',opponent:'Команда макета',score:'3:2',stats:{points:7,aces:2},mvp:true}]);
+ assert.equal((await f.command({...data,expected:1,number:8,history})).status,200);
+ const changed=await (await f.read(href)).json();
+ assert.equal(changed.number,8);assert.equal(changed.profile,id);
+ assert.equal((await f.command({...data,expected:2,number:8,allowed:false})).status,200);
+ assert.equal((await f.read(href)).status,404);
+ assert.deepEqual(await (await f.read(base+'roster')).json(),{players:[{number:8}]});
+ assert.doesNotMatch(JSON.stringify([...f.map]),/Команда макета|PRIVATE/);
 });
 test('rejects outsider, cross-origin and cross-team writes, unconfirmed consent and raw image types',async()=>{
  const f=fixture();

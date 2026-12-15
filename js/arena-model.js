@@ -46,7 +46,7 @@ export function positions(view,prior,progress=1){
  }
  return players;
 }
-export function camera(yaw,pitch,zoom,aspect){
+export function camera(yaw,pitch,zoom,aspect,focus=null){
  const c=Math.cos(yaw),s=Math.sin(yaw),h=Math.cos(pitch),v=Math.sin(pitch);
  const project=([x,y,z])=>{
   const across=x*s+z*c,depth=34-across*h-(y-1)*v;
@@ -57,8 +57,23 @@ export function camera(yaw,pitch,zoom,aspect){
   const [u,w]=project([x,y,z]);
   bound=Math.max(bound,Math.abs(u)/aspect,Math.abs(w));
  }
- const scale=.94*zoom/bound;
- return p=>{const [x,y,d]=project(p);return [x*scale/aspect,y*scale,(1-34/d)*1.3];};
+ const scale=.94*zoom/bound,scaleX=scale/aspect;
+ const aim=focus?.point?project(focus.point):[0,0];
+ const weight=clamp(focus?.weight??0);
+ const fx=clamp(aim[0]*scaleX,-.72,.72)*weight,fy=clamp(aim[1]*scale,-.3,.3)*weight;
+ const result=p=>{const [x,y,d]=project(p);return [x*scaleX-fx,y*scale-fy,(1-34/d)*1.3];};
+ // GPU projection and HTML label placement use exactly the same camera.
+ result.basis=[c,s,h,v];result.lens=[scaleX,scale,fx,fy];
+ return result;
+}
+export function replayCamera(view,base,m,t){
+ const point=m?.author&&zonePoint(view.left,m.author.side,m.author.zone);
+ if(!point||!['ace','kill','tip','block'].includes(m.kind))return {angles:base,focus:null};
+ const timing=m.kind==='block'?arrival:release;
+ const intensity=ease(0,timing,t)*(1-ease(.66,.98,t));
+ const home=Math.sign(point[0]),height=m.kind==='ace'?1.25:1.75;
+ return {angles:[base[0]+home*.11*intensity,base[1]-.07*intensity,base[2]+.16*intensity],
+  focus:{point:[point[0],height,point[2]],weight:.31*intensity}};
 }
 export function qualityAfter(level,averageMs){
  return averageMs>38?Math.max(0,level-1):level;
