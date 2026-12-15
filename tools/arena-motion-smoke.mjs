@@ -31,7 +31,11 @@ export async function checkArenaMotion(context,origin,{
   await page.setViewportSize({width,height});
   await page.goto(origin+'/live/index.html');await page.waitForFunction(()=>window.__arenaSource);
   await feed(snap());
-  await page.getByRole('heading',{name:'Следующий матч',exact:true}).waitFor();
+  const club=page.locator('.club-poster');
+  await club.getByRole('heading',{name:'Гимназия №26',exact:true}).waitFor();
+  assert.equal(await club.locator('.team.theirs .team-name').textContent(),next.opponent);
+  const card=club.locator('.day-copy a[href*="fixture=fixture"]');
+  assert.equal(await card.count(),1,'club lead preserves its link to the next published fixture');
   assert.match(await page.locator('#fan-brand-mark').getAttribute('src'),/fan-crest\.svg$/);
   await page.locator('#fan-brand-mark').evaluate(img=>img.decode());
   assert.match(await page.locator('.team.ours .team-icon img').getAttribute('src'),/fan-crest\.svg$/);
