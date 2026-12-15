@@ -65,9 +65,37 @@ try{
  const panel=page.locator('.sheet.show .th-portraits');await panel.waitFor();
  await panel.getByText('Нет локальной фотографии.',{exact:true}).waitFor();
  assert.match(await panel.getByLabel('Игрок',{exact:true}).locator('option:checked').innerText(),/№8 · Демо взрослая/);
- const png=await page.evaluate(()=>{const n=document.createElement('canvas');n.width=250;n.height=315;const c=n.getContext('2d');c.fillStyle='#A23366';c.fillRect(0,0,n.width,n.height);c.fillStyle='#fefefe';c.beginPath();c.arc(125,110,45,0,Math.PI*2);c.fill();return n.toDataURL('image/png').split(',')[1];});
+ const png=await page.evaluate(()=>{const n=document.createElement('canvas');n.width=640;n.height=640;const c=n.getContext('2d');
+  c.fillStyle='#A23366';c.fillRect(0,0,640,640);c.fillStyle='#fefefe';c.beginPath();c.arc(320,180,95,0,Math.PI*2);c.fill();return n.toDataURL('image/png').split(',')[1];});
  await panel.locator('input[type=file]').setInputFiles({name:'synthetic-local.png',mimeType:'image/png',buffer:Buffer.from(png,'base64')});
  await panel.getByText('Предпросмотр готов. Исходник не будет сохранён.',{exact:true}).waitFor();
+ const frame=k=>panel.locator('[data-crop-slot="'+k+'"]');
+ const y=k=>frame(k).getAttribute('data-crop-y');
+ const yStart=await y('chip'),profileY=await y('profile'),awardY=await y('award');
+ const chip=frame('chip');await chip.scrollIntoViewIfNeeded();
+ const box=await chip.boundingBox();assert.ok(box.height>32);
+ if(desktop){
+  const x=box.x+box.width/2,start=box.y+box.height/2;
+  await page.mouse.move(x,start);await page.mouse.down();await page.mouse.move(x,start-16,{steps:5});await page.mouse.up();
+ }else await chip.press('ArrowUp');
+ assert.ok(Number(await y('chip'))>Number(yStart));
+ assert.equal(await y('profile'),profileY);assert.equal(await y('award'),awardY);
+ await panel.getByRole('button',{name:'Увеличить · MVP',exact:true}).click();
+ assert.equal(await frame('award').getAttribute('data-crop-zoom'),'110');
+ assert.equal(await frame('profile').getAttribute('data-crop-zoom'),'100');
+ const action=frame('action');
+ if(desktop){
+  const cdp=await ctx.newCDPSession(page);await cdp.send('Emulation.setTouchEmulationEnabled',{enabled:true,maxTouchPoints:1});
+  await action.scrollIntoViewIfNeeded();
+  const box=await action.boundingBox(),x=Math.round(box.x+box.width/2),pivot=Math.round(box.y+box.height/2);
+  await cdp.send('Input.dispatchTouchEvent',{type:'touchStart',touchPoints:[{x,y:pivot}]});
+  await cdp.send('Input.dispatchTouchEvent',{type:'touchMove',touchPoints:[{x,y:pivot+16}]});
+  await cdp.send('Input.dispatchTouchEvent',{type:'touchEnd',touchPoints:[]});
+  await cdp.send('Emulation.setTouchEmulationEnabled',{enabled:false});
+ }else await action.press('ArrowDown');
+ assert.ok(Number(await y('action'))<20);
+ if(process.env.PHOTO_TEST_SCREENSHOT)await panel.screenshot({path:process.env.PHOTO_TEST_SCREENSHOT});
+ const positionBeforeSave=await y('chip');
  const save=panel.getByRole('button',{name:'Сохранить локально',exact:true});assert.equal(await save.isEnabled(),false);
  await panel.getByLabel('Есть основание хранить этот портрет локально. Эта отметка не разрешает публикацию.',{exact:true}).check();
  await save.click();try{await panel.getByText('Сохранено только в этом браузере. На сайт ничего не отправлено.',{exact:true}).waitFor({timeout:16000});}catch(e){console.error('SAVE STATUS:',await panel.getByRole('status').allTextContents());throw e;}
@@ -76,6 +104,14 @@ try{
  assert.equal(await read(),true);
  await profile.getByRole('button',{name:'Фото игрока',exact:true}).click();
  await panel.getByText('Локальный портрет сохранён.',{exact:true}).waitFor();
+ const saved=await page.evaluate(async({team,person})=>{
+  const C=await import('./js/coach.js'),P=await import('./js/coach-portraits.js');
+  const {data}=await C.loadCoachTeamScope(team,'portraits'),t=data.coachTeams[0],x=data.coachPlayers.find(p=>p.id===person);
+  const item=await P.coachPortraitRepository({permitted:()=>true}).read(t,x);
+  return {crops:item.frameCrops,frames:Object.keys(item.frames)};
+ },ids);
+ assert.deepEqual(saved.frames,['chip','action','award']);assert.equal(saved.crops.chip.y,Number(positionBeforeSave));
+ assert.equal(saved.crops.award.zoom,110);assert.equal(saved.crops.profile.y,Number(profileY));
  await panel.getByRole('button',{name:'Удалить локальную копию',exact:true}).click();
  await page.getByRole('button',{name:'Удалить',exact:true}).click();
  await panel.getByText('Локальный портрет удалён.',{exact:true}).waitFor();
@@ -84,6 +120,6 @@ try{
  assert.equal(requests.some(([method,path])=>method==='POST'||path.endsWith('/coach')),false);
  assert.ok((await page.evaluate(()=>window.__photoProbes)).includes('GET'));
  assert.deepEqual(errors,[]);
- console.log('PHOTO PROFILE '+(desktop?'CHROMIUM':'WEBKIT')+' PASS: capability failure, local-only consent, exact athlete, file preview, separate confirmation, save and delete; zero outside connections or publication commands.');
+ console.log('PHOTO PROFILE '+(desktop?'CHROMIUM':'WEBKIT')+' PASS: capability failure, local-only consent, exact athlete, individual framing, separate confirmation, save and delete; zero outside connections or publication commands.');
  await ctx.close();
 }finally{await browser.close();server.close();server.closeAllConnections();}

@@ -61,3 +61,30 @@ test('store uses binary buffers instead of Blob records while it still reads pre
  assert.ok((await repo.read(team,player)).variants.every(x=>x.blob.type==='image/webp'));
  db.close();
 });
+
+test('independent frames use source coordinates and persist only the cropped derivatives',async()=>{
+ const {normalizePortraitFrames,localPortraitFrame}=await import('../js/coach-portraits.js');
+ const moves=[],input=new Blob([png(400,500)],{type:'image/png'});
+ const crops=normalizePortraitFrames({profile:{x:50,y:42,zoom:110},chip:{x:50,y:15,zoom:100},action:{x:35,y:70,zoom:100},award:{x:70,y:20,zoom:140}});
+ const decode=async()=>({width:400,height:500,close(){}});
+ const canvas=()=>({getContext(){return {drawImage(_image,x,y,w,h,_a,_b,dw,dh){moves.push([x,y,w,h,dw,dh]);}};},toBlob(done){done(new Blob([webp(this.width,this.height)],{type:'image/webp'}));}});
+ const result=await makeCoachPortrait(input,{frameCrops:crops,decode,canvas});
+ assert.deepEqual(result.crop,crops.profile);
+ assert.deepEqual(Object.values(result.frames).map(x=>[x.width,x.height]),[[320,200],[512,320],[1024,1280]]);
+ assert.equal(moves.find(row=>row[4]===320)[1],37.5);
+ assert.equal(moves.find(row=>row[4]===512&&row[5]===320)[1],175);
+ assert.notEqual(moves[3][0],moves.at(-1)[0],'award framing does not reuse the profile framing');
+ const repo=coachPortraitRepository({indexedDB:new IDBFactory(),permitted:()=>true});
+ const team={id:'synthetic',archived:false},player={id:'adult',teamId:team.id,archived:false};
+ await repo.replace(team,player,result);
+ const record=await repo.read(team,player);
+ assert.deepEqual(record.frameCrops,crops);
+ assert.equal(localPortraitFrame(record,'chip').width,320);
+ assert.equal(localPortraitFrame(record,'profile').height,640);
+ assert.equal(localPortraitFrame(record,'action').height,320);
+ assert.equal(localPortraitFrame(record,'award').height,1280);
+ assert.equal(record.frames.profile,undefined);
+ assert.ok(Object.values(record.frames).every(frame=>frame.blob.type==='image/webp'&&!('bytes' in frame)));
+ await assert.rejects(repo.replace(team,player,{...result,frames:{...result.frames,action:result.frames.chip}}),/JPEG/);
+ assert.equal((await repo.read(team,player)).frameCrops.action.y,70);
+});

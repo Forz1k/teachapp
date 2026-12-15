@@ -1,26 +1,28 @@
 import {loadCoachTeamScope} from '../coach.js';
 import {PRIVACY_VISIBILITY_EVENT} from '../privacy-shield.js';
 import {isEncryptedStorage} from '../db.js';
-import {coachPortraitRepository,makeCoachPortrait,portraitMaxBytes} from '../coach-portraits.js';
+import {coachPortraitRepository,localPortraitFrame,makeCoachPortrait,normalizePortraitFrames,portraitFrames,portraitMaxBytes,portraitSourceRect,preparePortraitPreview} from '../coach-portraits.js';
 import {el,openSheet,closeSheet,confirmDialog} from '../ui.js';
 
 const p=text=>el('p',{text});
 const option=(value,text)=>el('option',{value,text});
 const button=(text,onclick,primary=false)=>el('button',{text,onclick,type:'button',class:'btn '+(primary?'primary ':'')+'wide'});
 const field=(label,node)=>el('label',{class:'field'},[el('span',{text:label}),node]);
-const slots=[['В составе','chip'],['Профиль','profile'],['Событие','action'],['MVP','award']];
-const controls=['x','y','zoom'];
-function range(name,value,min,max){return el('input',{type:'range',name,min,max,value});}
+const entries=Object.entries(portraitFrames);
+const clamp=(value,min,max)=>Math.max(min,Math.min(max,Math.round(value)));
+const smallAction=(label,text,onclick)=>el('button',{type:'button',class:'btn th-frame-action',text,'aria-label':label,onclick});
 
 export async function openCoachPortraits(currentTeam,back=closeSheet,{playerId=null,onPortraitChange=()=>{}}={}){
  const sheet=el('div',{class:'vb-stack th-portraits'});
  const title=el('h2',{text:'Фотографии игроков'});
  const status=el('p',{role:'status',text:'Загружаем локальный состав…'});
  const goBack=button('Назад',()=>{dispose();back();});
- let active=true,generation=0,url=null,wipe=()=>{};
+ let active=true,generation=0,wipe=()=>{};
+ const urls=new Set();
  const permitted=()=>active&&sheet.isConnected&&!isEncryptedStorage()&&document.visibilityState!=='hidden'&&!document.body.classList.contains('privacy-covered');
  const repo=coachPortraitRepository({permitted});
- function release(){if(url)URL.revokeObjectURL(url);url=null;}
+ function release(){for(const url of urls)URL.revokeObjectURL(url);urls.clear();}
+ function ownUrl(blob){const url=URL.createObjectURL(blob);urls.add(url);return url;}
  function dispose(){if(!active)return;active=false;generation++;release();wipe();window.removeEventListener('teachapp:sheet-content',onSheetChange);window.removeEventListener('pagehide',dispose);window.removeEventListener(PRIVACY_VISIBILITY_EVENT,onVisibility);document.removeEventListener('visibilitychange',onVisibility);}
  function onVisibility(){if(!permitted()){generation++;release();wipe();}else if(typeof sheet.querySelector('select')?.onchange==='function'){sheet.querySelector('select').disabled=false;const f=sheet.querySelector('input[type=file]');if(f)f.disabled=false;}}
  function onSheetChange(){if(!sheet.isConnected||!sheet.closest('.sheet')?.classList.contains('show'))dispose();}
@@ -43,30 +45,80 @@ export async function openCoachPortraits(currentTeam,back=closeSheet,{playerId=n
   const files=el('input',{type:'file',multiple:true,accept:'image/jpeg,image/png,image/webp','aria-label':'Добавить одну или несколько фотографий'});
   const batch=el('select',{'aria-label':'Файл из очереди'},[option('','Сначала добавьте фотографии')]);
   const basis=el('input',{type:'checkbox'});
-  const sliders={x:range('x',50,0,100),y:range('y',40,0,100),zoom:range('zoom',100,100,200)};
   const previews=el('div',{class:'th-portraits-previews','aria-label':'Локальный предпросмотр'});
-  let queue=[],saved=null,preparing=false,saving=false,ready=false;
+  let queue=[],saved=null,preparing=false,saving=false,ready=false,editable=null,crops=normalizePortraitFrames();
   const choice=()=>select.value===''?null:roster[Number(select.value)];
   const upload=()=>batch.value===''?null:queue[Number(batch.value)];
-  function projected(){return Object.fromEntries(controls.map(key=>[key,Number(sliders[key].value)]));}
-  function show(variant){
+  function show(){
    release();
-   if(variant?.blob&&permitted())url=URL.createObjectURL(variant.blob);
-   previews.replaceChildren(...slots.map(([label,style])=>el('figure',{class:'th-preview-'+style},[
-    el('figcaption',{text:label}),url?el('img',{src:url,alt:'Локальный портрет'}):el('div',{class:'th-portrait-blank','aria-hidden':'true',text:'—'})
-   ])));
+   const draft=editable&&permitted()?editable:null,source=draft?ownUrl(draft.blob):null;
+   previews.replaceChildren(...entries.map(([key,{label,width,height}])=>{
+    const existing=!source&&permitted()?localPortraitFrame(saved,key):null,src=source||(existing?ownUrl(existing.blob):null);
+    const img=src?el('img',{src,alt:'',draggable:'false'}):null;
+    const frame=el('div',{class:'th-photo-frame'+(source?' th-photo-frame-editable':''),style:'--portrait-ratio:'+width+'/'+height,
+      'data-crop-slot':key,tabindex:source?'0':null,role:source?'region':null,
+      'aria-label':source?label+' · кадрирование стрелками':null},[img||el('span',{class:'th-portrait-blank','aria-hidden':'true',text:'—'})]);
+    const caption=el('figcaption',{text:label});
+    if(!source)return el('figure',{class:'th-preview-'+key},[caption,frame]);
+    const canEdit=()=>permitted()&&editable===draft&&!saving&&!preparing;
+    const paint=()=>{
+     const c=crops[key],rect=portraitSourceRect(draft.width,draft.height,c,width/height);
+     img.style.width=(100*draft.width/rect.width)+'%';img.style.left=(-100*rect.x/rect.width)+'%';
+     img.style.height=(100*draft.height/rect.height)+'%';img.style.top=(-100*rect.y/rect.height)+'%';
+     frame.dataset.cropX=String(c.x);frame.dataset.cropY=String(c.y);frame.dataset.cropZoom=String(c.zoom);
+     zoomValue.textContent=c.zoom+'%';
+    };
+    const patch=next=>{if(canEdit()){Object.assign(crops[key],next);paint();}};
+    const zoomValue=el('span',{class:'th-frame-scale','aria-hidden':'true'});
+    const zoom=step=>patch({zoom:clamp(crops[key].zoom+step,100,200)});
+    let drag=null;
+    frame.onpointerdown=e=>{
+     if(!canEdit()||drag||e.button!==0)return;
+     const c=crops[key],rect=portraitSourceRect(draft.width,draft.height,c,width/height);
+     const view=frame.getBoundingClientRect();
+     if(!view.width||!view.height)return;
+     frame.focus({preventScroll:true});frame.setPointerCapture(e.pointerId);
+     drag={id:e.pointerId,x:e.clientX,y:e.clientY,start:{...c},travelX:(draft.width-rect.width)*view.width/rect.width,travelY:(draft.height-rect.height)*view.height/rect.height};
+     frame.dataset.dragging='true';e.preventDefault();
+    };
+    frame.onpointermove=e=>{
+     if(!drag||drag.id!==e.pointerId||!canEdit())return;
+     patch({
+      x:drag.travelX>0.5?clamp(drag.start.x-100*(e.clientX-drag.x)/drag.travelX,0,100):drag.start.x,
+      y:drag.travelY>0.5?clamp(drag.start.y-100*(e.clientY-drag.y)/drag.travelY,0,100):drag.start.y
+     });
+    };
+    const end=e=>{if(drag?.id!==e.pointerId)return;drag=null;delete frame.dataset.dragging;};
+    frame.onpointerup=end;frame.onpointercancel=end;frame.onlostpointercapture=end;
+    frame.onkeydown=e=>{
+     if(!canEdit()||e.altKey||e.ctrlKey||e.metaKey)return;
+     const c=crops[key],delta=e.shiftKey?10:4;
+     if(e.key==='ArrowLeft'||e.key==='ArrowRight')patch({x:clamp(c.x+(e.key==='ArrowLeft'?delta:-delta),0,100)});
+     else if(e.key==='ArrowUp'||e.key==='ArrowDown')patch({y:clamp(c.y+(e.key==='ArrowUp'?delta:-delta),0,100)});
+     else if(e.key==='+'||e.key==='=')zoom(10);else if(e.key==='-')zoom(-10);else return;
+     e.preventDefault();
+    };
+    const controls=el('div',{class:'th-frame-controls'},[
+     smallAction('Уменьшить · '+label,'−',()=>zoom(-10)),zoomValue,
+     smallAction('Увеличить · '+label,'+',()=>zoom(10)),
+     smallAction('Сбросить кадр · '+label,'↺',()=>patch(normalizePortraitFrames()[key]))
+    ]);
+    paint();
+    return el('figure',{class:'th-preview-'+key},[caption,frame,controls]);
+   }));
   }
   async function runPreview(){
    if(preparing||saving||!permitted())return;
-   const source=upload(),id=++generation;ready=false;
-   if(!source){show(saved?.variants?.[1]);update();return;}
+   const source=upload(),id=++generation;ready=false;editable=null;
+   crops=normalizePortraitFrames(saved?.frameCrops??(saved?.crop?{profile:saved.crop}:{}));
+   if(!source){show();update();return;}
    preparing=true;update();status.textContent='Проверяем файл и строим предпросмотр…';
    try{
-    const preview=await makeCoachPortrait(source,{crop:projected(),preview:true});
+    const preview=await preparePortraitPreview(source);
     if(id===generation&&permitted()){
-     show(preview.variants[0]);ready=true;status.textContent='Предпросмотр готов. Исходник не будет сохранён.';
+     editable=preview;show();ready=true;status.textContent='Предпросмотр готов. Исходник не будет сохранён.';
     }
-   }catch(e){if(id===generation&&permitted()){show(saved?.variants?.[1]);status.textContent=e.message;}}
+   }catch(e){if(id===generation&&permitted()){editable=null;show();status.textContent=e.message;}}
    finally{preparing=false;update();}
   }
   function queueOptions(){
@@ -76,15 +128,15 @@ export async function openCoachPortraits(currentTeam,back=closeSheet,{playerId=n
   const save=button('Сохранить локально',async()=>{
    if(!ready||saving||preparing||!permitted()||!basis.checked||!choice()||!upload())return;
    const person=choice(),source=upload(),id=++generation;
-   saving=true;update();status.textContent='Готовим четыре размера WebP…';
+   saving=true;update();status.textContent='Готовим отдельно каждый кадр…';
    try{
-    const prepared=await makeCoachPortrait(source,{crop:projected()});
+    const prepared=await makeCoachPortrait(source,{frameCrops:normalizePortraitFrames(crops)});
     const {data:latest}=await loadCoachTeamScope(team.id,'portraits');
     const exact=latest.coachPlayers.find(p=>p.id===person.id&&!p.archived&&p.teamId===team.id);
     if(!permitted()||id!==generation||!exact)return;
     saved=await repo.replace(latest.coachTeams[0],exact,prepared);
-    queue=queue.filter(f=>f!==source);queueOptions();batch.value='';basis.checked=false;ready=false;
-    show(saved.variants[1]);status.textContent='Сохранено только в этом браузере. На сайт ничего не отправлено.';onPortraitChange();
+    queue=queue.filter(f=>f!==source);queueOptions();batch.value='';basis.checked=false;ready=false;editable=null;
+    show();status.textContent='Сохранено только в этом браузере. На сайт ничего не отправлено.';onPortraitChange();
    }catch(e){if(permitted())status.textContent=e.message;}
    finally{saving=false;update();}
   },true);
@@ -99,7 +151,7 @@ export async function openCoachPortraits(currentTeam,back=closeSheet,{playerId=n
   });
   function update(){
    const busy=preparing||saving||!permitted();
-   for(const node of [select,files,batch,basis,...Object.values(sliders)])node.disabled=busy;
+   for(const node of [select,files,batch,basis,...previews.querySelectorAll('button')])node.disabled=busy;
    batch.disabled||=!queue.length;
    save.disabled=busy||!choice()||!upload()||!basis.checked||!ready;
    remove.disabled=busy||!choice()||!saved;
@@ -112,19 +164,18 @@ export async function openCoachPortraits(currentTeam,back=closeSheet,{playerId=n
    queue=selection;queueOptions();basis.checked=false;void runPreview();
   };
   select.onchange=async()=>{
-   const token=++generation;basis.checked=false;saved=null;ready=false;show();update();
+   const token=++generation;basis.checked=false;saved=null;ready=false;editable=null;show();update();
    const person=choice();if(!person)return;
-   try{const item=await repo.read(team,person);if(token!==generation||!permitted())return;saved=item;if(upload())void runPreview();else{show(item?.variants?.[1]);status.textContent=item?'Локальный портрет сохранён.':'Нет локальной фотографии.';update();}}
+   try{const item=await repo.read(team,person);if(token!==generation||!permitted())return;saved=item;if(upload())void runPreview();else{show();status.textContent=item?'Локальный портрет сохранён.':'Нет локальной фотографии.';update();}}
    catch(e){if(token===generation&&permitted())status.textContent=e.message;}
   };
   batch.onchange=()=>{basis.checked=false;void runPreview();};
   basis.onchange=update;
-  for(const slider of Object.values(sliders))slider.onchange=()=>{if(upload())void runPreview();};
   sheet.replaceChildren(title,p(team.name),p('Закрытый редактор: файлы не отправляются, не синхронизируются и не попадают в резервные копии приложения. После удаления данных браузера их не восстановить.'),
    field('Игрок',select),field('Добавить фотографии',files),field('Сопоставить файл с выбранным игроком',batch),
-   el('div',{class:'th-portraits-crop'},[field('По горизонтали',sliders.x),field('По вертикали',sliders.y),field('Масштаб',sliders.zoom)]),
+   p('Перетаскивай фото внутри каждого кадра. Масштаб меняется кнопками + и −. С клавиатуры работают стрелки. Чтобы заново подогнать сохранённый кадр, выбери исходный файл.'),
    previews,field('Есть основание хранить этот портрет локально. Эта отметка не разрешает публикацию.',basis),status,save,remove,goBack);
-  wipe=()=>{queue=[];saved=null;ready=false;basis.checked=false;files.value='';select.value='';queueOptions();show();status.textContent='Предпросмотр очищен. Выберите игрока после возврата.';update();};
+  wipe=()=>{queue=[];saved=null;editable=null;ready=false;basis.checked=false;files.value='';select.value='';queueOptions();show();status.textContent='Предпросмотр очищен. Выберите игрока после возврата.';update();};
   status.textContent='Выберите игрока, затем фотографию.';show();update();
   const preselected=roster.findIndex(player=>player.id===playerId);
   if(preselected>=0){select.value=String(preselected);await select.onchange();}

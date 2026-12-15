@@ -102,36 +102,68 @@ export function portraitSourceRect(width,height,crop={},aspect=4/5){
  const w=Math.min(width,height*aspect)*100/zoom,h=w/aspect;
  return {x:(width-w)*x/100,y:(height-h)*y/100,width:w,height:h};
 }
-export async function makeCoachPortrait(file,{crop={},preview=false,decode=(blob,opts)=>createImageBitmap(blob,opts),canvas=()=>document.createElement('canvas')}={}){
+export const portraitFrames=Object.freeze({
+ chip:Object.freeze({label:'В составе',width:320,height:200,y:20}),
+ profile:Object.freeze({label:'Профиль',width:512,height:640,y:40}),
+ action:Object.freeze({label:'Событие',width:512,height:320,y:20}),
+ award:Object.freeze({label:'MVP',width:1024,height:1280,y:36})
+});
+export function normalizePortraitFrames(crops={}){
+ if(!crops||typeof crops!=='object'||Array.isArray(crops)||Object.keys(crops).some(k=>!Object.hasOwn(portraitFrames,k)))
+  throw Error('Неизвестный формат кадра.');
+ return Object.fromEntries(Object.entries(portraitFrames).map(([k,f])=>[k,normalizePortraitCrop(crops[k]??{y:f.y})]));
+}
+export function localPortraitFrame(record,slot){
+ if(!Object.hasOwn(portraitFrames,slot))return undefined;
+ return record?.frames?.[slot]??record?.variants?.find(v=>v.width===portraitFrames[slot].width)
+  ??record?.variants?.find(v=>v.width===256);
+}
+async function decodePortrait(file,decode){
  if(typeof file?.arrayBuffer!=='function'||!Number.isInteger(file.size)||file.size<12||file.size>portraitMaxBytes)
   throw Error('Выберите изображение до 8 МБ.');
- const selection=normalizePortraitCrop(crop),source=await file.arrayBuffer();
+ const source=await file.arrayBuffer();
  if(source.byteLength!==file.size)reject();
  const {type}=inspectPortrait(new Uint8Array(source));
  if(file.type&&(!formats.includes(file.type)||file.type!==type))reject();
  const bitmap=await decode(new Blob([source],{type}),{imageOrientation:'from-image'});
- const variants=[];
+ try{dimensions(type,bitmap.width,bitmap.height);return {bitmap,type};}
+ catch(e){bitmap.close?.();throw e;}
+}
+async function paintPortrait(canvas,bitmap,type,rect,width,height){
+ canvas.width=width;canvas.height=height;
+ const ctx=canvas.getContext('2d',{alpha:type!=='image/jpeg'});
+ if(!ctx)throw Error('Обработка изображения недоступна.');
+ if(type==='image/jpeg'){ctx.fillStyle='#111c30';ctx.fillRect(0,0,width,height);}
+ ctx.drawImage(bitmap,rect.x,rect.y,rect.width,rect.height,0,0,width,height);
+ const blob=await new Promise(r=>canvas.toBlob(r,'image/webp',0.84));
+ if(blob?.type!=='image/webp'||blob.size>maxVariantBytes)throw Error('Браузер не создал подходящее изображение WebP.');
+ const bytes=stripCanvasWebpMetadata(new Uint8Array(await blob.arrayBuffer())),info=inspectPortrait(bytes,{encoded:true});
+ if(info.width!==width||info.height!==height)reject();
+ return {width,height,blob:new Blob([bytes],{type:'image/webp'})};
+}
+export async function preparePortraitPreview(file,{decode=(b,o)=>createImageBitmap(b,o),canvas=()=>document.createElement('canvas')}={}){
+ const {bitmap,type}=await decodePortrait(file,decode);
  try{
-  dimensions(type,bitmap.width,bitmap.height);
-  const c=canvas(),rect=portraitSourceRect(bitmap.width,bitmap.height,selection);
-  for(const width of preview?[256]:portraitWidths){
-   const height=width*5/4;
-   c.width=width;c.height=height;
-   const ctx=c.getContext('2d',{alpha:type!=='image/jpeg'});
-   if(!ctx)throw Error('Обработка изображения недоступна.');
-   if(type==='image/jpeg'){ctx.fillStyle='#111c30';ctx.fillRect(0,0,width,height);}
-   ctx.drawImage(bitmap,rect.x,rect.y,rect.width,rect.height,0,0,width,height);
-   const blob=await new Promise(r=>c.toBlob(r,'image/webp',0.84));
-   if(blob?.type!=='image/webp'||blob.size>maxVariantBytes)
-    throw Error('Браузер не создал подходящее изображение WebP.');
-   const encoded=stripCanvasWebpMetadata(new Uint8Array(await blob.arrayBuffer()));
-   const info=inspectPortrait(encoded,{encoded:true});
-   if(info.width!==width||info.height!==height)reject();
-   variants.push({width,height,blob:new Blob([encoded],{type:'image/webp'})});
-  }
-  return {crop:selection,variants};
+  const w=bitmap.width,h=bitmap.height,ratio=Math.min(1,768/Math.max(w,h));
+  return await paintPortrait(canvas(),bitmap,type,{x:0,y:0,width:w,height:h},Math.max(1,Math.round(w*ratio)),Math.max(1,Math.round(h*ratio)));
  }finally{bitmap.close?.();}
 }
+export async function makeCoachPortrait(file,{crop={},frameCrops,preview=false,decode=(b,o)=>createImageBitmap(b,o),canvas=()=>document.createElement('canvas')}={}){
+ const crops=frameCrops==null?null:normalizePortraitFrames(frameCrops),selection=crops?.profile??normalizePortraitCrop(crop);
+ const {bitmap,type}=await decodePortrait(file,decode),variants=[];
+ try{
+  const c=canvas(),rect=portraitSourceRect(bitmap.width,bitmap.height,selection);
+  for(const width of preview?[256]:portraitWidths)variants.push(await paintPortrait(c,bitmap,type,rect,width,width*5/4));
+  if(!crops||preview)return {crop:selection,variants};
+  const frames={};
+  for(const key of ['chip','action','award']){
+   const {width,height}=portraitFrames[key],area=portraitSourceRect(bitmap.width,bitmap.height,crops[key],width/height);
+   frames[key]=await paintPortrait(c,bitmap,type,area,width,height);
+  }
+  return {crop:selection,variants,frameCrops:crops,frames};
+ }finally{bitmap.close?.();}
+}
+
 const key=(team,player)=>{
  if(team?.archived!==false||player?.archived!==false||typeof team?.id!=='string'||!team.id||team.id==='test-rehearsal'||typeof player?.id!=='string'||!player.id||player.teamId!==team.id)
   throw Error('Выберите игрока действующей команды.');
@@ -160,9 +192,16 @@ export function coachPortraitRepository({indexedDB=globalThis.indexedDB,permitte
  // WebKit can leave an IndexedDB write pending when a structured clone
  // contains several canvas-encoded Blobs. Persist only validated WebP bytes
  // and recreate Blobs for display; existing Blob rows remain readable.
- const forDisplay=value=>value?{...value,variants:value.variants.map(({bytes,blob,width,height})=>({
-  width,height,blob:bytes instanceof ArrayBuffer?new Blob([bytes],{type:'image/webp'}):blob
- }))}:value;
+ const displayVariant=({bytes,blob,width,height})=>({width,height,blob:bytes instanceof ArrayBuffer?new Blob([bytes],{type:'image/webp'}):blob});
+ const forDisplay=value=>value?{...value,variants:value.variants.map(displayVariant),
+  ...(value.frames?{frames:Object.fromEntries(Object.entries(value.frames).map(([key,v])=>[key,displayVariant(v)]))}:{})
+ }:value;
+ const encode=async(item,width,height)=>{
+  if(item?.width!==width||item.height!==height||item.blob?.type!=='image/webp'||item.blob.size>maxVariantBytes)reject();
+  const bytes=await item.blob.arrayBuffer(),info=inspectPortrait(new Uint8Array(bytes),{encoded:true});
+  if(info.width!==width||info.height!==height)reject();
+  return {width,height,bytes};
+ };
  return {
   read:async(team,player)=>{const id=key(team,player),value=await run('readonly',s=>s.get(id));if(!permitted())throw Error('Доступ к локальному редактору закрыт.');return forDisplay(value);},
   remove:(team,player)=>{const id=key(team,player);return run('readwrite',s=>s.delete(id));},
@@ -170,14 +209,16 @@ export function coachPortraitRepository({indexedDB=globalThis.indexedDB,permitte
    const id=key(team,player),crop=normalizePortraitCrop(prepared?.crop);
    if(prepared?.variants?.length!==portraitWidths.length)reject();
    const variants=[];
-   for(const [i,width] of portraitWidths.entries()){
-    const item=prepared.variants[i],height=width*5/4;
-    if(item?.width!==width||item.height!==height||item.blob?.type!=='image/webp'||item.blob.size>maxVariantBytes)reject();
-    const bytes=await item.blob.arrayBuffer(),info=inspectPortrait(new Uint8Array(bytes),{encoded:true});
-    if(info.width!==width||info.height!==height)reject();
-    variants.push({width,height,bytes});
-   }
+   for(const [i,width] of portraitWidths.entries())variants.push(await encode(prepared.variants[i],width,width*5/4));
    const value={schema:1,visibility:'private',crop,variants};
+   if(prepared.frameCrops||prepared.frames){
+    value.frameCrops=normalizePortraitFrames(prepared.frameCrops);
+    if(['x','y','zoom'].some(k=>value.frameCrops.profile[k]!==crop[k]))reject();
+    value.frames={};
+    const keys=['chip','action','award'];
+    if(Object.keys(prepared.frames??{}).sort().join(',')!==keys.slice().sort().join(','))reject();
+    for(const k of keys){const {width,height}=portraitFrames[k];value.frames[k]=await encode(prepared.frames[k],width,height);}
+   }
    await run('readwrite',s=>s.put(value,id));
    return forDisplay(value);
   }
