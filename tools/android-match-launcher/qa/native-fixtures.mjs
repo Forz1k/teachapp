@@ -35,8 +35,8 @@ for(const first of sides)for(const bestOf of [3,5])for(const away of [true,false
  // Full match, alternating set winners to reach the deciding set and deuce.
  let set=0;while(!s.finished){
   const winner=set%2,loser=1-winner,target=set===bestOf-1?15:25;
-  while(s.score[loser]<target-1)act('rally',loser);
-  while(s.score[winner]<target+1)act('rally',winner);
+  while(s.score[sides[loser]]<target-1)act('rally',loser);
+  while(s.score[sides[winner]]<target+1)act('rally',winner);
   assert.ok(s.setEnded);
   if(!s.finished){set++;act('next',set%2);}
  }
