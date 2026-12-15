@@ -708,7 +708,14 @@
 .cs-heading-only:has(+.coach-desk>.coach-desk-intro){position:absolute;width:1px;height:1px;overflow:hidden;padding:0;clip-path:inset(50%)}
 .cs-sidebar-toggle{display:none}
 @media(min-width:1101px){
- [data-workspace=coach] .cs-sidebar-toggle{display:grid;place-items:center;align-self:start;margin:5px 0 0 6px}
+ [data-workspace=coach] .workspace-nav .cs-sidebar-toggle{
+  display:flex;align-items:center;justify-content:flex-start;gap:12px;width:100%;min-height:44px;height:auto;
+  margin:5px 0 0;padding:8px 14px;text-align:start;white-space:nowrap;font-size:12px;font-weight:650;color:var(--text-2)
+ }
+ [data-workspace=coach] .workspace-nav .cs-sidebar-toggle>svg{width:20px;height:20px;flex:none}
+ [data-workspace=coach] .workspace-nav .cs-sidebar-toggle:focus-visible{outline:2px solid var(--kit-focus);outline-offset:-2px}
+ [data-workspace=coach].cs-sidebar-compact .workspace-nav .cs-sidebar-toggle{justify-content:center;padding-inline:0}
+ [data-workspace=coach].cs-sidebar-compact .cs-sidebar-toggle>span{display:none}
  [data-workspace=coach].cs-sidebar-compact{--sidebar-width:72px}
  [data-workspace=coach].cs-sidebar-compact .workspace-nav{padding-inline:8px}
  [data-workspace=coach].cs-sidebar-compact .workspace-nav .tab{justify-content:center;padding-inline:0}

@@ -128,8 +128,18 @@ try{
  await viewport(1440,900);await theme('dark');await capture('1440-coach-hub-reference');
  assert.equal(await evalJs('getComputedStyle(document.documentElement).getPropertyValue("--bg").trim()'),'#0b0d12');
  assert.equal(await evalJs('document.querySelectorAll(".workspace-nav .tab .cs-kit-icon").length'),10);
+ const menuIconGeometry=()=>evalJs(`(()=>{const n=document.querySelector('.cs-shell-menu>summary'),svg=n.querySelector('svg');
+  const box=n.getBoundingClientRect(),icon=svg.getBoundingClientRect();
+  return {x:Math.abs(box.left+box.width/2-icon.left-icon.width/2),y:Math.abs(box.top+box.height/2-icon.top-icon.height/2),transform:getComputedStyle(svg).transform};
+ })()`);
+ const checkMenuIcon=async()=>{const {x,y,transform}=await menuIconGeometry();assert.ok(x<1&&y<1,'menu icon is centered');assert.equal(transform,'none','menu icon is not a disclosure chevron');};
+ await checkMenuIcon();await click('.cs-shell-menu > summary');await checkMenuIcon();await click('.cs-shell-menu > summary');
+ assert.equal(await evalJs(`document.querySelector('.cs-sidebar-toggle').getAttribute('aria-expanded')`),'true');
+ assert.notEqual(await evalJs(`document.querySelector('.cs-nav-other svg path').getAttribute('d')`),await evalJs(`document.querySelector('.cs-sidebar-toggle svg path').getAttribute('d')`));
  await click('.cs-sidebar-toggle');assert.equal(await evalJs('localStorage.getItem("teachapp.studio.sidebar-compact")'),'1');
  await wait(()=>evalJs('document.querySelector(".workspace-nav").getBoundingClientRect().width<90'),'collapsed sidebar');
+ assert.equal(await evalJs(`document.querySelector('.cs-sidebar-toggle').getAttribute('aria-expanded')`),'false');
+ assert.equal(await evalJs(`document.querySelector('.cs-shell-menu').open`),false);
  await click('.cs-sidebar-toggle');assert.equal(await evalJs('localStorage.getItem("teachapp.studio.sidebar-compact")'),'0');
  await viewport(1024,768);await capture('1024-coach-hub-reference');
  await viewport(1440,900);
