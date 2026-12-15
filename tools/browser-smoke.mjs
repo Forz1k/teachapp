@@ -125,7 +125,12 @@ try{
  await clickText('.workspace-option','Тренер');await ready('.cs-hub-metrics');await capture('390-coach-light');
  assert.equal(await evalJs('document.querySelectorAll(".cs-hub-metrics .cs-stat").length'),4);
  assert.ok(await evalJs('document.querySelector(".cs-hub-trend svg").getAttribute("aria-label").includes("100 %")'));
- await viewport(1440,900);await theme('dark');await capture('1440-coach-hub-reference');await viewport(390,844);await theme('light');await nav('Матчи');await expandCoach('Разбор матчей');await clickText('button','Соперники');await wait(()=>evalJs('document.querySelector(".sheet.show")?.textContent.includes("Демо-соперник")'),'opponent cards');await capture('390-opponents');await closeSheet();await nav('Тренировки');await expandCoach('Тестирования и нагрузка');await clickText('button','Нагрузка');await wait(()=>evalJs('document.querySelector(".sheet.show")?.textContent.includes("RPE")'),'training load');await capture('390-training-load');await closeSheet();await nav('Матчи');await expandCoach('Соревнования и публикация');await ready('.competition-card');await capture('390-competition-center');await nav('Команда');await expandCoach('Расстановка и развитие');await clickText('button','Цели спортсменок');await wait(()=>evalJs('document.querySelector(".sheet.show")?.textContent.includes("Развитие команды")'),'team goals');await capture('390-team-goals');await closeSheet();
+ await viewport(1440,900);await theme('dark');await capture('1440-coach-hub-reference');
+ assert.equal(await evalJs('getComputedStyle(document.documentElement).getPropertyValue("--bg").trim()'),'#090b10');
+ assert.equal(await evalJs('document.querySelectorAll(".workspace-nav .cs-kit-icon").length'),10);
+ await viewport(1024,768);await capture('1024-coach-hub-reference');
+ await viewport(1440,900);
+await viewport(390,844);await theme('light');await nav('Матчи');await expandCoach('Разбор матчей');await clickText('button','Соперники');await wait(()=>evalJs('document.querySelector(".sheet.show")?.textContent.includes("Демо-соперник")'),'opponent cards');await capture('390-opponents');await closeSheet();await nav('Тренировки');await expandCoach('Тестирования и нагрузка');await clickText('button','Нагрузка');await wait(()=>evalJs('document.querySelector(".sheet.show")?.textContent.includes("RPE")'),'training load');await capture('390-training-load');await closeSheet();await nav('Матчи');await expandCoach('Соревнования и публикация');await ready('.competition-card');await capture('390-competition-center');await nav('Команда');await expandCoach('Расстановка и развитие');await clickText('button','Цели спортсменок');await wait(()=>evalJs('document.querySelector(".sheet.show")?.textContent.includes("Развитие команды")'),'team goals');await capture('390-team-goals');await closeSheet();
  await clickText('button','Тактическая доска');await ready('.tactic-board');await capture('390-tactics');await closeSheet();
  await nav('Тренировки');await expandCoach('Подготовка и конспекты');await clickText('button','План сезона и недельные циклы');await ready('.sheet.show');await clickText('.sheet button','+ План сезона');await clickText('.sheet button','Сохранить план');await wait(()=>evalJs('document.querySelector(".sheet.show")?.textContent.includes("Недельные циклы")'),'season saved');await capture('390-season-plan');await closeSheet();
  await nav('Команда');await ready('.player-directory-row');await click('.player-directory-row');await ready('.player-profile');await sleep(320);await capture('390-player');
@@ -133,6 +138,25 @@ try{
  assert.equal(await evalJs('document.querySelectorAll(".cs-profile-portrait img").length'),0);
  await clickText('.cs-pages button','Матчи');assert.equal(await evalJs('document.querySelector(".cs-profile-overview").hidden'),true);
  await clickText('.cs-pages button','Обзор');assert.equal(await evalJs('document.querySelector(".cs-profile-overview").hidden'),false);await closeSheet();
+ // Port the approved portrait card without fetching any public photo or setting consent.
+ await evalJs(`(async()=>{
+  const C=await import('./js/coach.js'),P=await import('./js/coach-portraits.js');
+  const data=await C.loadCoach(),team=data.coachTeams[0],player=data.coachPlayers[0];
+  const canvas=document.createElement('canvas');canvas.width=120;canvas.height=150;
+  const ctx=canvas.getContext('2d');ctx.fillStyle='#ff7cab';ctx.fillRect(0,0,120,150);
+  const bytes=await new Promise(resolve=>canvas.toBlob(resolve,'image/png'));
+  const ready=await P.makeCoachPortrait(new File([bytes],'fixture.png',{type:'image/png'}));
+  await P.coachPortraitRepository({permitted:()=>true}).replace(team,player,ready);
+  return true;
+ })()`);
+ await nav('Тренировки');await nav('Команда');await ready('.cs-player .cs-card-photo');
+ const blobUrl=await evalJs('document.querySelector(".cs-card-photo").src');assert.match(blobUrl,/^blob:/);
+ await evalJs(`(async()=>{(await import('./js/ui.js')).coverPrivacy();return true;})()`);
+ await wait(()=>evalJs('!document.querySelector(".cs-card-photo")'),'private gallery is covered');
+ assert.equal(await evalJs('fetch('+JSON.stringify(blobUrl)+').then(()=>false,()=>true)'),true,'private blob URL is revoked');
+ await clickText('button','Показать данные');await ready('.cs-player .cs-card-photo');
+ await nav('Тренировки');assert.equal(await exists('.cs-card-photo'),false,'leaving roster clears photos');
+
  await nav('Тренировки');await clickText('button','Открыть план и посещаемость');await ready('.cs-training-form');
  await clickText('.sheet button','+ Упражнение');await ready('.cs-training-form .cs-timeline-blocks li');
  assert.match(await evalJs('document.querySelector(".cs-training-form .cs-timeline-head").textContent'),/10 мин в плане · занятие 60 мин/);

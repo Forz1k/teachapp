@@ -1,3 +1,4 @@
+import {studioIcon} from '../coach-studio-design.js';
 import {el,icon} from '../ui.js';
 import {coachPortraitRepository} from '../coach-portraits.js';
 import {isEncryptedStorage} from '../db.js';
@@ -24,7 +25,7 @@ export function directory(team,view,positions,open){
   const players=view.players.filter(p=>!p.archived);
   const search=el('input',{type:'search',placeholder:'Имя или номер',value:state.query,'aria-label':'Найти игрока'});
   const list=el('div',{class:'cs-players'}),count=el('small',{role:'status'});
-  const toggle=action('',()=>{preference('layout',compact?'cards':'rows');compact=!compact;draw();});
+  const toggle=action('',()=>{preference('layout',compact?'cards':'rows');compact=!compact;draw();},'btn cs-layout-toggle');
   let compact=preference('layout')==='rows';
   function picker(name,key,options){
     const select=el('select',{'aria-label':name},options.map(([value,text])=>el('option',{value,text})));
@@ -37,7 +38,7 @@ export function directory(team,view,positions,open){
   const controls=el('div',{class:'cs-controls'},[search,picker('Амплуа','role',[['','Все амплуа'],...Object.entries(positions)]),
     picker('Сортировка','order',[['','По составу'],['name','По фамилии'],['number','По номеру']]),
     picker('Сезон посещаемости','season',[['','Все сезоны'],...seasons.map(x=>[x,x])]),toggle]);
-  let lastSeason,records;
+  let lastSeason,records,disposePortraits;
   function draw(){
     if(lastSeason!==state.season){
       lastSeason=state.season;
@@ -45,8 +46,10 @@ export function directory(team,view,positions,open){
     }
     const rows=filterPlayers(players,state.query,state.role,state.order);
     count.textContent='Активный состав · '+rows.length+' из '+players.length+' · посещаемость по отметкам';
+    disposePortraits?.();
     list.classList.toggle('cs-compact',compact);
-    toggle.textContent=compact?'Галерея':'Таблица';
+    toggle.replaceChildren(studioIcon(compact?'grid':'list'),document.createTextNode(compact?'Галерея':'Таблица'));
+    toggle.setAttribute('aria-label',compact?'Показать галерею игроков':'Показать таблицу игроков');
     list.replaceChildren(...rows.map(p=>{
       const a=playerAttendance(p.id,records.get(p.id)||[]);
       const initials=p.name.trim().split(/\s+/).slice(0,2).map(x=>x[0]).join('').toUpperCase();
@@ -56,6 +59,7 @@ export function directory(team,view,positions,open){
         small(a.pct==null?'Явка · —':'Явка · '+a.pct+'%')]);
     }));
     if(!rows.length)list.append(small(players.length?'Нет совпадений. Измени фильтры.':'Нет действующих игроков'));
+    if(!compact&&rows.length)disposePortraits=bindGalleryPortraits(list,team,rows);
   }
   search.oninput=()=>{state.query=search.value;draw();};
   draw();
@@ -71,6 +75,70 @@ export function profilePages(content){
     for(const child of content.children)child.hidden=Number(child.dataset.page||0)!==active;
   }
   return {bar,update};
+}
+
+// Private coach-only derivatives. The public consent flag is neither read nor changed here.
+export function bindGalleryPortraits(list,team,rows){
+  if(typeof IntersectionObserver!=='function'||typeof MutationObserver!=='function')return ()=>{};
+  const cards=[...list.children],visible=new Set(),pending=new Map(),urls=new Map();
+  const players=new Map(cards.map((card,i)=>[card,rows[i]]));
+  let active=true,revision=0;
+  const permitted=()=>active&&list.isConnected&&document.documentElement.dataset.workspace==='coach'&&
+    !document.hidden&&!isEncryptedStorage()&&!document.body.classList.contains('privacy-covered');
+  const repo=coachPortraitRepository({permitted});
+  function clear(card){
+    pending.delete(card);
+    card.querySelector('.cs-card-photo')?.remove();
+    if(urls.has(card))URL.revokeObjectURL(urls.get(card));
+    urls.delete(card);
+  }
+  async function load(card){
+    if(!permitted()||!visible.has(card)||urls.has(card)||pending.has(card))return;
+    const generation=revision,request={};
+    pending.set(card,request);
+    try{
+      const data=await repo.read(team,players.get(card));
+      const photo=data?.variants.find(item=>item.width===256);
+      if(!photo||pending.get(card)!==request||generation!==revision||!permitted()||!visible.has(card))return;
+      const url=URL.createObjectURL(photo.blob);
+      urls.set(card,url);
+      card.prepend(el('img',{class:'cs-card-photo',src:url,alt:'',decoding:'async'}));
+    }catch{/* Fall back to the original initials. */}
+    finally{if(pending.get(card)===request)pending.delete(card);}
+  }
+  const intersection=new IntersectionObserver(entries=>{
+    for(const entry of entries){
+      const card=entry.target;
+      if(entry.isIntersecting){visible.add(card);void load(card);}
+      else{visible.delete(card);clear(card);}
+    }
+  });
+  const removal=new MutationObserver(()=>{if(!list.isConnected)stop();});
+  function refresh(){
+    revision++;
+    for(const card of cards)clear(card);
+    if(permitted())for(const card of visible)void load(card);
+  }
+  function stop(){
+    if(!active)return;
+    active=false;refresh();visible.clear();intersection.disconnect();removal.disconnect();
+    window.removeEventListener('pagehide',stop);
+    window.removeEventListener(PRIVACY_VISIBILITY_EVENT,refresh);
+    window.removeEventListener('teachapp:sheet-content',refresh);
+    document.removeEventListener('visibilitychange',refresh);
+  }
+  window.addEventListener('pagehide',stop,{once:true});
+  window.addEventListener(PRIVACY_VISIBILITY_EVENT,refresh);
+  window.addEventListener('teachapp:sheet-content',refresh);
+  document.addEventListener('visibilitychange',refresh);
+  requestAnimationFrame(()=>{
+    if(!active||!list.isConnected){stop();return;}
+    const desk=list.closest('.coach-desk'),app=list.closest('#app')||document.body;
+    removal.observe(app,{childList:true});
+    if(desk){removal.observe(desk,{childList:true});removal.observe(desk.parentNode,{childList:true});}
+    for(const card of cards)intersection.observe(card);
+  });
+  return stop;
 }
 
 // The profile reads only a local derivative. Closing or covering the sheet drops its URL.
@@ -148,6 +216,31 @@ export function quickLinks(items){
     el('button',{type:'button',class:'btn',onclick},[icon(glyph),label])));
 }
 
+function performanceRadar(indicators){
+  const axes=[[210,27],[292,74],[292,168],[210,215],[128,168],[128,74]];
+  const ns='http://www.w3.org/2000/svg';
+  const node=(name,attrs={})=>{
+    const n=document.createElementNS(ns,name);
+    for(const [k,v] of Object.entries(attrs))n.setAttribute(k,v);
+    return n;
+  };
+  const svg=node('svg',{viewBox:'0 0 420 250',class:'cs-team-radar',role:'img',
+    'aria-label':'Радар показателей; от минус 100% в центре до плюс 100% по краю. '+indicators.map(([label,value])=>label+': '+(value.value==null?'нет данных':Math.round(value.value)+'%')).join('; ')});
+  const project=(i,k)=>[210+(axes[i][0]-210)*k,121+(axes[i][1]-121)*k];
+  for(const k of [.25,.5,.75,1])svg.append(node('polygon',{points:axes.map((_,i)=>project(i,k).join(',')).join(' '),fill:'none',stroke:'#69707c','stroke-opacity':k===.5?'1':'.45'}));
+  axes.forEach(([x2,y2])=>svg.append(node('line',{x1:210,y1:121,x2,y2,stroke:'#69707c','stroke-opacity':'.55'})));
+  const points=indicators.map(([,value],i)=>Number.isFinite(value.value)?project(i,(100+value.value)/200):null);
+  if(points.every(Boolean))svg.append(node('polygon',{points:points.map(p=>p.join(',')).join(' '),fill:'#a32b4e55',stroke:'#d55a80','stroke-width':2}));
+  points.forEach((point,i)=>{
+    const [x,y]=project(i,1.15);
+    const label=node('text',{x,y:y+4,'text-anchor':i===1||i===2?'start':i===4||i===5?'end':'middle',fill:'currentColor'});
+    label.textContent=['Атака','Приём','Блок','Подача','Защита','Передача'][i];
+    svg.append(label);
+    if(point)svg.append(node('circle',{cx:point[0],cy:point[1],r:4,fill:'#f4a1ba'}));
+  });
+  return svg;
+}
+
 export function performanceOverview(matches,openDetails){
   const limit=12,timelines=[];
   const selected=matches.filter(m=>m.detail).slice().sort((a,b)=>b.date.localeCompare(a.date)).slice(0,limit);
@@ -156,13 +249,17 @@ export function performanceOverview(matches,openDetails){
     catch{/* Invalid old protocols cannot be used as evidence. */}
   }
   const {summary,zones}=seasonCapture(timelines,{action:'attack'});
+  const block=summary.counts.block,setting=summary.counts.set;
   const indicators=[
-    ['Атака',summary.attackEfficiency],['Подача',summary.serveEfficiency],
-    ['Положительный приём',summary.positiveReceive],['Очки после защиты',summary.defenseConversion]
+    ['Атака',summary.attackEfficiency],['Положительный приём',summary.positiveReceive],
+    ['Блок',{total:block.total,value:block.total&&block.resultKnown===block.total?100*(block.point-block.error)/block.total:null}],
+    ['Подача',summary.serveEfficiency],['Очки после защиты',summary.defenseConversion],
+    ['Положительная передача',{total:setting?.total??0,value:setting?.total&&setting.qualityKnown===setting.total?100*setting.positive/setting.total:null}]
   ];
   const stats=el('section',{class:'card-block cs-performance-card'},[
     el('h2',{text:'Профиль команды'}),
     el('p',{text:'Полные розыгрыши: '+summary.complete+' из '+summary.rallies+' · протоколов: '+timelines.length+' (до '+limit+' последних)'}),
+    indicators.some(([,v])=>Number.isFinite(v.value))?performanceRadar(indicators):null,
     el('div',{class:'cs-performance-stats'},indicators.map(([label,value])=>el('div',{},[
       small(label),strong(value.value==null?'—':Math.round(value.value)+'%'),small(value.total?'Действий: '+value.total:'Нет данных')
     ])))

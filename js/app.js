@@ -1,3 +1,4 @@
+import {coachBrand,studioIcon} from './coach-studio-design.js';
 /* app.js — точка входа: маршрутизация между табами, инициализация, service worker. */
 
 import * as store from './store.js';
@@ -259,6 +260,7 @@ function renderJournalScreen(screen) {
 const schoolTabs=[
  {id:'today',label:'Главная',icon:'home'},{id:'classes',label:'Классы',icon:'classes'},{id:'journal',label:'Журнал',icon:'journal'},{id:'schedule',label:'Календарь',icon:'calendar'},{id:'more',label:'Ещё',icon:'menu'}
 ];
+const coachGlyphs={home:'home',roster:'users',trainings:'calendar',matches:'match',analytics:'chart',tournaments:'cup',tactics:'tactic',ai:'spark',media:'media',other:'list'};
 const coachTabs=[
  {id:'home',label:'Главная',icon:'home'},{id:'roster',label:'Команда',icon:'classes'},{id:'trainings',label:'Тренировки',icon:'quick'},{id:'matches',label:'Матчи',icon:'trophy'},{id:'analytics',label:'Аналитика',icon:'chart'}
 ];
@@ -276,8 +278,12 @@ function renderTabbar(){
   return el('button',{type:'button',class:'tab'+(coach?' cs-nav-'+t.id:'')+(current?' active':''),'aria-label':t.label,'aria-current':current?'page':null,onclick:()=>{if(coach){
     if(coachRoutes.includes(t.id))setCoachSection(t.id);
     else appRoot.querySelector('.coach-desk')?.studioAction?.(t.id);
-  }else if(t.id==='more')openMore();else setTab(t.id);ui.haptic(6);}},[icon(t.icon),el('span',{text:t.label})]);
+  }else if(t.id==='more')openMore();else setTab(t.id);ui.haptic(6);}},[coach?studioIcon(coachGlyphs[t.id]):icon(t.icon),el('span',{text:t.label})]);
  }));
+ if(coach)tabbarEl.prepend(el('div',{class:'cs-sidebar-brand'},[
+  el('img',{src:coachBrand,alt:'',width:43,height:43}),
+  el('div',{},[el('b',{text:'TeachApp'}),el('small',{text:'Coach Studio'})])
+ ]));
  tabbarEl.dataset.area=coach?'coach':'school';
  const current=[...tabbarEl.querySelectorAll('.tab')].findIndex(n=>n.classList.contains('active'));
  tabbarEl.style.setProperty('--nav-index',Math.max(0,current));

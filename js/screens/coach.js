@@ -1,3 +1,4 @@
+import {studioIcon,studioTeamCrest} from '../coach-studio-design.js';
 import {preference,directory,profilePages,bindLocalProfilePortrait,schedule,results,quickLinks,performanceOverview} from './coach-studio.js';
 import {moveExercise,studioSeasonSummary} from '../coach-studio.js';
 import {competitionOverview} from '../competition-center.js';
@@ -456,13 +457,21 @@ export async function renderCoach(root,ctx={}){
         const nextHeading=team.archived?'Архивная команда':currentDraft?'LIVE · сохранено на устройстве':fixture?'Ближайший матч':next?'Ближайшая тренировка':latest?'Последний матч':'Волейбол';
         body.append(el('section',{class:'cs-hub-banner'},[
           el('div',{class:'coach-desk-hero-court','aria-hidden':'true'}),
-          el('span',{class:'coach-desk-kicker',text:'Coach Hub · Сезон '+summary.current}),el('h2',{text:team.name}),
-          p(team.archived?'Архивная команда':'Подготовка, результаты и задачи команды')
+          studioTeamCrest(team.name)?el('img',{class:'cs-hub-crest',src:studioTeamCrest(team.name),alt:''}):null,
+          el('h2',{text:'Добрый день, тренер!'}),
+          p((team.archived?'Архивная команда · ':'')+team.name+' · Сезон '+summary.current)
         ]));
+        const fixtureTeam=name=>{
+          const crest=studioTeamCrest(name);
+          return el('span',{class:'cs-fixture-team'},[
+            crest?el('img',{src:crest,alt:'',width:54,height:54}):studioIcon('ball'),
+            el('span',{text:name})
+          ]);
+        };
         const hero=el('section',{class:'coach-desk-hero'+(opponent?' cs-versus':'')},[
           el('div',{class:'coach-desk-hero-content'},[
             el('span',{class:'coach-desk-kicker',text:nextHeading}),
-            opponent?el('h2',{class:'cs-fixture-pair'},[el('span',{text:team.name}),el('span',{class:'cs-fixture-vs',text:'vs','aria-label':'против'}),el('span',{text:opponent})]):
+            opponent?el('h2',{class:'cs-fixture-pair'},[fixtureTeam(team.name),el('span',{class:'cs-fixture-vs',text:'VS','aria-label':'против'}),fixtureTeam(opponent)]):
               el('h2',{text:next?.title||latest?.opponent||'Нет запланированных матчей'}),
             p(currentDraft?(live.slice(3)||'Черновик матча'):fixture?fixtureTime:next?fmtFull(next.date)+' · '+next.time+' · '+next.minutes+' мин':latest?fmtFull(latest.date)+' · '+latest.sets.map(s=>s.ours+':'+s.theirs).join(' / '):'Добавь игроков или запланируй тренировку'),
             team.archived?null:el('div',{class:'cs-actions'},[
@@ -473,19 +482,19 @@ export async function renderCoach(root,ctx={}){
           ])
         ]);
         const seasonMetrics=[
-          ['Победы',summary.matches?summary.wins+' / '+summary.matches:'—','trophy','С начала сезона','analytics'],
-          ['Матчи',summary.matches,'journal','В этом сезоне','matches'],
-          ['Посещаемость',summary.attendance==null?'—':summary.attendance+'%','check',summary.marked?summary.marked+' отметок':'Нет отметок','trainings'],
-          ['Игроки',active.length,'classes','Активный состав','roster']
+          ['Победы',summary.matches?summary.wins+' / '+summary.matches:'—','cup','С начала сезона','analytics'],
+          ['Матчи',summary.matches,'match','В этом сезоне','matches'],
+          ['Посещаемость',summary.attendance==null?'—':summary.attendance+'%','calendar',summary.marked?summary.marked+' отметок':'Нет отметок','trainings'],
+          ['Игроки',active.length,'users','Активный состав','roster']
         ];
         body.append(hero,el('section',{class:'card-block cs-hub-metrics'},[
           el('h2',{text:'Показатели сезона'}),
           el('div',{class:'dashboard-metrics coach-desk-stats'},seasonMetrics.map(([label,value,glyph,detail,dest])=>{
-            const link=btn('',()=>go(dest),'cs-stat');link.append(metric(label,value,glyph,detail));return link;
+            const link=btn('',()=>go(dest),'cs-stat');const tile=metric(label,value,glyph,detail);tile.querySelector('.metric-icon').replaceChildren(studioIcon(glyph));link.append(tile);return link;
           }))
         ]));
         const trend=el('section',{class:'card-block cs-hub-trend'},[el('h2',{text:'Динамика результатов'}),p('Доля выигранных партий в каждом матче'),
-          trendChart(summary.trend,{min:0,max:100,unit:'%',label:'Доля выигранных партий по матчам'})]);
+          trendChart(summary.trend,{min:0,max:100,unit:'%',label:'Доля выигранных партий по матчам',area:true})]);
         body.append(trend);
         const history=results(view.matches,openResult);
         history.append(btn('Все матчи',()=>go('matches'),'wide'));

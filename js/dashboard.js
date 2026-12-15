@@ -21,7 +21,7 @@ export function trendDomain(values,{min,max}={}){
  let low=Number.isFinite(min)?min:Math.min(0,...valid),high=Number.isFinite(max)?max:Math.max(0,...valid);
  if(high<=low)high=low+1;return {low,high};
 }
-export function trendChart(entries,{unit='',min,max,label='Динамика'}={}){
+export function trendChart(entries,{unit='',min,max,label='Динамика',area=false}={}){
  const rows=entries.filter(r=>Number.isFinite(r.value)),wrap=el('div',{class:'trend-chart'});
  if(!rows.length)return el('p',{class:'profile-note',text:'Нет сопоставимых записей для графика.'});
  const {low,high}=trendDomain(rows.map(r=>r.value),{min,max}),ns='http://www.w3.org/2000/svg';
@@ -31,6 +31,14 @@ export function trendChart(entries,{unit='',min,max,label='Динамика'}={}
  for(const v of [low,(low+high)/2,high]){
   svg.append(node('line',{x1:36,y1:y(v),x2:308,y2:y(v),class:'trend-grid'}));
   const t=node('text',{x:2,y:y(v)+4,class:'trend-tick'});t.textContent=String(Math.round(v*10)/10);svg.append(t);
+ }
+ if(area&&rows.length>1){
+  const stops=node('linearGradient',{id:'cs-hub-trend-fill',x1:'0%',y1:'0%',x2:'0%',y2:'100%'});
+  stops.append(node('stop',{offset:'0%','stop-color':'#b33b60','stop-opacity':'.5'}),node('stop',{offset:'100%','stop-color':'#b33b60','stop-opacity':'0'}));
+  const defs=node('defs');defs.append(stops);svg.append(defs,node('polygon',{
+   points:[x(0)+',104',...rows.map((r,i)=>x(i)+','+y(r.value)),x(rows.length-1)+',104'].join(' '),
+   fill:'url(#cs-hub-trend-fill)'
+  }));
  }
  if(rows.length>1)svg.append(node('polyline',{points:rows.map((r,i)=>x(i)+','+y(r.value)).join(' '),class:'trend-line',pathLength:1,fill:'none'}));
  rows.forEach((r,i)=>svg.append(node('circle',{cx:x(i),cy:y(r.value),r:3.4,class:'trend-dot'})));

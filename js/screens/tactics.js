@@ -1,3 +1,4 @@
+import {studioIcon} from '../coach-studio-design.js';
 import * as C from '../coach.js';
 import * as W from '../workbench.js';
 import {testDefinitions} from '../coach-season.js';
@@ -37,8 +38,8 @@ export function boardGraphic(board,{selected='',pending=null,onPoint=null,onSele
  });
  return svg;
 }
-function playback(board){
- const graphic=boardGraphic(board),lines=[...graphic.querySelectorAll('line[marker-end]')];
+function playback(board,{wide=false}={}){
+ const graphic=boardGraphic(board,{wide}),lines=[...graphic.querySelectorAll('line[marker-end]')];
  if(!lines.length)return graphic;
  let current=-1,playing=false,animation=null;
  const status=p('Готово к просмотру · '+lines.length+' шагов');
@@ -106,7 +107,38 @@ function boardForm(team,existing,back){
  sheet.classList.add('cs-tactic-sheet');openSheet(sheet,{fullHeight:true});
 }
 export async function openTacticBoards(team){
- async function draw(){try{const rows=(await W.listWork('tacticBoard')).filter(b=>b.teamId===team.id);openSheet(stack([el('h2',{text:'Тактические схемы · '+team.name}),p('Фишки, перемещения и траектория мяча. Схемы можно прикрепить к конспекту тренировки.'),team.archived?null:btn('+ Схема',()=>boardForm(team,null,draw),'primary'),...rows.map(b=>card(b.name,[playback(b),p(b.note),btn('Открыть / редактировать',()=>boardForm(team,b,draw)),btn('Копировать',()=>boardForm(team,{...b,id:undefined,name:b.name+' (копия)'},draw)),btn('Удалить',async()=>{if(!await confirmDialog({title:'Удалить схему?',text:'Снимки в конспектах останутся.',ok:'Удалить',danger:true}))return;try{await W.deleteWork(b.id,'tacticBoard');await draw();}catch(e){toast(e.message);}})])),btn('Закрыть',closeSheet)]));}catch(e){toast(e.message);}}
+ let selected=null;
+ async function draw(){
+  try{
+   const rows=(await W.listWork('tacticBoard')).filter(b=>b.teamId===team.id);
+   const detail=el('section',{class:'card-block cs-tactical-detail'}),list=el('nav',{'aria-label':'Мои схемы',class:'cs-tactical-list'});
+   const create=team.archived?null:btn('+ Схема',()=>boardForm(team,null,draw),'primary');
+   function change(id){
+    selected=id;const board=rows.find(b=>b.id===id);
+    [...list.querySelectorAll('button[data-board]')].forEach(b=>b.setAttribute('aria-pressed',String(b.dataset.board===id)));
+    detail.replaceChildren(...(board?[
+     el('h3',{text:board.name}),playback(board,{wide:true}),board.note?p(board.note):null,
+     el('div',{class:'cs-tactic-controls'},[
+      btn('Открыть / редактировать',()=>boardForm(team,board,draw)),
+      btn('Копировать',()=>boardForm(team,{...board,id:undefined,name:board.name+' (копия)'},draw)),
+      btn('Удалить',async()=>{if(!await confirmDialog({title:'Удалить схему?',text:'Снимки в конспектах останутся.',ok:'Удалить',danger:true}))return;try{await W.deleteWork(board.id,'tacticBoard');await draw();}catch(e){toast(e.message);}})
+     ])
+    ]:[p('Сохрани первую схему, чтобы открыть площадку и воспроизведение.')]).filter(Boolean));
+   }
+   for(const board of rows){
+    const button=btn(board.name,()=>change(board.id));
+    button.dataset.board=board.id;button.prepend(studioIcon('tactic'));list.append(button);
+   }
+   if(create)list.append(create);
+   change(rows.find(b=>b.id===selected)?.id??rows[0]?.id??null);
+   const sheet=stack([
+    el('header',{class:'cs-stage-banner'},[el('small',{text:'TEACHAPP / ТАКТИКА'}),el('h2',{text:'Тактические схемы · '+team.name}),
+     p('Фишки, перемещения и траектория мяча. Схемы можно прикрепить к конспекту тренировки.')]),
+    el('div',{class:'cs-tactical-workspace'},[list,detail]),btn('Закрыть',closeSheet)
+   ]);
+   sheet.classList.add('cs-tactic-sheet');openSheet(sheet,{fullHeight:true});
+  }catch(e){toast(e.message);}
+ }
  await draw();
 }
 const labelPlayer=p=>p?(p.number==null?'':'№'+p.number+' ')+p.name:'—';

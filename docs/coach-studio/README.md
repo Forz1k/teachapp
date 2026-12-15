@@ -95,3 +95,5 @@
 | 09 Новость | [ПК](edge1440-media.png) | [Телефон](webkit390-media.png) |
 | Матчи | [ПК](edge1440-matches.png) | [Телефон](webkit390-matches.png) |
 | Турниры | [ПК](edge1440-tournaments.png) | [Телефон](webkit390-tournaments.png) |
+
+- [Перенос утверждённого Design Kit и приёмка](APPROVED-KIT.md)
