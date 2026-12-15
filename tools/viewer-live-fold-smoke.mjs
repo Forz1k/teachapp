@@ -294,8 +294,14 @@ try{
     await page.getByText(/Пример на вымышленных номерах/).waitFor();
     assert.equal(await page.locator('.fan-court button[data-zone]').count(),12);
     await feed({...example,match:{...example.match,court:{version:1,left:'theirs',ours:[2,3,4,5,6,1],theirs:[1,2,3,4,5,6]}}});
-    await page.locator('.fan-court-half[data-side=theirs]').first().waitFor();
-    assert.equal(await page.locator('.fan-court-half').first().getAttribute('data-side'),'theirs');
+    await page.waitForFunction(()=>document.querySelector('.fan-court-half')?.dataset.side==='theirs');
+    const rosterSwitch=page.locator('.fan-court-team-switch');
+    if(await rosterSwitch.isVisible()){
+     assert.equal(await page.locator('.fan-court-half:visible').getAttribute('data-side'),'ours','changing ends keeps the chosen team');
+     await rosterSwitch.locator('[data-side=theirs]').click();
+     assert.equal(await page.locator('.fan-court-half:visible').getAttribute('data-side'),'theirs');
+     await rosterSwitch.locator('[data-side=ours]').click();
+    }
     assert.equal(await page.getByText(/Пример на вымышленных номерах/).count(),0);
     const zone=page.locator('.fan-court-half[data-side=ours] button[data-zone="1"]');
     await zone.click();
