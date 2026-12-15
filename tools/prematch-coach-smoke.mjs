@@ -593,10 +593,12 @@ try{
   for(let i=0;i<3;i++)d=await C.changeLiveMatch(d.id,d.revision,{type:'rally',side:'ours',kind:'point'});
   UI.openDetailedMatch(d,()=>{},()=>{});
  });
- await p.getByRole('heading',{name:'Старт следующей партии',exact:true}).waitFor();
+ const nextSet=p.getByRole('region',{name:'Итоги партии и следующий старт',exact:true});
+ await nextSet.getByRole('heading',{name:'Партия 2 · подготовка',exact:true}).waitFor();
+ await nextSet.getByRole('heading',{name:'Демо команда перерыва · победитель партии',exact:true}).waitFor();
  await p.getByText('TeachAI Live · итоги партии',{exact:true}).tap();
  await p.getByText('На подаче: 3/3 · на приёме: 0/0 выигранных мячей.',{exact:true}).waitFor();
- assert.equal(await p.getByRole('button',{name:'Начать партию',exact:true}).isEnabled(),true);
+ assert.equal(await nextSet.getByRole('button',{name:'Начать партию',exact:true}).isEnabled(),true);
  assert.deepEqual(errors,[]);
  console.log('PREMATCH MOBILE '+(chrome?'CHROMIUM':'WEBKIT')+' PASS: tap-through, saved incomplete input and wizard step, locked 50/50 draw, explicit toss and ready hints, one-click start, atomic draft consumption, publication settings round trip and confirmation details, opted-in offline announcement without duplicates; only a separate public tournament label goes to a compatible server; coach court at 320px, direct substitution and recorded side switch; judge mode, single score, undo, timeout, recent-history edit and position-first scoring shortcuts; court correction with cancel, saved reopen, undo and read-only layers; match point, comeback milestones, and undo.');
 }finally{try{await b?.close();}finally{await new Promise(resolve=>server.close(resolve));}}
