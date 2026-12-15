@@ -2,6 +2,8 @@ import {goalProgress,goalStatuses} from '../coach-goals.js';
 import {studioIcon,studioTeamCrest,studioTeamPicker} from '../coach-studio-design.js';
 import {preference,directory,playerPortraitFallback,profilePages,bindLocalProfilePortrait,schedule,results,quickLinks,performanceOverview,exerciseColor,exerciseToneIcon,exerciseToneLabels} from './coach-studio.js';
 import {moveExercise,studioSeasonSummary,timeline} from '../coach-studio.js';
+import {catalogEntries,filterTrainingRows,templatePlan,trainingSource,trainingTone,trainingLevels,participantNotice} from '../training-studio.js';
+import {trainingDiagram,trainingDetails,trainingLivePanel} from './training-studio.js';
 import {competitionOverview} from '../competition-center.js';
 import {replayDetailed} from '../match-protocol.js';
 import {openMediaCenter} from './public-media.js';
@@ -430,31 +432,64 @@ function trainingForm(team,view,t,refresh,template=null){
     control.setAttribute('lang','ru-RU');control.oninput=control.onchange=update;update();
     return field(legend,el('span',{class:'cs-training-date-control'},[shown,control]));
   };
-  let activeExercise=-1,libraryRows=[...builtinExercises];
+  let activeExercise=-1,libraryRows=[...builtinExercises],catalogRows=[],personalRows=[],templates=[],libraryPage=0;
+  const categoryFilter=select([['','Все направления']],'');categoryFilter.setAttribute('aria-label','Направление упражнений');
+  const levelFilter=select([['','Любой уровень'],...Object.entries(trainingLevels)],'');levelFilter.setAttribute('aria-label','Уровень упражнений');
+  const recommendFilter=select([['all','Все упражнения'],['featured','Только рекомендуемые']],'all');recommendFilter.setAttribute('aria-label','Рекомендации');
+  const templatePicker=select([['','Готовый шаблон (загрузка…)']],'');templatePicker.setAttribute('aria-label','Готовый шаблон тренировки');
+  const libraryStatus=el('p',{role:'status',class:'ts-meta',text:'Загрузка каталога…'});
+  const categoryName=r=>r.categoryLabel||exerciseCategories[r.category]||'Другое';
   const libraryFilter=input('','search',{placeholder:'Найти упражнение','aria-label':'Найти упражнение в библиотеке'});
   const add=entry=>{
-    const item=entry?{name:entry.name,activityId:entry.activityId,minutes:entry.minutes}:{name:'',activityId:'volley',minutes:10};
+    const item=entry?{name:entry.name,activityId:entry.activityId,minutes:entry.minutes,sourceId:entry.id}:{name:'',activityId:'volley',minutes:10};
     exercises.push(item);activeExercise=exercises.length-1;drawPlan();editor.querySelector('input')?.focus();
   };
-  function sourceFor(x){
-    const hits=libraryRows.filter(r=>r.name===x.name&&r.activityId===x.activityId);
-    return hits.length===1?hits[0]:null;
-  }
-  function toneFor(x){return exerciseColor({...sourceFor(x),...x});}
+  function sourceFor(x){return trainingSource(libraryRows,x);}
+  function toneFor(x){return trainingTone(x.catalogItem?x:sourceFor(x))||exerciseColor({...sourceFor(x),...x});}
   function drawLibrary(){
-    const filter=libraryFilter.value.trim().toLocaleLowerCase('ru'),hits=libraryRows.filter(r=>(r.name+' '+exerciseCategories[r.category]).toLocaleLowerCase('ru').includes(filter));
-    library.replaceChildren(...[...hits.slice(0,8).map(entry=>{
+    const hits=filterTrainingRows(libraryRows.map(r=>({...r,categoryLabel:categoryName(r)})),{
+      query:libraryFilter.value,category:categoryFilter.value,level:levelFilter.value,featuredOnly:recommendFilter.value==='featured'
+    });
+    const pages=Math.max(1,Math.ceil(hits.length/8));libraryPage=Math.min(libraryPage,pages-1);
+    const entries=hits.slice(libraryPage*8,libraryPage*8+8);
+    library.replaceChildren(...entries.map(entry=>{
       const tone=toneFor(entry);
       const option=el('button',{type:'button',class:'btn cs-training-library-item','data-exercise-tone':tone,'aria-label':'Добавить в план: '+entry.name,onclick:()=>add(entry)},[
-        exerciseToneIcon(tone),el('strong',{text:entry.name}),el('small',{text:exerciseCategories[entry.category]+' · '+entry.minutes+' мин'}),
-        entry.description?el('span',{class:'cs-training-library-note',text:entry.description}):null,
+        entry.featured?el('span',{class:'ts-badge',text:'✦ Рекомендуем'}):null,
+        trainingDiagram(entry,{compact:true}),exerciseToneIcon(tone),el('strong',{text:entry.name}),el('small',{text:categoryName(entry)+' · '+entry.minutes+' мин'}),
+        participantNotice(entry,selected.size)?el('span',{class:'ts-warning',text:'Проверить количество участников'}):null,
         el('span',{class:'cs-training-library-add',text:'+ В план'})
       ]);
-      return option;
-    }),hits.length===0?el('p',{text:'По этому запросу ничего нет.'}):null,
-      hits.length>8?el('small',{text:'Показано 8 из '+hits.length+' · уточни поиск'}):null].filter(Boolean));
+      const detail=el('details',{class:'ts-library-detail'},[el('summary',{text:'Методика и схема'})]);
+      detail.addEventListener('toggle',()=>{
+        if(detail.open&&detail.childElementCount===1)detail.append(trainingDetails(entry,selected.size)||p(entry.description||'Описание не указано'));
+      });
+      return el('div',{class:'ts-library-card'},[option,detail]);
+    }),hits.length===0?el('p',{text:'По этому запросу ничего нет.'}):null);
+    const previous=btn('Назад',()=>{libraryPage--;drawLibrary();library.querySelector('button')?.focus();});
+    const forward=btn('Далее',()=>{libraryPage++;drawLibrary();library.querySelector('button')?.focus();});
+    previous.disabled=libraryPage===0;forward.disabled=libraryPage>=pages-1;
+    library.append(el('div',{class:'ts-pagination'},[previous,el('span',{role:'status',text:hits.length+' упражнений · '+(libraryPage+1)+' / '+pages}),forward]));
   }
-  libraryFilter.oninput=drawLibrary;
+  const resetLibrary=()=>{libraryPage=0;drawLibrary();};
+  libraryFilter.oninput=resetLibrary;categoryFilter.onchange=levelFilter.onchange=recommendFilter.onchange=resetLibrary;
+  function refreshLibrary(){
+    libraryRows=[...catalogRows,...personalRows,...builtinExercises];
+    const current=categoryFilter.value,labels=new Map(libraryRows.map(r=>[r.category,categoryName(r)]));
+    categoryFilter.replaceChildren(el('option',{value:'',text:'Все направления'}),...[...labels].map(([value,text])=>el('option',{value,text})));
+    categoryFilter.value=labels.has(current)?current:'';
+    drawLibrary();drawCards();repaint();drawEditor();
+  }
+  const applyTemplate=btn('Применить шаблон',async()=>{
+    const template=templates.find(t=>t.id===templatePicker.value);if(!template)return;
+    try{
+      const draft=templatePlan(template,catalogRows);
+      if(exercises.length&&!await ui.confirmDialog({title:'Заменить текущий план?',text:'Упражнения текущего черновика будут заменены. Состав и дата сохранятся.',ok:'Заменить'}))return;
+      exercises=draft.exercises;title.value=draft.name;minutes.value=String(draft.minutes);activeExercise=-1;
+      updateParameters();drawPlan();toast('Шаблон добавлен. Проверьте нагрузку и инвентарь.');
+    }catch(e){toast(e.message);}
+  });applyTemplate.disabled=true;
+  templatePicker.onchange=()=>{applyTemplate.disabled=!templatePicker.value;};
   function openExercise(i,source='card'){
     activeExercise=i;repaint();drawCards();drawEditor();
     if(source==='timeline'||source==='touch')track.querySelector(source==='touch'?'[data-touch-exercise][aria-pressed=true]':'.cs-segment-button[aria-pressed=true]')?.focus({preventScroll:true});
@@ -504,8 +539,8 @@ function trainingForm(team,view,t,refresh,template=null){
     if(!x){if(exercises.length)editor.append(summary);else editor.hidden=true;return;}
     editor.hidden=false;
     const name=input(x.name),activity=select(activityOptions,x.activityId),duration=input(x.minutes??'','number',{min:1,max:600,step:1});
-    name.oninput=()=>{x.name=name.value;drawCards();repaint();warn();};
-    activity.onchange=()=>{x.activityId=activity.value;drawCards();warn();};
+    name.oninput=()=>{x.name=name.value;delete x.sourceId;drawCards();repaint();warn();};
+    activity.onchange=()=>{x.activityId=activity.value;delete x.sourceId;drawCards();warn();};
     duration.oninput=()=>{x.minutes=number(duration);drawCards();repaint();};
     const bump=step=>{duration.value=String(Math.max(1,Math.min(600,(number(duration)??0)+step)));duration.oninput();};
     const remove=async()=>{
@@ -514,7 +549,7 @@ function trainingForm(team,view,t,refresh,template=null){
     };
     editor.append(el('section',{class:'cs-exercise-card cs-training-edit-panel',open:''},[
       el('div',{class:'cs-training-editor-heading'},[el('h4',{text:'Упражнение '+(i+1)}),btn('К плану',returnToPlan)]),
-      sourceFor(x)?.description?el('p',{class:'cs-training-editor-note',text:sourceFor(x).description}):null,
+      trainingDetails(sourceFor(x),selected.size)|| (sourceFor(x)?.description?el('p',{class:'cs-training-editor-note',text:sourceFor(x).description}):null),
       el('div',{class:'cs-training-exercise-fields'},[field('Название',name),field('Вид нагрузки',activity),field('Минуты',duration)]),
       el('div',{class:'cs-tactic-controls'},[i?btn('Выше',()=>move(i,-1)):null,
         i+1<exercises.length?btn('Ниже',()=>move(i,1)):null,btn('−1 мин',()=>bump(-1)),btn('+1 мин',()=>bump(1)),
@@ -535,18 +570,29 @@ function trainingForm(team,view,t,refresh,template=null){
     repaint();drawCards();drawEditor();warn();
   }
   drawLibrary();
-  void listWork('exercise').then(rows=>{
+  // Keep the large catalogue out of initial app execution. Both imports and
+  // the existing private workbench library retain their own lifecycle.
+  void import('../training-catalog-data.js').then(({default:data})=>{
     if(!plan.isConnected)return;
-    libraryRows=[...rows,...builtinExercises];drawLibrary();drawCards();repaint();
-  }).catch(()=>{});
+    catalogRows=catalogEntries(data);templates=data.templates;
+    templatePicker.replaceChildren(el('option',{value:'',text:'Выбрать готовый шаблон'}),...templates.map(t=>el('option',{value:t.id,text:t.title+' · '+t.durationMinutes+' мин'})));
+    templatePicker.value='';applyTemplate.disabled=true;
+    libraryStatus.textContent=catalogRows.length+' карточек · '+catalogRows.filter(r=>r.featured).length+' рекомендаций · '+templates.length+' шаблонов. Методический черновик.';
+    refreshLibrary();
+  }).catch(()=>{if(plan.isConnected)libraryStatus.textContent='Каталог не загрузился. Доступны базовые и личные упражнения. Откройте конструктор повторно.';});
+  void listWork('exercise').then(rows=>{if(plan.isConnected){personalRows=rows;refreshLibrary();}}).catch(()=>{});
   plan.append(track,selection,legend,
-    el('section',{class:'cs-training-library-panel'},[el('div',{class:'cs-training-library-title'},[el('h4',{text:'Библиотека упражнений'}),libraryFilter,btn('+ Упражнение',()=>add(null),'cs-training-custom')]),library]),
-    el('div',{class:'cs-training-plan-grid'},[el('section',{class:'cs-training-plan-list'},[el('h4',{text:'Последовательность'}),cards]),editor]));
+    el('section',{class:'cs-training-library-panel'},[
+      el('div',{class:'cs-training-library-title'},[el('h4',{text:'Библиотека упражнений'}),libraryFilter,btn('+ Упражнение',()=>add(null),'cs-training-custom')]),
+      libraryStatus,el('div',{class:'ts-filter-row'},[categoryFilter,levelFilter,recommendFilter]),
+      !t?.held?el('div',{class:'ts-filter-row'},[templatePicker,applyTemplate]):null,library]),
+    el('div',{class:'cs-training-plan-grid'},[el('section',{class:'cs-training-plan-list'},[el('h4',{text:'Последовательность'}),cards]),editor]),
+    !t?.held?trainingLivePanel(()=>exercises,sourceFor):null);
   function drawRoster(){
     roster.replaceChildren();
     for(const player of players){
       const check=el('input',{type:'checkbox'});check.checked=selected.has(player.id);
-      check.onchange=()=>{if(check.checked)selected.add(player.id);else{selected.delete(player.id);delete attendance[player.id];delete effort[player.id];}drawRoster();warn();};
+      check.onchange=()=>{if(check.checked)selected.add(player.id);else{selected.delete(player.id);delete attendance[player.id];delete effort[player.id];}drawRoster();warn();drawLibrary();drawEditor();};
       const item=el('div',{class:'coach-roster-row'},[field(label(player),check)]);
       if(check.checked&&held.checked){
         const state=select([['','Не отмечено'],...entries(C.attendanceLabels)],attendance[player.id]||'');
