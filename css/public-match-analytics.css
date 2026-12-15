@@ -104,3 +104,22 @@
  .flow-map-cell{flex-direction:column;justify-content:center;padding:.34rem .1rem}
  .flow-reader .match-flow-selected{grid-template-columns:minmax(0,1fr)}
 }
+
+.volley-flow-header{display:flex;align-items:flex-end;justify-content:space-between;gap:.55rem .85rem;flex-wrap:wrap;
+ border-radius:12px;padding:clamp(.65rem,1.8vw,1.15rem);min-width:0;color:#e8f4ff;
+ background:repeating-linear-gradient(124deg,transparent 0 42px,#fff1 43px 44px,transparent 45px 110px),linear-gradient(112deg,#45182e,#153459 72%)}
+.volley-flow-title,.volley-flow-teams{min-width:0}
+.volley-flow-title .sport-eyebrow{color:#f3b4cb}
+.volley-flow-title h2{color:#f5f8ff;font-size:clamp(1.38rem,3vw,2.38rem)}
+.volley-flow-teams{display:flex;gap:.46rem;flex-wrap:wrap;list-style:none;padding:0;margin:0;font-size:.79rem;overflow-wrap:anywhere}
+.volley-flow-teams li{border-inline-start:3px solid #ec669a;padding-inline-start:.35rem}
+.volley-flow-teams li[data-side=theirs]{border-inline-start-color:#6db9ff}
+.match-flow-stats td::before{inset:auto auto 0 0;height:.25rem;opacity:.72;border-radius:4px}
+.match-flow-stats td:nth-child(2)::before{left:auto;right:0}
+.v4-flow-map-slot{grid-column:1/-1;min-width:0}
+.v4-flow-map-slot[hidden]{display:none}
+@media(min-width:1080px){
+ .spectator-v2 .flow-columns[data-placement]{grid-template-columns:minmax(0,1.36fr) minmax(0,.92fr) minmax(0,.8fr)}
+ .spectator-v2 .v4-flow-map-slot{grid-column:auto}
+ .spectator-v2 .v4-flow-map-slot .flow-map{gap:.52rem}
+}

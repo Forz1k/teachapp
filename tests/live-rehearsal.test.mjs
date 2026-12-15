@@ -1,6 +1,7 @@
+import {makeRehearsal} from '../tools/volley-lab/fixtures.mjs';
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import {makeRehearsal,rehearsalStore,rehearsalKey,replay} from '../js/volleyball.js';
+import {rehearsalStore,rehearsalKey,replay} from '../js/volleyball.js';
 const memory=()=>{const data=new Map([['real-data','unchanged']]);return {data,getItem:k=>data.get(k)??null,setItem:(k,v)=>data.set(k,v),removeItem:k=>data.delete(k)};};
 const options={short:true,id:'fixture',now:new Date('2026-11-27T12:00:00Z')};
 const rally={type:'rally',side:'ours',kind:'point',player:null,captureMode:'quick'};
@@ -10,10 +11,10 @@ test('rehearsal contains two synthetic full rosters and legal starting lineups',
  assert.equal(d.target,5);assert.equal(replay(d).score.ours,0);assert.ok(!d.lineup.includes(d.libero));
 });
 test('rehearsal persists, rejects stale revisions, supports undo and never overwrites other storage',async()=>{
- const storage=memory(),store=rehearsalStore(storage,null);
+ const storage=memory(),store=rehearsalStore(storage,null,makeRehearsal);
  let d=await store.start(options);await assert.rejects(store.start(options));
  d=await store.change(d.id,d.revision,rally);
- assert.equal(replay(d).score.ours,1);assert.deepEqual(rehearsalStore(storage,null).read(),d);
+ assert.equal(replay(d).score.ours,1);assert.deepEqual(rehearsalStore(storage,null,makeRehearsal).read(),d);
  await assert.rejects(store.change(d.id,0,rally),/изменился/);
  d=await store.change(d.id,d.revision,null);assert.equal(replay(d).score.ours,0);
  await assert.rejects(store.finish(d.id,d.revision));
@@ -21,7 +22,7 @@ test('rehearsal persists, rejects stale revisions, supports undo and never overw
  assert.deepEqual([...storage.data],[['real-data','unchanged']]);
 });
 test('rehearsal can play and finish two sets with real engine and isolated report',async()=>{
- const storage=memory(),store=rehearsalStore(storage,null);
+ const storage=memory(),store=rehearsalStore(storage,null,makeRehearsal);
  let d=await store.start(options);
  const change=async e=>{d=await store.change(d.id,d.revision,e);};
  await change({type:'timeout',side:'ours'});assert.equal(replay(d).timeouts.ours,1);
@@ -38,7 +39,7 @@ test('rehearsal can play and finish two sets with real engine and isolated repor
  assert.deepEqual([...storage.data.keys()].sort(),['real-data',rehearsalKey].sort());
 });
 test('failed storage write does not return a falsely committed draft',async()=>{
- const storage=memory(),store=rehearsalStore(storage,null);
+ const storage=memory(),store=rehearsalStore(storage,null,makeRehearsal);
  const d=await store.start(options);
  storage.setItem=()=>{throw Error('quota');};
  await assert.rejects(store.change(d.id,d.revision,rally),/quota/);

@@ -1,9 +1,10 @@
+import {withRehearsal} from './volley-lab/harness.mjs';
 /* One unchanged, synthetic LIVE feed for a responsive first-screen comparison. */
 import assert from 'node:assert/strict';
 import {createServer} from 'node:http';
 import {mkdir,readFile} from 'node:fs/promises';
 import {resolve,sep,extname,join} from 'node:path';
-import {chromium,webkit} from 'playwright';
+const {chromium,webkit}=await import(process.env.SPECTATOR_PLAYWRIGHT_PATH||'playwright');
 const root=resolve(process.argv[2]||process.cwd());
 const mime={'.html':'text/html; charset=utf-8','.js':'text/javascript; charset=utf-8','.css':'text/css; charset=utf-8','.json':'application/json','.webmanifest':'application/manifest+json','.svg':'image/svg+xml','.png':'image/png','.webp':'image/webp'};
 const server=createServer(async(req,res)=>{
@@ -11,7 +12,7 @@ const server=createServer(async(req,res)=>{
   const path=new URL(req.url,'http://127.0.0.1').pathname;
   const file=resolve(root,'.'+decodeURIComponent(path.endsWith('/')?path+'index.html':path));
   if(!file.startsWith(root+sep))throw Error('Path');
-  const bytes=await readFile(file);res.writeHead(200,{'Content-Type':mime[extname(file)]||'application/octet-stream','Cache-Control':'no-store'});res.end(bytes);
+  const bytes=await readFile(file);res.writeHead(200,{'Content-Type':mime[extname(file)]||'application/octet-stream','Cache-Control':'no-store'});res.end(withRehearsal(file,bytes));
  }catch{res.writeHead(404);res.end();}
 });
 await new Promise((ok,fail)=>{server.once('error',fail);server.listen(0,'127.0.0.1',ok);});
@@ -292,10 +293,17 @@ try{
     await page.locator('[data-tab=overview]').click();
     await page.locator('[data-live-match-tab=lineup]').click();
     await page.getByText(/Пример на вымышленных номерах/).waitFor();
+    await page.locator('.fan-court button[data-zone]').first().waitFor({state:'attached'});
     assert.equal(await page.locator('.fan-court button[data-zone]').count(),12);
     await feed({...example,match:{...example.match,court:{version:1,left:'theirs',ours:[2,3,4,5,6,1],theirs:[1,2,3,4,5,6]}}});
-    await page.locator('.fan-court-half[data-side=theirs]').first().waitFor();
-    assert.equal(await page.locator('.fan-court-half').first().getAttribute('data-side'),'theirs');
+    await page.waitForFunction(()=>document.querySelector('.fan-court-half')?.dataset.side==='theirs');
+    const rosterSwitch=page.locator('.fan-court-team-switch');
+    if(await rosterSwitch.isVisible()){
+     assert.equal(await page.locator('.fan-court-half:visible').getAttribute('data-side'),'ours','changing ends keeps the chosen team');
+     await rosterSwitch.locator('[data-side=theirs]').click();
+     assert.equal(await page.locator('.fan-court-half:visible').getAttribute('data-side'),'theirs');
+     await rosterSwitch.locator('[data-side=ours]').click();
+    }
     assert.equal(await page.getByText(/Пример на вымышленных номерах/).count(),0);
     const zone=page.locator('.fan-court-half[data-side=ours] button[data-zone="1"]');
     await zone.click();
@@ -310,7 +318,8 @@ try{
     try{
      await writer.goto(origin+'/live/');
      const deviceHref=await writer.evaluate(async({now,base})=>{
-      const {makeRehearsal,rehearsalKey}=await import('/js/volleyball.js');
+      const {rehearsalKey}=await import('/js/volleyball.js');
+      const {makeRehearsal}=globalThis.__teachappRehearsal;
       const {localRehearsalLink}=await import('/js/public-portal.js');
       const match=makeRehearsal({now:new Date(now),id:'device-browser',liveTiming:true});
       localStorage.setItem(rehearsalKey,JSON.stringify(match));
@@ -426,8 +435,13 @@ try{
      await push({type:'rally',side:'ours',kind:'kill',player:'test-a-4',placement:3});
      const commentator=liveCourt.locator('.live-court-comment');
      await commentator.waitFor();
-     const center=await commentator.evaluate(n=>{const box=n.getBoundingClientRect();return Math.abs(box.x+box.width/2-innerWidth/2);});
-     assert.ok(center<3,'commentator is centered on screen');
+     const geometry=await commentator.evaluate(n=>{
+      const box=n.getBoundingClientRect(),court=n.closest('.live-court-ground')?.getBoundingClientRect();
+      const score=n.closest('.live-court').querySelector('.live-court-board').getBoundingClientRect();
+      return court&&{center:Math.abs(box.x+box.width/2-court.x-court.width/2),top:box.top,courtTop:court.top,scoreBottom:score.bottom};
+     });
+     assert.ok(geometry&&geometry.center<3&&geometry.top>=geometry.courtTop&&geometry.top>=geometry.scoreBottom,
+      'commentator is centered on the court and stays below the score');
      await page.waitForFunction(()=>document.querySelector('.live-court')?.dataset.view==='replay');
      await commentator.waitFor({state:'hidden'});
      await page.waitForFunction(()=>document.querySelector('.live-court')?.dataset.view==='live');

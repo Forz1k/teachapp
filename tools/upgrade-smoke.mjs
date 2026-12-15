@@ -1,3 +1,4 @@
+import {withRehearsal} from './volley-lab/harness.mjs';
 /* Real WebKit PWA upgrade from pinned published baseline. Synthetic only. */
 import assert from 'node:assert/strict';
 import {createServer} from 'node:http';
@@ -22,7 +23,7 @@ const server=createServer(async(req,res)=>{
   if(!path.startsWith(base+sep))throw Error('Invalid path');
   const bytes=await readFile(path);
   res.writeHead(200,{'Content-Type':mime[extname(path)]||'application/octet-stream','Cache-Control':'no-store'});
-  res.end(bytes);
+  res.end(withRehearsal(path,bytes));
  }catch{if(!res.headersSent)res.writeHead(404);res.end();}
 });
 await new Promise((resolve,reject)=>{server.once('error',reject);server.listen(0,'127.0.0.1',resolve);});

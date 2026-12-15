@@ -19,3 +19,10 @@
 .live-court .arena-stage.arena-compact button{width:24px;height:21px;font-size:11px;border-width:1px}
 .live-court .arena-tools button,.live-court .arena-events button{min-height:44px;padding:.3rem .6rem}
 @media(max-width:540px){.arena-stage{height:clamp(215px,62vw,305px)}.arena-tools .arena-time{order:-1;flex-basis:100%}}
+.arena-stage{background:radial-gradient(ellipse at 50% 5%,#4670a2 0%,#132643 36%,#050b1a 83%);box-shadow:inset 0 0 22px #0008}
+.arena-camera-badge{position:absolute;inset:.52rem auto auto .52rem;z-index:1;pointer-events:none;padding:.31rem .52rem;
+ border:1px solid #86baf165;border-radius:6px;color:#e5f1ff;background:#0a192be6;
+ font-size:clamp(.53rem,1.3vw,.7rem);font-weight:770;letter-spacing:.11em;text-transform:uppercase}
+.arena-stage[data-detail=light] .arena-camera-badge{color:#c0d8ed}
+.live-court .arena-stage button{box-shadow:0 2px 6px #030816b0}
+.live-court .arena-stage button[data-active=true]{border-color:#ffeab5;box-shadow:0 0 11px #ffba68a3,0 2px 9px #0e0a17bb}

@@ -28,7 +28,9 @@ export async function checkMatchCentre102(context,origin){
  const feed=x=>page.evaluate(value=>window.__matchStream.feed(value),x);
  await feed(snapshot(live));
  const detail=name=>page.getByRole('tab',{name,exact:true});
- await detail('Обзор').waitFor();
+ const overview=async()=>detail(await page.evaluate(()=>matchMedia('(max-width: 700px)').matches)?'Матч':'Обзор');
+ await (await overview()).waitFor();
+ assert.equal(await (await overview()).getAttribute('aria-selected'),'true');
  assert.equal(await page.locator('.match-flow-chart').count(),0);
  const reaction=page.locator('.fan-reaction-panel'),cheer=reaction.getByRole('button',{name:'👏 Вперёд!',exact:true}),
        heart=reaction.getByRole('button',{name:'❤️ Верю в команду',exact:true});
@@ -37,6 +39,7 @@ export async function checkMatchCentre102(context,origin){
  assert.match(await reaction.innerText(),/только в этом браузере/);
 
  await detail('Составы').click();
+ await page.locator('.fan-court-zone').first().waitFor({state:'attached'});
  assert.equal(await page.locator('.fan-court-zone').count(),12);
  await page.locator('.fan-court-half[data-side=ours] .fan-court-zone[data-zone="1"]').click();
  assert.match(await page.locator('.fan-court-detail').textContent(),/P1.+№1.+подача/);
@@ -73,11 +76,20 @@ export async function checkMatchCentre102(context,origin){
  for(const width of [320,390,768,1280]){
   await page.setViewportSize({width,height:820});
   assert.ok(await page.evaluate(()=>document.documentElement.scrollWidth<=innerWidth+2),'viewer exceeds '+width+'px');
-  const y=await page.locator('.fan-court-grid').evaluateAll(nodes=>nodes.map(n=>n.getBoundingClientRect().top));
-  assert.ok(Math.abs(y[0]-y[1])<=1,'court halves misaligned at '+width+'px');
+  const shown=page.locator('.fan-court-half:visible');
+  if(width<=700){
+   assert.equal(await shown.count(),1,'one selected team at '+width+'px');
+   assert.equal(await shown.getAttribute('data-side'),'ours');
+   await detail('Матч').waitFor();
+  }else{
+   assert.equal(await shown.count(),2,'both teams at '+width+'px');
+   const y=await shown.locator('.fan-court-grid').evaluateAll(nodes=>nodes.map(n=>n.getBoundingClientRect().top));
+   assert.ok(Math.abs(y[0]-y[1])<=1,'court halves misaligned at '+width+'px');
+  }
  }
  await page.setViewportSize({width:390,height:820});
- await page.locator('.scoreboard-toggle').click();
+ await page.getByLabel('Дополнительные действия',{exact:true}).click();
+ await page.getByRole('button',{name:'Табло на весь экран',exact:true}).click();
  const board=page.locator('#match-scoreboard');
  await board.waitFor();assert.equal(await board.getAttribute('aria-modal'),'true');
  assert.equal(await page.locator('#portal').getAttribute('inert'),'');
@@ -113,6 +125,7 @@ export async function checkMatchCentre102(context,origin){
  assert.equal(await reaction.count(),1);
  assert.equal(await reaction.getByRole('button',{name:'❤️ Верю в команду',exact:true}).getAttribute('aria-pressed'),'false','test never reuses a real choice');
  await detail('Составы').click();
+ await page.locator('.fan-court-zone').first().waitFor({state:'attached'});
  assert.equal(await page.locator('.fan-court-zone').count(),12);
  await feed({schema:1,team:'ТЕСТ · Синие',updatedAt:Date.now()+1,match:{...final,id:trial.id,opponent:trial.opponent},schedule:[],archive:[]});
  await page.locator('.fan-final').waitFor();

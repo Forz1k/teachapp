@@ -4,7 +4,8 @@ import assert from 'node:assert/strict';
 import {createServer} from 'node:http';
 import {readFile,mkdir} from 'node:fs/promises';
 import {resolve,sep,extname} from 'node:path';
-import {chromium,devices} from 'playwright';
+const pw=await import(process.env.SPECTATOR_PLAYWRIGHT_PATH||'playwright');
+const {devices}=pw,engine=process.env.SPECTATOR_BROWSER||'chromium';
 
 const root=process.cwd(),types={'.html':'text/html; charset=utf-8','.js':'text/javascript; charset=utf-8','.css':'text/css','.json':'application/json','.webmanifest':'application/manifest+json','.png':'image/png','.svg':'image/svg+xml'};
 const server=createServer(async(req,res)=>{
@@ -22,7 +23,7 @@ const base={name:'Учебный кубок',system:'groups',format:'volleyball'
 const schedules=[{a:'Соперник',b:'Гимназия',group:1,round:2,date:'2027-01-30',time:'13:00',venue:'Учебный зал',status:'scheduled'}];
 let browser;
 try{
- browser=await chromium.launch(process.env.CHROMIUM_PATH?{executablePath:process.env.CHROMIUM_PATH}:{});
+ browser=await pw[engine].launch(engine==='chromium'&&process.env.CHROMIUM_PATH?{executablePath:process.env.CHROMIUM_PATH,args:['--no-sandbox','--disable-dev-shm-usage']}:{});
  const context=await browser.newContext({...devices['Pixel 7'],viewport:{width:320,height:780},locale:'ru-RU',serviceWorkers:'block',reducedMotion:'reduce'});
  await context.addInitScript(()=>{
   window.EventSource=class{
@@ -66,9 +67,10 @@ try{
   const geometry=await page.locator('.tournament-public-table--manual').first().evaluate(table=>{
    const wrap=table.parentElement,viewport=wrap.getBoundingClientRect(),tableBox=table.getBoundingClientRect();
    const cells=[...table.rows].map(row=>{
-    const cell=row.cells[2],range=document.createRange();range.selectNodeContents(cell);
+    const shown=[...row.cells].filter(cell=>getComputedStyle(cell).display!=='none');
+    const cell=row.cells[row.cells.length-1],range=document.createRange();range.selectNodeContents(cell);
     const box=cell.getBoundingClientRect(),text=range.getBoundingClientRect();
-    return {columns:row.cells.length,boxRight:box.right,textLeft:text.left,textRight:text.right};
+    return {columns:shown.length,boxRight:box.right,textLeft:text.left,textRight:text.right};
    });
    return {left:viewport.left,right:viewport.right,tableRight:tableBox.right,scroll:wrap.scrollWidth,client:wrap.clientWidth,cells};
   });
@@ -76,6 +78,12 @@ try{
   assert.ok(geometry.tableRight<=geometry.right+.125&&geometry.scroll===geometry.client,JSON.stringify(geometry));
   assert.ok(geometry.cells.every(c=>c.columns===3&&c.textLeft>=geometry.left-.125&&c.textRight<=c.boxRight+.125&&c.boxRight<=geometry.right+.125),JSON.stringify(geometry));
  };
+ await assertManualPointsVisible();
+ const metrics=page.getByRole('button',{name:'Все показатели',exact:true}).first();
+ await metrics.tap();
+ const visibleColumns=await page.locator('.tournament-public-table--manual').first().evaluate(table=>[...table.rows[0].cells].filter(cell=>getComputedStyle(cell).display!=='none').map(c=>c.textContent));
+ assert.deepEqual(visibleColumns,['Место','Команда','И','В','П','Партии','Очки']);
+ await page.getByRole('button',{name:'Краткая таблица',exact:true}).first().tap();
  await assertManualPointsVisible();
  assert.equal(await page.locator('.tournament-matrix-panel').first().getAttribute('open'),'');
  const matrix=page.getByRole('table',{name:'Счёт встреч · Группа Б'});
@@ -89,6 +97,9 @@ try{
   await page.setViewportSize({width:1440,height:1000});await page.evaluate(()=>window.scrollTo(0,0));
   assert.ok(await page.evaluate(()=>document.documentElement.scrollWidth<=innerWidth+1),'tournament fits wide screens');
   await page.screenshot({path:resolve(shots,'tournament-1440.png'),animations:'disabled'});
+  await page.setViewportSize({width:390,height:844});await page.evaluate(()=>window.scrollTo(0,0));
+  assert.ok(await page.evaluate(()=>document.documentElement.scrollWidth<=innerWidth+1),'tournament fits phone');
+  await page.screenshot({path:resolve(shots,'tournament-390.png'),animations:'disabled'});
   await page.setViewportSize({width:320,height:780});
  }
  assert.equal((await actual.locator('td').last().textContent()).trim(),'3');
@@ -108,6 +119,12 @@ try{
   if(await page.locator('html').getAttribute('data-theme')!==theme&&theme==='light')await page.locator('#theme').evaluate(button=>button.click());
   assert.ok(await page.evaluate(()=>document.documentElement.scrollWidth<=visualViewport.width),'Unexpected document overflow at 320px');
   await assertManualPointsVisible();
+ const metrics=page.getByRole('button',{name:'Все показатели',exact:true}).first();
+ await metrics.tap();
+ const visibleColumns=await page.locator('.tournament-public-table--manual').first().evaluate(table=>[...table.rows[0].cells].filter(cell=>getComputedStyle(cell).display!=='none').map(c=>c.textContent));
+ assert.deepEqual(visibleColumns,['Место','Команда','И','В','П','Партии','Очки']);
+ await page.getByRole('button',{name:'Краткая таблица',exact:true}).first().tap();
+ await assertManualPointsVisible();
  }
  tournament={...base,games:schedules};
  await page.getByRole('button',{name:'Обновить',exact:true}).tap();
@@ -119,5 +136,5 @@ try{
  await feed(null);await simulator.waitFor({state:'detached'});
  assert.ok(requests.length>=2&&requests.every(x=>x==='GET'));
  assert.deepEqual(errors,[]);
- console.log('TOURNAMENT MOBILE CHROMIUM PASS: group B first, matrix scores and differences, manual tie, official points unchanged, dossier, editable fixture scenario, 320px dark/light and revocation');
+ console.log('TOURNAMENT MOBILE '+engine.toUpperCase()+' PASS: group B first, matrix scores and differences, manual tie, official points unchanged, dossier, editable fixture scenario, 320px dark/light and revocation');
 }finally{await browser?.close();await new Promise(r=>server.close(r));}

@@ -23,6 +23,13 @@ const errors=['serveError','attackError','receiveError','defenseError','setError
 export const canAssist=kind=>['kill','tip'].includes(kind);
 export const timeoutDurationMs=30000;
 export const timeoutRemaining=(state,now=Date.now())=>state.activeTimeout?Math.max(0,Math.ceil((state.activeTimeout.deadline-now)/1000)):null;
+// The packaged app has no provider. Only a loopback test runner can install one.
+export function rehearsalLab(){
+ const loc=globalThis.location;
+ if(!loc||!['127.0.0.1','localhost','[::1]'].includes(loc.hostname)||!['http:','https:'].includes(loc.protocol))return null;
+ const lab=globalThis.__teachappRehearsal;
+ return lab&&['makeRehearsal','examples','media','exampleCourt'].every(key=>typeof lab[key]==='function')?lab:null;
+}
 export const rehearsalStorageKey='teachapp.live.rehearsal.v1';
 export const courtOrder=(d,s)=>((d.ourSide==='right')!==!!s.endsSwapped)?['theirs','ours']:['ours','theirs'];
 // Display geometry never changes rotational numbering or the stored order P1…P6.

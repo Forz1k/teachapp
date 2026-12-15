@@ -1,4 +1,5 @@
-import 'fake-indexeddb/auto';import test from 'node:test';import assert from 'node:assert/strict';import {makeRehearsal} from '../js/volleyball.js';import {replayDetailed,detailEvent,courtTime,courtOrder,timeoutRemaining,spectatorSnapshot} from '../js/match-protocol.js';import {validMatchFormat,saveMatchRegulation} from '../js/match-rules.js';import * as C from '../js/coach.js';import * as db from '../js/db.js';
+import {makeRehearsal} from '../tools/volley-lab/fixtures.mjs';
+import 'fake-indexeddb/auto';import test from 'node:test';import assert from 'node:assert/strict';import {replayDetailed,detailEvent,courtTime,courtOrder,timeoutRemaining,spectatorSnapshot} from '../js/match-protocol.js';import {validMatchFormat,saveMatchRegulation} from '../js/match-rules.js';import * as C from '../js/coach.js';import * as db from '../js/db.js';
 const start=Date.parse('2026-11-27T12:00:00Z'),at=s=>new Date(start+s*1000).toISOString(),base=(opts={})=>makeRehearsal({short:true,id:'607',now:new Date(start),...opts}),ev=(d,e,t)=>detailEvent(d,e,at(t)),point=(side='ours')=>({type:'rally',side,kind:'point'});
 test('6.0.7: three-point margin and three won sets are distinct rules',()=>{
  let d={...base({winBy:3,bestOf:1}),target:1};assert.ok(validMatchFormat(d));

@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import {motionPose,release,arrival,camera,positions,flight,zonePoint,qualityAfter} from '../js/arena-model.js';
+import {volleyLeg,replayCamera,motionPose,release,arrival,camera,positions,flight,zonePoint,qualityAfter} from '../js/arena-model.js';
 import {liveCourtAdvance,liveCourtPoint} from '../js/public-match-court.js';
 import {readPublicCourtMotion,restrictPublicCourt} from '../js/public-court-data.js';
 
@@ -79,4 +79,32 @@ test('block and receive coincide with arrival; anonymous point is neutral',()=>{
  }
  const pose=motionPose(player,{kind:'point'},release,null);
  assert.equal(pose.jump+pose.reach+pose.wind,0);
+});
+
+test('broadcast replay uses distinct camera paths and returns to a neutral shot',()=>{
+ const base=[.25,.58,1.045],view={left:'ours',ours:[7,8,2,3,4,5],theirs:[1,6,9,10,11,12]};
+ const make=kind=>({kind,history:view,author:{side:'ours',zone:1},from:{side:'ours',zone:1},to:{side:'theirs',zone:5}});
+ const kinds=['ace','kill','tip','block'];
+ const shots=kinds.map(k=>replayCamera(view,base,make(k),.7));
+ assert.equal(new Set(shots.map(s=>s.label)).size,4);
+ assert.ok(shots.every(s=>s.angles[2]>base[2]&&s.focus?.weight>0));
+ assert.ok(shots[2].angles[1]>base[1]&&shots[1].angles[1]<base[1]);
+ assert.ok(shots[0].angles[0]<base[0]&&shots[1].angles[0]>base[0]);
+ assert.notDeepEqual(replayCamera(view,base,make('ace'),release).focus.point,shots[0].focus.point);
+ for(const k of kinds){
+  const final=replayCamera(view,base,make(k),1);
+  assert.deepEqual(final.angles,base);assert.equal(final.focus,null);
+ }
+ assert.equal(replayCamera(view,base,make('serveError'),.7).label,null);
+});
+
+test('volley leg rig has fixed limb lengths and bends toward the net',()=>{
+ const hip=[1,.94,.18],ankle=[1,.11,.21],near=volleyLeg(hip,ankle,-1);
+ const length=(a,b)=>Math.hypot(...a.map((v,i)=>v-b[i]));
+ assert.ok(Math.abs(length(hip,near.knee)-.435)<1e-8);
+ assert.ok(Math.abs(length(near.knee,near.ankle)-.445)<1e-8);
+ assert.ok(near.knee[0]<hip[0]);
+ assert.deepEqual(near.ankle,ankle);
+ const stretch=volleyLeg(hip,[2,-1,.21],1);
+ assert.ok(length(hip,stretch.ankle)<.88);
 });

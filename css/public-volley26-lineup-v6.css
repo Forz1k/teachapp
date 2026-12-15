@@ -1,0 +1,81 @@
+/* LIVE kit identity travels with the model's side token, not with geometry. */
+.spectator-v2 .live-court[data-current-left=ours]{--court-left-kit:var(--kit-home);--court-right-kit:var(--kit-away)}
+.spectator-v2 .live-court[data-current-left=theirs]{--court-left-kit:var(--kit-away);--court-right-kit:var(--kit-home)}
+.spectator-v2 .live-court .live-court-ground .live-court-surface.left.left{
+ fill:color-mix(in srgb,#e9a664 80%,var(--court-left-kit,#805536))
+}
+.spectator-v2 .live-court .live-court-ground .live-court-surface.right.right{
+ fill:color-mix(in srgb,#e9a664 80%,var(--court-right-kit,#805536))
+}
+.spectator-v2 .live-court[data-alternate-kits] .live-court-player[data-side=theirs] .live-court-number{
+ border-style:dashed;background:repeating-linear-gradient(130deg,#fff1 0 3px,transparent 3px 7px),var(--kit)
+}
+.spectator-v2 .live-court[data-alternate-kits] .live-lineup[data-side=theirs] .live-lineup-name{
+ background:repeating-linear-gradient(135deg,#fff1 0 3px,transparent 3px 9px),linear-gradient(110deg,var(--kit),#12243d)
+}
+.spectator-v2 .live-court .v6-lineup-media{
+ display:grid;place-items:center;min-width:0;position:relative;overflow:hidden;isolation:isolate;
+ inline-size:clamp(2.25rem,3.55cqi,3.35rem);block-size:clamp(2.55rem,4.7cqi,3.85rem);
+ border-radius:.5rem;background:linear-gradient(150deg,color-mix(in srgb,var(--kit) 38%,#253653),#081625);
+ outline:1px solid #c6dbfb22;outline-offset:-1px
+}
+.spectator-v2 .live-court .v6-lineup-media>.v4-lineup-portrait{
+ position:static;display:block;width:100%;height:100%;border-radius:0;object-fit:cover;object-position:center 34%
+}
+.spectator-v2 .live-court .v6-lineup-media>.lineup-kit{width:88%;max-height:88%}
+.spectator-v2 .live-court .live-lineup-line{gap:clamp(.24rem,.69cqi,.58rem);padding-inline:.4rem}
+.spectator-v2 .live-court .live-lineup-label{overflow-wrap:normal;word-break:normal;min-width:0}
+.spectator-v2 .live-court .live-lineup-jersey{
+ min-width:0;display:-webkit-box;-webkit-box-orient:vertical;-webkit-line-clamp:2;
+ white-space:normal;overflow:hidden;overflow-wrap:normal;max-block-size:2.35em
+}
+.spectator-v2 .live-court .live-lineup-caption{overflow:hidden;text-overflow:ellipsis;white-space:nowrap;min-width:0}
+.spectator-v2 .live-court .live-lineup-number{
+ font-size:.65rem;line-height:1;font-weight:800;font-variant-numeric:tabular-nums;color:#cfe3fe
+}
+.spectator-v2 .live-court .live-lineup-row[data-serving=true] .live-lineup-number{color:#ffe19c}
+.spectator-v2 .live-court .live-court-name{
+ max-inline-size:clamp(3.1rem,14cqi,9rem);overflow:hidden;text-overflow:ellipsis;white-space:nowrap
+}
+
+/* V7: the same court/positions and arena artwork, with static depth only.
+   No backdrop filter, extra image, new layer animation, or hit-box change. */
+.spectator-v2 .live-court .live-court-ground{
+ background:
+  linear-gradient(180deg,#050c1b68 0%,transparent 23% 64%,#08152b77 87%,#060f22bf 100%),
+  radial-gradient(ellipse at 50% 34%,transparent 38%,#05091875 100%),
+  var(--v5-arena) 50% 25%/cover no-repeat,#0c1a31;
+ border-color:#465571;box-shadow:inset 0 1px 0 #e6ecff2e,inset 0 -3px 0 #030b18b5
+}
+.spectator-v2 .live-court .live-court-ground .live-court-outline{
+ stroke:#fff6e2;stroke-width:.78;filter:drop-shadow(0 .75px .45px #351e28c0)
+}
+.spectator-v2 .live-court-ground #live-court-light stop:first-child{stop-color:#fff1d2;stop-opacity:.24}
+.spectator-v2 .live-court-ground #live-court-light stop:last-child{stop-color:#291722;stop-opacity:.27}
+.spectator-v2 .live-court-ground #live-court-net-depth stop:first-child{stop-color:#111a31;stop-opacity:.87}
+.spectator-v2 .live-court-ground #live-court-net-depth stop:last-child{stop-color:#283854;stop-opacity:.28}
+.spectator-v2 .live-court-ground #live-court-net-mesh path{stroke:#dbe5ed;stroke-width:.27;opacity:.82}
+.spectator-v2 .live-court .live-court-ground .live-court-net{
+ stroke:#fff8e9;stroke-width:1.26;filter:drop-shadow(.45px 0 .30px #131522d9)
+}
+.spectator-v2 .live-court .live-court-player .live-court-number{
+ color:#fff;font-weight:880;border-color:#fff2e3eb;
+ text-shadow:0 1px 2px #030918b5;
+ background:linear-gradient(155deg,#fff3,transparent 46%,#040b204f),var(--kit);
+ box-shadow:0 2px 0 #071020dc,0 4px 7px #19111c71,inset 0 1px 0 #fff2
+}
+.spectator-v2 .live-court[data-alternate-kits] .live-court-player[data-side=theirs] .live-court-number{
+ background:repeating-linear-gradient(130deg,#fff1 0 3px,transparent 3px 7px),linear-gradient(155deg,#fff2,#07132737),var(--kit)
+}
+.spectator-v2 .live-court .live-court-name:not(:empty){
+ padding:.16em .4em;border-radius:.28em;color:#fff4ed;
+ background:#111827e8;text-shadow:none;font-size:clamp(.6rem,1.18cqi,.86rem);line-height:1.14;
+}
+.spectator-v2 .live-court .live-court-player.is-serving .live-court-number{
+ border-color:#ffe9ac;box-shadow:0 0 0 2px #172033,0 0 0 4px #ffcf6d,0 4px 7px #19111c70
+}
+.spectator-v2 .live-court .live-court-player.is-serving .live-court-name:not(:empty){background:#342311;color:#fff0c8}
+.spectator-v2 .live-court .live-court-player.is-serving .live-court-server:not([hidden]){
+ display:grid;place-items:center;right:0;top:0;width:1.15em;height:1.15em;border-radius:50%;
+ border:1px solid #ffd77f;background:#31304a;color:#fff;line-height:1
+}

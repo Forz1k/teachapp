@@ -1,7 +1,8 @@
+import {makeRehearsal} from '../tools/volley-lab/fixtures.mjs';
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import {JSDOM} from 'jsdom';
-import {makeRehearsal} from '../js/volleyball.js';
+
 import {detailEvent,visibleCourtLineup,replayDetailed} from '../js/match-protocol.js';
 import {COURT_CANDIDATE,COURT_MOTION,readPublicCourtMotion} from '../js/public-court-data.js';
 import {readRehearsalPortal,rehearsalProjection} from '../js/public-portal.js';
@@ -65,7 +66,7 @@ test('viewer keeps marker identity, replay is historical, and back returns to la
  doc.body.append(ui.node);
  const update=d=>ui.update({match:paint(d),team:'ТЕСТ · Синие',fresh:true,deviceTest:true});
  const a=advance(start(),ownAce),b=advance(a,{type:'changeEnds'});
- const button=name=>[...ui.node.querySelectorAll('button')].find(x=>x.textContent===name);
+ const button=name=>[...ui.node.querySelectorAll('button')].find(x=>(x.getAttribute('aria-label')||x.textContent)===name);
  try{
   update(a);
   const marker=ui.node.querySelector('[data-side=ours][data-zone="1"]');

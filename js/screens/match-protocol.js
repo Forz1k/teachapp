@@ -1,3 +1,5 @@
+import {rehearsalLab} from '../match-protocol.js';
+export const canOpenRehearsal=()=>Boolean(rehearsalLab());
 import {localRehearsalLink,primaryPortal} from '../public-portal.js';
 import {audienceOrigin,createAudienceClient} from '../public-audience.js';
 import {defaultLiveShortcuts,liveShortcutLabels,liveShortcutAction,liveShortcutLabel,readLiveShortcuts} from '../live-shortcuts.js';
@@ -474,6 +476,7 @@ export function renderSpectatorBoard(doc,snapshot,connected=true){
 }
 
 export function openRehearsal(){
+ if(!canOpenRehearsal()){toast('Тестовый матч доступен на закрытом стенде');return;}
  try{
   const store=rehearsalStore(),draft=store.read();
   const body=el('div',{class:'vp-stack'},[el('h2',{text:'Тестовый LIVE-матч'}),p('ТЕСТ · Только на этом устройстве. Вымышленные команды: по 10 игроков, готовые шестёрки, запасные и два наших либеро. Реальные команды, история и синхронизация не изменяются. Внутри матча можно включить отдельный тестовый эфир на зрительском сайте.')]);

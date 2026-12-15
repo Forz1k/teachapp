@@ -1,21 +1,26 @@
+import {makeRehearsal} from '../tools/volley-lab/fixtures.mjs';
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import {createPlayerPublicationService} from '../server/player-publication-service.mjs';
 import {createPrimaryCoachAuthorizer} from '../server/player-publication-worker.mjs';
 import gateway from '../server/public-domain-gateway.mjs';
 import {createCoachPublicationBinding,publicRosterRows} from '../js/player-publication-client.js';
-import {primaryPortal} from '../js/public-portal.js';
+import {privateMatchIdentityFrame} from '../js/public-match-identity.js';
+
+import {detailEvent} from '../js/match-protocol.js';
+import {COURT_PUBLIC} from '../js/public-court-data.js';
+import {projectMatch,primaryPortal} from '../js/public-portal.js';
 
 const origin='https://viewer.example',coach='https://coach.example',base='/api/player-publication/';
 const scope='demo-scope-public1',privateTeam='team-fixture';
 const record='player-fixture';
 const photo='UklGRiIAAABXRUJQVlA4IBYAAAAwAQCdASoBAAEADsD+JaQAA3AAAAAA';
-function fixture(){
+function fixture({matchIdentityEnabled=false,clock=Date.now}={}){
  const map=new Map();let seq=0,tail=Promise.resolve(),owner=true;
  const get=async k=>structuredClone(map.get(k));
  const storage={get,put:async(k,v)=>map.set(k,structuredClone(v)),delete:async k=>map.delete(k)};
  storage.transaction=fn=>{const job=tail.then(()=>fn(storage));tail=job.catch(()=>null);return job;};
- const service=createPlayerPublicationService({origin,scope,privateTeam,coachOrigins:[coach],storage,authorize:async token=>owner&&token==='trusted-coach',
+ const service=createPlayerPublicationService({origin,scope,privateTeam,coachOrigins:[coach],storage,matchIdentityEnabled,clock,authorize:async token=>owner&&token==='trusted-coach',
   identifier:()=>('unique-public-id-'+ ++seq)});
  const command=async(body,token='trusted-coach',src=coach)=>service(new Request(origin+base+'coach',{method:'POST',
   headers:{Origin:src,Authorization:'Bearer '+token,'Content-Type':'application/json'},body:JSON.stringify(body)}));
@@ -31,7 +36,8 @@ test('coach switch binds to persisted server CAS; public roster and old photo tu
  assert.equal(await client.read(privateTeam,record),false);
  assert.equal(await client.set(privateTeam,record,true,true),true);
  const roster=await (await f.read(base+'roster')).json(),view=publicRosterRows(roster);
- assert.deepEqual(view.map(({photo,...v})=>v),[{number:7,name:'Тестовая спортсменка',position:'Доигровщица',stats:{points:8}}]);
+ assert.deepEqual(view.map(({photo,profile,...v})=>v),[{number:7,name:'Тестовая спортсменка',position:'Доигровщица',stats:{points:8}}]);
+ assert.match(view[0].profile,/^[\w-]{16,80}$/);
  assert.doesNotMatch(JSON.stringify(roster),/PRIVATE|player-fixture|team-fixture/);
  const photoPath=view[0].photo;assert.equal((await f.read(photoPath)).status,200);
  assert.equal((await f.command({...data,allowed:false})).status,409,'stale tab cannot change the current grant');
@@ -39,6 +45,21 @@ test('coach switch binds to persisted server CAS; public roster and old photo tu
  assert.deepEqual(await (await f.read(base+'roster')).json(),{players:[{number:7}]});
  assert.equal((await f.read(photoPath)).status,404);
  assert.doesNotMatch(JSON.stringify([...f.map]),/Тестовая спортсменка|portrait:|PRIVATE/);
+});
+test('one opaque public profile keeps identity across jersey changes but drops the match history on revoke',async()=>{
+ const f=fixture(),history=[{date:'2026-12-01',opponent:'Команда макета',score:'3:2',mvp:true,stats:{points:7,aces:2,privateMetric:42},notes:'PRIVATE'}];
+ assert.equal((await f.command({...data,history})).status,200);
+ const roster=await (await f.read(base+'roster')).json(),id=roster.players[0].profile,href=base+'profile/'+id;
+ const before=await f.read(href);
+ assert.equal(before.status,200);assert.match(before.headers.get('Cache-Control'),/no-store/);
+ assert.deepEqual((await before.json()).history,[{date:'2026-12-01',opponent:'Команда макета',score:'3:2',stats:{points:7,aces:2},mvp:true}]);
+ assert.equal((await f.command({...data,expected:1,number:8,history})).status,200);
+ const changed=await (await f.read(href)).json();
+ assert.equal(changed.number,8);assert.equal(changed.profile,id);
+ assert.equal((await f.command({...data,expected:2,number:8,allowed:false})).status,200);
+ assert.equal((await f.read(href)).status,404);
+ assert.deepEqual(await (await f.read(base+'roster')).json(),{players:[{number:8}]});
+ assert.doesNotMatch(JSON.stringify([...f.map]),/Команда макета|PRIVATE/);
 });
 test('rejects outsider, cross-origin and cross-team writes, unconfirmed consent and raw image types',async()=>{
  const f=fixture();
@@ -101,4 +122,39 @@ test('server permission rejection cannot fall back to a local acknowledgement',a
  await assert.rejects(client.read(privateTeam,record),/rejected/);
  await assert.rejects(client.set(privateTeam,record,true,true),/заново/);
  assert.equal(localCalls,0);assert.equal(describeCalls,0);assert.equal(client.localOnly,false);
+});
+
+test('closed match identity resolves by private match ID then rechecks consent on every read',async()=>{
+ const initial={...makeRehearsal({short:true,ourSide:'left',now:new Date('2026-10-10T12:00:00Z')}),teamId:privateTeam};
+ const detail={...detailEvent(initial,{type:'rally',side:'ours',kind:'kill',player:initial.lineup[3]}),revision:1};
+ const match=projectMatch(detail,{numbers:true,courtCapability:COURT_PUBLIC});
+ const frame=privateMatchIdentityFrame({detail,publication:match,privateTeam});
+ assert.ok(frame.actor);
+ const href=base+'match/'+frame.match;
+ const payload={action:'match-bind',teamId:privateTeam,expected:0,frame};
+ const closed=fixture();
+ assert.equal((await closed.command(payload)).status,404);
+ assert.equal((await closed.read(href)).status,404);
+ assert.deepEqual(await (await closed.read(base+'capability')).json(),{schema:1});
+ let now=Date.now();
+ const f=fixture({matchIdentityEnabled:true,clock:()=>now});
+ assert.deepEqual(await (await f.read(base+'capability')).json(),{schema:1,matchIdentity:1});
+ const consent={...data,playerId:initial.lineup[3],number:4};
+ await f.command(consent);
+ assert.equal((await f.command(payload,'other')).status,403);
+ assert.equal((await f.command(payload)).status,200);
+ assert.equal((await f.command(payload)).status,409);
+ const first=await f.read(href);
+ assert.equal(first.status,200);assert.match(first.headers.get('Cache-Control'),/no-store/);
+ const resolved=await first.json();
+ assert.equal(resolved.actor.card.number,4);
+ assert.ok(resolved.actor.card.photo);
+ assert.doesNotMatch(JSON.stringify(resolved),/test-a-4|team-fixture/);
+ await f.command({...consent,expected:1,allowed:false});
+ assert.equal((await f.read(resolved.actor.card.photo)).status,404);
+ const redacted=await (await f.read(href)).json();
+ assert.equal(redacted.actor,null);assert.equal(redacted.starting[3],null);assert.equal(redacted.onCourt[3],null);
+ assert.deepEqual(redacted.roster,[]);
+ now+=15_001;
+ assert.equal((await f.read(href)).status,404);
 });

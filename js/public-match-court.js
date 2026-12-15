@@ -1,11 +1,11 @@
 /* A schematic of published rotational zones, not live positional tracking. */
 import {COURT_ANONYMOUS,readPublicCourt,readPublicCourtMotion} from './public-court-data.js';
 import {createPublicArenaReplay} from './public-arena-replay.js';
-import {createSpectatorLineups} from './public-spectator.js';
-import {boardPalette,courtDisplayZones,reasons} from './match-protocol.js';
+import {createSpectatorLineups,spectatorLivePalette,spectatorIdentityScope,exactLineupPlayer} from './public-spectator.js';
+import {courtDisplayZones,reasons} from './match-protocol.js';
 const front=zone=>zone===2||zone===3||zone===4;
 const label=zone=>front(zone)?'передняя линия':'задняя линия';
-let remembered=null;
+let remembered=null,rosterView=null;
 const el=(doc,tag,cls,value)=>{
  const node=doc.createElement(tag);if(cls)node.className=cls;if(value!==undefined)node.textContent=value;return node;
 };
@@ -17,7 +17,20 @@ export function mountPublicMatchCourt(container,{match,team,opponent,fresh=true}
  if(!court)return false;
  const doc=container.ownerDocument,teams={ours:team||'Наша команда',theirs:opponent||match.opponent||'Соперник'};
  const section=el(doc,'section','card fan-court'),title=el(doc,'h2','','Расстановка на площадке');
- const view=el(doc,'div','fan-court-layout'),legend=el(doc,'p','fan-court-note',court.left==='unknown'?
+ const view=el(doc,'div','fan-court-layout'),switcher=el(doc,'div','fan-court-team-switch');
+ switcher.setAttribute('role','group');switcher.setAttribute('aria-label','Чья расстановка');
+ const chosen=rosterView?.matchId===match.id?rosterView.side:'ours';
+ const show=side=>{
+  view.dataset.activeSide=side;
+  for(const b of switcher.children)b.setAttribute('aria-pressed',String(b.dataset.side===side));
+ };
+ for(const side of ['ours','theirs']){
+  const b=el(doc,'button','sport-segment',teams[side]);b.type='button';b.dataset.side=side;b.dataset.matchControl='roster-'+side;
+  b.onclick=()=>{rosterView={matchId:match.id,side};remembered=null;for(const btn of buttons.values())btn.setAttribute('aria-pressed','false');show(side);detail.textContent='Выбрана расстановка: '+teams[side]+'.';};
+  switcher.append(b);
+ }
+ show(chosen);
+ const legend=el(doc,'p','fan-court-note',court.left==='unknown'?
   'Стороны площадки не опубликованы. На схеме показан условный порядок команд.':
   'Схема зон P1–P6, а не фактические координаты игроков.');
  const detail=el(doc,'p','fan-court-detail','Нажмите на зону, чтобы увидеть её номер и линию.');
@@ -50,7 +63,7 @@ export function mountPublicMatchCourt(container,{match,team,opponent,fresh=true}
   }
   half.append(grid);view.append(half);
  }
- section.append(title,view,detail,legend);container.append(section);
+ section.append(title,switcher,view,detail,legend);container.append(section);
  if(remembered?.matchId===match.id){const b=buttons.get(remembered.side+remembered.zone);if(b)b.onclick();}
  return true;
 }
@@ -76,16 +89,27 @@ export function liveCourtAdvance(previous,next){
  const a=previous?.moments.at(-1),b=next?.moments.at(-1);
  return !!a&&!!b&&next.revision===previous.revision+1&&next.transition==='rally'&&b.seq===a.seq+1;
 }
-const COMMENT_MS=1250,AUTO_REPLAY_MS=2500,MANUAL_REPLAY_MS=5000;
+const COMMENT_HOLD_MS=2200,COMMENT_MS=2600,AUTO_REPLAY_MS=2500,MANUAL_REPLAY_MS=5000;
+function confirmedStreak(moments){
+ const last=moments.at(-1);if(!last)return 0;
+ let run=1;
+ for(let i=moments.length-2;i>=0;i--){
+  const a=moments[i],b=moments[i+1];
+  if(a.set!==last.set||a.winner!==last.winner||pairs.some(k=>a.after[k]!==b.before[k]))break;
+  run++;
+ }
+ return run;
+}
 export function createLiveCourt(doc){
  const make=(tag,cls,value)=>el(doc,tag,cls,value);
  const svg=(tag,attrs={})=>{const n=doc.createElementNS(svgNS,tag);for(const [k,v] of Object.entries(attrs))n.setAttribute(k,String(v));return n;};
  const button=(value,click)=>{const n=make('button','live-court-button',value);n.type='button';n.onclick=click;return n;};
  const nodes=new Map(),moving=[],win=doc.defaultView;
- let current=null,currentMotion=null,activeMoment=null,replaying=false,selected=null,previousCourt=null,frameSuspended=true,animation=null,hiddenMoment='';
- let previousMatch=null,previousFresh=false,renderEpoch=0,directorTimer=null,replayTimer=null;
+ let current=null,currentMotion=null,activeMoment=null,replaying=false,selected=null,previousCourt=null,frameSuspended=true,animation=null,autoReplay=false,hiddenMoment='';
+ let displayEnabled=true,identities=null,shownActor=null;
+ let previousMatch=null,previousFresh=false,renderEpoch=0,directorTimer=null,directorExitTimer=null,replayTimer=null;
  const host=make('section','card live-court');
- host.setAttribute('aria-label','Интерактивная площадка');
+ host.setAttribute('aria-label','Интерактивная площадка');host.tabIndex=-1;
  const title=make('h2','', 'Площадка'),tag=make('span','live-court-tag');
  const bar=make('div','live-court-head');bar.append(title);
  const board=make('header','live-court-board');
@@ -102,26 +126,47 @@ export function createLiveCourt(doc){
  };
  const leftBoard=block(),rightBoard=block(),meta=make('div','live-court-board-meta');
  const stage=make('span','live-court-stage'),setsLine=make('span','live-court-series');
- const league=make('span','live-court-league');
+ const league=make('span','live-court-league'),online=make('span','volley-online-badge');online.hidden=true;
+ let audienceMatch=null;
  const scorePair=make('div','live-score-pair'),status=make('div','live-score-status');
  scorePair.append(leftBoard.points,make('span','live-score-colon',':'),rightBoard.points);
  status.append(tag,stage);
- meta.append(status,scorePair,setsLine,league);
+ meta.append(status,scorePair,setsLine,league,online);
  board.append(leftBoard.node,meta,rightBoard.node);
  const controls=make('div','live-court-controls'),actions=make('div','live-court-actions');
+ controls.setAttribute('role','group');controls.setAttribute('aria-label','Управление площадкой');
+ const more=make('details','v3-live-more'),moreMenu=make('div','v3-live-menu'),moreLabel=make('summary','live-court-button'),scoreboardActions=make('div','live-court-actions');
+ const shapes={
+  full:'M4 9V4h5m6 0h5v5m0 6v5h-5m-6 0H4v-5',
+  small:'M9 4v5H4m16 0h-5V4m0 16v-5h5m-16 0h5v5',
+  replay:'M4 10a8 8 0 1 1 1 7m-1-12v5h5m2-1 5 3-5 3Z',
+  more:'M5 12h.1m6.9 0h.1m6.9 0h.1',
+  share:'M12 16V3m-4 4 4-4 4 4m3 5v8H5v-8'
+ };
+ function icon(node,kind,label){
+  const symbol=svg('svg',{viewBox:'0 0 24 24',width:20,height:20,'aria-hidden':'true',fill:'none',stroke:'currentColor','stroke-width':kind==='more'?3:1.75,'stroke-linecap':'round','stroke-linejoin':'round'});
+  symbol.append(svg('path',{d:shapes[kind]}));
+  node.replaceChildren(symbol);node.setAttribute('aria-label',label);node.title=label;
+  node.classList.add('v3-live-icon');
+ }
+ icon(moreLabel,'more','Дополнительные действия');
+ more.append(moreLabel,moreMenu);moreMenu.append(scoreboardActions);
+ more.addEventListener('keydown',e=>{if(e.key==='Escape'&&more.open){e.stopPropagation();more.open=false;moreLabel.focus();}});
+ doc.addEventListener('pointerdown',e=>{if(more.open&&!more.contains(e.target))more.open=false;});
+
  const wide=button('На весь экран',()=>{try{
   if(doc.fullscreenElement===host){Promise.resolve(doc.exitFullscreen?.()).catch(()=>{});return;}
   if(host.classList.contains('live-court-expanded')){host.classList.remove('live-court-expanded');syncWide();return;}
   if(typeof host.requestFullscreen==='function')Promise.resolve(host.requestFullscreen()).catch(()=>expand());
   else expand();
  }catch{expand();}});
- const syncWide=()=>{const on=doc.fullscreenElement===host||host.classList.contains('live-court-expanded');wide.textContent=on?'Свернуть':'На весь экран';wide.setAttribute('aria-pressed',String(on));};
+ const syncWide=()=>{const on=doc.fullscreenElement===host||host.classList.contains('live-court-expanded');icon(wide,on?'small':'full',on?'Свернуть':'На весь экран');wide.setAttribute('aria-pressed',String(on));};
  const expand=()=>{host.classList.add('live-court-expanded');syncWide();};
  host.addEventListener('fullscreenchange',syncWide);
  syncWide();
- controls.append(wide,actions);bar.append(controls);
+ controls.append(wide,actions,more);bar.append(controls);
  const timeoutSlot=make('div','live-court-timeout');
- const arena=createPublicArenaReplay(doc,{onOpen:()=>{if(replaying)exitReplay();ground.hidden=true;},onClose:()=>{ground.hidden=false;}});controls.prepend(arena.button);
+ const arena=createPublicArenaReplay(doc,{onOpen:()=>{if(replaying)exitReplay();ground.hidden=true;},onClose:()=>{ground.hidden=false;}});moreMenu.prepend(arena.button);
  const ground=make('div','live-court-ground'),lines=svg('svg',{viewBox:'0 0 200 112',preserveAspectRatio:'none','aria-hidden':'true',class:'live-court-lines'});
  const defs=svg('defs'),light=svg('linearGradient',{id:'live-court-light',x1:'0%',x2:'0%',y1:'0%',y2:'100%'});
  // A small repeat tile keeps the timber joints fixed when the score changes.
@@ -136,18 +181,22 @@ export function createLiveCourt(doc){
  light.append(svg('stop',{offset:'0%','stop-color':'#fff3df','stop-opacity':.14}),
   svg('stop',{offset:'48%','stop-color':'#fff3df','stop-opacity':.025}),
   svg('stop',{offset:'100%','stop-color':'#100b1b','stop-opacity':.22}));
- defs.append(light);lines.append(defs);
+ const mesh=svg('pattern',{id:'live-court-net-mesh',patternUnits:'userSpaceOnUse',width:1.55,height:1.55});
+ mesh.append(svg('path',{d:'M0 0H1.55M0 0v1.55',fill:'none',stroke:'#c3cfda','stroke-width':.26,opacity:.78}));
+ const netShade=svg('linearGradient',{id:'live-court-net-depth',x1:'0%',x2:'100%',y1:'0%',y2:'0%'});
+ netShade.append(svg('stop',{offset:'0%','stop-color':'#141b2e','stop-opacity':.6}),svg('stop',{offset:'100%','stop-color':'#192944','stop-opacity':.05}));
+ defs.append(light,mesh,netShade);lines.append(defs);
  lines.append(svg('rect',{x:10,y:11,width:90,height:90,class:'live-court-surface left'}),
   svg('rect',{x:100,y:11,width:90,height:90,class:'live-court-surface right'}),
   svg('rect',{x:10,y:11,width:180,height:90,fill:'url(#live-court-light)'}),
   svg('rect',{x:10,y:11,width:180,height:90,fill:'url(#live-court-oak)'}),
   svg('rect',{x:10,y:11,width:180,height:90,class:'live-court-outline'}),
   svg('path',{d:'M70 11v90m60-90v90',class:'live-court-three'}),
-  svg('path',{d:'M100 6v100l3 2V8Z',fill:'#642f19',opacity:.24}),
-  svg('path',{d:'M100 6v100h-2V6Z',fill:'#26334a',opacity:.75}),
-  svg('path',{d:'M99 6v100',stroke:'#ffffff','stroke-width':2,'stroke-dasharray':'.11 1.1',opacity:.75}),
-  svg('path',{d:'M98 6v100',class:'live-court-net'}),
-  svg('path',{d:'M100 6v100',stroke:'#fff4d7','stroke-width':.42}));
+  svg('path',{d:'M100 6v100l5 2V9Z',fill:'#642f19',opacity:.26}),
+  svg('path',{d:'M97.3 5.7h5.2v100.6h-5.2Z',fill:'url(#live-court-net-depth)'}),
+  svg('path',{d:'M97.3 5.7h5.2v100.6h-5.2Z',fill:'url(#live-court-net-mesh)'}),
+  svg('path',{d:'M97.3 5.7v100.6',class:'live-court-net'}),
+  svg('path',{d:'M102.5 5.7v100.6',stroke:'#fff4d7','stroke-width':.52,opacity:.88}));
  for(const y of [5,105]){
   lines.append(svg('rect',{x:96.6,y:y-1,width:5,height:3.5,rx:.92,fill:'#14345c',stroke:'#8fceff','stroke-width':.35}),
    svg('path',{d:'M98 '+(y+1)+'v-5',stroke:'#fff','stroke-width':.65}),
@@ -168,12 +217,52 @@ export function createLiveCourt(doc){
  const highlight=make('div','live-court-highlight');highlight.setAttribute('aria-hidden','true');
  highlight.append(make('small','','РОЗЫГРЫШ'),make('strong'));
  const commentator=make('aside','live-court-comment');
- commentator.setAttribute('role','status');commentator.hidden=true;
+ commentator.hidden=true;
  const commentKicker=make('small','','КОММЕНТАТОР'),commentTitle=make('strong'),commentDetail=make('span'),commentPoint=make('span','live-comment-point');
- const heroNumber=make('b','live-event-number');
- heroNumber.setAttribute('aria-hidden','true');
- const commentCopy=make('div','live-comment-copy');commentCopy.append(commentKicker,commentTitle,commentDetail);
- commentator.append(heroNumber,commentCopy,commentPoint);
+ const heroNumber=make('b','live-event-number'),eventArt=make('div','live-event-art'),accent=make('div','live-event-accent');
+ eventArt.setAttribute('aria-hidden','true');accent.setAttribute('aria-hidden','true');
+ const jersey=make('div','live-event-kit'),vectorKit=svg('svg',{viewBox:'0 0 124 126',class:'live-event-jersey',focusable:'false'});
+ vectorKit.append(
+  svg('path',{d:'M43 10 54 16 Q62 19 70 16L81 10 107 21 121 51 98 62 91 51 93 118Q62 126 31 118L33 51 26 62 3 51 17 21Z',class:'event-shirt-shell'}),
+  svg('path',{d:'M43 10Q51 35 62 35T81 10M17 21l17 30M107 21 90 51M22 56 10 51M102 56l12-5M31 113Q62 121 93 113',class:'event-shirt-trim'}),
+  svg('path',{d:'M41 54 37 108M83 54l4 54M45 77l-3 32M79 77l3 32',class:'event-shirt-fold'}));
+ const crest=make('img','live-event-crest');crest.alt='';crest.width=112;crest.height=112;
+ crest.onerror=()=>{crest.hidden=true;heroNumber.hidden=false;};
+ const sign=svg('svg',{viewBox:'0 0 100 100',focusable:'false'});
+ const signPath=svg('path',{class:'live-event-sign'});sign.append(signPath);
+ const planet=svg('svg',{viewBox:'0 0 128 128',class:'v3-volley-ball',focusable:'false'});
+ const shade=svg('radialGradient',{id:'volley-broadcast-ball',cx:'35%',cy:'26%',r:'76%'});
+ shade.append(svg('stop',{offset:'0%',class:'v3-ball-glint'}),svg('stop',{offset:'50%',class:'v3-ball-main'}),svg('stop',{offset:'100%',class:'v3-ball-shadow'}));
+ const panel=svg('defs');panel.append(shade);planet.append(panel,
+  svg('circle',{cx:64,cy:64,r:53,fill:'url(#volley-broadcast-ball)'}),
+  svg('path',{class:'v3-ball-seams',d:'M23 32q44-14 65 21m-73 1q43-14 64 11m-65 9q28-14 52 3M103 28q-4 44-37 49m50-27q-4 42-38 49m26 5q-17 1-27-5m-11-22q-5 24-31 31m53-55q-7-8-22-12'}));
+ const signs={
+  ace:'M11 78q18-17 36-19m-24 24Q35 72 49 69m18-56a24 24 0 1 0 0 48 24 24 0 1 0 0-48m-22 18q23-7 39 15m-16-33q10 16 7 28m-21 17q2-15 17-22',
+  kill:'M8 79 63 53m-40 7 57-30M37 87l46-22M54 23l25 9-5 24M72 55l20 9-6 14',
+  block:'M32 84V60L14 44q-3-7 5-9l16 16V17q0-9 7-5l6 30 1-30q2-7 8-2l3 33 4-24q4-6 8 0l-2 34 8-13q5-4 9 2l-5 18-12 14v10M11 73h12m55 0h12',
+  tip:'M14 78q21-70 66-59M69 14l15 5-9 12m-32 40a9 9 0 1 0 0 18 9 9 0 0 0 0-18',
+  streak:'M54 8q2 19-16 34-3-9-5-13-24 29-19 47 4 17 30 19-13-8-7-22l13-17q-1 16 10 21 6-14 3-32 9 7 12 20 7 21-11 30 31-4 26-35Q85 40 54 8Z',
+  error:'M50 14a36 36 0 1 0 0 72 36 36 0 1 0 0-72m0 16v25m0 12v2',
+ };
+ const portrait=make('img','v4-event-portrait');portrait.alt='';portrait.hidden=true;portrait.decoding='async';portrait.referrerPolicy='no-referrer';
+ portrait.onerror=()=>{portrait.hidden=true;jersey.removeAttribute('hidden');};
+ function optionalArt(name,parent,cls){
+  const img=make('img',cls);img.alt='';img.decoding='async';img.draggable=false;img.hidden=true;
+  img.onload=()=>{parent.setAttribute('data-art-loaded','');img.hidden=false;};
+  img.onerror=()=>{parent.removeAttribute('data-art-loaded');img.hidden=true;};
+  return {img,load:()=>{if(!img.hasAttribute('src'))img.src=new URL('../icons/'+name,import.meta.url).href;}};
+ }
+ const rasterKit=optionalArt('volley26-v5-kit.webp',jersey,'v5-kit-raster'),rasterBall=optionalArt('volley26-v5-ball.webp',accent,'v5-ball-raster');
+ jersey.append(vectorKit,rasterKit.img);
+ eventArt.append(jersey,crest,portrait,heroNumber);accent.append(sign,planet,rasterBall.img);
+ const v5Plate=make('span','v5-motion-plate'),v5Sweep=make('span','v5-motion-sweep');
+ v5Plate.setAttribute('aria-hidden','true');v5Sweep.setAttribute('aria-hidden','true');
+ const commentCopy=make('div','live-comment-copy');commentCopy.setAttribute('role','status');commentCopy.append(commentKicker,commentTitle,commentDetail);
+ const closeComment=button('×',()=>cancelDirector());
+ closeComment.classList.add('live-comment-close');closeComment.setAttribute('aria-label','Закрыть игровую плашку');closeComment.hidden=true;
+ const eventRail=make('div','v6-event-rail');
+ eventRail.append(closeComment,commentPoint,accent);
+ commentator.append(v5Plate,v5Sweep,eventArt,commentCopy,eventRail);
  const markers=make('div','live-court-players'),missing=make('span','live-court-missing','Расстановка соперника не опубликована');
  ground.append(lines,overlays,markers,missing,highlight,timeoutSlot);
  const detail=make('p','live-court-player-info','Нажми на номер, чтобы увидеть игрока и зону.');detail.setAttribute('aria-live','polite');
@@ -182,9 +271,12 @@ export function createLiveCourt(doc){
  const replay=button('Повтор',()=>{const m=activeMoment??currentMotion?.moments.at(-1);if(m)startReplay(m);});
  const resume=button('Вернуться к LIVE',()=>exitReplay());
  const hideEvent=button('Скрыть действие',()=>{hiddenMoment=hiddenMoment?'':signature(currentMotion?.moments.at(-1)??current.match.events?.at(-1));stop();paint(false);});
- event.append(eventCopy,eventScore,replay,resume,hideEvent);
+ icon(replay,'replay','Повтор');
+ controls.prepend(replay,resume);
+ moreMenu.append(hideEvent);
+ event.append(eventCopy,eventScore);
  const history=make('details','live-court-history');history.open=true;history.append(make('summary','','Последние розыгрыши'));const historyItems=make('ol');history.append(historyItems);
- host.addEventListener('keydown',e=>{if(e.key==='Escape'){if(replaying)resume.click();else if(host.classList.contains('live-court-expanded')){host.classList.remove('live-court-expanded');syncWide();}}});
+ host.addEventListener('keydown',e=>{if(e.key==='Escape'){if(!commentator.hidden){cancelDirector();e.preventDefault();}else if(replaying)resume.click();else if(host.classList.contains('live-court-expanded')){host.classList.remove('live-court-expanded');syncWide();}}});
  const note=make('p','live-court-footnote',how),series=make('div','live-court-set-strip');
  series.setAttribute('aria-label','Результаты партий');
  const studio=make('div','live-studio'),center=make('div','live-studio-center'),feed=make('div','live-studio-feed'),lineups=createSpectatorLineups(doc);
@@ -194,7 +286,7 @@ export function createLiveCourt(doc){
  let seriesKey='',scorePaint=null;
 
  const mediaReduced=()=>Boolean(win?.matchMedia?.('(prefers-reduced-motion: reduce)').matches);
- const motionOK=()=>!doc.hidden&&!mediaReduced();
+ const motionOK=()=>displayEnabled&&!doc.hidden&&!mediaReduced();
  const text=(n,t)=>{if(n.textContent!==t)n.textContent=t;};
  function stop(){
   renderEpoch++;
@@ -219,17 +311,20 @@ export function createLiveCourt(doc){
  }
  function drawBoard(view){
   const {match,fresh}=current,final=match.status==='finished',left=view.left==='theirs'?'theirs':'ours';
+  if(audienceMatch!==match.id||!fresh||final)online.hidden=true;
   const score=final?match.setsWon:match.score;
   const serving=fresh&&match.status==='live'&&!current.timeoutActive?match.serve:null;
   host.toggleAttribute('data-test-colors',Boolean(current.test||current.deviceTest));
-  if(!current.test&&!current.deviceTest){
-   const palette=['ours','theirs'].map(side=>Object.hasOwn(boardPalette,match.colors?.[side])?boardPalette[match.colors[side]]:null);
-   if(palette[0]&&palette[1]&&palette[0]!==palette[1]){
-    host.style.setProperty('--home-disk',palette[0].end);
-    host.style.setProperty('--away-disk',palette[1].end);
-    host.style.setProperty('--away-ink','#fff');
-   }else for(const property of ['--home-disk','--away-disk','--away-ink'])host.style.removeProperty(property);
-  }else for(const property of ['--home-disk','--away-disk','--away-ink'])host.style.removeProperty(property);
+  const colors=spectatorLivePalette(match.colors,{club:current.clubIdentity===true});
+  host.toggleAttribute('data-alternate-kits',colors.similar);
+  host.style.setProperty('--home-disk',colors.ours);
+  host.style.setProperty('--away-disk',colors.theirs);
+  host.style.setProperty('--kit-home',colors.ours);
+  host.style.setProperty('--kit-away',colors.theirs);
+  host.style.setProperty('--home-disk-ink','#fff');
+  host.style.setProperty('--away-ink','#fff');
+  host.style.setProperty('--lc-ours','color-mix(in srgb,'+colors.ours+' 30%,#fff)');
+  host.style.setProperty('--lc-theirs','color-mix(in srgb,'+colors.theirs+' 30%,#fff)');
   for(const [side,slot] of [[left,leftBoard],[left==='ours'?'theirs':'ours',rightBoard]]){
    slot.node.dataset.side=side;
    slot.points.dataset.side=side;
@@ -279,7 +374,7 @@ export function createLiveCourt(doc){
   scorePaint={matchId:match.id,left};
 
  }
- function drawMarkers(view,moment,animate){
+ function drawMarkers(view,moment,animate,scope){
   const left=view.left==='theirs'?'theirs':'ours';
   missing.hidden=!!view.theirs;missing.dataset.side=left==='theirs'?'left':'right';
   const keep=new Set();
@@ -305,7 +400,7 @@ export function createLiveCourt(doc){
     btn.classList.toggle('is-target',isSame(moment?.to,side,zone));
     if(selected?.key===key){selected.zone=zone;selectedHere=true;}
     btn.setAttribute('aria-pressed',String(selected?.key===key));
-    const fullName=syntheticName(side,n);
+    const fullName=exactLineupPlayer(scope,side,{zone,number:n})?.name||syntheticName(side,n);
     btn.setAttribute('aria-label',[name(side),'P'+zone,n<0?'номер не опубликован':'номер '+n,fullName,serving?'Подача':''].filter(Boolean).join(', '));
     btn.dataset.matchControl='live-court-'+key;
     btn.style.left=coord.x/2+'%';btn.style.top=coord.y/112*100+'%';
@@ -388,37 +483,85 @@ export function createLiveCourt(doc){
  function finishPlay(epoch,delay){
   doc.defaultView?.setTimeout(()=>{if(epoch===renderEpoch){overlays.classList.remove('is-playing');ground.classList.remove('is-celebrating');}},delay);
  }
- function cancelDirector(){
-  win?.clearTimeout(directorTimer);directorTimer=null;commentator.hidden=true;
+ function outsideDismiss(event){
+  if(event.key==='Escape'&&!event.defaultPrevented&&!host.contains(event.target)&&!commentator.hidden)cancelDirector();
  }
+ function cancelDirector(){
+  win?.clearTimeout(directorTimer);directorTimer=null;
+  win?.clearTimeout(directorExitTimer);directorExitTimer=null;
+  delete commentator.dataset.leaving;
+  doc.removeEventListener('keydown',outsideDismiss);
+  doc.removeEventListener('visibilitychange',hideDirectorInBackground);
+  if(!commentator.hidden&&doc.activeElement===closeComment&&host.isConnected)host.focus({preventScroll:true});
+  commentator.hidden=true;shownActor=null;portrait.hidden=true;portrait.removeAttribute('src');ground.removeAttribute('data-broadcast-live');
+ }
+ function hideDirectorInBackground(){if(doc.hidden)cancelDirector();}
+ function hideReplayInBackground(){if(doc.hidden)exitReplay();}
  function resetReplay(){
   cancelDirector();win?.clearTimeout(replayTimer);replayTimer=null;
-  replaying=false;activeMoment=null;stop();
+  doc.removeEventListener('visibilitychange',hideReplayInBackground);
+  replaying=false;autoReplay=false;activeMoment=null;stop();
  }
  function exitReplay(){resetReplay();paint(false);}
  function startReplay(m,manual=true){
   if(!current?.fresh||current.timeoutActive||!currentMotion?.moments.some(x=>signature(x)===signature(m)))return;
   cancelDirector();win?.clearTimeout(replayTimer);
-  replaying=true;activeMoment=m;paint(false);play(m);
+  replaying=true;autoReplay=!manual;activeMoment=m;paint(false);play(m);
+  doc.addEventListener('visibilitychange',hideReplayInBackground);
   replayTimer=win?.setTimeout(exitReplay,manual?MANUAL_REPLAY_MS:AUTO_REPLAY_MS);
  }
  function direct(m,comment){
-  if(!current?.fresh||current.timeoutActive||current.match.status!=='live'||doc.hidden||!host.isConnected)return;
+  if(!displayEnabled||!current?.fresh||current.timeoutActive||current.match.status!=='live'||doc.hidden||!host.isConnected)return;
   cancelDirector();
-  commentator.dataset.kind=m?.clean?'clean':m?.kind||'commentary';
-  commentator.dataset.side=m?.winner||'neutral';
-  const hero=m&&m.actor===m.winner&&Number.isInteger(m.number)&&['ace','kill','attack','block','tip'].includes(m.kind);
-  heroNumber.hidden=!hero;
-  text(heroNumber,hero?'№'+m.number:'');
-  text(commentKicker,m?'РОЗЫГРЫШ · '+m.after.ours+':'+m.after.theirs:'КОММЕНТАТОР');
-  text(commentTitle,hero?momentLabel(m)+'!':comment?.headline||(m&&momentLabel(m))||'Розыгрыш');
-  text(commentDetail,hero?name(m.actor):comment?.detail||[m?name(m.actor):'',m?.number!=null?'№'+m.number:''].filter(Boolean).join(' · '));
-  text(commentPoint,m?'+1':'');
+  const run=m?confirmedStreak(currentMotion?.moments??[]):0,streak=[3,5,7].includes(run);
+  const error=Boolean(m&&m.actor!==m.winner&&/Error$/.test(m.kind));
+  const individual=Boolean(m&&m.actor===m.winner&&['ace','kill','attack','block','tip'].includes(m.kind));
+  const hero=streak||individual||error;
+  const kind=streak?'streak':error?'error':m?.clean?'clean':m?.kind||'commentary';
+  commentator.dataset.kind=kind;
+  commentator.dataset.side=(error?m.actor:m?.winner)||'neutral';
+  commentator.toggleAttribute('data-broadcast',hero);
+  const number=individual&&Number.isInteger(m.number)?'№'+m.number:'';
+  const mark=streak?current.logos?.[m.winner]??current.match.logos?.[m.winner]:null;
+  eventArt.hidden=!hero||error;
+  heroNumber.hidden=Boolean(mark)||(!number&&!streak);
+  jersey.toggleAttribute('hidden',Boolean(mark)||streak);
+  crest.hidden=!mark;
+  if(mark&&crest.getAttribute('src')!==mark)crest.src=mark;
+  else if(!mark)crest.removeAttribute('src');
+  text(heroNumber,streak?String(run):number);
+  accent.hidden=!hero;
+  if(individual&&!streak)rasterKit.load();
+  if(['ace','kill','attack','clean','tip'].includes(kind))rasterBall.load();
+  ground.toggleAttribute('data-broadcast-live',hero);
+  commentator.dataset.run=streak?String(run):'';
+  signPath.setAttribute('d',signs[kind==='attack'||kind==='clean'?'kill':kind]??'');
+  text(commentKicker,hero?'ПАРТИЯ '+m.set:'КОММЕНТАТОР');
+  text(commentTitle,streak?'Серия!':individual?momentLabel(m)+'!':error?momentLabel(m):comment?.headline||(m&&momentLabel(m))||'Розыгрыш');
+  text(commentDetail,streak?run+' подряд · '+name(m.winner):individual?[number,name(m.actor)].filter(Boolean).join(' · '):error?name(m.actor):comment?.detail||[m?name(m.actor):'',m?.number!=null?'№'+m.number:''].filter(Boolean).join(' · '));
+  shownActor=individual&&!streak&&m.actor==='ours'?{seq:m.seq,defaultText:commentDetail.textContent}:null;
+  patchPortrait();
+  text(commentPoint,m&&!streak&&!error?'+1':'');
+  closeComment.hidden=!hero;
+  (hero?ground:host).append(commentator);
   commentator.hidden=false;
+  doc.addEventListener('keydown',outsideDismiss);
+  doc.addEventListener('visibilitychange',hideDirectorInBackground);
+  if(hero&&motionOK())directorExitTimer=win?.setTimeout(()=>{commentator.dataset.leaving='';},COMMENT_HOLD_MS);
   directorTimer=win?.setTimeout(()=>{
    cancelDirector();
-   if(m&&motionOK()&&!replaying&&signature(m)===signature(currentMotion?.moments.at(-1)))startReplay(m,false);
+   if(!error&&m?.from&&m.to&&motionOK()&&!replaying&&signature(m)===signature(currentMotion?.moments.at(-1)))startReplay(m,false);
   },COMMENT_MS);
+ }
+ function patchPortrait(){
+  const view=shownActor&&identities?.actorSeq===shownActor.seq?identities.actor:null;
+  if(!shownActor)return;
+  text(commentDetail,view?.name?view.name+' · '+shownActor.defaultText:shownActor.defaultText);
+  if(!view?.photo){portrait.hidden=true;portrait.removeAttribute('src');jersey.removeAttribute('hidden');return;}
+  if(portrait.getAttribute('src')===view.photo)return;
+  portrait.hidden=true;jersey.removeAttribute('hidden');
+  portrait.onload=()=>{if(shownActor&&identities?.actor?.photo===view.photo&&portrait.getAttribute('src')===view.photo){portrait.hidden=false;jersey.setAttribute('hidden','');}};
+  portrait.src=view.photo;
  }
  function paint(animate,animateEvent=false){
   if(!current)return;
@@ -433,9 +576,11 @@ export function createLiveCourt(doc){
   text(title,replaying?'Повтор розыгрыша':'Площадка');
   drawBoard(view);
   host.dataset.currentLeft=view.left;
-  lineups.update({match:current.match,team:current.team,view,moment,showMoment:current.fresh&&!replaying,animateEvent,
+  const scope=current.clubIdentity===true&&current.fresh===true&&!current.test&&!current.deviceTest&&!replaying?
+   spectatorIdentityScope(identities,current.match):null;
+  lineups.update({match:current.match,team:current.team,view,moment,identities:scope,showMoment:current.fresh&&!replaying,animateEvent,
    serving:replaying?moment?.serve:current.fresh&&current.match.status==='live'&&!current.timeoutActive?current.match.serve:null});
-  drawMarkers(view,replaying||moment&&signature(moment.history)===signature(view)?moment:null,animate);
+  drawMarkers(view,replaying||moment&&signature(moment.history)===signature(view)?moment:null,animate,scope);
   drawTrail(moment);
   const fallback=showLatest?legacy:null;
   const number=moment?.number??fallback?.number;
@@ -446,7 +591,9 @@ export function createLiveCourt(doc){
    route||((moment||fallback)?'Траектория не записана':''),moment?.assist?'Ассист · P'+moment.assist.zone:''].filter(Boolean).join(' · '));
   text(eventScore,moment?moment.before.ours+':'+moment.before.theirs+' → '+moment.after.ours+':'+moment.after.theirs:fallback?.score??'');
   replay.hidden=!latest||replaying||current.timeoutActive||!current.fresh;resume.hidden=!replaying;
-  hideEvent.hidden=replaying||!(latest||legacy);text(hideEvent,showLatest?'Скрыть действие':'Показать действие');
+  hideEvent.hidden=replaying||!(latest||legacy)||current.timeoutActive;text(hideEvent,showLatest?'Скрыть действие':'Показать действие');
+  more.hidden=!current.fresh||current.timeoutActive;
+  if(more.hidden)more.open=false;
   const historyData=currentMotion?.moments??[];
   const key=signature(historyData);
   if(historyItems.dataset.key!==key){
@@ -467,9 +614,14 @@ export function createLiveCourt(doc){
   host.dataset.streak=String(run>=7?7:run>=5?5:run>=3?3:0);
   text(note,[pressure,moves[transition],!replaying&&run>=3?name(last.winner)+' · '+run+' подряд':null,...mvp,how].filter(Boolean).join(' · '));
  }
- return {node:host,actions,commentOnly(comment){if(!currentMotion&&comment?.headline)direct(null,comment);},updateTimeout(panel){
+ return {node:host,setIdentities(value){if(value===identities)return;identities=value;patchPortrait();if(current)paint(false);},setAudience(id,count){
+  if(current?.match.id!==id)return;
+  audienceMatch=id;
+  online.hidden=!current.fresh||count===null;
+  if(!online.hidden)text(online,count+' онлайн');
+ },actions,scoreboardActions,prepareActions(){const share=actions.querySelector('.v3-match-share');if(share&&!share.classList.contains('v3-live-icon')){icon(share,'share',share.textContent);}},commentOnly(comment){if(!currentMotion&&comment?.headline)direct(null,comment);},updateTimeout(panel){
   const old=timeoutSlot.firstElementChild;
-  if(panel&&old?.dataset.started===panel.dataset.started&&old?.dataset.side===panel.dataset.side)return;
+  if(panel&&old?.dataset.started===panel.dataset.started&&old?.dataset.side===panel.dataset.side&&old?.dataset.remaining===panel.dataset.remaining)return;
   timeoutSlot.replaceChildren(...(panel?[panel]:[]));
   ground.toggleAttribute('data-timeout',Boolean(panel));
  },update(input){
@@ -483,6 +635,7 @@ export function createLiveCourt(doc){
   const newer=continuous&&liveCourtAdvance(old,next??{moments:[],revision:0});
   const firstPoint=continuous&&old?.moments.length===0&&next?.moments.length===1&&next.revision===old.revision+1&&next.transition==='rally'&&next.moments[0].seq===1;
   const finishedSet=continuous&&current?.match?.setsWon&&match.setsWon&&pairs.some(k=>match.setsWon[k]>current.match.setsWon[k]);
+  if(autoReplay&&(newer||firstPoint))resetReplay();
   const switched=previousCourt!==signature(view),wasReplaying=replaying;
   const newRevision=old?.revision!==next?.revision;
   if(previousMatch!==match.id)hiddenMoment='';
@@ -491,9 +644,9 @@ export function createLiveCourt(doc){
   if(newRevision&&!(replaying&&wasReplaying)){cancelDirector();stop();}
   current={...input,view};currentMotion=next;previousMatch=match.id;previousFresh=fresh===true;frameSuspended=false;previousCourt=signature(view);
   paint(continuous&&switched&&!replaying,!replaying&&(newer||firstPoint));
-  arena.update(input);
+  if(input.timeoutActive)arena.suspend();else arena.update(input);
   if(!replaying&&arena.button.getAttribute('aria-expanded')!=='true'&&(newer||firstPoint))direct(next.moments.at(-1),input.commentary);
   if(finishedSet&&motionOK())ground.dataset.setWin=match.status==='finished'?'match':'set';
   return true;
- },suspend(){frameSuspended=true;previousFresh=false;arena.suspend();resetReplay();},setVisible(visible){arena.setVisible(visible);if(!visible)exitReplay();}};
+ },suspend(){identities=null;frameSuspended=true;previousFresh=false;arena.suspend();resetReplay();},setVisible(visible){if(displayEnabled===visible)return;displayEnabled=visible;arena.setVisible(visible);if(!visible)exitReplay();}};
 }

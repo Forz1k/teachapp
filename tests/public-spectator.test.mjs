@@ -1,7 +1,7 @@
 import {test} from 'node:test';
 import assert from 'node:assert/strict';
-import {spectatorTeam,spectatorOverview,confirmedSpectatorAwards,spectatorLineup,createSpectatorLineups} from '../js/public-spectator.js';
-import {mountPublishedRoster} from '../js/player-publication-client.js';
+import {spectatorTeam,spectatorOverview,spectatorAwards,confirmedSpectatorAwards,spectatorLineup,createSpectatorLineups} from '../js/public-spectator.js';
+import {mountPublishedRoster,renderPublicRoster} from '../js/player-publication-client.js';
 import {JSDOM} from 'jsdom';
 
 test('awards only reflect a finished, coach-confirmed public projection',()=>{
@@ -75,6 +75,48 @@ test('club archive limits links to five but counts all loaded matches, including
  assert.match(empty.textContent,/Матчи пока не опубликованы/);
 });
 
+test('home preserves standings when a confirmed MVP is also available',()=>{
+ const {document}=new JSDOM('').window;
+ const el=(tag,cls,label,...children)=>{
+  const node=document.createElement(tag);if(cls)node.className=cls;
+  if(label!=null)node.textContent=label;node.append(...children.filter(Boolean));return node;
+ };
+ const hub={team:'Клуб',past:[],upcoming:[],choose:()=>{},resultHref:r=>'#'+r.id,mode:'final',
+  tournament:[{rows:[{name:'Клуб',own:true,place:2,points:18}]}],
+  match:{id:'demo',status:'finished',opponent:'Команда B',spotlight:{kind:'mvp',ours:8},stats:[]}};
+ const home=spectatorOverview(el,hub);
+ assert.deepEqual([...home.querySelectorAll('.v5-standing-numbers dd')].map(n=>n.textContent),['2','18']);
+ assert.equal(home.querySelector('a[href="#demo"]').textContent,'Итоги матча');
+ assert.equal(home.querySelectorAll('img').length,0);
+ assert.doesNotMatch(spectatorOverview(el,{...hub,match:{...hub.match,status:'live'}}).textContent,/MVP/);
+ const match={...hub.match,startedAt:1700000000000};
+ const subject={...hub,match,awardIdentity:{matchId:'demo',profile:{number:8,name:'Учебный пример',photo:'/test-portrait.png'}}};
+ assert.equal(spectatorOverview(el,subject).querySelector('img')?.getAttribute('src'),'/test-portrait.png');
+ const wrong={...subject,awardIdentity:{...subject.awardIdentity,matchId:'different'}};
+ assert.equal(spectatorOverview(el,wrong).querySelector('img'),null);
+ const newer={id:'result_new',startedAt:match.startedAt+1,opponent:'Команда B',setsWon:{ours:3,theirs:1}};
+ assert.equal(spectatorOverview(el,{...subject,past:[newer]}).querySelector('.v5-home-award'),null);
+});
+
+test('club roster shows the actual six in a separate section without names or photos',()=>{
+ const {document}=new JSDOM('').window;
+ const el=(tag,cls,label,...children)=>{
+  const node=document.createElement(tag);if(cls)node.className=cls;
+  if(label!=null)node.textContent=label;node.append(...children.filter(Boolean));return node;
+ };
+ const hub={team:'Клуб',crest:'crest.svg',isClub:true,past:[],upcoming:[],choose:()=>{},
+  tournament:[{rows:[{name:'Клуб',own:true,place:2,points:18}]}],
+  match:{id:'demo',status:'live',court:{ours:[7,11,1,13,9,4]},stats:[{side:'ours',number:7,points:5,name:'PRIVATE',photoUrl:'https://private.invalid/a'}]}};
+ const page=el('main','',null,...spectatorTeam(el,hub));
+ assert.equal(page.querySelector('.sport-club-copy .sport-eyebrow').textContent,'Волейбол · Челябинск');
+ assert.equal(page.querySelector('.sport-club-roster h2').textContent,'Состав на площадке');
+ assert.deepEqual([...page.querySelectorAll('.sport-club-roster-item strong')].map(n=>n.textContent),[7,11,1,13,9,4].map(n=>'Игрок №'+n));
+ assert.equal(page.querySelector('.sport-club-roster-item .sport-club-roster-points').textContent,'5 очк.');
+ assert.equal(page.querySelectorAll('.sport-club-roster-points').length,1);
+ assert.equal(page.querySelector('.sport-club-table').textContent,'Турнирная таблица');
+ assert.doesNotMatch(page.innerHTML,/private\.invalid|PRIVATE/);
+});
+
 test('published roster keeps the expanded card on refresh and removes all details on withdrawal',async()=>{
  const {window}=new JSDOM('<main></main>',{pretendToBeVisual:true});
  const doc=window.document;
@@ -102,4 +144,39 @@ test('published roster keeps the expanded card on refresh and removes all detail
   assert.doesNotMatch(panel.outerHTML,/Учебный пример|public-file/);
   assert.equal(panel.querySelector('.squad-number').textContent,'№ 7');
  }finally{panel.remove();await tick();window.close();}
+});
+
+test('confirmed peers share gold and only the matching scoped award may paint a portrait',()=>{
+ const {window}=new JSDOM();
+ const el=(tag,cls,label,...children)=>{
+  const node=window.document.createElement(tag);if(cls)node.className=cls;
+  if(label!=null)node.textContent=label;node.append(...children.filter(Boolean));return node;
+ };
+ const match={status:'finished',opponent:'Команда B',spotlight:{kind:'mvp',ours:6,theirs:7},stats:[]};
+ const section=spectatorAwards(el,match,'Команда A',{identity:{number:6,name:'Тестовый профиль',photo:'/test-portrait.png'}});
+ assert.deepEqual([...section.querySelectorAll('.sport-award')].map(n=>n.dataset.awardTone),['gold','gold']);
+ assert.equal(section.querySelectorAll('.v4-award-portrait').length,1);
+ assert.equal(section.querySelector('.sport-award[data-side=theirs] img'),null);
+ const image=section.querySelector('.v4-award-portrait'),art=image.closest('.award-art'),jersey=art.querySelector('.award-jersey');
+ image.dispatchEvent(new window.Event('load'));
+ assert.equal(art.dataset.portrait,'ready');assert.equal(jersey.hidden,true);
+ image.dispatchEvent(new window.Event('error'));
+ assert.equal(art.dataset.portrait,undefined);assert.equal(jersey.hidden,false);
+ assert.equal(section.querySelector('.v4-award-portrait'),null);
+ assert.equal(spectatorAwards(el,match,'Команда A',{identity:{number:7,name:'Неверный номер',photo:'/test-portrait.png'}}).querySelector('img'),null);
+ window.close();
+});
+test('number-only club tiles retain decorative uniform without fake biography',()=>{
+ const {window}=new JSDOM();
+ const el=(tag,cls,label,...children)=>{
+  const node=window.document.createElement(tag);if(cls)node.className=cls;
+  if(label!=null)node.textContent=label;node.append(...children.filter(Boolean));return node;
+ };
+ const grid=renderPublicRoster(el,[{number:8}]);
+ const tile=grid.firstElementChild;
+ assert.equal(tile.dataset.publicFields,'number');
+ assert.equal(tile.querySelector('.v6-squad-jersey').getAttribute('aria-hidden'),'true');
+ assert.equal(tile.querySelector('.squad-number').textContent,'№ 8');
+ assert.equal(tile.querySelector('img,h3,dl,button'),null);
+ window.close();
 });

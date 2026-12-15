@@ -4,7 +4,7 @@
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
   <meta name="referrer" content="no-referrer">
-  <meta name="theme-color" content="#080F1D">
+  <meta name="theme-color" content="#060D19">
   <meta name="robots" content="noindex,nofollow">
   <meta name="description" content="Волейбол Гимназии №26. Прямой счёт, расписание встреч и результаты по партиям.">
   <title>Гимназия №26 — волейбольный матч-центр</title>
@@ -14,19 +14,27 @@
   <meta property="og:title" content="Волейбольный матч-центр">
   <meta property="og:description" content="Прямой счёт, расписание и результаты команды.">
   <meta name="twitter:card" content="summary">
+  <link rel="preload" as="image" media="(max-width: 40rem)" href="../icons/match-huddle-mobile.webp" fetchpriority="low">
+  <link rel="modulepreload" href="../js/public-view.js">
+  <link rel="modulepreload" href="../js/public-portal.js">
+  <link rel="modulepreload" href="../js/public-archive.js">
   <link rel="stylesheet" href="../css/public-portal.css">
   <link rel="stylesheet" href="../css/public-match-analytics.css">
   <link rel="stylesheet" href="../css/public-match-court.css">
   <link rel="stylesheet" href="../css/public-match-scoreboard.css">
   <link rel="stylesheet" href="../css/public-matchday.css">
   <link rel="stylesheet" href="../css/public-spectator.css">
+  <link rel="stylesheet" href="../css/public-volley26-broadcast-v5.css">
+  <link rel="stylesheet" href="../css/public-volley26-club-v5.css">
+  <link rel="stylesheet" href="../css/public-volley26-lineup-v6.css">
+  <link rel="stylesheet" href="../css/public-volley26-polish-v7.css">
 </head>
-<body class="spectator-v2">
+<body class="spectator-v2" data-identity="volley26">
   <a class="skip" href="#portal">К содержанию</a>
   <header class="top">
     <a class="brand" href="./" aria-label="Гимназия №26 — матч-центр">
       <img class="brand-mark" id="fan-brand-mark" src="../icons/fan-crest.svg" alt="" width="42" height="52">
-      <span><strong>TeachApp</strong><small id="brand-team">Матч-центр</small></span>
+      <span class="brand-label"><strong id="brand-team">Гимназия №26</strong><small id="brand-context">Волейбол · Челябинск</small></span>
     </a>
     <nav id="portal-nav" class="portal-nav" aria-label="Разделы портала" hidden></nav>
     <div class="top-actions">
@@ -51,7 +59,7 @@
     </section>
   </main>
   <footer class="portal-footer">
-    <div><strong id="footer-team">Гимназия №26</strong><p>Волейбол · Матчи и результаты</p></div>
+    <div><strong id="footer-team">Гимназия №26</strong><p id="footer-context">Волейбол · Челябинск</p></div>
     <div class="credit">
       <button class="fan-motion" id="fan-open-news" type="button">Новости команды</button>
       <button class="fan-motion" id="fan-motion" type="button" hidden>Анимации</button>

@@ -1,3 +1,4 @@
+import {withRehearsal} from './volley-lab/harness.mjs';
 /* Real Chromium smoke: synthetic data in a temporary profile, no external network. */
 import {createServer} from 'node:http';
 import {readFile,mkdir,mkdtemp,rm,writeFile} from 'node:fs/promises';
@@ -16,7 +17,7 @@ const types={'.html':'text/html; charset=utf-8','.js':'text/javascript; charset=
 const server=createServer(async(req,res)=>{
  try{const u=new URL(req.url,'http://localhost'),path=resolve(root,'.'+decodeURIComponent(u.pathname.endsWith('/')?u.pathname+'index.html':u.pathname));
   if(path!==root&&!path.startsWith(root+sep))throw Error('path');
-  const data=await readFile(path);res.writeHead(200,{'Content-Type':types[extname(path)]||'application/octet-stream','Cache-Control':'no-cache'});res.end(data);
+  const data=await readFile(path);res.writeHead(200,{'Content-Type':types[extname(path)]||'application/octet-stream','Cache-Control':'no-cache'});res.end(withRehearsal(path,data));
  }catch{res.writeHead(404);res.end();}
 });
 await new Promise(r=>server.listen(0,'127.0.0.1',r));

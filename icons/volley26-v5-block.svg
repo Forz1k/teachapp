@@ -1,0 +1,8 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="1000" height="340" viewBox="0 0 1000 340" fill="none">
+<defs><radialGradient id="pulse"><stop stop-color="#9ad0ff" stop-opacity=".59"/><stop offset=".56" stop-color="#6b8bf5" stop-opacity=".14"/><stop offset="1" stop-color="#7175dc" stop-opacity="0"/></radialGradient><linearGradient id="edge"><stop stop-color="#7eabf9" stop-opacity=".02"/><stop offset=".8" stop-color="#a7e8ff" stop-opacity=".69"/><stop offset="1" stop-color="#8f9cf3" stop-opacity=".08"/></linearGradient></defs>
+<ellipse cx="823" cy="145" rx="291" ry="237" fill="url(#pulse)"/>
+<path d="M610 340 725 0h139L744 340zm189 0L921 0h21l-116 340z" fill="#8a94fe" opacity=".16"/>
+<g stroke="url(#edge)"><path d="M642 332A264 230 0 0 1 742 0M705 314A206 175 0 0 1 783 0M763 295A154 138 0 0 1 817 0" stroke-width="4"/><path d="M961 27 623 316M982 46 708 336M1000 231l-347-80M904 340l-56-289" stroke-width="1.8"/></g>
+<path d="m850 87 135 20-40 106-126 31-37-61z" fill="#80b7ff" fill-opacity=".09" stroke="#a3d8ff" stroke-opacity=".55" stroke-width="2"/>
+<path d="m817 60 167 14-50 173-154 44-49-91z" stroke="#9978f9" stroke-opacity=".31" stroke-width="2"/>
+</svg>

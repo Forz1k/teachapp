@@ -2,6 +2,7 @@
  * The storage adapter is a private Durable Object or a synthetic transaction
  * store. This module never writes to the public Firebase match feeds. */
 import {createPlayerPublicationGate,projectPlayerCard} from './player-publication-gate.mjs';
+import {readPrivateMatchIdentity,resolveMatchIdentityView} from './public-match-identity-service.mjs';
 import {inspectPortrait} from '../js/coach-portraits.js';
 const base='/api/player-publication/';
 const athleteKey=v=>typeof v==='string'&&/^[\w-]{1,120}$/.test(v);
@@ -11,7 +12,23 @@ const positions=new Set(['setter','outside','opposite','middle','libero','univer
 const names=['points','attackKills','aces','blocks','assists'];
 const secure={'Cache-Control':'private, no-store, max-age=0','X-Content-Type-Options':'nosniff'};
 const maxPortrait=96*1024,maxBody=142*1024;
+const matchStoreKey='match-identity-v1',matchPath=/^match_\d{10,16}$/;
 const nowRecord=(r,clock)=>({allowed:r?.consent?.allowed===true&&r.consent.expiresAt>clock(),revision:r?.consent?.revision??0});
+const measured=v=>Number.isSafeInteger(v)&&v>=0&&v<=9999;
+function profileHistory(rows){
+ if(!Array.isArray(rows)||rows.length>24)return null;
+ const result=[];
+ for(const raw of rows){
+  if(typeof raw?.date!=='string'||!/^\d{4}-\d{2}-\d{2}$/.test(raw.date)||
+   new Date(raw.date+'T00:00:00Z').toJSON()?.slice(0,10)!==raw.date||
+   typeof raw.opponent!=='string'||!raw.opponent.trim()||raw.opponent.length>120||/[\x00-\x1f\x7f]/.test(raw.opponent)||
+   !/^([0-5]):([0-5])$/.test(raw.score??''))return null;
+  const stats=Object.fromEntries(names.filter(k=>measured(raw.stats?.[k])).map(k=>[k,raw.stats[k]]));
+  if(!Object.keys(stats).length&&raw.mvp!==true)continue;
+  result.push({date:raw.date,opponent:raw.opponent.trim(),score:raw.score,stats,...(raw.mvp===true?{mvp:true}:{})});
+ }
+ return result.sort((a,b)=>b.date.localeCompare(a.date));
+}
 async function boundedJSON(request){
  const reader=request.body?.getReader();if(!reader)throw Error('missing body');
  let size=0,body='';const decoder=new TextDecoder('utf-8',{fatal:true});
@@ -27,7 +44,7 @@ function picture(input){
  if(bytes.length>maxPortrait||p.type!=='image/webp'||p.width>256||p.height>320)throw Error('invalid portrait');
  return bytes;
 }
-export function createPlayerPublicationService({origin,coachOrigins,scope,privateTeam,storage,authorize,clock=Date.now,identifier=()=>crypto.randomUUID()}){
+export function createPlayerPublicationService({origin,coachOrigins,scope,privateTeam,storage,authorize,matchIdentityEnabled=false,clock=Date.now,identifier=()=>crypto.randomUUID()}){
  if(new URL(origin).origin!==origin||!opaque(scope)||!athleteKey(privateTeam)||!Array.isArray(coachOrigins)||typeof authorize!=='function')throw TypeError('Invalid private roster binding');
  const readSlot=async(team,id)=>team!==scope?null:storage.get('slot:'+id);
  const gate=createPlayerPublicationGate({origin,readSlot,readPortrait:key=>storage.get('portrait:'+key),clock});
@@ -47,19 +64,53 @@ export function createPlayerPublicationService({origin,coachOrigins,scope,privat
    catch{return response(503,null,cors);}
    let input;
    try{input=await boundedJSON(request);}catch{return response(400,null,cors);}
-   if(!input||!athleteKey(input.playerId)||input.teamId!==privateTeam)return response(404,null,cors);
+   if(!input||input.teamId!==privateTeam)return response(404,null,cors);
+   if(input.action==='match-version'){
+    if(!matchIdentityEnabled||typeof input.match!=='string'||!matchPath.test(input.match))return response(404,null,cors);
+    try{
+     const current=(await storage.get(matchStoreKey)??[]).find(x=>x.frame?.match===input.match);
+     return response(200,{version:current?.version??0},cors);
+    }catch{return response(503,null,cors);}
+   }
+   if(input.action==='match-bind'){
+    if(!matchIdentityEnabled)return response(404,null,cors);
+    if(!Number.isSafeInteger(input.expected)||input.expected<0)return response(400,null,cors);
+    const frame=readPrivateMatchIdentity(input.frame);
+    if(!frame)return response(400,null,cors);
+    try{
+     const result=await storage.transaction(async tx=>{
+      const now=clock(),existing=await tx.get(matchStoreKey)??[];
+      const current=existing.find(x=>x.frame?.match===frame.match);
+      const version=current?.version??0;
+      if(version!==input.expected)return {status:409,data:{version}};
+      const finished=JSON.parse(frame.key)[2]==='finished';
+      const next={frame,version:version+1,finished,expiresAt:now+(finished?7*86400000:15_000)};
+      // Retain a bounded set of unexpired archives; a new live frame replaces
+      // any earlier live frame for this private team.
+      const keep=existing.filter(x=>x.frame?.match!==frame.match&&x.expiresAt>now&&x.finished).slice(0,23);
+      await tx.put(matchStoreKey,[next,...keep]);
+      return {status:200,data:{version:next.version,expiresAt:next.expiresAt}};
+     });
+     return response(result.status,result.data,cors);
+    }catch{return response(503,null,cors);}
+   }
+   if(!athleteKey(input.playerId))return response(404,null,cors);
    try{
     if(input.action==='read'){
      const id=await storage.get('player:'+input.playerId);
      return response(200,nowRecord(id&&await storage.get('slot:'+id),clock),cors);
     }
     if(input.action!=='set'||typeof input.allowed!=='boolean'||(!Number.isSafeInteger(input.expected)||input.expected<0))return response(400,null,cors);
-    let name=null,photo=null,position=null,stats={};
+    let name=null,photo=null,position=null,stats={},history;
     if(input.allowed){
      if(input.confirmed!==true||!jersey(input.number)||typeof input.name!=='string'||!input.name.trim()||input.name.length>120||/[\x00-\x1f\x7f]/.test(input.name))return response(400,null,cors);
      name=input.name.trim();position=positions.has(input.position)?input.position:null;
      stats=Object.fromEntries(names.filter(k=>Number.isInteger(input.stats?.[k])&&input.stats[k]>=0&&input.stats[k]<=9999).map(k=>[k,input.stats[k]]));
      try{photo=picture(input.photo);}catch{return response(400,null,cors);}
+     if(input.history!==undefined){
+      history=profileHistory(input.history);
+      if(!history)return response(400,null,cors);
+     }
     }
     const result=await storage.transaction(async tx=>{
      const priorId=await tx.get('player:'+input.playerId),prior=priorId&&await tx.get('slot:'+priorId);
@@ -72,7 +123,7 @@ export function createPlayerPublicationService({origin,coachOrigins,scope,privat
      const assetVersion=photo?identifier():null;
      const row={publicTeam:scope,publicSlot:id,teamId:privateTeam,active:true,number:input.allowed?input.number:prior.number,
       consent:{allowed:input.allowed,playerId:input.playerId,teamId:privateTeam,revision,grantedAt:stamp,expiresAt:stamp+180*86400000}};
-     if(input.allowed){row.athlete={id:input.playerId,teamId:privateTeam,number:input.number,name,position,archived:false};row.stats=stats;}
+     if(input.allowed){row.athlete={id:input.playerId,teamId:privateTeam,number:input.number,name,position,archived:false};row.stats=stats;if(history?.length)row.history=history;}
      if(assetVersion){row.portrait={playerId:input.playerId,teamId:privateTeam,assetKey:assetVersion,version:assetVersion};await tx.put('portrait:'+assetVersion,photo);}
      if(prior?.portrait)await tx.delete('portrait:'+prior.portrait.assetKey);
      await tx.put('player:'+input.playerId,id);await tx.put('slot:'+id,row);
@@ -83,13 +134,40 @@ export function createPlayerPublicationService({origin,coachOrigins,scope,privat
    }catch{return response(503,null,cors);}
   }
   if(request.method!=='GET')return response(405,null);
-  if(u.pathname===base+'capability')return response(200,{schema:1});
+  if(u.pathname===base+'capability')return response(200,{schema:1,...(matchIdentityEnabled?{matchIdentity:1}:{})});
+  if(u.pathname.startsWith(base+'match/')){
+   const match=u.pathname.slice((base+'match/').length);
+   if(!matchIdentityEnabled||!matchPath.test(match))return response(404,null);
+   try{
+    const view=await storage.transaction(async tx=>{
+     const now=clock(),frame=(await tx.get(matchStoreKey)??[]).find(x=>x.frame?.match===match&&x.expiresAt>now)?.frame;
+     return frame&&resolveMatchIdentityView(frame,{scope,privateTeam,now,readByPrivateId:async id=>{
+      const slot=await tx.get('player:'+id);
+      return opaque(slot)?tx.get('slot:'+slot):null;
+     }});
+    });
+    return view?response(200,view):response(404,null);
+   }catch{return response(503,null);}
+  }
   if(u.pathname===base+'roster'){
    try{
     const rows=await storage.get('roster-v1')??[];
     const now=clock();
-    const profiles=rows.filter(row=>row.publicTeam===scope).map(row=>projectPlayerCard(row,now));
+    const profiles=rows.filter(row=>row.publicTeam===scope).map(row=>{
+     const card=projectPlayerCard(row,now);
+     // A revoked roster entry only carries its number, not a stable identifier.
+     return card?.name?{...card,profile:row.publicSlot}:card;
+    });
     return response(200,{players:profiles.filter(Boolean).sort((a,b)=>a.number-b.number)});
+   }catch{return response(503,null);}
+  }
+  const publicId=u.pathname.startsWith(base+'profile/')?u.pathname.slice((base+'profile/').length):null;
+  if(publicId!==null){
+   if(!opaque(publicId))return response(404,null);
+   try{
+    const row=await readSlot(scope,publicId),card=projectPlayerCard(row,clock());
+    if(!card?.name||row.publicSlot!==publicId||row.publicTeam!==scope)return response(404,null);
+    return response(200,{...card,profile:publicId,history:profileHistory(row.history??[])??[]});
    }catch{return response(503,null);}
   }
   return gate(request);

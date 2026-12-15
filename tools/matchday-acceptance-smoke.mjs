@@ -47,7 +47,8 @@ try{
   const feed=s=>page.evaluate(value=>window.auditStream.feed(value),s);
   const hero=page.locator('.matchday-home');
   const fit=()=>page.evaluate(()=>document.documentElement.scrollWidth<=innerWidth+2&&document.querySelectorAll('#portal h1').length===1);
-  await feed(snap({}));await page.getByRole('heading',{name:'Сегодня играем',exact:true}).waitFor();assert.equal(await fit(),true);
+  await feed(snap({}));await hero.getByRole('heading',{name:'Гимназия №26',exact:true}).waitFor();
+  assert.equal(await hero.locator('.team.theirs .team-name').textContent(),opponent);assert.equal(await fit(),true);
   assert.equal(await page.locator('.countdown-row').count(),1);
   await page.locator('#theme').evaluate(button=>button.click());
   assert.equal(await page.locator('html').getAttribute('data-theme'),'light');assert.equal(await fit(),true);
