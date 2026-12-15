@@ -28,7 +28,9 @@ export async function checkMatchCentre102(context,origin){
  const feed=x=>page.evaluate(value=>window.__matchStream.feed(value),x);
  await feed(snapshot(live));
  const detail=name=>page.getByRole('tab',{name,exact:true});
- await detail('Обзор').waitFor();
+ const overview=async()=>detail(await page.evaluate(()=>matchMedia('(max-width: 700px)').matches)?'Матч':'Обзор');
+ await (await overview()).waitFor();
+ assert.equal(await (await overview()).getAttribute('aria-selected'),'true');
  assert.equal(await page.locator('.match-flow-chart').count(),0);
  const reaction=page.locator('.fan-reaction-panel'),cheer=reaction.getByRole('button',{name:'👏 Вперёд!',exact:true}),
        heart=reaction.getByRole('button',{name:'❤️ Верю в команду',exact:true});
@@ -73,8 +75,16 @@ export async function checkMatchCentre102(context,origin){
  for(const width of [320,390,768,1280]){
   await page.setViewportSize({width,height:820});
   assert.ok(await page.evaluate(()=>document.documentElement.scrollWidth<=innerWidth+2),'viewer exceeds '+width+'px');
-  const y=await page.locator('.fan-court-grid').evaluateAll(nodes=>nodes.map(n=>n.getBoundingClientRect().top));
-  assert.ok(Math.abs(y[0]-y[1])<=1,'court halves misaligned at '+width+'px');
+  const shown=page.locator('.fan-court-half:visible');
+  if(width<=700){
+   assert.equal(await shown.count(),1,'one selected team at '+width+'px');
+   assert.equal(await shown.getAttribute('data-side'),'ours');
+   await detail('Матч').waitFor();
+  }else{
+   assert.equal(await shown.count(),2,'both teams at '+width+'px');
+   const y=await shown.locator('.fan-court-grid').evaluateAll(nodes=>nodes.map(n=>n.getBoundingClientRect().top));
+   assert.ok(Math.abs(y[0]-y[1])<=1,'court halves misaligned at '+width+'px');
+  }
  }
  await page.setViewportSize({width:390,height:820});
  await page.locator('.scoreboard-toggle').click();
