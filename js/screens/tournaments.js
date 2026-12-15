@@ -3,7 +3,7 @@ import * as W from '../workbench.js';
 import * as S from '../store.js';
 import * as C from '../coach.js';
 import {fmtFull} from '../model.js';
-import {el,openSheet,closeSheet,toast,confirmDialog,downloadBlob} from '../ui.js';
+import {el,openSheet,openCoachWorkspace,closeSheet,toast,confirmDialog,downloadBlob} from '../ui.js';
 import {metric} from '../dashboard.js';
 const p=text=>el('p',{text});
 const btn=(text,onclick,kind='')=>el('button',{type:'button',class:'btn wide '+kind,text,onclick});
@@ -98,6 +98,6 @@ async function showTournament(t,back){
  openSheet(stack([el('h2',{text:t.name}),p(T.systems[t.system]+' · '+T.formats[t.format]+' · '+t.teams.length+' команд'),el('div',{class:'dashboard-metrics'},[metric('Команд',t.teams.length,'classes'),metric('Сыграно',games.filter(g=>g.result).length+' / '+games.filter(g=>!g.bye).length,'trophy')]),p('Турнирные результаты не меняют личную статистику спортсменок.'),btn('Наша команда и зачёт',()=>teamRoles(t,back)),btn('Редактировать названия',()=>editNames(t,next=>showTournament(next,back))),summary,field('Раунд',choose),field('Только незавершённые',pending),body,btn('Экспорт участников CSV',()=>exportCsv(t,'entries')),btn('Экспорт игр CSV',()=>exportCsv(t,'games')),btn('Назад',back)]));
 }
 export async function openTournaments(){
- async function draw(){try{const list=await W.listWork('tournament');openSheet(stack([el('h2',{text:'Соревнования'}),p('Круговые турниры, сетки на выбывание и две группы с плей-офф, расписание игр и результаты. Назначенные игры видны в рабочем календаре.'),btn('+ Создать соревнование',()=>newTournament(draw),'primary'),...list.map(t=>card(t.name,[p(T.systems[t.system]+' · '+t.teams.length+' команд'),btn('Открыть',()=>showTournament(t,draw)),btn('Удалить турнир',async()=>{if(!await confirmDialog({title:'Удалить турнир?',text:'Все игры и результаты этого турнира будут удалены.',ok:'Удалить',danger:true}))return;try{await W.deleteWork(t.id,'tournament');await draw();}catch(e){toast(e.message);}})])),!list.length?p('Турниров пока нет.'):null,btn('Закрыть',closeSheet)]));}catch(e){toast(e.message);}}
+ async function draw(){try{const list=await W.listWork('tournament');openCoachWorkspace('tournaments',stack([el('h2',{text:'Соревнования'}),p('Круговые турниры, сетки на выбывание и две группы с плей-офф, расписание игр и результаты. Назначенные игры видны в рабочем календаре.'),btn('+ Создать соревнование',()=>newTournament(draw),'primary'),...list.map(t=>card(t.name,[p(T.systems[t.system]+' · '+t.teams.length+' команд'),btn('Открыть',()=>showTournament(t,draw)),btn('Удалить турнир',async()=>{if(!await confirmDialog({title:'Удалить турнир?',text:'Все игры и результаты этого турнира будут удалены.',ok:'Удалить',danger:true}))return;try{await W.deleteWork(t.id,'tournament');await draw();}catch(e){toast(e.message);}})])),!list.length?p('Турниров пока нет.'):null,btn('Закрыть',closeSheet)]));}catch(e){toast(e.message);}}
  await draw();
 }

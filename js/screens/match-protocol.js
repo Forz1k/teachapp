@@ -491,6 +491,13 @@ export function openRehearsal(){
 function matchMvpReview(d,s,draft,onConfirm){
  const options=V.matchMvpOptions(d,s),controls=[];
  const wrap=el('section',{class:'card-block vp-stack vp-mvp-review','aria-label':'Подтверждение MVP'},[
+  el('div',{class:'cs-match-finish'},[
+   el('small',{text:'МАТЧ ЗАВЕРШЁН'}),
+   el('h2',{text:sideName(d,s.sets.filter(x=>x.ours>x.theirs).length>s.sets.length/2?'ours':'theirs')+' · победитель'}),
+   el('strong',{text:s.sets.filter(x=>x.ours>x.theirs).length+' : '+s.sets.filter(x=>x.theirs>x.ours).length}),
+   el('div',{class:'cs-final-set-scores'},s.sets.map((set,i)=>el('span',{text:(i+1)+' партия · '+score(set)}))),
+   p('Итог пока в черновике. Подтверди MVP или выбери «Не выбирать MVP», чтобы сохранить матч.')
+  ]),
   el('h3',{text:'MVP обеих команд'}),
   p('По одному игроку от каждой команды. Предложения основаны на личных очках в протоколе, без ассистов и очков на ошибках соперника.')]);
  const save=btn('Подтвердить MVP и сохранить матч',async()=>{
@@ -509,14 +516,22 @@ function matchMvpReview(d,s,draft,onConfirm){
   const number=input(draft.number??'','text',{'aria-label':'Номер MVP соперника',inputmode:'numeric',maxlength:2,placeholder:'0–99',pattern:'[0-9]{1,2}'});
   const numberRow=field('Номер игрока соперника',number);
   const numberOK=()=>/^[0-9]{1,2}$/.test(number.value.trim());
-  const changed=()=>{draft[side]=choice.value;numberRow.hidden=choice.value!=='number';number.disabled=numberRow.hidden;sync();};
-  choice.onchange=changed;number.oninput=()=>{draft.number=number.value;sync();};
+  const preview=el('div',{class:'cs-mvp-player-card','aria-live':'polite'});
+  const describeSelection=()=>{
+   const candidate=choice.value.startsWith('p:')?players.find(p=>p.id===choice.value.slice(2)):null;
+   const jersey=choice.value==='number'&&numberOK()?Number(number.value):candidate?.number;
+   const caption=candidate?playerLabel(candidate):choice.value==='none'?'MVP не выбран':choice.value==='number'?'Игрок соперника':'Выбери игрока';
+   preview.replaceChildren(el('strong',{class:'cs-mvp-jersey',text:jersey==null?'—':'№'+jersey}),el('div',{},[
+    el('b',{text:caption}),candidate?el('small',{text:'Личных очков в протоколе: '+candidate.points}):null]));
+  };
+  const changed=()=>{draft[side]=choice.value;numberRow.hidden=choice.value!=='number';number.disabled=numberRow.hidden;describeSelection();sync();};
+  choice.onchange=changed;number.oninput=()=>{draft.number=number.value;describeSelection();sync();};
   controls.push({side,valid:()=>Boolean(choice.value)&&(choice.value!=='number'||numberOK()),
    read:()=>choice.value==='none'?null:choice.value==='number'?{number:Number(number.value.trim())}:{playerId:choice.value.slice(2)}});
-  wrap.append(field(sideName(d,side),choice),numberRow,
+  wrap.append(el('section',{class:'cs-mvp-selection','data-side':side},[teamEmblem(d,side),preview,field(sideName(d,side),choice),numberRow,
    manual?p('Состав соперника не был указан. Можно выбрать MVP по номеру вручную, без личной статистики.'):
    tied?p('Лидеры набрали поровну. Выбери MVP вручную.'):
-   !suggested?p('Личных очков в протоколе нет. Выбери игрока вручную или пропусти выбор.'):null);
+   !suggested?p('Личных очков в протоколе нет. Выбери игрока вручную или пропусти выбор.'):null]));
   changed();
  }
  wrap.append(save);
@@ -833,7 +848,7 @@ export function openDetailedMatch(initial,back,refresh,rehearsal=null){
      el('small',{class:'vp-board-serving',text:serving?'● Подаёт '+(player?.number!=null?'№'+player.number:player?.name||'команда'):'Приём'})]):null]);
   }));
   body.replaceChildren(el('div',{class:'vp-match-head'},[el('div',{class:'vp-match-title'},[el('span',{class:'match-live-label',text:(rehearsal?'ТЕСТ · ':'')+(s.finished?'ЗАВЕРШЁН':s.setEnded?'ПЕРЕРЫВ':'МАТЧ')}),el('strong',{text:'Партия '+set})]),displayScore,el('div',{class:'match-sets'+(s.sets.length?'':' cs-first-set')},s.sets.length?s.sets.map((x,i)=>el('span',{class:'match-set',text:(i+1)+' · '+score(x)})):[el('span',{text:'Первая партия'})])]),
-   el('div',{class:'vp-tabs',role:'group','aria-label':'Раздел матча'},judgeMode?[el('p',{class:'vp-judge-hint',text:'Очко записывается сразу. Причину можно указать в дополнительных действиях.'})]:[['match','Матч'],['stats','Статистика'],['events','События'],['broadcast','Эфир']].map(([id,t])=>btn(t,()=>navigateSection(id),section===id?'primary':''))));
+   el('div',{class:'vp-tabs',role:'group','aria-label':'Раздел матча'},judgeMode?[section==='match'?el('p',{class:'vp-judge-hint',text:'Очко записывается сразу. Причину можно указать в дополнительных действиях.'}):btn('На площадку',()=>navigateSection('match'),'primary')]:[['match','Матч'],['stats','Статистика'],['events','События'],['broadcast','Эфир']].map(([id,t])=>btn(t,()=>navigateSection(id),section===id?'primary':''))));
   updateWorkspaceScore(s);
   syncTimeoutView(s,set);
   for(const [i,b] of [...body.querySelectorAll('.vp-tabs button')].entries())b.setAttribute('aria-pressed',String(['match','stats','events','broadcast'][i]===section));
@@ -993,6 +1008,15 @@ export function openDetailedMatch(initial,back,refresh,rehearsal=null){
     if(rehearsal)review.append(p('Тестовый протокол не попадёт в историю реальных матчей.'));
     body.insertBefore(review,body.querySelector('.vp-tabs').nextSibling);
    }else if(s.setEnded){
+    const ended=s.sets.at(-1),winner=ended.ours>ended.theirs?'ours':'theirs';
+    const breakCard=el('section',{class:'cs-set-break','aria-label':'Итоги партии'},[
+     el('small',{text:'ПАРТИЯ '+set+' ЗАВЕРШЕНА'}),
+     el('h2',{text:sideName(d,winner)+' выиграла партию'}),
+     el('strong',{text:score(ended)}),
+     p('По партиям: '+won+' : '+(s.sets.length-won)),
+     p(s.endsAtBreak?'Стороны уже поменялись. Проверьте расположение перед свистком.':'Проверьте стороны, подачу и стартовые шестёрки следующей партии.')
+    ]);
+    body.insertBefore(breakCard,body.querySelector('.vp-tabs').nextSibling);
     body.append(btn('◎ Тактическая разведка',()=>{scoutOpen=true;draw();scrollToCourtTop();},'wide vp-scout-open'));
     if(reviewThreshold&&!judgeMode){
      const a=teachLiveTactics(s.timeline,{set}),phase=V.rallySummary(s.timeline,set).ours;
@@ -1022,7 +1046,14 @@ export function openDetailedMatch(initial,back,refresh,rehearsal=null){
     const undo=el('button',{type:'button',class:'btn vp-undo','data-live-undo-key':'',text:'↶','aria-label':'Отменить последнее событие',disabled:!d.events.length,onclick:()=>perform(null,()=>{selected=null;pointDraft=null;})});
     const points=el('div',{class:'vp-actions vp-points vp-board-points'},[pointButton(order[0]),undo,pointButton(order[1])]);
     const sanctions=el('details',{class:'vp-match-more'},[el('summary',{text:'Судейские санкции'})]);const sanctionSide=select(sides.map(x=>[x,sideName(d,x)]),'ours'),sanctionPlayer=select([],''),sanctionType=select(Object.entries(V.sanctionTypes),'warning'),sanctionNote=el('input',{maxlength:500,placeholder:'Причина / решение судьи'});const fillSanctions=()=>sanctionPlayer.replaceChildren(el('option',{value:'',text:'Команда / без указания игрока'}),...roster(d,sanctionSide.value).map(p=>el('option',{value:p.id,text:playerLabel(p)})));sanctionSide.onchange=fillSanctions;fillSanctions();sanctions.append(field('Команда',sanctionSide),field('Игрок',sanctionPlayer),field('Санкция',sanctionType),field('Примечание',sanctionNote),p('Запись не начисляет очко, не меняет расстановку и не определяет последствия санкции. Внесите фактическое изменение счёта или состава отдельно согласно решению судьи.'),btn('Записать санкцию',()=>perform({type:'sanction',side:sanctionSide.value,category:sanctionType.value,player:sanctionPlayer.value||null,note:sanctionNote.value.trim()},()=>selected=null),'wide'));
-    body.insertBefore(points,body.querySelector('.vp-tabs'));
+    const openBench=()=>{
+     if(busy||blocked||stopped||s.activeTimeout||drawEpoch!==renderEpoch)return;
+     benchOpen=true;selected=null;draw();scrollToCourtTop();
+    };
+    const landscapeBench=btn('Замена · '+s.subCounts.ours+'/'+V.matchLimits(d).substitutions,openBench,'wide cs-landscape-bench');
+    landscapeBench.disabled=!!s.activeTimeout;
+    const rail=el('div',{class:'cs-court-controls'},[points,landscapeBench]);
+    body.insertBefore(rail,body.querySelector('.vp-tabs'));
     if(!quick&&!judgeMode){
      const shortcut=el('details',{class:'vp-match-more vp-reason-shortcuts'},[el('summary',{text:'Быстрые причины очка'}),
       el('div',{class:'vp-shortcut-sides'},order.map(side=>{
@@ -1054,7 +1085,7 @@ export function openDetailedMatch(initial,back,refresh,rehearsal=null){
     if(judgeMode){
      const extra=el('details',{class:'vp-match-more vp-judge-more'},[el('summary',{text:'Дополнительные действия'}),
       el('div',{class:'vp-judge-sides'},order.map(side=>el('button',{type:'button',class:'btn vp-'+side,disabled:!!s.activeTimeout,
-       'aria-label':'Очко с причиной: '+sideName(d,side),text:'Очко с причиной · '+sideName(d,side),onclick:()=>begin(side)}))),openCourtFix,sanctions,clockPanel]);
+       'aria-label':'Очко с причиной: '+sideName(d,side),text:'Очко с причиной · '+sideName(d,side),onclick:()=>begin(side)}))),openCourtFix,sanctions,clockPanel,el('div',{class:'cs-judge-links'},[btn('Статистика',()=>navigateSection('stats')),btn('События',()=>navigateSection('events')),btn('Эфир',()=>navigateSection('broadcast'))])]);
      extra.open=judgeToolsOpen;extra.ontoggle=()=>{if(extra.isConnected)judgeToolsOpen=extra.open;};body.append(extra);
     }else body.append(sanctions);
     if(last&&judgeMode)body.append(el('div',{class:'vp-last-event',role:'status',text:'Последнее: '+eventText(d,last)}));
@@ -1068,7 +1099,7 @@ export function openDetailedMatch(initial,back,refresh,rehearsal=null){
       ]))),openHistory]));
     }
     const libre=V.legalLiberoActions(d,s);
-    tools.prepend(btn('Замены / либеро · '+s.subCounts.ours+'/'+V.matchLimits(d).substitutions,()=>{if(busy||blocked)return;benchOpen=true;selected=null;draw();scrollToCourtTop();},'wide vp-bench-open'));
+    tools.prepend(btn('Замены / либеро · '+s.subCounts.ours+'/'+V.matchLimits(d).substitutions,openBench,'wide vp-bench-open'));
     if(courtFix){
      const current=courtFix;
      showOverlay(courtCorrectionPanel(d,s,current,legalCourtSides,side=>{

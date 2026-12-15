@@ -66,7 +66,12 @@ export async function openMediaCenter(team,back,finished=null){
    const teamLabel=source.team||team.name;
    const story=buildMatchStory(record,teamLabel),recap=buildMatchRecap(record,teamLabel,story);
    const items=initial?.items || postMatchMaterials(record,source.team||team.name,source.schedule,Date.now(),{publishNumbers:source.settings?.numbers===true && source.settings.stats===true});
-   list.replaceChildren(...items.map(item=>card(item.title,p([item.team,item.opponent].join(' — ')),p(item.details),
+   list.replaceChildren(...items.map(item=>card(item.title,el('div',{class:'cs-media-match-template','data-template-type':item.type},[
+     el('div',{class:'cs-media-match-side'},[studioIcon('crest'),el('strong',{text:item.team})]),
+     el('div',{class:'cs-media-match-center'},[el('small',{text:newsTypes[item.type]}),
+       el('strong',{text:item.score||'VS'}),el('small',{text:item.date})]),
+     el('div',{class:'cs-media-match-side'},[studioIcon('crest'),el('strong',{text:item.opponent})])
+    ]),p(item.details),
     btn('Оформить изображение',()=>openStudio({...item,scope:id},show)),
     item.title==='Обзор матча'?null:btn('Подготовить публикацию',()=>edit(null,{...item,body:[item.team+' — '+item.opponent,item.details].join('\n')})))));
    if(story)list.prepend(card('Матч за 60 секунд',p('Интерактивная история по сохранённому результату. Просмотр и экспорт кадров без публикации.'),btn('Открыть историю матча',()=>openMatchStory(story,id,show))));

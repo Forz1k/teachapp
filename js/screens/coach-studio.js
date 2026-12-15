@@ -26,7 +26,7 @@ export function playerPortraitFallback(team,player){
   ]);
 }
 
-export function directory(team,view,positions,open){
+export function directory(team,view,positions,open,edit=null){
   const state=memory.get(team.id)||{query:'',role:'',order:'',season:''};
   memory.set(team.id,state);
   const players=view.players.filter(p=>!p.archived);
@@ -67,10 +67,20 @@ export function directory(team,view,positions,open){
     modes.forEach((b,i)=>b.setAttribute('aria-pressed',String(Boolean(i)===compact)));
     list.replaceChildren(...rows.map(p=>{
       const a=playerAttendance(p.id,records.get(p.id)||[]);
-      return el('button',{class:'cs-player player-directory-row',type:'button',onclick:()=>open(p)},[
+      const card=el('button',{class:'cs-player player-directory-row',type:'button',onclick:()=>open(p)},[
         playerPortraitFallback(team,p),el('b',{class:'cs-card-jersey',text:p.number==null?'—':'№'+p.number}),
         strong(p.name),small(positions[p.position]||'Амплуа не указано'),
         small(a.pct==null?'Явка · —':'Явка · '+a.pct+'%')]);
+      if(!edit)return el('div',{class:'cs-player-tile'},[card]);
+      const menu=el('details',{class:'cs-player-menu'},[
+        el('summary',{title:'Действия игрока', 'aria-label':'Действия: '+p.name},[studioIcon('list')]),
+        el('div',{class:'cs-player-menu-items'},[
+          action('Открыть профиль',()=>{menu.open=false;open(p);},'btn'),
+          action('Изменить номер, амплуа или фото',()=>{menu.open=false;edit(p);},'btn'),
+          action('Разрешение на публикацию',()=>{menu.open=false;open(p,{publication:true});},'btn')
+        ])
+      ]);
+      return el('div',{class:'cs-player-tile'},[card,menu]);
     }));
     if(!rows.length)list.append(small(players.length?'Нет совпадений. Измени фильтры.':'Нет действующих игроков'));
     if(!compact&&rows.length)disposePortraits=bindGalleryPortraits(list,team,rows);
@@ -94,7 +104,7 @@ export function profilePages(content){
 // Private coach-only derivatives. The public consent flag is neither read nor changed here.
 export function bindGalleryPortraits(list,team,rows){
   if(typeof IntersectionObserver!=='function'||typeof MutationObserver!=='function')return ()=>{};
-  const cards=[...list.children],visible=new Set(),pending=new Map(),urls=new Map();
+  const cards=[...list.querySelectorAll(':scope > .cs-player-tile > .cs-player')],visible=new Set(),pending=new Map(),urls=new Map();
   const players=new Map(cards.map((card,i)=>[card,rows[i]]));
   let active=true,revision=0;
   const permitted=()=>active&&list.isConnected&&document.documentElement.dataset.workspace==='coach'&&
@@ -194,7 +204,18 @@ export function bindLocalProfilePortrait(sheet,frame,team,player){
   requestAnimationFrame(refresh);
 }
 
-export function schedule(exercises,planned=null,onSelect=null){
+function exerciseColor(exercise){
+  const n=String(exercise.name||'').toLocaleLowerCase('ru');
+  if(/размин|разогрев/.test(n))return 'warm';
+  if(/подач/.test(n))return 'serve';
+  if(/при[её]м/.test(n))return 'receive';
+  if(/атак|напада/.test(n))return 'attack';
+  if(/блок/.test(n))return 'block';
+  if(/игра|розыгрыш/.test(n))return 'game';
+  return 'neutral';
+}
+
+export function schedule(exercises,planned=null,onSelect=null,selected=-1){
   const {blocks,total}=timeline(exercises);
   const known=total!==null&&total>0&&Number.isFinite(planned)&&planned>0;
   const scale=known?Math.max(planned,total):null;
@@ -205,8 +226,8 @@ export function schedule(exercises,planned=null,onSelect=null){
     const label=exercises[i].name||'Упражнение '+(i+1),duration=end===null?'Время не указано':(end-start)+' мин';
     const layout=known?'--cs-segment:'+String((end-start)/scale*100)+'%':null;
     const labelLine=[strong(label),small(duration)];
-    return el('li',{style:layout},[onSelect?el('button',{type:'button',class:'cs-segment-button',
-      'aria-label':label+' · '+duration,onclick:()=>onSelect(i)},labelLine):el('span',{class:'cs-segment-description'},labelLine)]);
+    return el('li',{style:layout,'data-exercise-tone':exerciseColor(exercises[i])},[onSelect?el('button',{type:'button',class:'cs-segment-button',
+      'aria-pressed':String(selected===i),'data-exercise-index':String(i),'aria-label':label+' · '+duration,onclick:()=>onSelect(i)},labelLine):el('span',{class:'cs-segment-description'},labelLine)]);
   });
   const units=known?[0,...new Set([.25,.5,.75,1].map(n=>Math.round(scale*n)).filter(n=>n>0))]:[];
   const tick=n=>Math.floor(n/60)+':'+String(n%60).padStart(2,'0');
@@ -297,26 +318,41 @@ export function performanceOverview(matches,openDetails){
       small(label),strong(value.value==null?'—':Math.round(value.value)+'%'),small(value.total?'Действий: '+value.total:'Нет данных')
     ])))
   ]);
-  const max=Math.max(1,...zones.zones.map(z=>z.count));
-  const zoneStatus=el('small',{class:'cs-zone-status',role:'status',text:'Выбери зону, чтобы увидеть количество атак и исходы.'});
+  let metric='count',selectedZone=null;
+  const labels={count:'атак',point:'очков',error:'ошибок'};
+  const legendMax=small('');
+  const zoneStatus=el('small',{class:'cs-zone-status',role:'status',text:'Выбери зону: покажу её долю среди атак с известной зоной.'});
   const zoneNodes=[];
-  const setZone=z=>{
-    const row=zones.zones[z-1];
-    zoneNodes.forEach(([n,b])=>b.setAttribute('aria-pressed',String(n===z)));
-    zoneStatus.textContent='Зона '+z+' · атак: '+row.count+' · очков: '+row.point+' · ошибок: '+row.error;
-  };
+  const controls=['count','point','error'].map((key,i)=>el('button',{class:'btn',type:'button',
+    text:['Атаки','Очки','Ошибки'][i],'aria-pressed':String(i===0),onclick:()=>{metric=key;drawZone();}}));
+  function drawZone(){
+    const max=Math.max(0,...zones.zones.map(row=>row[metric]));
+    controls.forEach((b,i)=>b.setAttribute('aria-pressed',String(['count','point','error'][i]===metric)));
+    legendMax.textContent=max+' '+labels[metric];
+    for(const [z,b] of zoneNodes){
+      const n=zones.zones[z-1][metric];
+      b.style.setProperty('--cs-heat',String(max?n/max:0));
+      b.setAttribute('aria-label','Зона '+z+': '+n+' '+labels[metric]);
+      b.setAttribute('aria-pressed',String(z===selectedZone));
+      b.querySelector('strong').textContent=String(n);
+    }
+    if(selectedZone){
+      const row=zones.zones[selectedZone-1],share=zones.known?Math.round(row.count/zones.known*100):0;
+      zoneStatus.textContent='Зона '+selectedZone+' · '+row.count+' атак ('+share+'% с известной зоной) · очков: '+row.point+' · ошибок: '+row.error;
+    }
+  }
   const heat=el('section',{class:'card-block cs-performance-card'},[
     el('h2',{text:'Зоны завершения атак'}),
-    el('p',{text:'Указана зона у '+zones.known+' из '+zones.total+' записанных атак. Неизвестные зоны не распределяются.'}),
-    zones.known?el('div',{class:'cs-attack-map','aria-label':'Число атак с известной зоной на стороне соперника'},courtDisplayZones(1).map(z=>{
-      const n=zones.zones[z-1].count;
-      const button=el('button',{class:'cs-attack-cell',type:'button',style:'--cs-heat:'+(n/max),
-        'aria-label':'Зона '+z+': '+n+' атак','aria-pressed':'false',onclick:()=>setZone(z)},[small('Зона '+z),strong(String(n))]);
+    el('p',{text:'Зональные данные: '+zones.known+' из '+zones.total+'. Точных координат нет.'}),
+    zones.known?el('div',{class:'cs-heat-modes',role:'group','aria-label':'Метрика карты атак'},controls):null,
+    zones.known?el('div',{class:'cs-attack-map cs-zone-grid','aria-label':'Зональная карта атак'},courtDisplayZones(1).map(z=>{
+      const button=el('button',{class:'cs-attack-cell',type:'button',onclick:()=>{selectedZone=z;drawZone();}},[small('Зона '+z),strong('0')]);
       zoneNodes.push([z,button]);return button;
     })):el('p',{class:'cs-performance-empty',text:'Нет атак с указанной зоной.'}),
-    zones.known?el('div',{class:'cs-heat-legend'},[small('0'),el('span',{'aria-hidden':'true'}),small(String(max)+' атак')]):null,
+    zones.known?el('div',{class:'cs-heat-legend'},[small('0'),el('span',{'aria-hidden':'true'}),legendMax]):null,
     zones.known?zoneStatus:null,
     action('Подробная карта и фильтры',openDetails,'btn wide')
   ]);
+  if(zones.known)drawZone();
   return el('div',{class:'cs-performance-grid'},[stats,heat]);
 }

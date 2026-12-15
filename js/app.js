@@ -279,7 +279,7 @@ function renderTabbar(){
  const previous=tabbarEl?[...tabbarEl.querySelectorAll('.tab')].findIndex(n=>n.classList.contains('active')):-1;
  const previousArea=tabbarEl?.dataset.area;
  if(tabbarEl)tabbarEl.remove();
- const coach=store.state.currentTab==='coach',active=coach?({profile:'roster',training:'trainings',live:'matches',matchSetup:'matches',tactics:'tactics',ai:'ai',media:'media'}[ui.coachWorkspaceId()]??navigation.coach):store.state.currentTab;
+ const coach=store.state.currentTab==='coach',active=coach?({profile:'roster',training:'trainings',live:'matches',matchSetup:'matches',tactics:'tactics',ai:'ai',media:'media',tournaments:'tournaments'}[ui.coachWorkspaceId()]??navigation.coach):store.state.currentTab;
  const tabs=coach?[...coachTabs,
    {id:'tournaments',label:'Турниры',icon:'trophy'},{id:'tactics',label:'Тактика',icon:'journal'},
    {id:'ai',label:'TeachAI',icon:'quick'},{id:'media',label:'Медиацентр',icon:'calendar'},

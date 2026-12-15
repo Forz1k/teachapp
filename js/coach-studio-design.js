@@ -6,6 +6,7 @@ const paths=Object.freeze({
   "box": "M4 4h16v16H4z",
   "calendar": "M3 5h18v16H3z M7 3v4 M17 3v4 M3 10h18",
   "chart": "M3 21h18 M5 18v-6 M10 18V8 M15 18V4 M20 18v-9",
+  "crest": "M12 2 21 5v6c0 5-4 9-9 11-5-2-9-6-9-11V5z M7 11 10 14 17 7",
   "clock": "M12 2a10 10 0 1 0 0 20 10 10 0 0 0 0-20 M12 6v6l4 2",
   "close": "M5 5l14 14 M19 5 5 19",
   "cup": "M7 3h10v7a5 5 0 0 1-10 0z M7 5H3v3a5 5 0 0 0 5 5 M17 5h4v3a5 5 0 0 1-5 5 M12 15v6 M8 21h8",

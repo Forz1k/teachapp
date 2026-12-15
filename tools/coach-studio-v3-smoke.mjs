@@ -142,7 +142,7 @@ try{
  await nav('Главная');await viewport(390,844);await routeShots(390,'light-390');
  await nav('Главная');await theme('dark');
  await viewport(1440,900);
- await nav('Команда');await ready('.cs-player');await click('.cs-player:nth-child(2)');await surface('profile','.cs-profile-hero');
+ await nav('Команда');await ready('.cs-player');await click('.cs-player-tile:nth-child(2) .cs-player');await surface('profile','.cs-profile-hero');
  assert.equal(await exists('.cs-profile-portrait img'),false);await capture('empty-03-profile');
  await nav('Матчи');await expandCoach('Подготовка и завершение матча');await clickText('.coach-desk button','Тестовый LIVE-матч');
  await clickText('.sheet.show button','Начать тест · до 25 очков');await surface('live','.vp-board-score');await capture('empty-04-live');

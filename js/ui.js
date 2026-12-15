@@ -105,7 +105,7 @@ export function openCoachWorkspace(id,content,opts={}){
  const scroll=old?.scroll??document.scrollingElement?.scrollTop??0;
  if(sheetEl?.classList.contains('show')||sheetOpening)dismissSheet({restore:false});
  closeCoachWorkspace({restore:false});
- const title=content.querySelector('h1,h2,h3')?.textContent||(id==='live'?'LIVE-матч':'Рабочее пространство тренера');
+ const title=id==='live'?'LIVE-матч':content.querySelector('h1,h2,h3')?.textContent||'Рабочее пространство тренера';
  const label=el('span',{class:'cs-workspace-caption',text:title});
  const back=el('button',{class:'btn cs-workspace-back',type:'button',text:'← Назад',onclick:opts.onBack||(()=>closeCoachWorkspace())});
  const focusMode=opts.match?el('button',{class:'btn cs-workspace-focus',type:'button',text:'На весь экран','aria-pressed':'false',onclick:()=>{
