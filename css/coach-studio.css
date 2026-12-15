@@ -687,3 +687,151 @@
 }
 [data-workspace=coach][data-coach-page] .update-banner{visibility:hidden;pointer-events:none}
 @media(min-width:1000px){[data-workspace=coach] .workspace-nav .cs-nav-other{margin-top:auto}}
+
+/* Coach Studio III: contextual toolbar and dedicated handheld match view. */
+[data-workspace=coach] .cs-app-shell{display:flex;align-items:center;gap:8px;padding:8px clamp(12px,2.4vw,36px);max-width:1800px}
+.cs-shell-context{min-width:0;flex:1}
+[data-workspace=coach] .cs-app-shell .workspace-switch{flex:none}
+.cs-shell-context .cs-shell-team{display:flex;align-items:center;gap:3px;max-width:410px;min-width:0}
+.cs-shell-team .coach-desk-picker{flex:1;min-width:0;display:flex;gap:5px;border:0;padding:0;background:none}
+.cs-shell-team .coach-desk-picker select{width:100%;min-width:0;font-size:clamp(12px,1.8vw,15px);font-weight:650;min-height:44px}
+.cs-shell-actions{display:flex;gap:6px;align-items:center}
+.cs-shell-actions details,.cs-shell-team details{position:relative;margin:0}
+.cs-shell-actions details[open],.cs-shell-team details[open]{z-index:11}
+.cs-shell-actions details>summary,.cs-shell-team details>summary{display:grid;min-width:44px;min-height:44px;padding:0;place-items:center;list-style:none}
+.cs-shell-actions details>summary::-webkit-details-marker,.cs-shell-team details>summary::-webkit-details-marker{display:none}
+.cs-app-shell details[open]>.coach-desk-disclosure-content{position:absolute;inset-inline-end:0;top:calc(100% + 4px);width:min(270px,75vw);padding:10px;border:1px solid var(--sep);border-radius:12px;background:var(--card);box-shadow:0 12px 26px #0003}
+.cs-shell-team details[open]>.coach-desk-disclosure-content{inset-inline-start:0;inset-inline-end:auto}
+.cs-heading-only .coach-desk-topbar-actions{display:none}
+.cs-heading-only:has(+.coach-desk[data-section=home]){position:absolute;width:1px;height:1px;overflow:hidden;padding:0;clip-path:inset(50%)}
+.cs-heading-only:has(+.coach-desk[data-section=roster]){position:absolute;width:1px;height:1px;overflow:hidden;padding:0;clip-path:inset(50%)}
+.cs-heading-only:has(+.coach-desk>.coach-desk-intro){position:absolute;width:1px;height:1px;overflow:hidden;padding:0;clip-path:inset(50%)}
+.cs-sidebar-toggle{display:none}
+@media(min-width:1101px){
+ [data-workspace=coach] .cs-sidebar-toggle{display:grid;place-items:center;align-self:start;margin:5px 0 0 6px}
+ [data-workspace=coach].cs-sidebar-compact{--sidebar-width:72px}
+ [data-workspace=coach].cs-sidebar-compact .workspace-nav{padding-inline:8px}
+ [data-workspace=coach].cs-sidebar-compact .workspace-nav .tab{justify-content:center;padding-inline:0}
+ [data-workspace=coach].cs-sidebar-compact .workspace-nav .tab span,[data-workspace=coach].cs-sidebar-compact .cs-sidebar-brand div{display:none}
+ [data-workspace=coach].cs-sidebar-compact .cs-sidebar-brand{justify-content:center;margin-inline:0}
+}
+@media(min-width:1101px) and (prefers-reduced-motion:no-preference){
+ [data-workspace=coach]:not([data-motion=off]) :is(.workspace-nav,#app){transition-property:width,margin-left;transition-duration:180ms;transition-timing-function:ease-out}
+}
+@media(max-width:700px){
+ [data-workspace=coach] .cs-app-shell>.workspace-switch{display:none}
+ [data-workspace=coach][data-coach-page] .cs-app-shell{display:none}
+ [data-workspace=coach] .cs-app-shell .cs-resume{display:none}
+ [data-workspace=coach] .cs-app-shell .cs-shell-team select{padding-inline:6px}
+ [data-workspace=coach][data-coach-page=live] .workspace-nav{display:none}
+ [data-workspace=coach][data-coach-page=live] #app{padding-bottom:0}
+ .cs-workspace-page.cs-workspace-match{padding-bottom:calc(16px + var(--safe-b))}
+ .cs-workspace-match .vp-live-board .vp-board-points{bottom:var(--safe-b)}
+ .cs-workspace-match .cs-live-compact-score:not(.cs-score-is-away){visibility:hidden}
+ .cs-workspace-match .vp-mini-player small{position:absolute;width:1px;height:1px;clip-path:inset(50%);overflow:hidden}
+ .cs-workspace-match .vp-mini-name{font-size:clamp(10px,2.6vw,13px)!important}
+}
+.cs-court-compact-name{display:none}
+.cs-workspace-bar .cs-workspace-privacy{margin-inline-start:auto;min-width:44px;min-height:44px}
+.cs-workspace-match .cs-workspace-bar .cs-workspace-privacy{margin-inline-start:0}
+@media(max-width:700px){
+ .cs-workspace-match .vp-mini-name{display:none}
+ .cs-workspace-match .cs-court-compact-name{display:block;width:100%;min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;color:white;line-height:1.05;font-size:clamp(10px,2.7vw,13px)}
+ .cs-workspace-match .cs-workspace-privacy{min-width:44px;min-height:44px;padding:0}
+}
+.cs-roster-tools{display:grid;grid-template-columns:minmax(0,1fr) auto auto;gap:8px;align-items:start}
+.cs-roster-tools>input{width:100%;min-width:0}
+.cs-roster-filters{position:relative}
+.cs-roster-filters>summary,.cs-roster-layout{display:flex;align-items:center;gap:7px;min-height:44px}
+.cs-roster-filters>summary{cursor:pointer;border:1px solid var(--sep);padding-inline:10px;border-radius:8px;list-style:none}
+.cs-roster-filters>summary::-webkit-details-marker{display:none}
+.cs-roster-filters[open]{z-index:4}
+.cs-roster-filter-fields{position:absolute;inset-inline-end:0;top:calc(100% + 4px);display:grid;gap:8px;padding:10px;width:min(290px,80vw);border:1px solid var(--sep);border-radius:8px;background:var(--card);box-shadow:0 12px 26px #0003}
+.cs-roster-layout{gap:0;border:1px solid var(--sep);border-radius:8px;padding:2px;background:var(--card-2)}
+.cs-roster-layout .btn{display:grid;place-items:center;min-width:44px;padding:0;border-color:transparent;background:none}
+.cs-roster-layout .btn[aria-pressed=true]{background:var(--accent-soft);color:var(--accent-ink)}
+.cs-portrait-fallback{display:grid;place-items:center;min-height:0;min-width:0;color:#edd9df;pointer-events:none}
+.cs-portrait-jersey{display:grid;justify-items:center;align-content:center;gap:3px;width:100%;height:auto;max-width:180px;aspect-ratio:4/5;padding:12%;clip-path:polygon(25% 7%,36% 0,45% 13%,55% 13%,64% 0,75% 7%,100% 29%,85% 47%,75% 40%,80% 99%,20% 99%,25% 40%,15% 47%,0 29%);background:repeating-linear-gradient(133deg,#ffffff06 0 1px,transparent 1px 5px),linear-gradient(115deg,#17151b,#46313c 56%,#221920);filter:drop-shadow(0 1px 0 #ffffff35)}
+.cs-portrait-jersey>b{font-variant-numeric:tabular-nums;font-weight:800;font-size:clamp(18px,3vw,42px);line-height:1;color:#e3c9d4!important}
+.cs-players:not(.cs-compact) .cs-player .cs-portrait-fallback{position:absolute;inset:0 3% auto auto;width:41%;height:78%}
+.cs-player:has(.cs-card-photo) .cs-portrait-fallback,.cs-compact .cs-portrait-fallback{display:none}
+.cs-players:not(.cs-compact) .cs-player>strong,.cs-players:not(.cs-compact) .cs-player>small:not(:last-child){max-width:55%;overflow-wrap:anywhere}
+.cs-player .cs-card-photo{width:43%;object-fit:contain;object-position:center top}
+.cs-profile-portrait .cs-portrait-fallback{position:absolute;inset:0;padding:16px}
+.cs-profile-portrait:has(>img) .cs-portrait-fallback{display:none}
+.cs-profile-portrait:not(:has(>img)) .cs-profile-jersey{visibility:hidden}
+.cs-workspace-page .cs-profile-portrait>img{object-fit:contain;object-position:center top}
+.cs-workspace-page .cs-player-metric{align-content:start}
+.cs-exercise-card{border:1px solid var(--sep);border-radius:8px;background:var(--card);padding:0 10px 0}
+.cs-exercise-card[open]{padding-bottom:10px}
+.cs-exercise-card>summary{min-height:44px;display:flex;align-items:center;gap:8px;justify-content:space-between;cursor:pointer}
+.cs-exercise-card>summary small{color:var(--text-2);text-align:right}
+.cs-exercise-card[open]>summary{margin-bottom:8px;color:var(--accent-ink)}
+.cs-exercise-card .cs-training-exercise-fields{margin-block:4px 8px}
+@media(max-width:500px){
+ .cs-roster-tools{grid-template-columns:minmax(0,1fr) auto}
+ .cs-roster-tools>input{grid-column:1/-1}
+ .cs-roster-filter-fields{inset-inline-start:0;inset-inline-end:auto}
+ .cs-roster-layout{justify-self:end}
+ .cs-players:not(.cs-compact) .cs-player{min-height:190px}
+ .cs-player .cs-portrait-fallback{inset-inline-end:2%}
+}
+.cs-hub-banner{background:
+ radial-gradient(ellipse at 93% 30%,#78354a86,transparent 58%),
+ repeating-linear-gradient(130deg,transparent 0 12px,#ffffff07 13px 14px),
+ linear-gradient(105deg,#0d0e14 26%,#30212e)}
+.cs-hub-banner .coach-desk-hero-court{opacity:.9;inset-inline-end:0;width:54%}
+.cs-fixture-pair .cs-fixture-score{font-variant-numeric:tabular-nums;white-space:nowrap;font-size:clamp(23px,3.8vw,48px);letter-spacing:-.05em;color:white}
+.cs-fixture-storage{display:block;color:#ffcbda;text-align:center;font-size:11px}
+.cs-versus .cs-fixture-pair .cs-fixture-team{font-size:clamp(13px,1.65vw,20px)}
+[data-workspace=coach] .cs-hub-metrics .metric-value{font-size:clamp(25px,3vw,39px)}
+.cs-trend-hit{fill:transparent;cursor:pointer}
+.cs-trend-hit:focus-visible{outline:none;stroke:var(--cs-rose);stroke-width:1}
+.cs-trend-active{r:5;stroke:var(--accent);stroke-width:2}
+.cs-trend-selection{font-size:12px;color:var(--text);min-height:1.5em}
+.cs-profile-goal{padding:9px 0;border-bottom:1px solid var(--sep);font-size:13px}
+.cs-profile-goal p{margin:3px 0}
+.cs-attack-cell{border-radius:0;min-height:52px;color:white;font:inherit;cursor:pointer}
+.cs-attack-cell[aria-pressed=true]{box-shadow:inset 0 0 0 2px #fff1db}
+.cs-heat-legend{display:grid;grid-template-columns:auto minmax(0,1fr) auto;align-items:center;gap:7px}
+.cs-heat-legend span{height:5px;border-radius:4px;background:linear-gradient(90deg,#54182e,#f28a39,#ffe76b)}
+.cs-zone-status{display:block;min-height:2em}
+.cs-metric-definitions{font-size:12px;color:var(--text-2)}
+.cs-tactic-mobile-picker{display:none}
+.cs-tactic-playback progress{width:100%;height:8px;accent-color:var(--accent)}
+.cs-media-material{padding:14px 0;border-bottom:1px solid var(--sep)}
+.cs-media-material-kind{display:flex;align-items:center;gap:8px;color:var(--text-2)}
+.cs-media-material[data-type=result] .cs-media-material-kind{color:var(--cs-rose)}
+.cs-media-material[data-type=achievement] .cs-media-material-kind{color:#aa8135}
+.cs-media-material h3{margin:8px 0;font-size:18px}
+[data-workspace=coach][data-theme=light]{--bg:#f4f3f5;--card:#fff;--card-2:#f0edf0;--text:#221922;--text-2:#615663;--sep:#dddadf;--cs-panel:var(--card);--cs-metric:var(--card-2)}
+@media(max-width:700px){
+ .cs-tactic-mobile-picker{display:block;width:100%;min-height:44px}
+ .cs-tactical-workspace:has(.cs-tactic-mobile-picker) .cs-tactical-list [data-board]{display:none}
+}
+@media(prefers-reduced-motion:no-preference){
+ [data-workspace=coach]:not([data-motion=off]) .cs-workspace-page:not(.cs-workspace-match){animation:cs-workspace-intro 150ms ease-out both}
+ @keyframes cs-workspace-intro{from{opacity:.65;transform:translateY(4px)}to{opacity:1;transform:translateY(0)}}
+}
+.cs-shell-team details>summary::before,.cs-shell-team details>summary::after{content:none!important}
+.cs-shell-team details>summary{width:44px}
+.cs-shell-context .coach-desk-picker select{font-size:clamp(14px,1.8vw,16px)}
+.cs-players:not(.cs-compact) .cs-player{grid-template-rows:auto auto 1fr auto;align-content:stretch;min-height:220px}
+.cs-players:not(.cs-compact) .cs-player small:last-child{
+ position:static;grid-column:1/-1;align-self:end;margin-top:8px;padding-top:7px;line-height:1.2;
+}
+.cs-workspace-match [data-match-story]{border-color:var(--sep);background:var(--card-2);color:var(--text-2)}
+@media(max-width:700px){
+ .cs-workspace-match .cs-first-set{display:none}
+ [data-workspace=coach] .cs-heading-only+.coach-desk .coach-desk-intro h2{display:block;font-size:19px;color:var(--text)}
+ .cs-players:not(.cs-compact) .cs-player{
+  grid-template-rows:minmax(62px,auto) auto 1fr auto;min-height:190px
+ }
+ .cs-players:not(.cs-compact) .cs-player>strong,.cs-players:not(.cs-compact) .cs-player>small:not(:last-child){max-width:none;line-height:1.24}
+ .cs-players:not(.cs-compact) .cs-player .cs-card-photo,.cs-players:not(.cs-compact) .cs-player .cs-portrait-fallback{height:65px;width:43%}
+}
+.cs-profile-intro .coach-desk-disclosure summary small{color:var(--text-2)}
+@media(max-width:700px){
+ .cs-players:not(.cs-compact) .cs-player .cs-portrait-fallback{overflow:hidden}
+ .cs-players:not(.cs-compact) .cs-player .cs-portrait-jersey{width:53px;height:63px;padding:8px;align-self:start}
+}

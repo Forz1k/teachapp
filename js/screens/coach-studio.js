@@ -1,4 +1,4 @@
-import {studioIcon} from '../coach-studio-design.js';
+import {studioIcon,studioTeamCrest} from '../coach-studio-design.js';
 import {el,icon,coachSurfaceSelector} from '../ui.js';
 import {coachPortraitRepository} from '../coach-portraits.js';
 import {isEncryptedStorage} from '../db.js';
@@ -19,13 +19,20 @@ export function preference(key,value){
   }catch{return null;}
 }
 
+export function playerPortraitFallback(team,player){
+  const crest=studioTeamCrest(team.name);
+  return el('span',{class:'cs-portrait-fallback','aria-hidden':'true'},[
+    el('span',{class:'cs-portrait-jersey'},[crest?el('img',{src:crest,alt:'',width:26,height:26}):null,el('b',{text:player.number??'—'})])
+  ]);
+}
+
 export function directory(team,view,positions,open){
   const state=memory.get(team.id)||{query:'',role:'',order:'',season:''};
   memory.set(team.id,state);
   const players=view.players.filter(p=>!p.archived);
   const search=el('input',{type:'search',placeholder:'Имя или номер',value:state.query,'aria-label':'Найти игрока'});
   const list=el('div',{class:'cs-players'}),count=el('small',{role:'status'});
-  const toggle=action('',()=>{preference('layout',compact?'cards':'rows');compact=!compact;draw();},'btn cs-layout-toggle');
+  const filterLabel=el('span',{text:'Фильтры'});
   let compact=preference('layout')==='rows';
   function picker(name,key,options){
     const select=el('select',{'aria-label':name},options.map(([value,text])=>el('option',{value,text})));
@@ -35,9 +42,15 @@ export function directory(team,view,positions,open){
     return select;
   }
   const seasons=[...new Set(view.trainings.map(t=>season(t.date)))].sort().reverse();
-  const controls=el('div',{class:'cs-controls'},[search,picker('Амплуа','role',[['','Все амплуа'],...Object.entries(positions)]),
-    picker('Сортировка','order',[['','По составу'],['name','По фамилии'],['number','По номеру']]),
-    picker('Сезон посещаемости','season',[['','Все сезоны'],...seasons.map(x=>[x,x])]),toggle]);
+  const picks={role:picker('Амплуа','role',[['','Все амплуа'],...Object.entries(positions)]),
+    order:picker('Сортировка','order',[['','По составу'],['name','По фамилии'],['number','По номеру']]),
+    season:picker('Сезон посещаемости','season',[['','Все сезоны'],...seasons.map(x=>[x,x])])};
+  const reset=action('Сбросить',()=>{for(const key of Object.keys(picks))picks[key].value=state[key]='';search.value=state.query='';draw();},'btn');
+  const filters=el('details',{class:'cs-roster-filters'},[el('summary',{},[studioIcon('settings'),filterLabel]),
+    el('div',{class:'cs-roster-filter-fields'},[...Object.values(picks),reset])]);
+  const modes=[['grid','Галерея'],['list','Таблица']].map(([glyph,title],i)=>el('button',{type:'button',class:'btn',title,
+    'aria-label':title,onclick:()=>{const next=Boolean(i);if(compact===next)return;compact=next;preference('layout',compact?'rows':'cards');draw();}},[studioIcon(glyph)]));
+  const controls=el('div',{class:'cs-roster-tools'},[search,filters,el('div',{class:'cs-roster-layout',role:'group','aria-label':'Вид списка'},modes)]);
   let lastSeason,records,disposePortraits;
   function draw(){
     if(lastSeason!==state.season){
@@ -45,17 +58,18 @@ export function directory(team,view,positions,open){
       records=indexPlayerRecords(view.trainings.filter(t=>!lastSeason||season(t.date)===lastSeason));
     }
     const rows=filterPlayers(players,state.query,state.role,state.order);
+    const enabled=Object.keys(picks).filter(key=>state[key]).length;
+    filterLabel.textContent='Фильтры'+(enabled?' · '+enabled:'');
+    reset.disabled=!enabled&&!state.query;
     count.textContent='Активный состав · '+rows.length+' из '+players.length+' · посещаемость по отметкам';
     disposePortraits?.();
     list.classList.toggle('cs-compact',compact);
-    toggle.replaceChildren(studioIcon(compact?'grid':'list'),document.createTextNode(compact?'Галерея':'Таблица'));
-    toggle.setAttribute('aria-label',compact?'Показать галерею игроков':'Показать таблицу игроков');
+    modes.forEach((b,i)=>b.setAttribute('aria-pressed',String(Boolean(i)===compact)));
     list.replaceChildren(...rows.map(p=>{
       const a=playerAttendance(p.id,records.get(p.id)||[]);
-      const initials=p.name.trim().split(/\s+/).slice(0,2).map(x=>x[0]).join('').toUpperCase();
       return el('button',{class:'cs-player player-directory-row',type:'button',onclick:()=>open(p)},[
-        el('span',{class:'cs-initials',text:initials,'aria-hidden':'true'}),
-        el('b',{text:p.number==null?'—':'№'+p.number}),strong(p.name),small(positions[p.position]||'Амплуа не указано'),
+        playerPortraitFallback(team,p),el('b',{class:'cs-card-jersey',text:p.number==null?'—':'№'+p.number}),
+        strong(p.name),small(positions[p.position]||'Амплуа не указано'),
         small(a.pct==null?'Явка · —':'Явка · '+a.pct+'%')]);
     }));
     if(!rows.length)list.append(small(players.length?'Нет совпадений. Измени фильтры.':'Нет действующих игроков'));
@@ -149,7 +163,7 @@ export function bindLocalProfilePortrait(sheet,frame,team,player){
   const repo=coachPortraitRepository({permitted});
   function clear(){
     revision++;
-    frame.querySelector('img')?.remove();
+    frame.querySelector(':scope > img')?.remove();
     if(url)URL.revokeObjectURL(url);
     url=null;
   }
@@ -248,7 +262,11 @@ function performanceRadar(indicators){
     const label=node('text',{x,y:y+4,'text-anchor':i===1||i===2?'start':i===4||i===5?'end':'middle',fill:'currentColor'});
     label.textContent=['Атака','Приём','Блок','Подача','Защита','Передача'][i];
     svg.append(label);
-    if(point)svg.append(node('circle',{cx:point[0],cy:point[1],r:4,fill:'#f4a1ba'}));
+    if(point){
+      const metric=indicators[i][1],dot=node('circle',{cx:point[0],cy:point[1],r:4,fill:'#f4a1ba'});
+      const hint=node('title');hint.textContent=indicators[i][0]+': '+Math.round(metric.value)+'% · действий '+metric.total;
+      dot.append(hint);svg.append(dot);
+    }
   });
   return svg;
 }
@@ -272,18 +290,32 @@ export function performanceOverview(matches,openDetails){
     el('h2',{text:'Профиль команды'}),
     el('p',{text:'Полные розыгрыши: '+summary.complete+' из '+summary.rallies+' · протоколов: '+timelines.length+' (до '+limit+' последних)'}),
     indicators.some(([,v])=>Number.isFinite(v.value))?performanceRadar(indicators):null,
+    el('details',{class:'cs-metric-definitions'},[el('summary',{text:'Как рассчитаны показатели'}),
+      el('p',{text:'Атака, подача и блок: (очки − ошибки) ÷ попытки. Положительные приём и передача: положительные и идеальные действия ÷ оценённые попытки, если оценены все. Защита: выигранные розыгрыши после защиты ÷ розыгрыши с защитой.'}),
+      el('p',{text:'Сравнивай с учётом количества действий; небольшая выборка не характеризует всю команду.'})]),
     el('div',{class:'cs-performance-stats'},indicators.map(([label,value])=>el('div',{},[
       small(label),strong(value.value==null?'—':Math.round(value.value)+'%'),small(value.total?'Действий: '+value.total:'Нет данных')
     ])))
   ]);
   const max=Math.max(1,...zones.zones.map(z=>z.count));
+  const zoneStatus=el('small',{class:'cs-zone-status',role:'status',text:'Выбери зону, чтобы увидеть количество атак и исходы.'});
+  const zoneNodes=[];
+  const setZone=z=>{
+    const row=zones.zones[z-1];
+    zoneNodes.forEach(([n,b])=>b.setAttribute('aria-pressed',String(n===z)));
+    zoneStatus.textContent='Зона '+z+' · атак: '+row.count+' · очков: '+row.point+' · ошибок: '+row.error;
+  };
   const heat=el('section',{class:'card-block cs-performance-card'},[
     el('h2',{text:'Зоны завершения атак'}),
     el('p',{text:'Указана зона у '+zones.known+' из '+zones.total+' записанных атак. Неизвестные зоны не распределяются.'}),
     zones.known?el('div',{class:'cs-attack-map','aria-label':'Число атак с известной зоной на стороне соперника'},courtDisplayZones(1).map(z=>{
       const n=zones.zones[z-1].count;
-      return el('div',{class:'cs-attack-cell',style:'--cs-heat:'+(n/max)},[small('Зона '+z),strong(String(n))]);
+      const button=el('button',{class:'cs-attack-cell',type:'button',style:'--cs-heat:'+(n/max),
+        'aria-label':'Зона '+z+': '+n+' атак','aria-pressed':'false',onclick:()=>setZone(z)},[small('Зона '+z),strong(String(n))]);
+      zoneNodes.push([z,button]);return button;
     })):el('p',{class:'cs-performance-empty',text:'Нет атак с указанной зоной.'}),
+    zones.known?el('div',{class:'cs-heat-legend'},[small('0'),el('span',{'aria-hidden':'true'}),small(String(max)+' атак')]):null,
+    zones.known?zoneStatus:null,
     action('Подробная карта и фильтры',openDetails,'btn wide')
   ]);
   return el('div',{class:'cs-performance-grid'},[stats,heat]);

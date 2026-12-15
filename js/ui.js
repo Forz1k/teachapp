@@ -105,14 +105,16 @@ export function openCoachWorkspace(id,content,opts={}){
  const scroll=old?.scroll??document.scrollingElement?.scrollTop??0;
  if(sheetEl?.classList.contains('show')||sheetOpening)dismissSheet({restore:false});
  closeCoachWorkspace({restore:false});
- const title=content.querySelector('h1,h2,h3')?.textContent||'Рабочее пространство тренера';
+ const title=content.querySelector('h1,h2,h3')?.textContent||(id==='live'?'LIVE-матч':'Рабочее пространство тренера');
  const label=el('span',{class:'cs-workspace-caption',text:title});
  const back=el('button',{class:'btn cs-workspace-back',type:'button',text:'← Назад',onclick:opts.onBack||(()=>closeCoachWorkspace())});
  const focusMode=opts.match?el('button',{class:'btn cs-workspace-focus',type:'button',text:'На весь экран','aria-pressed':'false',onclick:()=>{
   const active=node.classList.toggle('cs-live-focus');
   focusMode.setAttribute('aria-pressed',String(active));focusMode.textContent=active?'Выйти из полноэкранного':'На весь экран';
  }}):null;
- const header=el('header',{class:'cs-workspace-bar'},[back,label,focusMode]);
+ const privacy=el('button',{class:'icon-btn plain cs-workspace-privacy',type:'button',
+  'aria-label':'Скрыть данные',title:'Скрыть данные',onclick:coverPrivacy},[icon('shield')]);
+ const header=el('header',{class:'cs-workspace-bar'},[back,label,focusMode,privacy]);
  const node=el('main',{class:'cs-workspace-page show'+(opts.match?' cs-workspace-match sheet-match':''),'data-page':id,'aria-label':title,tabindex:-1},[header,content]);
  coachPage={node,focus,scroll,onClose:opts.onClose,canNavigate:opts.canNavigate};
  document.documentElement.dataset.coachPage=id;
@@ -174,7 +176,7 @@ export function openSheet(content, opts = {}) {
 
 export function closeSheet(){
   if(sheetEl?.classList.contains('show')||sheetOpening)return dismissSheet();
-  if(coachPage&&coachWorkspaceId()!=='live')return closeCoachWorkspace();
+  if(coachPage&&coachWorkspaceId()!=='live'&&canNavigateCoachWorkspace())return closeCoachWorkspace();
 }
 let sheetOpening=false;
 function dismissSheet({restore=true}={}) {

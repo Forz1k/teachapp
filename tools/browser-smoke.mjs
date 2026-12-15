@@ -127,7 +127,10 @@ try{
  assert.ok(await evalJs('document.querySelector(".cs-hub-trend svg").getAttribute("aria-label").includes("100 %")'));
  await viewport(1440,900);await theme('dark');await capture('1440-coach-hub-reference');
  assert.equal(await evalJs('getComputedStyle(document.documentElement).getPropertyValue("--bg").trim()'),'#0b0d12');
- assert.equal(await evalJs('document.querySelectorAll(".workspace-nav .cs-kit-icon").length'),10);
+ assert.equal(await evalJs('document.querySelectorAll(".workspace-nav .tab .cs-kit-icon").length'),10);
+ await click('.cs-sidebar-toggle');assert.equal(await evalJs('localStorage.getItem("teachapp.studio.sidebar-compact")'),'1');
+ await wait(()=>evalJs('document.querySelector(".workspace-nav").getBoundingClientRect().width<90'),'collapsed sidebar');
+ await click('.cs-sidebar-toggle');assert.equal(await evalJs('localStorage.getItem("teachapp.studio.sidebar-compact")'),'0');
  await viewport(1024,768);await capture('1024-coach-hub-reference');
  await viewport(1440,900);
 await viewport(390,844);await theme('light');await nav('Матчи');await expandCoach('Разбор матчей');await clickText('button','Соперники');await wait(()=>evalJs('document.querySelector(":is(.sheet.show,.cs-workspace-page.show:not(body:has(.sheet.show) *))")?.textContent.includes("Демо-соперник")'),'opponent cards');await capture('390-opponents');await closeSheet();await nav('Тренировки');await expandCoach('Тестирования и нагрузка');await clickText('button','Нагрузка');await wait(()=>evalJs('document.querySelector(":is(.sheet.show,.cs-workspace-page.show:not(body:has(.sheet.show) *))")?.textContent.includes("RPE")'),'training load');await capture('390-training-load');await closeSheet();await nav('Матчи');await expandCoach('Соревнования и публикация');await ready('.competition-card');await capture('390-competition-center');await nav('Команда');await expandCoach('Расстановка и развитие');await clickText('button','Цели спортсменок');await wait(()=>evalJs('document.querySelector(":is(.sheet.show,.cs-workspace-page.show:not(body:has(.sheet.show) *))")?.textContent.includes("Развитие команды")'),'team goals');await capture('390-team-goals');await closeSheet();
@@ -189,7 +192,7 @@ await viewport(390,844);await theme('light');await nav('Матчи');await expan
  assert.equal(await evalJs('document.querySelectorAll(".teach-ai input[type=password]").length'),0);await closeSheet();
  // The test match uses the production screen/engine but must not alter production IndexedDB or publish.
  const coachBefore=await evalJs('(async()=>{const C=await import("./js/coach.js");return JSON.stringify(await C.loadCoach())})()');
- await nav('Матчи');await expandCoach('Подготовка и завершение матча');await clickText('button','Тестовый LIVE-матч');await evalJs('Array.from(document.querySelectorAll(":is(.sheet.show,.cs-workspace-page.show:not(body:has(.sheet.show) *)) label")).find(n=>n.textContent.startsWith("Формат теста")).querySelector("select").value="1"');await clickText(':is(.sheet.show,.cs-workspace-page.show:not(body:has(.sheet.show) *)) button','Быстрый тест · до 5 очков');await ready('.vp-board-points');
+ await nav('Матчи');await expandCoach('Подготовка и завершение матча');await clickText('button','Тестовый LIVE-матч');await ready('.sheet.show');await evalJs('Array.from(document.querySelectorAll(":is(.sheet.show,.cs-workspace-page.show:not(body:has(.sheet.show) *)) label")).find(n=>n.textContent.startsWith("Формат теста")).querySelector("select").value="1"');await clickText(':is(.sheet.show,.cs-workspace-page.show:not(body:has(.sheet.show) *)) button','Быстрый тест · до 5 очков');await ready('.vp-board-points');
  assert.ok(await evalJs('document.querySelector(".match-live-label").textContent.includes("ТЕСТ")'));
  assert.equal(await evalJs('document.querySelectorAll(".vp-mini-player").length'),12);
  async function assertCourtComposition(){
@@ -315,7 +318,7 @@ await viewport(390,844);await theme('light');await nav('Матчи');await expan
  await closeSheet();
  await nav('Главная');await ready('.coach-body .dashboard-metrics');await theme('dark');await ready('.coach-body .dashboard-metrics');await capture('390-coach-dark');
  await viewport(320,740);await capture('320-coach-dark');
- await clickText('.workspace-option','Учитель');await nav('Главная');await ready('.dashboard');await capture('320-school-dark');
+ await click('.cs-shell-menu > summary');await clickText('.cs-shell-menu button','Школьный кабинет');await nav('Главная');await ready('.dashboard');await capture('320-school-dark');
  await viewport(844,390);await capture('844-landscape-dark');
  await viewport(768,1024);await nav('Журнал');await ready('table.journal');await capture('768-journal-dark');
 

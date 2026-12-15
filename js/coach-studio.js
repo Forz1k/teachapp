@@ -32,7 +32,7 @@ export function moveExercise(items,i,step){
 }
 
 // Team attendance uses recorded marks only; upcoming or unmarked sessions are not absences.
-export function studioSeasonSummary(view,today){
+export function studioSeasonSummary(view,today,{details=false}={}){
   const current=season(today),within=row=>row.date<=today&&season(row.date)===current;
   const matches=view.matches.filter(within).map(match=>({match,...matchScore(match)})).filter(({ours,theirs})=>ours+theirs>0);
   let present=0,marked=0;
@@ -48,6 +48,6 @@ export function studioSeasonSummary(view,today){
   return {current,matches:matches.length,wins:matches.filter(({ours,theirs})=>ours>theirs).length,
     attendance:marked?Math.round(present/marked*100):null,marked,
     trend:matches.slice().sort((a,b)=>a.match.date.localeCompare(b.match.date)).slice(-8).map(({match,ours,theirs})=>({
-      date:match.date.slice(5).split('-').reverse().join('.'),value:Math.round(ours/(ours+theirs)*100)
+      date:match.date.slice(5).split('-').reverse().join('.'),value:Math.round(ours/(ours+theirs)*100),...(details?{opponent:match.opponent,result:ours+' : '+theirs}:{})
     }))};
 }

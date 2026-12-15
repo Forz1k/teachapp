@@ -44,6 +44,7 @@ function playback(board,{wide=false}={}){
  let current=-1,playing=false,animation=null;
  const status=p('Готово к просмотру · '+lines.length+' шагов');
  status.setAttribute('role','status');
+ const progress=el('progress',{value:0,max:lines.length,'aria-label':'Шаги схемы'});
  const previous=btn('Назад на шаг',()=>show(current-1,false));
  const next=btn('Вперёд на шаг',()=>show(current+1,false));
  const play=btn('Воспроизвести',()=>{
@@ -53,6 +54,7 @@ function playback(board,{wide=false}={}){
   show(current>=lines.length-1||current<0?0:current+1,!reduced);
  });
  function update(){
+  progress.value=Math.max(0,current+1);
   previous.disabled=current<0;
   next.disabled=current>=lines.length-1;
   play.textContent=playing?'Пауза':animation?.playState==='paused'?'Продолжить':'Воспроизвести';
@@ -81,7 +83,7 @@ function playback(board,{wide=false}={}){
   };
  }
  graphic.classList.add('cs-tactic-preview');update();
- return el('div',{class:'cs-tactic-playback'},[graphic,status,
+ return el('div',{class:'cs-tactic-playback'},[graphic,status,progress,
   el('div',{class:'cs-tactic-controls',role:'group','aria-label':'Шаги тактической схемы'},[previous,play,next]),
   p('Порядок стрелок задан тренером. Это схема, а не запись перемещений игроков.')]);
 }
@@ -89,6 +91,15 @@ export function openBoardView(board,back=closeSheet){openSheet(stack([el('h2',{t
 function boardForm(team,existing,back){
  const b=existing||{},name=inp(b.name||''),note=el('textarea',{rows:3,maxlength:2000},[b.note||'']),draft={markers:structuredClone(b.markers||initialMarkers()),arrows:structuredClone(b.arrows||[])},undo=[],redo=[],holder=el('div',{class:'tactic-board-holder'}),markers=select([]),label=inp(''),side=select([['ours','Наши'],['theirs','Соперник']]),mode=select([['place','Переместить фишку'],['move','Стрелка перемещения'],['ball','Траектория мяча']]),status=p('');
  let pending=null,selected=draft.markers[0]?.id||'';
+ const original=JSON.stringify(draft);
+ let saved=false;
+ const dirty=()=>!saved&&(original!==JSON.stringify(draft)||name.value!==(b.name||'')||note.value!==(b.note||''));
+ const protect=e=>{if(dirty()){e.preventDefault();e.returnValue='';}};
+ const exit=async()=>{
+  if(dirty()&&!await confirmDialog({title:'Выйти без сохранения схемы?',text:'Изменения фишек и траекторий не записаны.',ok:'Выйти без сохранения'}))return;
+  saved=true;await back();
+ };
+
  const tools=el('div',{class:'cs-tactic-tools',role:'group','aria-label':'Инструменты площадки'},
   [['place','pointer','Фишки'],['move','arrow','Перемещение'],['ball','ball','Траектория мяча']].map(([value,glyph,title])=>
    el('button',{class:'btn',type:'button','data-mode':value,'aria-label':title,title,onclick:()=>{mode.value=value;mode.onchange();}},
@@ -104,13 +115,17 @@ function boardForm(team,existing,back){
   holder.replaceChildren(boardGraphic({...draft,name:name.value},{selected,pending,wide:true,onSelect:mode.value==='place'?id=>{selected=id;draw();}:null,onPoint:point=>{if(mode.value==='place'){const m=draft.markers.find(m=>m.id===selected);if(m&&(m.x!==point.x||m.y!==point.y)){checkpoint();Object.assign(m,point);}}else if(!pending)pending=point;else{if(draft.arrows.length>=100)return toast('Максимум 100 стрелок');if(point.x!==pending.x||point.y!==pending.y){checkpoint();draft.arrows.push({id:uid('arrow'),style:mode.value,from:pending,to:point});}pending=null;}draw();}}));
  }
  markers.onchange=()=>{selected=markers.value;draw();};mode.onchange=()=>{pending=null;draw();};draw();
- const save=btn('Сохранить схему',async()=>{save.disabled=true;try{await saveBoard({id:b.id,kind:'tacticBoard',teamId:team.id,name:name.value.trim(),note:note.value.trim(),markers:draft.markers,arrows:draft.arrows,revision:b.revision??0});await back();}catch(e){toast(e.message);}finally{save.disabled=false;}},'primary');
+ const save=btn('Сохранить схему',async()=>{save.disabled=true;try{await saveBoard({id:b.id,kind:'tacticBoard',teamId:team.id,name:name.value.trim(),note:note.value.trim(),markers:draft.markers,arrows:draft.arrows,revision:b.revision??0});saved=true;await back();}catch(e){toast(e.message);}finally{save.disabled=false;}},'primary');
  const sheet=stack([el('header',{class:'cs-stage-banner'},[el('small',{text:'TEACHAPP / ТАКТИКА'}),el('h2',{text:'Тактическая доска'})]),
  el('div',{class:'cs-tactic-editor'},[el('div',{class:'coach-stack'},[el('div',{class:'cs-tactic-tool-court'},[tools,holder]),status,field('Режим',mode),el('div',{class:'cs-tactic-controls'},[
  btn('Отменить изменение',()=>{const prev=undo.pop();if(prev){redo.push(structuredClone(draft));Object.assign(draft,prev);pending=null;draw();}}),
  btn('Повторить изменение',()=>{const next=redo.pop();if(next){undo.push(structuredClone(draft));Object.assign(draft,next);pending=null;draw();}})
- ])]),el('div',{class:'coach-stack'},[field('Название',name),field('Фишка',markers),el('div',{class:'coach-columns'},[field('Подпись (номер / роль)',label),field('Сторона',side)]),btn('Изменить фишку',()=>{const m=draft.markers.find(m=>m.id===selected);if(m&&label.value.trim()&&label.value.length<=12){checkpoint();m.label=label.value.trim();m.side=side.value;draw();}}),btn('+ Фишка',()=>{if(draft.markers.length<24){checkpoint();selected=uid('marker');draft.markers.push({id:selected,label:String(draft.markers.length+1),side:side.value,x:150,y:side.value==='ours'?500:100});draw();}}),btn('Убрать выбранную фишку',()=>{if(selected){checkpoint();draft.markers=draft.markers.filter(m=>m.id!==selected);draw();}}),btn('Убрать последнюю стрелку',()=>{if(draft.arrows.length){checkpoint();draft.arrows.pop();pending=null;draw();}}),field('Методические заметки',note),save,btn('Назад',back)])])]);
- sheet.classList.add('cs-tactic-sheet');openCoachWorkspace('tactics',sheet,{fullHeight:true});
+ ])]),el('div',{class:'coach-stack'},[field('Название',name),field('Фишка',markers),el('div',{class:'coach-columns'},[field('Подпись (номер / роль)',label),field('Сторона',side)]),btn('Изменить фишку',()=>{const m=draft.markers.find(m=>m.id===selected);if(m&&label.value.trim()&&label.value.length<=12){checkpoint();m.label=label.value.trim();m.side=side.value;draw();}}),btn('+ Фишка',()=>{if(draft.markers.length<24){checkpoint();selected=uid('marker');draft.markers.push({id:selected,label:String(draft.markers.length+1),side:side.value,x:150,y:side.value==='ours'?500:100});draw();}}),btn('Убрать выбранную фишку',()=>{if(selected){checkpoint();draft.markers=draft.markers.filter(m=>m.id!==selected);draw();}}),btn('Убрать последнюю стрелку',()=>{if(draft.arrows.length){checkpoint();draft.arrows.pop();pending=null;draw();}}),field('Методические заметки',note),save,btn('Назад',exit)])])]);
+ sheet.classList.add('cs-tactic-sheet');
+ const workspace=openCoachWorkspace('tactics',sheet,{fullHeight:true,onBack:exit,canNavigate:()=>{
+   if(!dirty())return true;toast('Сохрани схему или нажми «Назад», чтобы выйти без сохранения.');return false;
+ },onClose:()=>window.removeEventListener('beforeunload',protect)});
+ if(workspace?.classList.contains('cs-workspace-page'))window.addEventListener('beforeunload',protect);
 }
 export async function openTacticBoards(team){
  let selected=null;
@@ -118,9 +133,13 @@ export async function openTacticBoards(team){
   try{
    const rows=(await W.listWork('tacticBoard')).filter(b=>b.teamId===team.id);
    const detail=el('section',{class:'card-block cs-tactical-detail'}),list=el('nav',{'aria-label':'Мои схемы',class:'cs-tactical-list'});
+   const picker=rows.length?select(rows.map(b=>[b.id,b.name]),selected??rows[0].id):null;
+   picker?.classList.add('cs-tactic-mobile-picker');
+   picker?.setAttribute('aria-label','Выбрать тактическую схему');
+   if(picker)picker.onchange=()=>change(picker.value);
    const create=team.archived?null:btn('+ Схема',()=>boardForm(team,null,draw),'primary');
    function change(id){
-    selected=id;const board=rows.find(b=>b.id===id);
+    selected=id;if(picker)picker.value=id;const board=rows.find(b=>b.id===id);
     [...list.querySelectorAll('button[data-board]')].forEach(b=>b.setAttribute('aria-pressed',String(b.dataset.board===id)));
     detail.replaceChildren(...(board?[
      el('h3',{text:board.name}),playback(board,{wide:true}),board.note?p(board.note):null,
@@ -140,7 +159,7 @@ export async function openTacticBoards(team){
    const sheet=stack([
     el('header',{class:'cs-stage-banner'},[el('small',{text:'TEACHAPP / ТАКТИКА'}),el('h2',{text:'Тактические схемы · '+team.name}),
      p('Фишки, перемещения и траектория мяча. Схемы можно прикрепить к конспекту тренировки.')]),
-    el('div',{class:'cs-tactical-workspace'},[list,detail]),btn('Закрыть',closeSheet)
+    el('div',{class:'cs-tactical-workspace'},[picker,list,detail]),btn('Закрыть',closeSheet)
    ]);
    sheet.classList.add('cs-tactic-sheet');openCoachWorkspace('tactics',sheet,{fullHeight:true});
   }catch(e){toast(e.message);}

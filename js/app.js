@@ -172,7 +172,10 @@ function render() {
   const switcher=el('div',{class:'workspace-switch',role:'group','aria-label':'Рабочее пространство'},[
     ...[['school','Учитель'],['coach','Тренер']].map(([id,label])=>el('button',{type:'button',class:'workspace-option'+(workspace===id?' selected':''),'aria-pressed':String(workspace===id),text:label,onclick:()=>switchWorkspace(id)}))
   ]);
-  appRoot.append(el('header',{class:'app-shell'},[el('div',{class:'app-brand'},[el('img',{class:'brand-mark',src:'./icons/brand.svg',alt:'',width:32,height:32}),el('span',{text:'TeachApp'})]),switcher,(accountRuntime().nativeSyncEnabled||readSyncIdentity())?el('button',{class:'icon-btn plain personal-sync-action',type:'button','aria-label':'Синхронизировать сейчас',onclick:()=>void maybeAutoSync(false,true)},[icon('refresh')]):null,el('button',{class:'icon-btn plain search-action',type:'button','aria-label':'Поиск',title:'Поиск',onclick:()=>openSearch(workspace)},[icon('search')]),el('button',{class:'icon-btn plain privacy-action',type:'button','aria-label':isEncryptedStorage()?'Заблокировать защищённый сеанс':'Скрыть данные',title:isEncryptedStorage()?'Заблокировать защищённый сеанс':'Скрыть данные',onclick:()=>ui.coverPrivacy()},[icon('shield')])]),screen);
+  const coachContext=workspace==='coach'?el('div',{class:'cs-shell-context'},[el('span',{text:'Coach Studio'})]):null;
+  const coachActions=workspace==='coach'?el('div',{class:'cs-shell-actions'}):null;
+  const shell=el('header',{class:'app-shell'+(coachContext?' cs-app-shell':'')},[coachContext||el('div',{class:'app-brand'},[el('img',{class:'brand-mark',src:'./icons/brand.svg',alt:'',width:32,height:32}),el('span',{text:'TeachApp'})]),switcher,coachActions,(accountRuntime().nativeSyncEnabled||readSyncIdentity())?el('button',{class:'icon-btn plain personal-sync-action',type:'button','aria-label':'Синхронизировать сейчас',onclick:()=>void maybeAutoSync(false,true)},[icon('refresh')]):null,el('button',{class:'icon-btn plain search-action',type:'button','aria-label':'Поиск',title:'Поиск',onclick:()=>openSearch(workspace)},[icon('search')]),el('button',{class:'icon-btn plain privacy-action',type:'button','aria-label':isEncryptedStorage()?'Заблокировать защищённый сеанс':'Скрыть данные',title:isEncryptedStorage()?'Заблокировать защищённый сеанс':'Скрыть данные',onclick:()=>ui.coverPrivacy()},[icon('shield')])]);
+  appRoot.append(shell,screen);
 
   if(activeCoachPage)appRoot.querySelector(':scope > .app-shell')?.after(activeCoachPage);
   updateSyncIndicator();
@@ -195,7 +198,7 @@ function render() {
   } else if (tab === 'analytics') {
     renderAnalytics(screen,{onBack:()=>setTab('settings')});
   } else if (tab === 'coach') {
-    renderCoach(screen,{onNavigate:setCoachSection,section:navigation.coach,onSettings:()=>setTab('settings'),onBack:()=>switchWorkspace('school'),onSection:id=>{navigation=saveNavigation({...navigation,coach:id});renderTabbar();}});
+    renderCoach(screen,{shellContext:coachContext,shellActions:coachActions,onNavigate:setCoachSection,section:navigation.coach,onSettings:()=>setTab('settings'),onBack:()=>switchWorkspace('school'),onSection:id=>{navigation=saveNavigation({...navigation,coach:id});renderTabbar();}});
   } else if (tab === 'settings') {
     renderSettings(screen, { onChanged: render,onCoach:()=>setTab('coach'),onAnalytics:()=>setTab('analytics') });
   }
@@ -263,6 +266,11 @@ function renderJournalScreen(screen) {
 const schoolTabs=[
  {id:'today',label:'Главная',icon:'home'},{id:'classes',label:'Классы',icon:'classes'},{id:'journal',label:'Журнал',icon:'journal'},{id:'schedule',label:'Календарь',icon:'calendar'},{id:'more',label:'Ещё',icon:'menu'}
 ];
+function coachSidebarPreference(value){
+ const key='teachapp.studio.sidebar-compact';
+ try{if(value!==undefined)localStorage.setItem(key,value?'1':'0');return localStorage.getItem(key)==='1';}
+ catch{return value===true;}
+}
 const coachGlyphs={home:'home',roster:'users',trainings:'calendar',matches:'match',analytics:'chart',tournaments:'cup',tactics:'tactic',ai:'spark',media:'media',other:'list'};
 const coachTabs=[
  {id:'home',label:'Главная',icon:'home'},{id:'roster',label:'Команда',icon:'classes'},{id:'trainings',label:'Тренировки',icon:'quick'},{id:'matches',label:'Матчи',icon:'trophy'},{id:'analytics',label:'Аналитика',icon:'chart'}
@@ -287,10 +295,20 @@ function renderTabbar(){
     }
   }else if(t.id==='more')openMore();else setTab(t.id);ui.haptic(6);}},[coach?studioIcon(coachGlyphs[t.id]):icon(t.icon),el('span',{text:t.label})]);
  }));
- if(coach)tabbarEl.prepend(el('div',{class:'cs-sidebar-brand'},[
+ if(coach){
+ const apply=value=>{
+  document.documentElement.classList.toggle('cs-sidebar-compact',value);
+  control.setAttribute('aria-pressed',String(value));
+  control.setAttribute('aria-label',value?'Развернуть сайдбар':'Свернуть сайдбар');
+  control.title=control.getAttribute('aria-label');
+ };
+ const control=el('button',{class:'icon-btn plain cs-sidebar-toggle',type:'button',onclick:()=>apply(coachSidebarPreference(!document.documentElement.classList.contains('cs-sidebar-compact')))},[studioIcon('list')]);
+ apply(coachSidebarPreference());
+ tabbarEl.prepend(el('div',{class:'cs-sidebar-brand'},[
   el('img',{src:coachBrand,alt:'',width:43,height:43}),
   el('div',{},[el('b',{text:'TeachApp'}),el('small',{text:'Coach Studio'})])
- ]));
+ ]));tabbarEl.append(control);
+ }else document.documentElement.classList.remove('cs-sidebar-compact');
  tabbarEl.dataset.area=coach?'coach':'school';
  const current=[...tabbarEl.querySelectorAll('.tab')].findIndex(n=>n.classList.contains('active'));
  tabbarEl.style.setProperty('--nav-index',Math.max(0,current));

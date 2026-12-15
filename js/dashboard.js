@@ -34,15 +34,28 @@ export function trendChart(entries,{unit='',min,max,label='Динамика',are
  }
  if(area&&rows.length>1){
   const stops=node('linearGradient',{id:'cs-hub-trend-fill',x1:'0%',y1:'0%',x2:'0%',y2:'100%'});
-  stops.append(node('stop',{offset:'0%','stop-color':'#b33b60','stop-opacity':'.5'}),node('stop',{offset:'100%','stop-color':'#b33b60','stop-opacity':'0'}));
+  stops.append(node('stop',{offset:'0%','stop-color':'#b33b60','stop-opacity':'.24'}),node('stop',{offset:'100%','stop-color':'#b33b60','stop-opacity':'0'}));
   const defs=node('defs');defs.append(stops);svg.append(defs,node('polygon',{
    points:[x(0)+',104',...rows.map((r,i)=>x(i)+','+y(r.value)),x(rows.length-1)+',104'].join(' '),
    fill:'url(#cs-hub-trend-fill)'
   }));
  }
  if(rows.length>1)svg.append(node('polyline',{points:rows.map((r,i)=>x(i)+','+y(r.value)).join(' '),class:'trend-line',pathLength:1,fill:'none'}));
- rows.forEach((r,i)=>svg.append(node('circle',{cx:x(i),cy:y(r.value),r:3.4,class:'trend-dot'})));
+ const annotation=area?el('output',{class:'cs-trend-selection','aria-live':'polite'}):null;
+ rows.forEach((r,i)=>{
+  const description=[r.date,r.opponent,r.result,Math.round(r.value*100)/100+unit].filter(Boolean).join(' · ');
+  const dot=node('circle',{cx:x(i),cy:y(r.value),r:3.4,class:'trend-dot'});
+  if(annotation){
+   const target=node('circle',{cx:x(i),cy:y(r.value),r:14,class:'cs-trend-hit',tabindex:'0','aria-label':description});
+   const update=()=>{annotation.textContent=description;for(const old of svg.querySelectorAll('.cs-trend-active'))old.classList.remove('cs-trend-active');dot.classList.add('cs-trend-active');};
+   for(const event of ['pointerenter','focus','click'])target.addEventListener(event,update);
+   target.addEventListener('keydown',e=>{if(e.key==='Enter'||e.key===' '){e.preventDefault();update();}});
+   svg.append(dot,target);
+   if(i===rows.length-1)update();
+  }else svg.append(dot);
+ });
  wrap.append(svg,el('div',{class:'trend-caption'},[el('span',{text:rows[0].date||'Первая запись'}),el('span',{text:rows.at(-1).date||'Последняя запись'})]),el('small',{text:'По порядку записей · '+rows.length+' · '+(unit||'значения')}));
+ if(annotation)wrap.append(annotation);
  return wrap;
 }
 

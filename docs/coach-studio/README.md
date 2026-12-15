@@ -99,3 +99,5 @@
 - [Перенос утверждённого Design Kit и приёмка](APPROVED-KIT.md)
 
 - [Этап II: рабочие страницы и визуальная приёмка](VISUAL-REFINEMENT.md)
+
+- [Этап III: компактная эргономика и визуальная приёмка](PREMIUM-REFINEMENT.md)
