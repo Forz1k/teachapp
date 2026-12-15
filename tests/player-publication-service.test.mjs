@@ -27,14 +27,14 @@ function fixture({matchIdentityEnabled=false,clock=Date.now}={}){
  const read=path=>service(new Request(origin+path));
  return {service,command,read,map,revokeOwner:()=>{owner=false;}};
 }
-const data={action:'set',teamId:privateTeam,playerId:record,expected:0,allowed:true,confirmed:true,number:7,name:'Тестовая спортсменка',position:'outside',
+const data={action:'set',teamId:privateTeam,playerId:record,expected:0,allowed:true,confirmed:true,expiresAt:Date.now()+86400000,number:7,name:'Тестовая спортсменка',position:'outside',
  stats:{points:8,birthDate:'PRIVATE',errors:12},photo};
 test('coach switch binds to persisted server CAS; public roster and old photo turn to number-only on revoke',async()=>{
  const f=fixture(),local={read:async()=>{throw Error('must not fall back');},set:async()=>{throw Error('must not fall back');}};
  const client=createCoachPublicationBinding({drafts:local,available:async()=>true,describe:async()=>data,
   command:async(_team,body)=>{const r=await f.command(body);if(!r.ok)throw Error('status '+r.status);return r.json();}});
  assert.equal(await client.read(privateTeam,record),false);
- assert.equal(await client.set(privateTeam,record,true,true),true);
+ assert.equal(await client.set(privateTeam,record,true,true,data.expiresAt),true);
  const roster=await (await f.read(base+'roster')).json(),view=publicRosterRows(roster);
  assert.deepEqual(view.map(({photo,profile,...v})=>v),[{number:7,name:'Тестовая спортсменка',position:'Доигровщица',stats:{points:8}}]);
  assert.match(view[0].profile,/^[\w-]{16,80}$/);
@@ -105,7 +105,7 @@ test('unreachable capability only permits an explicit local draft and never uplo
  assert.equal(await client.read(privateTeam,record),false);
  assert.equal(client.online,false);assert.equal(client.localOnly,true);assert.equal(client.capabilityUnavailable,true);
  await assert.rejects(client.set(privateTeam,'another-player',true,true),/заново/);
- assert.equal(await client.set(privateTeam,record,true,true),true);assert.equal(value,true);
+ assert.equal(await client.set(privateTeam,record,true,true,data.expiresAt),true);assert.equal(value,true);
  assert.equal(dial,1);assert.equal(described,0);assert.equal(commands,0);
  reachable=true;
  assert.equal(await client.read(privateTeam,record),false,'local draft never becomes a public grant');
@@ -120,7 +120,7 @@ test('server permission rejection cannot fall back to a local acknowledgement',a
   command:async()=>{throw Error('Server rejected permission');},describe:async()=>{describeCalls++;return data;}
  });
  await assert.rejects(client.read(privateTeam,record),/rejected/);
- await assert.rejects(client.set(privateTeam,record,true,true),/заново/);
+ await assert.rejects(client.set(privateTeam,record,true,true,data.expiresAt),/заново/);
  assert.equal(localCalls,0);assert.equal(describeCalls,0);assert.equal(client.localOnly,false);
 });
 
@@ -135,10 +135,10 @@ test('closed match identity resolves by private match ID then rechecks consent o
  const closed=fixture();
  assert.equal((await closed.command(payload)).status,404);
  assert.equal((await closed.read(href)).status,404);
- assert.deepEqual(await (await closed.read(base+'capability')).json(),{schema:1});
+ assert.deepEqual(await (await closed.read(base+'capability')).json(),{schema:1,rosterSync:1});
  let now=Date.now();
  const f=fixture({matchIdentityEnabled:true,clock:()=>now});
- assert.deepEqual(await (await f.read(base+'capability')).json(),{schema:1,matchIdentity:1});
+ assert.deepEqual(await (await f.read(base+'capability')).json(),{schema:1,rosterSync:1,matchIdentity:1});
  const consent={...data,playerId:initial.lineup[3],number:4};
  await f.command(consent);
  assert.equal((await f.command(payload,'other')).status,403);
@@ -157,4 +157,73 @@ test('closed match identity resolves by private match ID then rechecks consent o
  assert.deepEqual(redacted.roster,[]);
  now+=15_001;
  assert.equal((await f.read(href)).status,404);
+});
+
+test('owner roster sync projects never-approved jerseys, rejects stale writes and removes old assets on number change/removal',async()=>{
+ const f=fixture(),snapshot=(expected,players)=>({teamId:privateTeam,action:'roster-sync',expected,players});
+ const first=[{playerId:record,number:7},{playerId:'never-approved',number:8}];
+ assert.equal((await f.command(snapshot(0,first),'outsider')).status,403);
+ assert.equal((await f.command(snapshot(0,[...first,{playerId:'dup',number:8}]))).status,400);
+ assert.equal((await f.command(snapshot(0,[{...first[0],name:'Not permitted'}]))).status,400);
+ assert.equal((await f.command(snapshot(0,first))).status,200);
+ assert.deepEqual(await (await f.read(base+'roster')).json(),{authoritative:true,players:[{number:7},{number:8}]});
+ assert.equal((await f.command({...data,expected:1,rosterExpected:1})).status,200);
+ const old=(await (await f.read(base+'roster')).json()).players[0];
+ assert.equal((await f.command(snapshot(1,first))).status,409);
+ assert.equal((await f.command(snapshot(2,[{playerId:record,number:8},{playerId:'new-athlete',number:7}]))).status,200);
+ assert.deepEqual(await (await f.read(base+'roster')).json(),{authoritative:true,players:[{number:7},{number:8}]});
+ assert.equal((await f.read(old.photo)).status,404);
+ assert.equal((await f.read(base+'profile/'+old.profile)).status,404);
+ assert.equal(f.map.has('player:never-approved'),false);
+ assert.equal([...f.map.keys()].some(k=>k.startsWith('portrait:')),false);
+ assert.equal((await f.command({...data,expected:1,rosterExpected:2})).status,409);
+ assert.equal((await f.command(snapshot(3,[]))).status,200);
+ assert.deepEqual(await (await f.read(base+'roster')).json(),{authoritative:true,players:[]});
+ assert.equal(f.map.has('player:'+record),false);
+});
+test('refresh cannot grant, renew, move a number or race revocation; old photo URL and storage disappear',async()=>{
+ let time=Date.now();const f=fixture({clock:()=>time}),read=async()=>await (await f.command({action:'read',teamId:privateTeam,playerId:record})).json();
+ const update=async(fields={})=>{
+  const before=await read();
+  return f.command({...data,action:'refresh',expected:before.revision,rosterExpected:before.rosterVersion,...fields});
+ };
+ assert.equal((await update()).status,409);
+ assert.equal((await f.command(data)).status,200);
+ const old=(await (await f.read(base+'roster')).json()).players[0];
+ const grant=f.map.get('slot:'+old.profile).consent;
+ time+=1000;
+ assert.equal((await update({number:11})).status,409);
+ assert.equal((await update({name:'Другая подпись',photo:undefined})).status,200);
+ assert.equal((await f.read(old.photo)).status,404);
+ assert.equal([...f.map.keys()].some(k=>k.startsWith('portrait:')),false);
+ const refreshed=f.map.get('slot:'+old.profile).consent;
+ assert.equal(refreshed.grantedAt,grant.grantedAt);assert.equal(refreshed.expiresAt,grant.expiresAt);
+ assert.equal((await update({expected:1})).status,409);
+ time=grant.expiresAt;
+ assert.equal((await update()).status,409);
+ assert.deepEqual(await (await f.read(base+'roster')).json(),{players:[{number:7}]});
+});
+test('expired, absent and overlong grants fail; competing roster CAS and explicit revoke can be recovered by reread',async()=>{
+ const f=fixture(),players=[{playerId:record,number:7}];
+ const sync=(expected)=>({teamId:privateTeam,action:'roster-sync',expected,players});
+ for(const expiresAt of [undefined,Date.now()-1,Date.now()+181*86400000]){
+  assert.equal((await f.command({...data,expiresAt})).status,400);
+ }
+ assert.equal((await f.command(data)).status,200);
+ const old=(await (await f.read(base+'roster')).json()).players[0];
+ const revoke={action:'set',teamId:privateTeam,playerId:record,expected:1,rosterExpected:1,allowed:false};
+ const attempts=await Promise.all([f.command(sync(1)),f.command(revoke),f.command(sync(1))]);
+ assert.deepEqual(attempts.map(r=>r.status).sort(),[200,409,409]);
+ if(attempts[1].status===409){
+  const read=await (await f.command({action:'read',teamId:privateTeam,playerId:record})).json();
+  assert.equal(read.allowed,true);
+  assert.equal((await f.command({...revoke,expected:read.revision,rosterExpected:read.rosterVersion})).status,200);
+ }
+ assert.equal((await f.read(old.photo)).status,404);
+ assert.equal((await f.read(base+'profile/'+old.profile)).status,404);
+ const current=await (await f.command({action:'read',teamId:privateTeam,playerId:record})).json();
+ assert.equal(current.allowed,false);
+ assert.equal((await f.command({action:'roster-remove',teamId:privateTeam,playerId:record,expected:current.revision,rosterExpected:current.rosterVersion})).status,200);
+ assert.equal(f.map.has('player:'+record),false);
+ assert.equal([...f.map.keys()].some(k=>k.startsWith('portrait:')),false);
 });
