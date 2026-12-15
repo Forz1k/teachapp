@@ -406,10 +406,12 @@ function mediaPanel(){
     el('td','tournament-standing-points',r.points));
   });
   const table=el('table','tournament-public-table'+(t.manual?' tournament-public-table--manual':''),null,header,el('tbody','',null,...rows));
-  table.setAttribute('aria-label',group.group?'Таблица группы '+group.group:'Турнирная таблица');
+  table.setAttribute('aria-label',group.group?'Турнирная таблица · '+groupTitle(group):'Турнирная таблица');
+  const tableRegion=el('div','table-wrap tournament-standings-wrap',null,table);
+  if(!t.manual){tableRegion.tabIndex=0;tableRegion.setAttribute('role','region');tableRegion.setAttribute('aria-label','Прокрутка: '+groupTitle(group));}
   const label=el('h3','',groupTitle(group));label.id='standings-heading-'+index;label.tabIndex=-1;
   const strip=el('header','tournament-group-heading',null,label,group.own?el('span','tournament-group-club','Наша группа'):null);
-  const section=el('section','tournament-group',null,strip,el('div','table-wrap tournament-standings-wrap',null,table),tournamentScoreMatrix(t,group));
+  const section=el('section','tournament-group',null,strip,tableRegion,tournamentScoreMatrix(t,group));
   section.setAttribute('aria-labelledby',label.id);if(group.own)section.dataset.club='true';
   return {section,label};
  };
@@ -428,12 +430,15 @@ function mediaPanel(){
  const notes=el('div','tournament-hero-copy',null,el('p','sport-eyebrow',t.format==='volleyball'?'ТУРНИР · ВОЛЕЙБОЛ':'ТУРНИР'),el('h1','',t.name),
   p(t.manual?'Опубликованные турнирные очки и счёт встреч.':'Сыграно '+view.finished+' из '+view.total+' игр.','tournament-hero-meta'));
  const stat=(label,value)=>el('div','tournament-hero-stat',null,el('dt','',label),el('dd','',value));
+ const crest=own&&primaryPage&&!testId?el('img','tournament-club-crest'):null;
+ if(crest)Object.assign(crest,{src:clubCrest,alt:'',width:48,height:60,decoding:'async'});
  const snapshot=own?el('div','tournament-hero-snapshot',null,
-  el('p','tournament-hero-group',groupTitle(ownGroup)),el('strong','tournament-hero-club',own.name),
+  el('div','tournament-club-lockup',null,crest,el('div','',null,el('p','tournament-hero-group',groupTitle(ownGroup)),el('strong','tournament-hero-club',own.name))),
   el('dl','tournament-hero-stats',null,stat('Место',own.place||'Вне зачёта'),stat('Очки',own.points))):
   view.total>0?el('div','tournament-hero-snapshot',null,el('p','tournament-hero-group','Опубликованные матчи'),
    el('dl','tournament-hero-stats',null,stat('Сыграно',view.finished),stat('Всего',view.total))):null;
  const hero=el('header','tournament-hero',null,notes,snapshot,refresh);
+ if(crest)hero.dataset.club='true';
  const extras=simulator||dossier?el('div','tournament-tools-deck',null,simulator,dossier):null;
  const tournamentCard=(...children)=>{const node=card(hero,chooser,...tables.map(x=>x.section),outlook?p(outlook,'tournament-outlook'):null,...children);node.classList.add('tournament-center');return node;};
  if(t.manual)return tournamentCard(!t.games.length?p('Счёт встреч пока не опубликован.'):null,extras,history);

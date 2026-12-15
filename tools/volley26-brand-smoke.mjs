@@ -69,6 +69,22 @@ try{
   await page.locator('.sport-club-banner').waitFor();
   assert.equal(await page.locator('.sport-club-banner h1').textContent(),'Гимназия №26');
   if(width===390||width===1440)await page.screenshot({path:join(output,`team-${width}.png`),animations:'disabled'});
+  if(!baseline){
+   const match={id:'roster-fixture',opponent:data.schedule[0].opponent,startedAt:now,status:'live',set:1,
+    score:{ours:5,theirs:3},setsWon:{ours:0,theirs:0},sets:[],serve:'ours',
+    court:{version:1,left:'ours',ours:[7,11,1,13,9,4],theirs:[6,5,2,8,3,12]},
+    stats:[{side:'ours',number:7,points:5,attack:4,tip:0,ace:1,block:0}]};
+   await page.evaluate(fixture=>window.pushVolley26(fixture),{...data,match});
+   await page.locator('.live-court[data-view=live]').waitFor();
+   if(width<500)await teams.tap();else await teams.click();
+   const roster=page.locator('.sport-club-roster');
+   await roster.waitFor();
+   assert.equal(await roster.locator('.sport-club-roster-item').count(),6);
+   assert.equal(await roster.locator('.sport-club-roster-points').count(),1);
+   assert.equal(await roster.locator('img').count(),0);
+   assert.ok(await page.evaluate(w=>document.documentElement.scrollWidth<=w+1,width));
+   if(width===390||width===1440)await page.screenshot({path:join(output,`team-roster-${width}.png`),animations:'disabled'});
+  }
   await paint('/live/?db=https%3A%2F%2Fdemo.firebaseio.com&owner=demo&team=volley');
   assert.match(await h.locator('img').getAttribute('src'),/fan-brand\.svg$/);
   if(!baseline){assert.equal(await h.locator('strong').textContent(),'Клуб');assert.equal(await page.locator('.day-club-mark').count(),0);}

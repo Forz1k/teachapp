@@ -91,6 +91,25 @@ test('home preserves standings when a confirmed MVP is also available',()=>{
  assert.doesNotMatch(spectatorOverview(el,{...hub,match:{...hub.match,status:'live'}}).textContent,/MVP матча/);
 });
 
+test('club roster shows the actual six in a separate section without names or photos',()=>{
+ const {document}=new JSDOM('').window;
+ const el=(tag,cls,label,...children)=>{
+  const node=document.createElement(tag);if(cls)node.className=cls;
+  if(label!=null)node.textContent=label;node.append(...children.filter(Boolean));return node;
+ };
+ const hub={team:'Клуб',crest:'crest.svg',isClub:true,past:[],upcoming:[],choose:()=>{},
+  tournament:[{rows:[{name:'Клуб',own:true,place:2,points:18}]}],
+  match:{id:'demo',status:'live',court:{ours:[7,11,1,13,9,4]},stats:[{side:'ours',number:7,points:5,name:'PRIVATE',photoUrl:'https://private.invalid/a'}]}};
+ const page=el('main','',null,...spectatorTeam(el,hub));
+ assert.equal(page.querySelector('.sport-club-copy .sport-eyebrow').textContent,'Волейбол · Челябинск');
+ assert.equal(page.querySelector('.sport-club-roster h2').textContent,'Состав на площадке');
+ assert.deepEqual([...page.querySelectorAll('.sport-club-roster-item strong')].map(n=>n.textContent),[7,11,1,13,9,4].map(n=>'Игрок №'+n));
+ assert.equal(page.querySelector('.sport-club-roster-item .sport-club-roster-points').textContent,'5 очк.');
+ assert.equal(page.querySelectorAll('.sport-club-roster-points').length,1);
+ assert.equal(page.querySelector('.sport-club-table').textContent,'Турнирная таблица');
+ assert.doesNotMatch(page.innerHTML,/private\.invalid|PRIVATE/);
+});
+
 test('published roster keeps the expanded card on refresh and removes all details on withdrawal',async()=>{
  const {window}=new JSDOM('<main></main>',{pretendToBeVisual:true});
  const doc=window.document;

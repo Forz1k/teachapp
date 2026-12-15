@@ -4,7 +4,8 @@ import assert from 'node:assert/strict';
 import {createServer} from 'node:http';
 import {readFile,mkdir} from 'node:fs/promises';
 import {resolve,sep,extname} from 'node:path';
-import {chromium,devices} from 'playwright';
+const pw=await import(process.env.SPECTATOR_PLAYWRIGHT_PATH||'playwright');
+const {devices}=pw,engine=process.env.SPECTATOR_BROWSER||'chromium';
 
 const root=process.cwd(),types={'.html':'text/html; charset=utf-8','.js':'text/javascript; charset=utf-8','.css':'text/css','.json':'application/json','.webmanifest':'application/manifest+json','.png':'image/png','.svg':'image/svg+xml'};
 const server=createServer(async(req,res)=>{
@@ -22,7 +23,7 @@ const base={name:'Учебный кубок',system:'groups',format:'volleyball'
 const schedules=[{a:'Соперник',b:'Гимназия',group:1,round:2,date:'2027-01-30',time:'13:00',venue:'Учебный зал',status:'scheduled'}];
 let browser;
 try{
- browser=await chromium.launch(process.env.CHROMIUM_PATH?{executablePath:process.env.CHROMIUM_PATH}:{});
+ browser=await pw[engine].launch(engine==='chromium'&&process.env.CHROMIUM_PATH?{executablePath:process.env.CHROMIUM_PATH,args:['--no-sandbox','--disable-dev-shm-usage']}:{});
  const context=await browser.newContext({...devices['Pixel 7'],viewport:{width:320,height:780},locale:'ru-RU',serviceWorkers:'block',reducedMotion:'reduce'});
  await context.addInitScript(()=>{
   window.EventSource=class{
@@ -89,6 +90,9 @@ try{
   await page.setViewportSize({width:1440,height:1000});await page.evaluate(()=>window.scrollTo(0,0));
   assert.ok(await page.evaluate(()=>document.documentElement.scrollWidth<=innerWidth+1),'tournament fits wide screens');
   await page.screenshot({path:resolve(shots,'tournament-1440.png'),animations:'disabled'});
+  await page.setViewportSize({width:390,height:844});await page.evaluate(()=>window.scrollTo(0,0));
+  assert.ok(await page.evaluate(()=>document.documentElement.scrollWidth<=innerWidth+1),'tournament fits phone');
+  await page.screenshot({path:resolve(shots,'tournament-390.png'),animations:'disabled'});
   await page.setViewportSize({width:320,height:780});
  }
  assert.equal((await actual.locator('td').last().textContent()).trim(),'3');
@@ -119,5 +123,5 @@ try{
  await feed(null);await simulator.waitFor({state:'detached'});
  assert.ok(requests.length>=2&&requests.every(x=>x==='GET'));
  assert.deepEqual(errors,[]);
- console.log('TOURNAMENT MOBILE CHROMIUM PASS: group B first, matrix scores and differences, manual tie, official points unchanged, dossier, editable fixture scenario, 320px dark/light and revocation');
+ console.log('TOURNAMENT MOBILE '+engine.toUpperCase()+' PASS: group B first, matrix scores and differences, manual tie, official points unchanged, dossier, editable fixture scenario, 320px dark/light and revocation');
 }finally{await browser?.close();await new Promise(r=>server.close(r));}

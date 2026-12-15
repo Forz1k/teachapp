@@ -932,3 +932,53 @@ summary.live-lineup-line:focus-visible{outline:2px solid #9ed1ff;outline-offset:
 .spectator-v2 .live-court-ground .live-court-comment .live-comment-copy span{
  color:#f4f7fc;min-width:0;overflow-wrap:anywhere;font-size:clamp(.58rem,2.5cqw,.9rem);
 }
+
+/* Volley26 · team overview and competition boards. */
+.sport-club-copy{display:grid;min-width:0;gap:.45rem;justify-items:start}
+.sport-club-banner[data-club="home"]{border-color:#9c4c6b}
+.sport-club-banner[data-club="home"]::before{
+ background:linear-gradient(90deg,#140d20a0 0%,#4e1332bc 43%,#4b102bea 64%,#360c22 100%),
+   url('../icons/match-huddle.webp') left 25%/cover no-repeat;
+}
+.sport-club-banner[data-club="home"] .sport-watermark{
+ display:block;position:absolute;z-index:-1;inset:auto 4% -24% auto;
+ width:clamp(7.5rem,25vw,24rem);height:auto;opacity:.1;transform:rotate(-9deg);pointer-events:none;
+}
+.sport-club-banner[data-club="home"] .sport-club-table{
+ margin-top:.3rem;color:#fff4fb;border-color:#ce83a8;background:#44142c;
+}
+.sport-club-banner[data-club="home"] .sport-club-table:hover{background:#62203f}
+.sport-club-roster .sport-section-heading .sport-link{margin-inline-start:auto}
+.sport-club-roster-grid{
+ display:grid;grid-template-columns:repeat(6,minmax(0,1fr));gap:.5rem;
+ list-style:none;margin:0;padding:0;
+}
+.sport-club-roster-item{
+ display:grid;grid-template-columns:auto minmax(0,1fr);align-content:start;align-items:center;gap:.32rem .55rem;
+ min-width:0;padding:.6rem;border:1px solid var(--line);border-radius:8px;
+ background:linear-gradient(133deg,var(--surface),var(--panel));
+}
+.sport-club-roster-item>div:not(.sport-portrait){min-width:0;display:grid;gap:.17rem}
+.sport-club-roster-item strong{font-size:.87rem;overflow-wrap:anywhere}
+.sport-club-roster-item small{font-size:.72rem}
+.sport-club-roster-points{align-self:center;justify-self:start;grid-column:2;font-weight:770;font-size:.73rem;color:var(--win)}
+.sport-club-roster-item .sport-portrait{grid-row:span 2;width:2.55rem;height:3.1rem}
+.tournament-hero[data-club=true]{border-color:#a75c7e}
+.tournament-hero[data-club=true] .tournament-hero-snapshot{box-shadow:inset 2px 0 #e84c79}
+.tournament-club-lockup{display:flex;align-items:center;min-width:0;gap:.5rem}
+.tournament-club-lockup>div{min-width:0;display:grid;gap:.18rem}
+.tournament-club-crest{flex:none;display:block;width:clamp(1.7rem,3.8vw,3rem);height:auto}
+.tournament-standings-wrap[tabindex]:focus-visible,.tournament-matrix-wrap:focus-visible{
+ outline:2px solid var(--accent);outline-offset:3px;
+}
+.tournament-group[data-club=true] .tournament-group-heading{border-inline-start:3px solid #e84c79;padding-inline-start:.55rem}
+@media(max-width:1120px){.sport-club-roster-grid{grid-template-columns:repeat(3,minmax(0,1fr))}}
+@media(max-width:620px){
+ .sport-club-roster-grid{grid-template-columns:repeat(2,minmax(0,1fr))}
+ .sport-club-roster-item{padding:.44rem;gap:.28rem .4rem}
+ .sport-club-roster-item .sport-portrait{width:2.1rem;height:2.52rem}
+ .tournament-hero-snapshot>.tournament-club-lockup{grid-column:1;grid-row:1/3;align-self:center}
+ .sport-club-banner[data-club="home"]::before{
+  background:linear-gradient(90deg,#140d2090,#390f25e8 63%),url('../icons/match-huddle-mobile.webp') left top/auto 100% no-repeat;
+ }
+}
