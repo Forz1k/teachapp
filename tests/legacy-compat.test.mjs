@@ -3,7 +3,7 @@ import assert from 'node:assert/strict';
 import {mkdtempSync,writeFileSync,rmSync,mkdirSync} from 'node:fs';
 import {tmpdir} from 'node:os';
 import {join} from 'node:path';
-import {createServer} from 'node:http';
+import {createServer,get} from 'node:http';
 import {inventoryFile,patchHTML,patchWorker,stageHandler,CSP} from '../tools/legacy-compat.mjs';
 test('inventory records original line numbers, separates CSS',()=>{
  const hits=inventoryFile('a.js','let x;\nx ??= y;\nObject.hasOwn(x,"p");\nx.at(-1);');
@@ -37,6 +37,10 @@ test('local stand serves read-only files with restricted CSP and rejects other h
   assert.match(CSP,/connect-src 'self'/);
   assert.equal((await fetch(url+'/legacy-audit.json')).status,404);
   assert.equal((await fetch(url+'/',{method:'POST'})).status,405);
-  assert.equal((await fetch(url+'/',{headers:{host:'untrusted.example'}})).status,403);
+  // Fetch normalizes the forbidden Host header; use raw HTTP for the negative case.
+  const foreign=await new Promise((resolve,reject)=>{
+   get(url+'/',{headers:{Host:'untrusted.example'}},res=>{res.resume();resolve(res.statusCode);}).on('error',reject);
+  });
+  assert.equal(foreign,403);
  }finally{if(server)await new Promise(resolve=>server.close(resolve));rmSync(dir,{recursive:true,force:true});}
 });
