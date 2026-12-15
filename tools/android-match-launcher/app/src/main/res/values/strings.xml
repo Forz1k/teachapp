@@ -1,12 +1,12 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
-    <string name="app_name">TeachApp Match Launcher</string>
+    <string name="app_name">TeachApp Native QA</string>
     <string name="brand">TeachApp</string>
     <string name="terminal">MATCH TERMINAL</string>
-    <string name="foundation">FOUNDATION · V0.1</string>
-    <string name="workspace">Подготовка терминала</string>
-    <string name="workspace_desc">Нативный рабочий экран тренера. Ведение матча будет доступно после проверки совместимого клиента TeachApp.</string>
-    <string name="open_chrome">Открыть Chrome</string>
+    <string name="foundation">NATIVE TERMINAL · ALPHA 0.2</string>
+    <string name="workspace">Матчевый терминал</string>
+    <string name="workspace_desc">Локальный нативный матч. Без Chrome, WebView и подключения к рабочему аккаунту. Только тестовые данные.</string>
+    <string name="open_chrome">Открыть ведение матча</string>
     <string name="chrome_missing">Chrome не установлен или отключён</string>
     <string name="chrome_ready">Chrome · %1$s</string>
     <string name="chrome_unknown">Chrome · версия неизвестна</string>
@@ -31,6 +31,6 @@
     <string name="no_other_home">Другой домашний экран не найден. Открой настройки Android.</string>
     <string name="cannot_open">Не удалось открыть выбранное приложение</string>
     <string name="settings_failed">Не удалось открыть настройки. Используй системную панель или ADB.</string>
-    <string name="footer">Локальная сборка · без доступа к аккаунту и данным матчей</string>
+    <string name="footer">Локальная QA-сборка · публикация и синхронизация отключены</string>
     <string name="cancel">Отмена</string>
 </resources>

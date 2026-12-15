@@ -26,11 +26,10 @@ import java.util.List;
 
 /** No services or network traffic. HOME selection always remains an OS decision. */
 public final class MainActivity extends Activity {
-    private static final String CHROME = "com.android.chrome";
     private SharedPreferences prefs;
     private boolean fullscreen;
     private boolean receiverRegistered;
-    private TextView battery, homeStatus, browserStatus;
+    private TextView battery, homeStatus;
     private Button openChrome, fullscreenButton;
     private final BroadcastReceiver batteryReceiver = new BroadcastReceiver() {
         @Override public void onReceive(Context context, Intent intent) {
@@ -46,12 +45,11 @@ public final class MainActivity extends Activity {
         catch (ClassCastException badSetting) { fullscreen = true; prefs.edit().remove("fullscreen").apply(); }
         battery = (TextView) findViewById(R.id.battery_status);
         homeStatus = (TextView) findViewById(R.id.home_status);
-        browserStatus = (TextView) findViewById(R.id.browser_status);
         openChrome = (Button) findViewById(R.id.open_chrome);
         fullscreenButton = (Button) findViewById(R.id.fullscreen);
         ((TextView) findViewById(R.id.device_status)).setText(getString(R.string.device, Build.VERSION.RELEASE, Build.VERSION.SDK_INT));
         battery.setText(R.string.battery_unknown);
-        openChrome.setOnClickListener(v -> launchChrome());
+        openChrome.setOnClickListener(v -> open(new Intent(this, NativeMatchActivity.class)));
         findViewById(R.id.setup_home).setOnClickListener(v -> chooseDefaultHome());
         findViewById(R.id.other_home).setOnClickListener(v -> openOtherHome());
         findViewById(R.id.system_settings).setOnClickListener(v -> openSettings());
@@ -81,7 +79,6 @@ public final class MainActivity extends Activity {
     @Override protected void onResume() {
         super.onResume();
         updateHomeStatus();
-        updateChromeStatus();
         applyFullscreen();
     }
 
@@ -108,18 +105,6 @@ public final class MainActivity extends Activity {
                 ? R.string.home_active : R.string.home_inactive);
     }
 
-    private void updateChromeStatus() {
-        PackageManager pm = getPackageManager();
-        boolean available = pm.getLaunchIntentForPackage(CHROME) != null;
-        openChrome.setEnabled(available);
-        if (!available) { browserStatus.setText(R.string.chrome_missing); return; }
-        try {
-            PackageInfo info = pm.getPackageInfo(CHROME, 0);
-            if (info.versionName == null) browserStatus.setText(R.string.chrome_unknown);
-            else browserStatus.setText(getString(R.string.chrome_ready, info.versionName));
-        } catch (PackageManager.NameNotFoundException absent) { browserStatus.setText(R.string.chrome_unknown); }
-    }
-
     private void updateBattery(Intent intent) {
         int level = intent.getIntExtra(BatteryManager.EXTRA_LEVEL, -1);
         int scale = intent.getIntExtra(BatteryManager.EXTRA_SCALE, -1);
@@ -132,15 +117,6 @@ public final class MainActivity extends Activity {
     private boolean open(Intent intent) {
         try { startActivity(intent); return true; }
         catch (ActivityNotFoundException | SecurityException unavailable) { return false; }
-    }
-
-    private void launchChrome() {
-        Intent launch = getPackageManager().getLaunchIntentForPackage(CHROME);
-        // No fabricated LIVE route, no automatic tab opening, no access to credentials.
-        if (launch == null || !open(launch)) {
-            updateChromeStatus();
-            Toast.makeText(this, R.string.cannot_open, Toast.LENGTH_SHORT).show();
-        }
     }
 
     private void chooseDefaultHome() {

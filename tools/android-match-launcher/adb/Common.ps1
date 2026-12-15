@@ -1,5 +1,5 @@
 $ErrorActionPreference = 'Stop'
-$script:Pkg = 'ru.myteachapp.matchlauncher'
+$script:Pkg = 'ru.myteachapp.matchlauncher.nativeqa'
 function Invoke-Adb {
     & adb -s $script:DeviceSerial @args
     if ($LASTEXITCODE -ne 0) { throw "ADB failed ($LASTEXITCODE): $args" }

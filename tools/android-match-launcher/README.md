@@ -1,3 +1,7 @@
+# Native alpha branch
+
+See [NATIVE-ALPHA.md](NATIVE-ALPHA.md) for the current package, limitations and installation. The Foundation instructions below describe the previous candidate; do not install it as an update.
+
 # TeachApp Match Launcher · 0.1.0 Foundation
 
 Standalone Java/Android Views project. No match engine, DB migration, web code or cloud changes. This is a Foundation QA candidate, not V1.0. Minimum API 19, compile SDK 35, target SDK 35 (modern OS visual/behavior review required), AGP 8.7.3, Gradle 8.9, JDK 17. No external runtime dependencies or permissions. The independent namespace is ru.myteachapp.matchlauncher.

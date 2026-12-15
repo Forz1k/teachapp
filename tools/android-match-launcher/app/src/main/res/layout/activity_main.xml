@@ -44,8 +44,6 @@
                     android:layout_marginTop="10dp" android:textSize="14sp" android:textColor="#ED9BB7"/>
                 <TextView android:id="@+id/device_status" android:layout_width="match_parent" android:layout_height="wrap_content"
                     android:layout_marginTop="6dp" android:textSize="14sp" android:textColor="#A8ABB6"/>
-                <TextView android:id="@+id/browser_status" android:layout_width="match_parent" android:layout_height="wrap_content"
-                    android:layout_marginTop="6dp" android:textSize="14sp" android:textColor="#A8ABB6"/>
                 <TextView android:id="@+id/battery_status" android:layout_width="match_parent" android:layout_height="wrap_content"
                     android:layout_marginTop="6dp" android:textSize="14sp" android:textColor="#A8ABB6"/>
                 <Button android:id="@+id/system_settings" style="@style/ActionButton" android:layout_width="match_parent"

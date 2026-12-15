@@ -13,4 +13,4 @@ $result = Invoke-Adb install -r $path
 $result
 if (-not ($result -match '^Success\s*$')) { throw 'Installation not confirmed' }
 Invoke-Adb shell dumpsys package $script:Pkg | Select-String 'versionName=|versionCode='
-Invoke-Adb shell am start -W -n "$script:Pkg/.MainActivity"
+Invoke-Adb shell am start -W -n "$script:Pkg/ru.myteachapp.matchlauncher.MainActivity"

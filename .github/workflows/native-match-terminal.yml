@@ -1,0 +1,95 @@
+name: Native Match Terminal alpha
+on:
+  push:
+    branches: [experiment/native-match-terminal]
+    paths:
+      - 'tools/android-match-launcher/**'
+      - '.github/workflows/native-match-terminal.yml'
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  build:
+    if: github.ref == 'refs/heads/experiment/native-match-terminal'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 25
+    defaults:
+      run:
+        working-directory: tools/android-match-launcher
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '17'
+      - uses: gradle/actions/setup-gradle@v4
+        with:
+          gradle-version: '8.9'
+      - uses: android-actions/setup-android@v3
+        with:
+          packages: "platform-tools platforms;android-35 build-tools;35.0.0"
+          log-accepted-android-sdk-licenses: false
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '24'
+      - name: Verify native event replay against canonical JS
+        run: |
+          node qa/native-fixtures.mjs > "$RUNNER_TEMP/native-fixtures.tsv"
+          mkdir -p "$RUNNER_TEMP/native-test"
+          javac -d "$RUNNER_TEMP/native-test" app/src/main/java/ru/myteachapp/matchlauncher/NativeMatchCore.java qa/NativeParity.java
+          java -cp "$RUNNER_TEMP/native-test" ru.myteachapp.matchlauncher.NativeParity "$RUNNER_TEMP/native-fixtures.tsv"
+      - name: Build and lint
+        run: gradle --no-daemon :app:lintDebug :app:assembleDebug
+      - name: Verify APK compatibility and signing
+        run: |
+          set -euo pipefail
+          mkdir -p "$RUNNER_TEMP/match-launcher"
+          out="$RUNNER_TEMP/match-launcher"
+          apk="$out/TeachApp-Match-Launcher-0.2.0-native-alpha-debug.apk"
+          cp app/build/outputs/apk/debug/app-debug.apk "$apk"
+          tools="$ANDROID_HOME/build-tools/35.0.0"
+          "$tools/aapt" dump badging "$apk" | tee "$out/apk-badging.txt"
+          grep -Fx "sdkVersion:'19'" "$out/apk-badging.txt"
+          grep -F "package: name='ru.myteachapp.matchlauncher.nativeqa' versionCode='2' versionName='0.2.0-native-alpha'" "$out/apk-badging.txt"
+          "$tools/apksigner" verify --min-sdk-version 19 --verbose --print-certs "$apk" | tee "$out/apk-signature.txt"
+          grep -F "Verified using v1 scheme (JAR signing): true" "$out/apk-signature.txt"
+          test "$(stat -c%s "$apk")" -lt 5242880
+          "$tools/aapt" dump permissions "$apk" | tee "$out/apk-permissions.txt"
+          ! grep -F 'uses-permission:' "$out/apk-permissions.txt"
+          (cd "$out"; sha256sum TeachApp-Match-Launcher-0.2.0-native-alpha-debug.apk | tee SHA256SUMS.txt)
+          git rev-parse HEAD > "$out/commit.txt"
+          python3 - <<'PY'
+          import os, pathlib, subprocess, zipfile
+          root = pathlib.Path(os.environ['GITHUB_WORKSPACE'])
+          base = root / 'tools/android-match-launcher'
+          files = subprocess.check_output(['git', '-C', str(root), 'ls-files', '-z', '--', 'tools/android-match-launcher']).decode().split('\0')
+          files = [root / p for p in files if p]
+          required = {'settings.gradle', 'app/build.gradle', 'app/src/main/AndroidManifest.xml', 'app/src/main/java/ru/myteachapp/matchlauncher/MainActivity.java', 'adb/Install.ps1'}
+          names = {p.relative_to(base).as_posix() for p in files}
+          assert required <= names and len(files) >= 15, f'Missing source files: {required-names}'
+          archive = pathlib.Path(os.environ['RUNNER_TEMP']) / 'match-launcher/TeachApp-Match-Launcher-0.2.0-native-alpha-source.zip'
+          prefix = 'TeachApp-Match-Launcher-0.2.0-native-alpha/'
+          with zipfile.ZipFile(archive, 'w', compression=zipfile.ZIP_DEFLATED) as z:
+              for p in sorted(files):
+                  assert p.is_file() and not p.is_symlink(), p
+                  z.write(p, prefix + p.relative_to(base).as_posix())
+          with zipfile.ZipFile(archive) as z:
+              assert z.testzip() is None
+              assert set(z.namelist()) == {prefix + p for p in names}
+              print(f'Source archive verified: {len(z.namelist())} files')
+          PY
+          cp -r adb "$out/adb"
+          cp NATIVE-ALPHA.md "$out/README.md"
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: match-launcher-lint
+          path: tools/android-match-launcher/app/build/reports/lint-results-debug.*
+          if-no-files-found: warn
+      - uses: actions/upload-artifact@v4
+        with:
+          name: TeachApp-Match-Launcher-0.2.0-native-alpha-QA
+          path: ${{ runner.temp }}/match-launcher/
+          retention-days: 14
