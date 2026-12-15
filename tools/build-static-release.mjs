@@ -6,7 +6,7 @@ import {pathToFileURL} from 'node:url';
 const check=(ok,msg)=>{if(!ok)throw Error(msg);};
 // Reviewed viewer resources: the shell works offline, while Arena WebGL is opt-in.
 const spectatorShell=['css/public-spectator.css','js/public-spectator.js','icons/spectator-court.webp','icons/match-huddle.webp','icons/match-huddle-mobile.webp'];
-const broadcastMedia=['icons/volley26-v5-arena.webp','icons/volley26-v5-arena-small.webp','icons/volley26-v5-ball.webp','icons/volley26-v5-kit.webp'];
+export const broadcastMedia=Object.freeze(['icons/volley26-v5-arena.webp','icons/volley26-v5-arena-small.webp','icons/volley26-v5-ball.webp','icons/volley26-v5-kit.webp']);
 const arenaAdapter='js/public-arena-replay.js';
 const arenaLazy=['css/public-arena-replay.css','js/arena.js','js/arena-model.js','js/arena-render.js'];
 const allowed=p=>broadcastMedia.includes(p)||['fan-sw.js','live/fan-sw.js','fan-viewer.webmanifest','live/fan-viewer.webmanifest','index.html','live/index.html','live/obs.html','live/admin/index.html','manifest.webmanifest','sw.js','vendor/xlsx.full.min.js','icons/spectator-court.webp','icons/match-huddle.webp','icons/match-huddle-mobile.webp'].includes(p)||/^(?:js\/(?:[a-z0-9_-]+\/)*[a-z0-9_-]+\.js|css\/[a-z0-9_-]+\.css|icons\/[a-z0-9_-]+\.(?:png|svg))$/.test(p);
