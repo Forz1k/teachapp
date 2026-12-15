@@ -1432,6 +1432,10 @@ function draw({celebrate=null,spotlightKey=null}={}){
  const liveSections=!latest&&m&&['live','break'].includes(m.status);
  if(testId&&m?.status==='live'&&fresh&&!m.court)parts.push(el('div','notice',null,p('Расстановка ещё не опубликована. Тестовый счёт доступен без схемы площадки.')));
  if(!latest&&m)parts.push(...(liveSections?liveMatchSections(m,fresh):matchDetails(m,fresh)));
+ if(liveSections&&!pinned&&primaryPage&&!testId&&location.origin===siteIdentity.origin&&
+    (upcoming.length||past.length||hub.tournament?.some(group=>group.rows?.some(row=>row.own)))){
+  const clubhouse=spectatorOverview(el,hub);clubhouse.classList.add('v7-live-club-summary');parts.push(clubhouse);
+ }
  if(!liveSections&&!pinned&&!latest&&m?.status==='finished')parts.push(spectatorOverview(el,hub));
  if(!liveSections&&!pinned&&past.length){
   const season=archiveSeason(now),rows=filterArchiveSeason(past,season);
@@ -1439,7 +1443,8 @@ function draw({celebrate=null,spotlightKey=null}={}){
   parts.push(el('div','club-overview',null,formPanel(past),record));
  }
  if(!liveSections&&!latest&&m?.stats.length)parts.push(el('div','details-grid',null,...[statTable(m.stats,'ours',teamName(),m.id),statTable(m.stats,'theirs',m.opponent,m.id)].filter(Boolean)));
- if(!liveSections&&!pinned&&past.length)parts.push(resultsPanel(past));
+ if(!liveSections&&!pinned&&past.length&&
+    !(primaryPage&&!testId&&location.origin===siteIdentity.origin&&parts.some(section=>section?.querySelector('.sport-results-mini'))))parts.push(resultsPanel(past));
  mount(parts);
  animatePublishedScore(m,changes,tabChanged);
 }

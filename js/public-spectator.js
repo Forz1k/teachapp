@@ -188,7 +188,9 @@ export function spectatorOverview(el,{team,upcoming,past,fixtureHref,resultHref,
   if(who?.photo){
    const image=el('img','v5-mvp-portrait');
    Object.assign(image,{alt:'',width:96,height:120,loading:'lazy',decoding:'async',referrerPolicy:'no-referrer'});
-   image.onerror=()=>image.remove();portrait.append(image);image.src=who.photo;
+   image.onload=()=>{portrait.dataset.mvpPhoto='ready';};
+   image.onerror=()=>{delete portrait.dataset.mvpPhoto;image.remove();};
+   portrait.append(image);image.src=who.photo;
   }
   const brief=smallCard(el,'MVP последнего матча',el('div','sport-standing',null,portrait,
    el('div','',null,el('strong','',who?.name??'Игрок №'+award.number),el('p','muted',award.team),
