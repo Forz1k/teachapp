@@ -1,0 +1,21 @@
+/* Approved TeachApp Coach Studio token values; scoped away from the school UI. */
+:root[data-workspace="coach"]{
+  --kit-bg:#090b10;
+  --kit-sidebar:#0e1016;
+  --kit-panel:#13161e;
+  --kit-raised:#1b2029;
+  --kit-border:#292e38;
+  --kit-text:#f4f3f6;
+  --kit-muted:#a8abb6;
+  --kit-accent:#a32b4e;
+  --kit-accent-top:#bd4262;
+  --kit-accent-dark:#481c31;
+  --kit-green:#78d49b;
+  --kit-red:#f47787;
+  --kit-radius:12px;
+  --kit-gap:16px;
+  --kit-font:Inter,Segoe UI,Arial,sans-serif;
+  --kit-shadow:0 12px 32px #0005;
+  --kit-focus:#ed9bb7;
+  --kit-court:#a65b40;
+}

@@ -92,7 +92,7 @@ try{
  await unlock();await page.locator('.workspace-nav').waitFor({timeout:90000});
  const cell=page.locator('[data-student="p"][data-lesson="l"]');
  await cell.waitFor({timeout:90000});await cell.click();
- await page.locator('.sheet.show').getByRole('button',{name:'5',exact:true}).click();
+ await page.locator(':is(.sheet.show,.cs-workspace-page.show:not(body:has(.sheet.show) *))').getByRole('button',{name:'5',exact:true}).click();
  await page.waitForFunction(()=>document.querySelector('[data-student="p"][data-lesson="l"]')?.textContent.trim()==='5',{},{timeout:90000});
  const stored=await page.evaluate(async({id,passwords})=>{
   const D=await import('/js/db.js'),C=await import('/js/coach.js'),S=await import('/js/store.js'),P=await import('/tools/prototypes/vault-partitioned-lab.mjs');

@@ -1,6 +1,7 @@
 import {screenLockEnabled,verifyScreenLock,PRIVACY_VISIBILITY_EVENT} from './privacy-shield.js';
 import {animateOnce} from './motion.js';
 import {isEncryptedStorage} from './db.js';
+import {studioButton} from './coach-studio-design.js';
 /* ui.js — мелкие строительные блоки интерфейса: иконки, шторка, тост, диалог, haptic.
    Никаких зависимостей. Только DOM. */
 
@@ -77,6 +78,55 @@ let onCloseCb = null;
 let sheetRevision = 0;
 let sheetReturnFocus=null;
 
+let coachPage=null;
+export const coachSurfaceSelector='.cs-workspace-page.show,.sheet.show';
+export const coachWorkspaceId=()=>coachPage?.node.dataset.page||null;
+export const canNavigateCoachWorkspace=()=>coachPage?.canNavigate?.()!==false;
+const surfaceChanged=()=>window.dispatchEvent(new window.Event('teachapp:sheet-content'));
+
+export function closeCoachWorkspace({restore=true}={}){
+ const previous=coachPage;if(!previous)return;
+ coachPage=null;previous.node.classList.remove('show');previous.node.remove();
+ delete document.documentElement.dataset.coachPage;
+ previous.onClose?.();
+ surfaceChanged();
+ window.dispatchEvent(new window.Event('teachapp:coach-page'));
+ if(restore){
+  document.scrollingElement?.scrollTo?.(0,previous.scroll);
+  if(previous.focus?.isConnected&&!previous.focus.closest('[inert]'))previous.focus.focus({preventScroll:true});
+ }
+}
+
+export function openCoachWorkspace(id,content,opts={}){
+ const shell=document.querySelector('#app > .app-shell');
+ if(!shell||document.documentElement.dataset.workspace!=='coach')
+  return openSheet(content,opts);
+ if(document.body.classList.contains('privacy-covered')||!content)return null;
+ const old=coachPage,focus=old?.focus||document.activeElement;
+ const scroll=old?.scroll??document.scrollingElement?.scrollTop??0;
+ if(sheetEl?.classList.contains('show')||sheetOpening)dismissSheet({restore:false});
+ closeCoachWorkspace({restore:false});
+ const title=opts.title||(id==='live'?'LIVE-матч':id==='profile'?'Профиль спортсменки':content.querySelector('h1,h2,h3')?.textContent||'Рабочее пространство тренера');
+ const label=el('span',{class:'cs-workspace-caption',text:title});
+ const back=studioButton({className:'cs-workspace-back',text:'← Назад',tone:'secondary',onClick:opts.onBack||(()=>closeCoachWorkspace())});
+ const focusMode=opts.match?studioButton({className:'cs-workspace-focus',text:'На весь экран',tone:'secondary',pressed:false,onClick:()=>{
+  const active=node.classList.toggle('cs-live-focus');
+  focusMode.setAttribute('aria-pressed',String(active));focusMode.textContent=active?'Выйти из полноэкранного':'На весь экран';
+ }}):null;
+ const privacy=studioButton({className:'icon-btn plain cs-workspace-privacy',tone:'icon',label:'Скрыть данные',glyph:'shield',onClick:coverPrivacy});
+ privacy.title='Скрыть данные';
+ const header=el('header',{class:'cs-workspace-bar'},[back,label,focusMode,privacy]);
+ const node=el('main',{class:'cs-workspace-page show'+(opts.match?' cs-workspace-match sheet-match':''),'data-page':id,'aria-label':title,tabindex:-1},[header,content]);
+ coachPage={node,focus,scroll,onClose:opts.onClose,canNavigate:opts.canNavigate};
+ document.documentElement.dataset.coachPage=id;
+ shell.after(node);
+ document.scrollingElement?.scrollTo?.(0,0);
+ surfaceChanged();
+ window.dispatchEvent(new window.Event('teachapp:coach-page'));
+ node.focus({preventScroll:true});
+ return node;
+}
+
 function ensureSheet() {
   if (sheetEl) return;
   backdropEl = el('div', { class: 'sheet-backdrop' });
@@ -100,6 +150,7 @@ function ensureSheet() {
 export function openSheet(content, opts = {}) {
   ensureSheet();
   const revision = ++sheetRevision;
+  sheetOpening=true;
   const wasOpen=sheetEl.classList.contains('show');
   if(!sheetEl.classList.contains('show')&&!sheetEl.contains(document.activeElement))sheetReturnFocus=document.activeElement;
   onCloseCb = opts.onClose || null;
@@ -116,6 +167,7 @@ export function openSheet(content, opts = {}) {
 
   requestAnimationFrame(() => {
     if (revision !== sheetRevision) return;
+    sheetOpening=false;
     backdropEl.classList.add('show');
     sheetEl.classList.add('show');
     if(!sheetEl.contains(document.activeElement))sheetEl.focus({preventScroll:true});
@@ -123,8 +175,14 @@ export function openSheet(content, opts = {}) {
   return sheetEl;
 }
 
-export function closeSheet() {
+export function closeSheet(){
+  if(sheetEl?.classList.contains('show')||sheetOpening)return dismissSheet();
+  if(coachPage&&coachWorkspaceId()!=='live'&&canNavigateCoachWorkspace())return closeCoachWorkspace();
+}
+let sheetOpening=false;
+function dismissSheet({restore=true}={}) {
   if (!sheetEl) return;
+  sheetOpening=false;
   const revision = ++sheetRevision;
   sheetEl.classList.remove('show');
   backdropEl.classList.remove('show');
@@ -135,12 +193,13 @@ export function closeSheet() {
     if (revision !== sheetRevision) return;
     if (sheetEl && !sheetEl.classList.contains('show')) sheetEl.innerHTML = '';
     const previous=sheetReturnFocus;sheetReturnFocus=null;
-    if(previous?.isConnected&&!previous.closest('[inert]'))previous.focus?.({preventScroll:true});
+    if(restore&&previous?.isConnected&&!previous.closest('[inert]'))previous.focus?.({preventScroll:true});
     if (cb) cb();
   }, 300);
 }
 
 export const isSheetOpen = () => !!sheetEl && sheetEl.classList.contains('show');
+export const isCoachSurfaceOpen = () => Boolean(coachPage)||isSheetOpen();
 
 /** Обновляет содержимое открытой шторки без анимации закрытия. */
 export function replaceSheetContent(build) {

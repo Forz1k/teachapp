@@ -164,7 +164,11 @@ try{
  assert.match(await p.getByRole('button',{name:'Быстрый',exact:true}).getAttribute('class'),/primary/);
  assert.equal(await p.getByRole('button',{name:'Статистика',exact:true}).isVisible(),true);
  assert.equal(await ours.locator('[data-score-side="ours"]').innerText(),'1');
+ const information=p.locator('.cs-live-information');
+ assert.equal(await information.evaluate(node=>node.open),false,'noncritical history starts collapsed');
+ await information.locator('summary').tap();
  const recent=p.getByRole('region',{name:'Последние события',exact:true});
+ await recent.waitFor({state:'visible'});
  assert.equal(await recent.locator('li').count(),3);
  await recent.getByRole('button',{name:'Уточнить розыгрыш при счёте 1:0',exact:true}).tap();
  await p.getByRole('heading',{name:'Редактирование · сет 1 · 1:0',exact:true}).waitFor();
@@ -507,6 +511,8 @@ try{
   UI.openDetailedMatch(d,()=>{},()=>{});
  },lossMatch.id);
  console.log('TEACHAI LIVE PASS: private loss summary, unknowns, no repeated notice and early timeout completion');
+ // A fresh match starts with its noncritical story collapsed.
+ await information.locator('summary').tap();
  await p.locator('[data-match-story=ahead]').getByText('Демо команда камбэка · Вышли вперёд после −5',{exact:true}).waitFor();
  await p.getByText('Настройки TeachAI Live',{exact:true}).tap();
  const beforeAfter=p.getByRole('region',{name:'До и после тайм-аута'});
@@ -587,10 +593,12 @@ try{
   for(let i=0;i<3;i++)d=await C.changeLiveMatch(d.id,d.revision,{type:'rally',side:'ours',kind:'point'});
   UI.openDetailedMatch(d,()=>{},()=>{});
  });
- await p.getByRole('heading',{name:'Старт следующей партии',exact:true}).waitFor();
+ const nextSet=p.getByRole('region',{name:'Итоги партии и следующий старт',exact:true});
+ await nextSet.getByRole('heading',{name:'Партия 2 · подготовка',exact:true}).waitFor();
+ await nextSet.getByRole('heading',{name:'Демо команда перерыва · победитель партии',exact:true}).waitFor();
  await p.getByText('TeachAI Live · итоги партии',{exact:true}).tap();
  await p.getByText('На подаче: 3/3 · на приёме: 0/0 выигранных мячей.',{exact:true}).waitFor();
- assert.equal(await p.getByRole('button',{name:'Начать партию',exact:true}).isEnabled(),true);
+ assert.equal(await nextSet.getByRole('button',{name:'Начать партию',exact:true}).isEnabled(),true);
  assert.deepEqual(errors,[]);
  console.log('PREMATCH MOBILE '+(chrome?'CHROMIUM':'WEBKIT')+' PASS: tap-through, saved incomplete input and wizard step, locked 50/50 draw, explicit toss and ready hints, one-click start, atomic draft consumption, publication settings round trip and confirmation details, opted-in offline announcement without duplicates; only a separate public tournament label goes to a compatible server; coach court at 320px, direct substitution and recorded side switch; judge mode, single score, undo, timeout, recent-history edit and position-first scoring shortcuts; court correction with cancel, saved reopen, undo and read-only layers; match point, comeback milestones, and undo.');
 }finally{try{await b?.close();}finally{await new Promise(resolve=>server.close(resolve));}}

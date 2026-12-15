@@ -1,0 +1,92 @@
+<!doctype html>
+<html lang="ru" data-workspace="coach" data-theme="dark">
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Design Playground · TeachApp</title>
+<link rel="stylesheet" href="../../css/app.css">
+<link rel="stylesheet" href="../../css/design.css">
+<link rel="stylesheet" href="../../css/coach-cabinet.css">
+<link rel="stylesheet" href="../../css/coach-live.css">
+<link rel="stylesheet" href="../../css/coach-studio-tokens.css">
+<link rel="stylesheet" href="../../css/coach-studio.css">
+<link rel="stylesheet" href="../../css/coach-studio-v5-core.css">
+<link rel="stylesheet" href="../../css/coach-studio-v5-roster.css">
+<link rel="stylesheet" href="../../css/coach-studio-v5-training.css">
+<link rel="stylesheet" href="../../css/coach-studio-v5-workspaces.css">
+<link rel="stylesheet" href="./playground.css">
+<main class="cs-lab">
+<header class="lab-toolbar">
+  <div><p class="cs-type-caption">TeachApp · Только локальная приёмка</p><h1 class="cs-type-page">Design Playground</h1></div>
+  <div role="group" aria-label="Тема"><button class="btn" type="button" data-variant="selected" data-theme-choice="dark" aria-pressed="true">Тёмная</button><button class="btn" type="button" data-variant="secondary" data-theme-choice="light" aria-pressed="false">Светлая</button></div>
+</header>
+<section class="lab-section">
+ <h2 class="cs-type-section">Типографика и состояния</h2>
+ <div class="lab-columns">
+  <div class="lab-stack">
+   <strong class="cs-type-card">Сезон команды</strong><span class="cs-type-body">Показатели по сыгранным встречам</span>
+   <span class="cs-type-secondary">Только матчи с сохранённым протоколом</span><span class="cs-type-caption">Подпись / выборка</span>
+  </div>
+  <div class="lab-row lab-numerals"><strong class="cs-type-score">23:19</strong><strong class="cs-type-metric">74%</strong><strong class="cs-type-number">№8</strong></div>
+  <div class="lab-row"><span class="lab-status" data-status="positive">Сохранено локально</span><span class="lab-status" data-status="negative">Ошибка загрузки</span><span class="lab-status">Черновик</span></div>
+ </div>
+</section>
+<section class="lab-section">
+ <h2 class="cs-type-section">Действия и формы</h2>
+ <div class="lab-row">
+  <button class="btn" type="button" data-variant="primary" data-action="notify">Основная</button>
+  <button class="btn" type="button" data-variant="secondary" data-action="notify">Вторичная</button>
+  <button class="btn" type="button" data-variant="ghost" data-action="notify">Без заливки</button>
+  <button class="btn" type="button" data-variant="icon" aria-label="Добавить" data-icon="plus" data-action="notify"></button>
+  <button class="btn" type="button" data-variant="destructive" data-action="delete">Удалить</button>
+  <button class="btn" type="button" data-variant="positive" data-action="notify">Подтвердить</button>
+  <button class="btn" type="button" data-variant="selected" aria-pressed="true" data-action="toggle">Выбрано</button>
+  <button class="btn" type="button" data-variant="secondary" disabled>Недоступно</button>
+  <button class="btn" type="button" data-variant="primary" aria-busy="true" disabled>Загрузка…</button>
+ </div>
+ <div class="lab-row lab-fields">
+  <label>Название <input type="text" value="Матч открытия"></label>
+  <label>Раздел <select><option>Матчи</option><option>Тренировки</option></select></label>
+  <label><input type="checkbox" role="switch" checked> Показывать резерв</label>
+  <label>Номер <input type="number" min="1" value="0" aria-invalid="true" aria-describedby="lab-error"></label>
+  <span id="lab-error" class="lab-status" data-status="negative">Введите число от 1</span>
+ </div>
+ <div class="lab-row" role="tablist" aria-label="Пример вкладок">
+  <button class="btn" id="lab-overview" type="button" role="tab" data-variant="selected" aria-controls="lab-panel" aria-selected="true">Обзор</button>
+  <button class="btn" id="lab-stats" type="button" role="tab" data-variant="ghost" aria-controls="lab-panel" aria-selected="false" tabindex="-1">Статистика</button>
+ </div>
+ <p class="cs-type-secondary" id="lab-panel" role="tabpanel" aria-labelledby="lab-overview" tabindex="0">Состояние вкладки «Обзор»</p>
+</section>
+<section class="lab-section">
+ <h2 class="cs-type-section">Спортивные поверхности приложения</h2>
+ <div class="lab-production-samples">
+  <article class="lab-stack" id="lab-scoreboard"><h3 class="cs-type-card">Табло результата</h3></article>
+  <article class="lab-stack" id="lab-publications"><h3 class="cs-type-card">Публикации</h3></article>
+  <article class="lab-stack" id="lab-tactics"><h3 class="cs-type-card">Сохранённые шаги схемы</h3></article>
+  <article class="lab-stack" id="lab-insight"><h3 class="cs-type-card">Сводка TeachAI</h3></article>
+ </div>
+</section>
+<section class="lab-section">
+ <h2 class="cs-type-section">Реальные компоненты Studio</h2>
+ <div class="lab-shared-controls"><div id="lab-team" class="cs-shell-team"></div>
+  <div class="lab-row"><button class="btn" type="button" data-variant="secondary" data-action="drawer">Открыть шторку</button>
+   <button class="btn" type="button" data-variant="secondary" data-action="toast" title="Быстрое локальное уведомление">Показать уведомление</button></div>
+ </div>
+ <div class="lab-production-samples">
+  <article class="lab-stack" id="lab-roster"><h3 class="cs-type-card">Состав без портретов</h3></article>
+  <article class="lab-stack cs-training-form" id="lab-timeline"><h3 class="cs-type-card">Шкала длительности</h3></article>
+ </div>
+</section>
+<section class="lab-section">
+ <h2 class="cs-type-section">Загрузка, пустое состояние и диалог</h2>
+ <div class="lab-columns">
+  <div class="lab-tile lab-stack"><strong class="cs-type-card">Нет матчей за период</strong><span class="cs-type-secondary">Выбери другую дату или создай встречу.</span></div>
+  <div class="lab-tile lab-stack" role="status" aria-label="Подготовка данных"><span class="lab-skeleton"></span><span class="lab-skeleton lab-skeleton-short"></span><small>Подготовка данных…</small></div>
+  <div class="lab-tile lab-stack"><button class="btn" type="button" data-variant="secondary" data-action="delete">Открыть диалог</button><output id="lab-notice" class="cs-type-secondary" aria-live="polite">Нет новых уведомлений</output></div>
+ </div>
+</section>
+<dialog id="lab-dialog" aria-labelledby="lab-dialog-heading">
+ <form method="dialog" class="lab-stack"><h2 class="cs-type-section" id="lab-dialog-heading">Удалить черновик?</h2><p class="cs-type-secondary">Это локальный пример; никакие записи не удаляются.</p><div class="lab-row"><button class="btn" data-variant="secondary" value="cancel" autofocus>Отмена</button><button class="btn" data-variant="destructive" value="delete">Удалить</button></div></form>
+</dialog>
+</main>
+<script type="module" src="./playground.js"></script>
+</html>

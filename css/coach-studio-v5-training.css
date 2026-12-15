@@ -1,0 +1,120 @@
+.cs-training-form .cs-training-meta{gap:10px;margin-bottom:4px}
+.cs-training-date-control{position:relative;display:grid;align-items:center;min-height:44px;background:var(--card-2);border:1px solid var(--sep);border-radius:8px;padding:0 10px;overflow:hidden}
+.cs-training-date-control:focus-within{outline:2px solid var(--accent-ink);outline-offset:2px}
+.cs-training-date-control::after{content:'';position:absolute;inset-inline-end:11px;width:13px;height:12px;border:1px solid currentColor;border-radius:3px;opacity:.65;pointer-events:none}
+.cs-training-date-control:has(input[type=time])::after{border-radius:50%;height:13px;background:linear-gradient(to bottom,currentColor,currentColor) center 3px/1px 5px no-repeat}
+.cs-training-date-control input{position:absolute!important;inset:0;width:100%;height:100%;opacity:.001;cursor:pointer}
+.cs-training-date-control input::-webkit-calendar-picker-indicator{position:absolute;inset:0;width:100%;height:100%;box-sizing:border-box;cursor:pointer}
+.cs-training-date-value{font-size:.94rem;font-variant-numeric:tabular-nums;padding-inline-end:20px;white-space:nowrap;pointer-events:none}
+.cs-training-form .cs-training-builder{gap:12px;padding:0;background:var(--card-2);overflow:hidden}
+.cs-training-form .cs-training-builder>.coach-stack{margin:0;padding:0;gap:0}
+.cs-training-form .cs-timeline{padding:14px;gap:13px;border-radius:0;background:linear-gradient(170deg,var(--card),var(--card-2))}
+.cs-training-form .cs-timeline-head strong{font-size:clamp(16px,2.4vw,20px)}
+.cs-training-form .cs-timeline-ticks{display:block;position:relative;height:22px;border-bottom:1px solid var(--sep-strong)}
+.cs-training-form .cs-timeline-ticks small{position:absolute;left:var(--cs-tick);font-variant-numeric:tabular-nums;transform:translateX(-50%);white-space:nowrap;font-size:10px}
+.cs-training-form .cs-timeline-ticks small:first-child{transform:none}
+.cs-training-form .cs-timeline-ticks small:last-child{transform:translateX(-100%)}
+.cs-training-form .cs-timeline-proportional>li{container-type:inline-size}
+.cs-training-form .cs-timeline-blocks :is(.cs-segment-button,.cs-segment-description){min-height:53px;padding:3px}
+.cs-training-form .cs-timeline-proportional>li:not(.cs-unallocated) .cs-segment-button{height:100%}
+.cs-segment-short{display:none;font-variant-numeric:tabular-nums}
+@container(max-width:76px){.cs-training-form .cs-segment-button:has(.cs-segment-short)>strong,.cs-training-form .cs-segment-button:has(.cs-segment-short)>small{display:none}.cs-training-form .cs-segment-short{display:block;font-size:.73rem}}
+.cs-training-selection{margin:0;padding:7px 14px;border-top:1px solid var(--sep);font-size:.80rem;color:var(--text-2);overflow-wrap:anywhere}
+.cs-training-plan-grid{display:grid;grid-template-columns:minmax(0,1.05fr) minmax(0,1fr);gap:12px;padding:9px 14px 0}
+.cs-training-plan-grid h4,.cs-training-library-panel h4{margin:0 0 7px;font-size:.87rem}
+.cs-training-cards{display:grid;gap:6px;list-style:none;padding:0;margin:0}
+.cs-training-cards li{display:grid;grid-template-columns:30px minmax(0,1fr);gap:0 6px;padding:5px;border:1px solid var(--sep);border-inline-start:3px solid var(--exercise-accent,#9b8098);border-radius:7px;background:var(--card);min-width:0}
+.cs-training-order{grid-row:span 2;display:grid;place-items:center;align-self:stretch;background:var(--card-2);border-radius:5px;font-variant-numeric:tabular-nums}
+.cs-training-cards .cs-training-plan-item{min-height:42px;width:100%;padding:4px 6px;text-align:left;background:none;overflow-wrap:anywhere}
+.cs-training-cards .cs-training-plan-item[aria-pressed=true]{color:var(--accent-ink);font-weight:780}
+.cs-training-cards li small{grid-column:2;padding:0 6px;font-size:.74rem;color:var(--text-2)}
+.cs-training-form .cs-training-edit-panel{padding:12px;margin:0}
+.cs-training-editor-hint{margin:0;border:1px dashed var(--sep);padding:11px;border-radius:8px;font-size:.78rem;color:var(--text-2)}
+.cs-training-library-panel{padding:10px 14px 14px;border-top:1px solid var(--sep)}
+.cs-training-library{display:flex;flex-wrap:wrap;gap:5px}
+.cs-training-library .cs-training-library-item{min-height:44px;padding:5px 9px;border-color:color-mix(in srgb,var(--exercise-accent,#a385aa),var(--sep) 55%);background:color-mix(in srgb,var(--exercise-accent,#a385aa) 18%,var(--card))}
+.cs-training-form [data-exercise-tone=warm]{--exercise-accent:#a67cbf}
+.cs-training-form [data-exercise-tone=serve]{--exercise-accent:#5c9ad0}
+.cs-training-form [data-exercise-tone=receive]{--exercise-accent:#52b0aa}
+.cs-training-form [data-exercise-tone=attack]{--exercise-accent:#d484a0}
+.cs-training-form [data-exercise-tone=block]{--exercise-accent:#9b8dd7}
+.cs-training-form [data-exercise-tone=defense]{--exercise-accent:#7ba2a9}
+.cs-training-form [data-exercise-tone=game]{--exercise-accent:#d1ae6d}
+@media(max-width:730px){.cs-training-plan-grid{grid-template-columns:minmax(0,1fr)}.cs-training-form .cs-timeline-ticks small:nth-child(2n):not(:last-child){display:none}}
+.cs-training-form-head{display:flex;align-items:center;justify-content:space-between;flex-wrap:wrap;gap:8px}
+.cs-training-form-head h2{margin:0}
+.cs-training-form-actions{display:flex;gap:6px;align-items:center}
+.cs-training-form-actions button.wide{width:auto;min-height:44px}
+.cs-training-form .cs-training-date-value{color:var(--text);align-self:center}
+.cs-training-form .cs-timeline-proportional>li{grid-template-columns:minmax(0,1fr)}
+.cs-training-form .cs-timeline-blocks :is(.cs-segment-button,.cs-segment-description){grid-template-columns:minmax(0,1fr);justify-items:center;justify-content:stretch}
+.cs-training-form .cs-segment-short{justify-self:center}
+.cs-training-form .cs-unallocated{background:color-mix(in srgb,var(--card) 92%,#a188aa)!important}
+.cs-training-form .cs-training-library-panel{padding-block:10px;border-bottom:1px solid var(--sep)}
+.cs-training-plan-grid{padding-bottom:12px}
+.cs-training-cards .cs-training-plan-item{border-color:transparent;border-radius:4px;justify-content:flex-start;min-height:44px}
+@media(max-width:730px){.cs-training-form .cs-training-meta{row-gap:7px}.cs-training-date-control{min-height:42px}}
+@container(max-width:76px){
+ .cs-training-form .cs-unallocated .cs-segment-description>:is(strong,small){display:none}
+}
+.cs-training-legend{display:flex;flex-wrap:wrap;gap:4px 12px;list-style:none;padding:7px 14px;margin:0;color:var(--text-2);font-size:.73rem}
+.cs-training-legend li{display:flex;align-items:center;gap:4px}
+.cs-training-legend[hidden]{display:none}
+.cs-training-legend svg{color:var(--exercise-accent,currentColor)}
+.cs-training-tone-icon{width:15px;height:15px;flex:none}
+.cs-segment-short .cs-training-tone-icon{width:16px;height:16px}
+.cs-training-form .cs-training-library{display:grid;grid-template-columns:repeat(4,minmax(0,1fr))}
+.cs-training-library-title{display:flex;align-items:center;gap:6px;flex-wrap:wrap;margin-bottom:8px}
+.cs-training-library-title h4{flex:1 1 175px;margin:0}
+.cs-training-library-title input{min-width:0;flex:0 1 190px}
+.cs-training-library-title .cs-training-custom{width:auto;min-height:44px}
+.cs-training-library .cs-training-library-item{display:grid;align-content:center;grid-template-columns:16px minmax(0,1fr);justify-items:start;text-align:start;gap:1px 5px}
+.cs-training-library .cs-training-library-item strong{font-size:.82rem;overflow-wrap:anywhere;line-height:1.15}
+.cs-training-library .cs-training-library-item small{grid-column:2;font-size:.7rem;line-height:1.12;color:var(--text-2)}
+.cs-training-card-description{grid-column:2;margin:2px 6px;font-size:.76rem;line-height:1.24;color:var(--text-2);display:-webkit-box;-webkit-box-orient:vertical;-webkit-line-clamp:2;overflow:hidden}
+.cs-training-editor-note{margin:0 0 7px;font-size:.84rem;color:var(--text-2)}
+.cs-training-plan-grid{grid-template-columns:minmax(0,1.3fr) minmax(0,1fr);align-items:start}
+.cs-training-plan-grid .cs-training-overview{padding:12px;border:1px solid var(--sep);border-radius:8px;background:var(--card)}
+.cs-training-overview-metrics{display:flex;gap:16px}
+.cs-training-overview-metric{display:grid;gap:3px}
+.cs-training-overview-metric strong{font-size:clamp(22px,3vw,30px);line-height:1;font-variant-numeric:tabular-nums}
+.cs-training-overview-metric small,.cs-training-overview p{color:var(--text-2);font-size:.78rem}
+.cs-training-overview p{margin:5px 0 0}
+.cs-training-overview progress{margin-block:8px 0;width:100%;height:8px;display:block;accent-color:var(--cs-rose)}
+.cs-training-form [data-empty=true]>.cs-training-plan-grid,.cs-training-form .cs-training-editor[hidden]{display:none}
+.cs-training-cards li:has([aria-pressed=true]){background:color-mix(in srgb,var(--exercise-accent,var(--accent-ink)) 13%,var(--card));border-color:color-mix(in srgb,var(--exercise-accent,var(--accent-ink)) 66%,var(--sep))}
+@media(max-width:850px){.cs-training-form .cs-training-library{grid-template-columns:repeat(2,minmax(0,1fr))}}
+@media(max-width:730px){.cs-training-plan-grid{grid-template-columns:minmax(0,1fr)}.cs-training-library-title input{flex:1 1 140px}}
+.cs-training-form [data-exercise-tone=pass]{--exercise-accent:#71aacb}
+.cs-training-form .cs-timeline-blocks :is(.cs-segment-button,.cs-segment-description)>:is(strong,small){max-width:100%;margin-inline:auto}
+@container(max-width:17px){.cs-training-form :is(.cs-segment-button,.cs-segment-description) .cs-segment-short{visibility:hidden}}
+.cs-training-parameters{border:1px solid var(--sep);border-radius:8px;background:var(--card-2)}
+.cs-training-parameters summary{display:flex;align-items:center;justify-content:space-between;gap:8px;list-style:none;padding:7px 10px;cursor:pointer;min-height:44px}
+.cs-training-parameters summary::-webkit-details-marker{display:none}
+.cs-training-parameters-text{display:grid;min-width:0;gap:1px}
+.cs-training-parameters-text strong{font-size:.92rem;overflow-wrap:anywhere;line-height:1.2}
+.cs-training-parameters-text small{color:var(--text-2);font-size:.76rem;font-variant-numeric:tabular-nums}
+.cs-training-parameters-edit{display:flex;align-items:center;gap:4px;color:var(--accent-ink);font-size:.78rem}
+.cs-training-parameters-edit svg{width:13px;height:13px}
+.cs-training-parameters[open]>.cs-training-meta{padding:7px 10px 10px;border-top:1px solid var(--sep)}
+.cs-training-segment-detail{display:flex;gap:4px 14px;flex-wrap:wrap;margin:2px 0 0}
+.cs-training-segment-detail>div{display:grid;align-content:start}
+.cs-training-segment-detail dt{font-size:.68rem;color:var(--text-2)}
+.cs-training-segment-detail dd{margin:0;color:var(--text);font-size:.82rem;font-weight:700;font-variant-numeric:tabular-nums}
+.cs-training-touch-track{display:none}
+.cs-training-library .cs-training-library-note{grid-column:2;display:-webkit-box;-webkit-box-orient:vertical;-webkit-line-clamp:2;overflow:hidden;font-size:.73rem;line-height:1.18;color:var(--text-2)}
+.cs-training-library-add{grid-column:2;justify-self:start;margin-top:3px;color:var(--accent-ink);font-size:.76rem;font-weight:740}
+.cs-training-editor-heading{display:flex;justify-content:space-between;align-items:center;gap:6px;margin-bottom:5px}
+.cs-training-editor-heading h4{margin:0}
+.cs-training-editor-heading button{min-height:44px;min-width:80px;padding-inline:8px}
+@media(max-width:730px),(pointer:coarse){
+ .cs-training-form .cs-training-touch-track{display:flex;gap:4px;overflow-x:auto;max-width:100%;padding-block:3px;scrollbar-width:thin}
+ .cs-training-touch-track button{display:inline-flex;flex:0 0 44px;gap:3px;align-items:center;justify-content:center;min-height:44px;padding:3px;border:1px solid var(--sep);border-block-start:2px solid var(--exercise-accent,var(--sep));border-radius:6px;background:var(--card);color:var(--text);font:inherit;font-size:.74rem;cursor:pointer}
+ .cs-training-touch-track button[aria-pressed=true]{border-color:var(--accent-ink);background:color-mix(in srgb,var(--exercise-accent,var(--accent-ink)) 23%,var(--card))}
+}
+@media(max-width:730px){
+ .cs-training-form .cs-training-builder>.coach-stack{display:flex;flex-direction:column}
+ .cs-training-form [data-selected=true]>.cs-training-library-panel{order:1}
+ .cs-training-form [data-selected=true]>.cs-training-plan-grid{order:0}
+ .cs-training-form [data-selected=true] .cs-training-editor{grid-row:1}
+}

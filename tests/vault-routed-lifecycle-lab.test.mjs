@@ -14,8 +14,13 @@ class Channel extends EventTarget{
 const env=()=>{const document=new EventTarget(),window=new EventTarget();document.visibilityState='visible';return {document,window,Channel};};
 async function setup(id){const router=vaultRouterLab(id,{locks:locks()});await router.initialize();await router.put('meta',{id:'x',value:1});await router.stage({password});await router.activate({password});return router;}
 test('Writable lifecycle authenticates, expires, locks on hidden and remote events, and never reuses a stale handle',async t=>{
- const id='life-events',router=await setup(id),e=env(),other=env();let time=0;
- const a=routedVaultLifecycleLab(router,{id,...e,now:()=>time,idleMs:1000}),b=routedVaultLifecycleLab(router,{id,...other});t.after(()=>{a.dispose();b.dispose();});
+ const id='life-events',router=await setup(id),e=env(),other=env();
+ // Keep the 1 s LAB lifetime, but advance its clock explicitly rather than
+ // letting slow PBKDF2 / IndexedDB scheduling consume the test's session.
+ // IndexedDB and Web Crypto still run normally; only the lifecycle timers are virtual.
+ t.mock.timers.enable({apis:['setTimeout','Date'],now:0});
+ const a=routedVaultLifecycleLab(router,{id,...e,now:Date.now,idleMs:1000}),
+  b=routedVaultLifecycleLab(router,{id,...other,now:Date.now,idleMs:1000});t.after(()=>{a.dispose();b.dispose();});
  await assert.rejects(a.unlock('incorrect-password'),/неверный пароль/);assert.equal(a.isUnlocked(),false);
  const old=await a.unlock(password),peer=await b.unlock(password);assert.equal(a.isUnlocked(),true);
  await old.put('meta',{id:'x',value:2});assert.equal((await peer.get('meta','x')).value,2);
@@ -26,8 +31,11 @@ test('Writable lifecycle authenticates, expires, locks on hidden and remote even
  e.document.visibilityState='hidden';e.document.dispatchEvent(new Event('visibilitychange'));
  await assert.rejects(newer.put('meta',{id:'x',value:99}),/заблокирован/);
  await assert.rejects(a.unlock(password),/Скрытый/);e.document.visibilityState='visible';
- const next=await a.unlock(password);time+=1001;assert.equal(a.isUnlocked(),false);
+ const next=await a.unlock(password);t.mock.timers.setTime(1000);assert.equal(a.isUnlocked(),false);
  await assert.rejects(next.getAll('meta'),/заблокирован/);
+ const scheduled=await a.unlock(password);t.mock.timers.tick(999);assert.equal(a.isUnlocked(),true);
+ t.mock.timers.tick(1);
+ await assert.rejects(scheduled.getAll('meta'),/заблокирован/);assert.equal(a.isUnlocked(),false);
  const last=await a.unlock(password);e.window.dispatchEvent(new Event('pagehide'));await assert.rejects(last.getAll('meta'),/заблокирован/);
  const stale=await a.unlock(password);await router.rollback({password});await assert.rejects(stale.getAll('meta'),/Маршрут LAB изменился/);assert.equal(a.isUnlocked(),false);
  await assert.rejects(a.unlock(password),/Маршрут LAB изменился/);

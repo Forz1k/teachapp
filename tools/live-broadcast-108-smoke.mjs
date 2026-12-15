@@ -55,7 +55,10 @@ export async function checkLiveBroadcast108(coach,viewer,origin){
  const official=page=>page.locator('[data-live-network]');
  const coachScore=page=>page.locator('.vp-score-side.ours .vp-score-number');
  const expectScore=async(page,score)=>page.waitForFunction(value=>document.querySelector('.vp-score-side.ours .vp-score-number')?.textContent===String(value),score);
- const expectConfirmed=page=>official(page).and(page.locator('[data-publication-state="confirmed"]')).waitFor();
+ const expectConfirmed=async page=>{
+  await official(page).and(page.locator('[data-publication-state="confirmed"]')).waitFor({state:'attached'});
+  await page.locator('.match-live-label').filter({hasText:/^● LIVE$/}).waitFor();
+ };
  let editor=await coach.newPage();
  await editor.goto(origin+'/');await editor.locator('.workspace-nav').waitFor();
  const team=await editor.evaluate(async ({firebase,apiKey,slug})=>{
@@ -70,6 +73,10 @@ export async function checkLiveBroadcast108(coach,viewer,origin){
   return team;
  },{firebase,apiKey,slug});
  await coachEnter(editor,team);await expectConfirmed(editor);assert.equal(remote.match.score.ours,0);
+ const broadcastDetails=editor.locator('.cs-live-information summary').filter({hasText:'Ход матча и состояние записи'});
+ await broadcastDetails.click();await official(editor).waitFor();
+ assert.match(await official(editor).innerText(),/счёт подтверждён сервером/);
+ await broadcastDetails.click();
  const emptyAway=editor.locator('.vp-score-side.theirs .vp-mini-player');
  assert.equal(await emptyAway.count(),6);
  assert.equal(await emptyAway.locator('.vp-mini-name').count(),0);
@@ -82,14 +89,14 @@ export async function checkLiveBroadcast108(coach,viewer,origin){
  state='offline';await coach.setOffline(true);
  await editor.getByRole('button',{name:'Очко '+team.name,exact:true}).click();
  await editor.getByRole('button',{name:'Без детализации',exact:true}).click();
- await expectScore(editor,1);await expectFanScore(0);assert.equal(remote.match.score.ours,0);assert.match(await official(editor).innerText(),/Нет сети/);
+ await expectScore(editor,1);await expectFanScore(0);assert.equal(remote.match.score.ours,0);await official(editor).waitFor();assert.match(await official(editor).innerText(),/Нет сети/);
  assert.equal(await coachScore(editor).innerText(),'1');
  await editor.close();await coach.setOffline(false);
  editor=await coach.newPage();await editor.goto(origin+'/');await editor.locator('.workspace-nav').waitFor();
  await coachEnter(editor,team);await expectScore(editor,1);
  await editor.getByRole('button',{name:'Восстановить вход для эфира',exact:true}).click();
  await editor.getByRole('button',{name:'Подключить Firebase',exact:true}).waitFor();
- await editor.locator('.sheet.show').getByRole('button',{name:'Назад',exact:true}).click();
+ await editor.locator(':is(.sheet.show,.cs-workspace-page.show:not(body:has(.sheet.show) *))').getByRole('button',{name:'Назад',exact:true}).click();
  await expectScore(editor,1);assert.equal(remote.match.score.ours,0);assert.ok(refreshes>=1);
  await editor.getByRole('button',{name:'Восстановить вход для эфира',exact:true}).waitFor();
  state='online';await editor.evaluate(()=>window.dispatchEvent(new Event('online')));

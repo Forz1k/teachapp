@@ -1,0 +1,308 @@
+/* Coach Studio V5: arena entry, roster trading cards and player workspace. */
+.cs-hub-banner{
+  min-height:clamp(125px,14vw,200px);padding:clamp(18px,3vw,34px);display:grid;align-content:center;
+  border-color:#574252;
+  background:radial-gradient(ellipse at 87% 1%,#f8cbec23,transparent 45%),
+    radial-gradient(ellipse at 78% 92%,#a22f5766,transparent 50%),linear-gradient(112deg,#12111a,#211622 72%,#15131e);
+}
+.cs-hub-banner h2{font-size:clamp(27px,4.2vw,48px);line-height:1.04;letter-spacing:-.048em;max-width:23ch}
+.cs-hub-banner p{color:#e6d9e3}
+.cs-hub-banner .coach-desk-hero-court{opacity:.35;inset:auto 0 0 auto;width:55%;height:100%}
+.cs-hub-banner:has(.cs-hub-crest) .coach-desk-hero-court{display:block}
+.cs-hub-banner .cs-hub-crest{width:clamp(63px,13vw,160px);opacity:.2;inset-inline-end:7%;z-index:-1}
+.cs-v5-hub-net{position:absolute;z-index:-2;inset:30% -12% -50% 48%;pointer-events:none;transform:rotate(-15deg) skewX(-14deg);
+  border:1px solid #fff3;background:repeating-linear-gradient(90deg,transparent 0 28px,#fff2 29px 30px),
+    repeating-linear-gradient(0deg,transparent 0 28px,#fff2 29px 30px);
+  mask-image:radial-gradient(ellipse at 70% 40%,#000,transparent 70%)}
+.cs-v5-match-heading,.cs-v5-match-meta{display:flex;align-items:center;justify-content:space-between;gap:8px;flex-wrap:wrap}
+.cs-v5-match-meta{justify-content:center;margin-block:0 10px;color:#edcad9}
+.cs-v5-match-heading>small,.cs-v5-match-set,.cs-v5-sets-tally{font-weight:680;line-height:1.2;color:#f5dce7;font-size:12px}
+.cs-v5-match-set,.cs-v5-sets-tally{background:#140e19b3;border:1px solid #ffb6d02f;border-radius:20px;padding:4px 8px}
+[data-fixture-state=live] .cs-v5-match-heading .coach-desk-kicker{display:flex;align-items:center;gap:7px;color:#ffe9f0}
+[data-fixture-state=live] .cs-v5-match-heading .coach-desk-kicker::before{content:'';width:8px;height:8px;border-radius:50%;background:#ff668a;box-shadow:0 0 0 3px #ff668a41}
+.coach-desk .cs-versus .coach-desk-hero-content{padding:clamp(12px,1.9vw,20px)}
+.coach-desk .cs-versus .cs-fixture-pair{margin:clamp(9px,1.2vw,14px) 0}
+.cs-fixture-pair .cs-fixture-score{font-size:clamp(26px,5vw,62px)}
+.cs-fixture-pair .cs-fixture-team{min-width:0;overflow-wrap:anywhere;line-height:1.17}
+.cs-fixture-pair .cs-fixture-team :is(img,svg){width:clamp(31px,4.8vw,56px);height:clamp(31px,4.8vw,56px);object-fit:contain}
+[data-workspace=coach] .cs-hub-metrics .cs-v5-season-card .dashboard-metric{height:100%;min-height:84px;gap:4px;padding:9px;
+  position:relative;grid-template-rows:auto auto 1fr auto;align-content:start;border:0;border-top:2px solid color-mix(in srgb,var(--v5-stat-tone) 68%,var(--sep))}
+.cs-v5-season-card[data-metric=analytics]{--v5-stat-tone:#e86d98}
+.cs-v5-season-card[data-metric=matches]{--v5-stat-tone:#a992e3}
+.cs-v5-season-card[data-metric=trainings]{--v5-stat-tone:#67d69c}
+.cs-v5-season-card[data-metric=roster]{--v5-stat-tone:#7db9e4}
+.cs-v5-season-card .metric-label{order:-1}
+.cs-v5-season-card .metric-value{font-variant-numeric:tabular-nums;white-space:nowrap}
+.cs-v5-stat-track{display:block;width:100%;height:3px;border-radius:4px;background:var(--sep);align-self:end}
+.cs-v5-stat-track>span{display:block;height:100%;width:var(--cs-v5-stat-share,0%);border-radius:inherit;background:var(--v5-stat-tone)}
+.cs-hub-trend .trend-chart :is(.trend-caption,.cs-trend-selection){font-variant-numeric:tabular-nums}
+.cs-hub-trend .trend-chart .trend-grid,.cs-v5-profile-chart .trend-chart .trend-grid{stroke-dasharray:3 3}
+@media(min-width:1350px){
+  [data-workspace=coach] .coach-desk .cs-hub-metrics .coach-desk-stats{grid-template-columns:repeat(4,minmax(0,1fr))}
+  [data-workspace=coach] .cs-hub-metrics .cs-v5-season-card .dashboard-metric{min-height:118px}
+  [data-workspace=coach] .cs-hub-metrics .cs-v5-season-card .metric-value{font-size:clamp(21px,2.1vw,36px)}
+}
+/* The action menu is a utility rail, separate from the portrait canvas. */
+.cs-players:not(.cs-compact) .cs-v5-player-tile{grid-template-columns:minmax(0,1fr) 44px;border:1px solid var(--sep);border-radius:13px;
+  background:linear-gradient(160deg,var(--card-2),var(--card));}
+.cs-players:not(.cs-compact) .cs-v5-player-tile>.cs-v5-player{grid-column:1/-1;grid-row:1;border:0;background:transparent}
+.cs-players:not(.cs-compact) .cs-v5-player-tile>.cs-player-menu{position:relative;inset:auto;grid-column:2;grid-row:1;align-self:end;
+  justify-self:end;margin:0 3px 4px 0}
+.cs-v5-player-tile>.cs-player-menu .cs-player-menu-items{inset:auto 0 calc(100% + 4px) auto}
+.cs-v5-player-tile>.cs-player-menu summary{background:transparent}
+.cs-players:not(.cs-compact) .cs-v5-player{
+  position:relative;display:grid;grid-template-columns:minmax(0,1fr);grid-template-rows:minmax(122px,1fr) auto;gap:0;isolation:isolate;
+  min-height:183px;padding:0;overflow:hidden;border-radius:inherit;
+  background:linear-gradient(160deg,var(--card-2),var(--card))
+}
+.cs-v5-player-identity{position:relative;z-index:1;grid-column:1;grid-row:1;display:grid;align-content:start;justify-items:start;
+  width:61%;min-width:0;gap:4px;padding:12px 0 8px 11px;text-align:left}
+.cs-v5-player-identity strong,.cs-v5-player-identity small{margin:0;line-height:1.14;overflow-wrap:anywhere}
+.cs-players:not(.cs-compact) .cs-v5-player .cs-v5-player-identity small:last-child{padding:0;margin:0;border:0;line-height:1.2}
+.cs-players:not(.cs-compact) .cs-v5-player .cs-v5-player-identity b{font-size:clamp(25px,3vw,42px);line-height:.98;font-variant-numeric:tabular-nums}
+.cs-v5-player-visual{position:relative;grid-column:1;grid-row:1;isolation:isolate;overflow:hidden;width:53%;justify-self:end;align-self:stretch;
+  background:radial-gradient(ellipse at 62% 62%,#dc65904d,transparent 61%),repeating-linear-gradient(132deg,transparent 0 9px,#995f8121 10px 11px);
+  mask-image:linear-gradient(90deg,transparent,#000 24%)
+}
+.cs-players:not(.cs-compact) .cs-v5-player .cs-v5-player-visual .cs-portrait-fallback{inset:5px 3% 3px 9%;width:auto;height:auto}
+.cs-v5-player-visual .cs-portrait-jersey,.cs-v5-profile-aside .cs-portrait-jersey{width:86%;height:auto;max-width:148px;
+ background:repeating-linear-gradient(135deg,#fff1 0 1px,transparent 1px 5px),linear-gradient(112deg,#663151,#b96e95 49%,#62304e);
+ filter:drop-shadow(0 3px 5px #09061390)}
+.cs-v5-player-visual .cs-portrait-jersey::after{content:'';width:65%;height:2px;border-radius:8px;background:#ffe4f2aa;margin-top:8px}
+.cs-players:not(.cs-compact) .cs-v5-player .cs-v5-player-visual .cs-card-photo{inset:0;width:100%;height:100%;object-position:center bottom;object-fit:contain;z-index:0;
+  mask-image:linear-gradient(180deg,#000 83%,#0009)}
+.cs-players:not(.cs-compact) .cs-v5-player-stats{grid-column:1;grid-row:2;display:grid;grid-auto-flow:column;grid-auto-columns:minmax(0,1fr);
+  align-items:center;gap:4px;border-top:1px solid var(--sep);padding:8px 6px 7px 10px;min-height:49px;min-width:0}
+.cs-players:not(.cs-compact) .cs-v5-player-tile .cs-v5-player-stats{padding-inline-end:46px}
+.cs-v5-player-stat{min-width:0;display:grid;gap:2px;color:var(--text);line-height:1.12}
+.cs-v5-player-stat>span:first-child,.cs-v5-player-stat-empty{color:var(--text-2);font-size:10px;overflow-wrap:anywhere}
+.cs-v5-player-stat>span:last-child{font-size:14px;font-weight:780;font-variant-numeric:tabular-nums}
+.cs-compact .cs-v5-player-stats{display:flex;flex-wrap:wrap;gap:4px 10px}
+@media(max-width:480px){
+ .cs-players:not(.cs-compact) .cs-v5-player{grid-template-rows:minmax(115px,1fr) auto;min-height:170px}
+ .cs-players:not(.cs-compact) .cs-v5-player-identity{width:61%;padding-inline-start:8px}
+ .cs-players:not(.cs-compact) .cs-v5-player-identity strong{font-size:13px}
+ .cs-players:not(.cs-compact) .cs-v5-player-identity small{font-size:10.5px}
+ .cs-players:not(.cs-compact) .cs-v5-player-stats{grid-auto-flow:row;grid-template-columns:repeat(2,minmax(0,1fr));min-height:58px}
+ .cs-v5-player-stat>span:last-child{font-size:12px}
+ .cs-v5-hub-net{inset-inline-start:37%}
+}
+/* A useful portrait rail without duplicating number, position or goals. */
+.cs-v5-profile-aside{min-width:0;display:grid;gap:8px;align-content:start}
+.cs-v5-profile-aside .cs-profile-portrait{min-height:126px}
+.cs-v5-player-aside-copy{display:grid;gap:5px;min-width:0;overflow-wrap:anywhere}
+.cs-v5-player-aside-copy small{color:var(--text-2)}
+.cs-v5-player-aside-copy .btn{width:100%;text-align:left}
+.cs-v5-profile .cs-profile-intro h2{font-size:clamp(21px,3.8vw,38px);text-wrap:balance;overflow-wrap:anywhere}
+.cs-v5-profile .cs-profile-overview>.coach-card:first-child{grid-column:1/-1}
+.cs-v5-profile .cs-profile-overview{grid-template-columns:repeat(2,minmax(0,1fr))}
+.cs-v5-profile-chart .trend-chart{border:0;background:none;padding:0}
+.cs-v5-profile-chart .trend-chart svg{width:100%;height:auto;max-height:225px}
+.cs-v5-trend-toolbar{display:flex;gap:5px 12px;align-items:center;justify-content:space-between;flex-wrap:wrap;margin-bottom:8px}
+.cs-v5-trend-toolbar select{width:auto;max-width:100%;min-height:40px}
+@media(min-width:1180px){
+ .cs-workspace-page[data-page=profile] .cs-v5-profile{grid-template-columns:clamp(210px,21vw,322px) minmax(0,1fr)}
+ .cs-workspace-page[data-page=profile] .cs-v5-profile .cs-v5-profile-aside{grid-column:1;grid-row:1/6;align-self:start;padding:8px;
+  background:var(--card-2);border:1px solid var(--sep);border-radius:14px}
+ .cs-workspace-page[data-page=profile] .cs-v5-profile .cs-v5-player-aside-copy{padding:4px}
+ .cs-workspace-page[data-page=profile] .cs-v5-profile .cs-profile-portrait{grid-column:auto;grid-row:auto;width:100%}
+ .cs-workspace-page[data-page=profile] .cs-v5-profile .cs-profile-intro>p{display:none}
+}
+@media(max-width:1180px){
+ .cs-v5-player-aside-copy>:is(small,strong){display:none}
+ .cs-v5-player-aside-copy .btn{width:100%;font-size:11px;line-height:1.14;padding:4px;text-align:center;min-height:44px}
+}
+@media(max-width:700px){
+ .cs-v5-profile .cs-profile-overview{grid-template-columns:minmax(0,1fr)}
+ .cs-v5-profile .cs-profile-intro h2{font-size:clamp(17px,5vw,24px)}
+ .cs-v5-profile .cs-profile-intro{align-content:start;padding:10px 7px}
+ .cs-v5-profile-chart .trend-chart svg{max-height:none}
+}
+
+.cs-players:not(.cs-compact) .cs-v5-player .cs-v5-player-identity :is(strong,small){max-width:none}
+@media(max-width:700px){
+ .cs-players:not(.cs-compact) .cs-v5-player{
+   grid-template-rows:66px auto minmax(23px,1fr) auto;min-height:180px
+ }
+ .cs-players:not(.cs-compact) .cs-v5-player-identity{display:contents}
+ .cs-players:not(.cs-compact) .cs-v5-player .cs-v5-player-identity b{
+   grid-column:1;grid-row:1;align-self:start;margin:8px 0 0 9px
+ }
+ .cs-players:not(.cs-compact) .cs-v5-player .cs-v5-player-identity strong{
+   grid-column:1;grid-row:2;margin:4px 8px 0;align-self:start;line-height:1.16
+ }
+ .cs-players:not(.cs-compact) .cs-v5-player .cs-v5-player-identity small:last-child{
+   grid-column:1;grid-row:3;margin:3px 8px 5px;align-self:start
+ }
+ .cs-players:not(.cs-compact) .cs-v5-player-stats{grid-row:4}
+}
+
+/* V6: artwork is authored SVG; no imagery of an unverified team or player. */
+.cs-hub-banner{overflow:hidden;isolation:isolate;min-height:clamp(128px,13.4vw,197px);
+ background:radial-gradient(ellipse at 87% 14%,#a355754a,transparent 58%),linear-gradient(115deg,#100f18 30%,#271526 66%,#351e32);}
+.cs-v6-court-graphic{position:absolute;inset:0 -1% 0 auto;width:66%;height:100%;z-index:-1;pointer-events:none;
+ background:center right/contain no-repeat url("data:image/svg+xml,%3Csvg%20xmlns%3D%22http%3A%2F%2Fwww.w3.org%2F2000%2Fsvg%22%20viewBox%3D%220%200%20700%20260%22%20fill%3D%22none%22%3E%0A%3Cdefs%3E%3ClinearGradient%20id%3D%22t%22%20x2%3D%220%22%20y2%3D%221%22%20gradientUnits%3D%22objectBoundingBox%22%3E%3Cstop%20stop-color%3D%22%236f2948%22%2F%3E%3Cstop%20offset%3D%221%22%20stop-color%3D%22%231b1220%22%2F%3E%3C%2FlinearGradient%3E%3CradialGradient%20id%3D%22l%22%3E%3Cstop%20stop-color%3D%22%23ef97c0%22%20stop-opacity%3D%22.38%22%2F%3E%3Cstop%20offset%3D%221%22%20stop-color%3D%22%23ba466c%22%20stop-opacity%3D%220%22%2F%3E%3C%2FradialGradient%3E%3Cpattern%20id%3D%22g%22%20width%3D%227%22%20height%3D%227%22%20patternUnits%3D%22userSpaceOnUse%22%3E%3Cpath%20d%3D%22M0%200V7M0%200H7%22%20stroke%3D%22%23f8a5c4%22%20stroke-opacity%3D%22.14%22%20stroke-width%3D%22.6%22%2F%3E%3C%2Fpattern%3E%3C%2Fdefs%3E%0A%3Cellipse%20cx%3D%22535%22%20cy%3D%22106%22%20rx%3D%22240%22%20ry%3D%22130%22%20fill%3D%22url%28%23l%29%22%2F%3E%0A%3Cpath%20d%3D%22M237%20242l136-142h218l114%20142H237z%22%20fill%3D%22url%28%23t%29%22%20stroke%3D%22%23ae5779%22%20stroke-opacity%3D%22.52%22%2F%3E%0A%3Cpath%20d%3D%22M237%20242l136-142h218l114%20142H237z%22%20fill%3D%22url%28%23g%29%22%20opacity%3D%22.8%22%2F%3E%0A%3Cpath%20d%3D%22M258%20222h428M288%20191h374M328%20147h300M422%20100l-45%20142m135-142%2015%20142m33-142%2065%20142m-271-80h290M472%20100l2%20142%22%20stroke%3D%22%23f2bbd4%22%20stroke-opacity%3D%22.51%22%20stroke-width%3D%221.2%22%2F%3E%0A%3Cpath%20d%3D%22M330%20163v-41m307%2041v-41M330%20122h307v42H330z%22%20stroke%3D%22%23f4bdd6%22%20stroke-opacity%3D%22.6%22%20stroke-width%3D%221.6%22%2F%3E%0A%3Cpath%20d%3D%22M333%20122h300v42H333z%22%20fill%3D%22url%28%23g%29%22%2F%3E%3Cpath%20d%3D%22M335%20121h294%22%20stroke%3D%22%23fff1f6%22%20stroke-opacity%3D%22.56%22%20stroke-width%3D%222%22%2F%3E%0A%3Cpath%20d%3D%22M510%203l-67%20130h118L564%203z%22%20fill%3D%22%23ffc1dd%22%20opacity%3D%22.045%22%2F%3E%3Cpath%20d%3D%22M651%2014l-92%20133h133z%22%20fill%3D%22%23f3a5cc%22%20opacity%3D%22.055%22%2F%3E%0A%3Cellipse%20cx%3D%22541%22%20cy%3D%22156%22%20rx%3D%22127%22%20ry%3D%2218%22%20stroke%3D%22%23fa93bd%22%20stroke-opacity%3D%22.13%22%2F%3E%3C%2Fsvg%3E");mask-image:linear-gradient(90deg,transparent 0,#000 38%)}
+.cs-hub-banner .cs-hub-crest{inset-inline-end:12%;opacity:.16}
+.cs-hub-banner h2{max-width:22ch}
+[data-workspace=coach] .coach-desk .cs-hub-metrics .coach-desk-stats{grid-template-columns:repeat(2,minmax(0,1fr));gap:7px}
+[data-workspace=coach] .cs-hub-metrics .cs-v5-season-card .dashboard-metric{height:auto;min-height:79px;align-content:center;gap:3px;padding:8px 11px}
+[data-workspace=coach] .cs-hub-metrics .cs-v5-season-card .metric-value{font-size:clamp(22px,2.1vw,36px);line-height:1.04}
+.coach-desk .cs-versus[data-fixture-state=live]{background:radial-gradient(ellipse at 30% 20%,#82365388,transparent 60%),linear-gradient(115deg,#301a2a,#181622)}
+.coach-desk .cs-versus[data-fixture-state=scheduled]{background:radial-gradient(ellipse at 23% 10%,#632844aa,transparent 60%),linear-gradient(115deg,#321b2c,#191622)}
+.coach-desk .cs-versus[data-fixture-state=final]{background:radial-gradient(ellipse at 50% 35%,#4a445d99,transparent 80%),linear-gradient(115deg,#252233,#191622)}
+.cs-versus[data-fixture-state=scheduled] .cs-fixture-vs{font-size:clamp(12px,1.8vw,22px);color:#e4bed2;letter-spacing:.11em}
+.cs-versus[data-fixture-state=final] .cs-fixture-score{color:#f3e5ff}
+.cs-fixture-pair .cs-fixture-team :is(img,svg){width:clamp(32px,4.7vw,65px);height:clamp(32px,4.7vw,65px)}
+.cs-v6-event-copy{display:grid;min-width:0;gap:1px}
+.cs-v6-event-copy small{color:var(--text-2);font-size:10px;font-weight:650}
+.cs-hub-calendar>.cs-calendar-row time{font-weight:750;font-size:12px;font-variant-numeric:tabular-nums}
+.cs-hub-calendar>.cs-calendar-row[data-event-kind=match]{border-inline-start:2px solid var(--cs-rose);background:var(--accent-soft)}
+.cs-v6-chart-date{fill:var(--text-2);font-size:9px;font-weight:540;font-variant-numeric:tabular-nums}
+.cs-v5-profile-chart .trend-chart svg{max-height:264px}
+.cs-v6-one-observation{display:grid;place-content:center;text-align:center;gap:3px;min-height:104px;
+ background:var(--card-2);border-radius:8px;color:var(--text-2)}
+.cs-v6-one-observation strong{font-variant-numeric:tabular-nums;font-size:35px;color:var(--text)}
+.cs-v5-profile .cs-player-metric[data-metric-kind=points]{background:linear-gradient(145deg,var(--card-2),var(--accent-soft))}
+.cs-v5-profile .cs-player-metric[data-metric-kind=matches]{border-block-start:2px solid var(--sep)}
+.cs-v5-profile .cs-player-metric[data-metric-kind=blocks]{border-inline-start:2px solid var(--sep)}
+.cs-v5-profile .cs-player-metric[data-metric-kind=rate]{background:var(--card);border-block-start:2px solid color-mix(in srgb,#6daa98 47%,var(--sep))}
+.cs-v5-profile .cs-player-metric[data-low-sample=true]{background:var(--card-2);border-block-start-color:var(--sep)}
+.cs-v5-profile .cs-player-metric strong{font-size:clamp(21px,3vw,34px);line-height:1.04}
+.cs-v6-goals-rail{display:none}
+@media(min-width:1181px){
+ .cs-workspace-page[data-page=profile] .cs-v5-profile .cs-v5-profile-aside{gap:9px}
+ .cs-v5-profile .cs-v6-goals-rail{display:grid;min-width:0;margin:0;padding:9px;border-radius:10px;overflow-wrap:anywhere}
+ .cs-v5-profile .cs-profile-overview>.cs-v6-goals-mobile{display:none}
+ .cs-v5-profile .cs-profile-overview{grid-template-columns:minmax(0,1fr)}
+}
+.cs-v5-player-visual .cs-portrait-jersey,.cs-v5-profile-aside .cs-portrait-jersey{clip-path:none;aspect-ratio:160/185;display:grid;
+ background:center/contain no-repeat url("data:image/svg+xml,%3Csvg%20xmlns%3D%22http%3A%2F%2Fwww.w3.org%2F2000%2Fsvg%22%20viewBox%3D%220%200%20160%20185%22%3E%3Cdefs%3E%3ClinearGradient%20id%3D%22b%22%20x2%3D%22.95%22%20y2%3D%22.8%22%3E%3Cstop%20stop-color%3D%22%23451b31%22%2F%3E%3Cstop%20offset%3D%22.43%22%20stop-color%3D%22%23862f56%22%2F%3E%3Cstop%20offset%3D%22.7%22%20stop-color%3D%22%2360223f%22%2F%3E%3Cstop%20offset%3D%221%22%20stop-color%3D%22%2337192b%22%2F%3E%3C%2FlinearGradient%3E%3Cpattern%20id%3D%22f%22%20width%3D%223%22%20height%3D%223%22%20patternUnits%3D%22userSpaceOnUse%22%3E%3Cpath%20d%3D%22M0%201.5H3%22%20stroke%3D%22%23ffd0e1%22%20opacity%3D%22.11%22%20stroke-width%3D%22.45%22%2F%3E%3C%2Fpattern%3E%3ClinearGradient%20id%3D%22s%22%20x2%3D%220%22%20y2%3D%221%22%3E%3Cstop%20stop-color%3D%22%23c05f88%22%20stop-opacity%3D%22.6%22%2F%3E%3Cstop%20offset%3D%221%22%20stop-color%3D%22%232a1120%22%20stop-opacity%3D%22.5%22%2F%3E%3C%2FlinearGradient%3E%3C%2Fdefs%3E%0A%3Cpath%20d%3D%22M11%2045%2039%2015%2060%208c5%2012%2013%2016%2020%2016%208%200%2016-5%2020-16l22%207%2028%2030-19%2028-17-11%205%20102q-39%2013-79%200l6-102-18%2011z%22%20fill%3D%22url%28%23b%29%22%20stroke%3D%22%23d580a1%22%20stroke-width%3D%221.3%22%2F%3E%0A%3Cpath%20d%3D%22M11%2045%2039%2015%2060%208c5%2012%2013%2016%2020%2016%208%200%2016-5%2020-16l22%207%2028%2030-19%2028-17-11%205%20102q-39%2013-79%200l6-102-18%2011z%22%20fill%3D%22url%28%23f%29%22%2F%3E%0A%3Cpath%20d%3D%22m60%209%2010%2012%2010%203%2010-3%2010-12-5%2017-15%209-15-9z%22%20fill%3D%22%23351421%22%20stroke%3D%22%23e294ad%22%20stroke-width%3D%221%22%2F%3E%0A%3Cpath%20d%3D%22m40%2015%207%2024-1%2023m76-47-10%2026%202%2021M16%2049l16%2021m112-20-15%2020M41%20160q39%2010%2077%200%22%20fill%3D%22none%22%20stroke%3D%22%23df8fab%22%20stroke-opacity%3D%22.75%22%20stroke-width%3D%221.4%22%2F%3E%0A%3Cpath%20d%3D%22m50%2074-5%2084%207%204%205-78zm59%200%205%2084-8%204-5-78z%22%20fill%3D%22url%28%23s%29%22%20opacity%3D%22.68%22%2F%3E%0A%3Cpath%20d%3D%22M57%20115c9%2012%2012%2028%208%2039m25-77c1%2016-5%2029-8%2036m16%2010c6%2015%205%2022%202%2033%22%20fill%3D%22none%22%20stroke%3D%22%23e69ab6%22%20stroke-opacity%3D%22.23%22%20stroke-width%3D%221.6%22%2F%3E%3C%2Fsvg%3E");filter:drop-shadow(0 3px 4px #0e081780)}
+.cs-v5-player-visual .cs-portrait-jersey::after{content:none}
+.cs-v5-player .cs-v5-player-visual{background:radial-gradient(ellipse at 66% 80%,#a95f783b,transparent 61%),repeating-linear-gradient(133deg,transparent 0 12px,#ad72941b 13px 14px)}
+.cs-players:not(.cs-compact) .cs-v5-player .cs-v5-player-identity b{font-stretch:condensed;font-weight:850;font-size:clamp(31px,3.8vw,52px);letter-spacing:-.06em}
+@media(max-width:700px){
+ .cs-v6-court-graphic{width:93%;opacity:.73;background-position:98% center}
+ .cs-players:not(.cs-compact) .cs-v5-player{grid-template-rows:clamp(84px,24.5vw,110px) auto minmax(18px,1fr) auto;min-height:183px}
+ .cs-players:not(.cs-compact) .cs-v5-player .cs-v5-player-visual{width:71%;mask-image:linear-gradient(90deg,transparent,#000 19%)}
+ .cs-players:not(.cs-compact) .cs-v5-player .cs-v5-player-visual .cs-card-photo{width:100%;height:100%;object-position:center bottom}
+ .cs-players:not(.cs-compact) .cs-v5-player .cs-v5-player-visual .cs-portrait-jersey{width:83%;height:clamp(72px,21vw,94px);max-height:97%;align-self:center}
+ .cs-players:not(.cs-compact) .cs-v5-player .cs-v5-player-identity b{position:relative;z-index:2;align-self:start;margin:5px 0 0 7px;line-height:1;
+  text-shadow:0 1px 5px var(--card)}
+ .cs-players:not(.cs-compact) .cs-v5-player-identity strong{font-size:clamp(13px,3.8vw,16px)}
+ .cs-players:not(.cs-compact) .cs-v5-player .cs-v5-player-identity small:last-child{font-size:11px;margin-block:3px}
+ .cs-players:not(.cs-compact) .cs-v5-player-stats{grid-auto-flow:column;grid-auto-columns:minmax(0,1fr);grid-template-columns:none;min-height:48px;gap:3px}
+ .cs-v5-player-stat>span:first-child{font-size:10px;line-height:1.1}
+ .cs-v5-player-stat>span:last-child{font-size:clamp(11px,3.4vw,15px)}
+}
+@media(max-width:345px){
+ .cs-players:not(.cs-compact) .cs-v5-player-tile .cs-v5-player-stats{padding-inline-end:35px}
+ .cs-players:not(.cs-compact) .cs-v5-player-tile>.cs-player-menu{margin-inline-end:1px}
+}
+
+.cs-v5-profile-aside .cs-profile-portrait .cs-portrait-jersey>img{position:static;width:26px;height:26px;object-fit:contain;mask:none;z-index:auto}
+
+.cs-v6-roster-abbr{display:none;text-decoration:none}
+@media(max-width:355px){
+ .cs-players:not(.cs-compact) .cs-v5-player-stats{align-items:start;padding-block:9px}
+ .cs-players:not(.cs-compact) .cs-v6-roster-label{display:none}
+ .cs-players:not(.cs-compact) .cs-v6-roster-abbr{display:inline;white-space:nowrap}
+ .cs-players:not(.cs-compact) .cs-v5-player-stat>span:first-child{white-space:nowrap}
+}
+
+/* V7 Hub: native court and ball artwork, no downloaded team photography. */
+.cs-hub-banner{background:radial-gradient(ellipse at 91% -10%,#743e573f,transparent 68%),linear-gradient(112deg,#15121b 21%,#291626 66%,#341f30)}
+.cs-v7-hub-ball{position:absolute;inset:auto 25% 7% auto;width:clamp(39px,8vw,112px);aspect-ratio:1;border-radius:50%;z-index:-1;
+ background:center/contain no-repeat url("data:image/svg+xml,%3Csvg%20xmlns%3D%22http%3A%2F%2Fwww.w3.org%2F2000%2Fsvg%22%20viewBox%3D%220%200%20120%20120%22%3E%3Cdefs%3E%3CradialGradient%20id%3D%22l%22%20cx%3D%22.35%22%20cy%3D%22.29%22%20r%3D%22.75%22%3E%3Cstop%20stop-color%3D%22%23ce9aa8%22%2F%3E%3Cstop%20offset%3D%22.46%22%20stop-color%3D%22%236c4356%22%2F%3E%3Cstop%20offset%3D%221%22%20stop-color%3D%22%23301d2c%22%2F%3E%3C%2FradialGradient%3E%3C%2Fdefs%3E%3Ccircle%20cx%3D%2260%22%20cy%3D%2260%22%20r%3D%2259%22%20fill%3D%22url%28%23l%29%22%2F%3E%3Cg%20fill%3D%22none%22%20stroke%3D%22%233d2634%22%20stroke-width%3D%221.8%22%3E%3Cpath%20d%3D%22M56%2059C27%2061%2011%2043%205%2035M56%2059c3%2027%2021%2045%2034%2052M56%2059c15-22%2033-27%2056-23M65%2048c1-21-5-35-14-47M73%2040c2-17-2-29-7-39M60%2075C37%2081%2014%2074%201%2061M64%2087c-24%208-44%205-57%200M73%2098c15-3%2032-13%2045-30M81%20105c16-3%2026-11%2034-18%22%2F%3E%3C%2Fg%3E%3Cpath%20d%3D%22M56%2059c4%2026%2019%2043%2032%2052m-32-52c15-22%2033-27%2054-23%22%20fill%3D%22none%22%20stroke%3D%22%23deb2bf%22%20stroke-opacity%3D%22.23%22%20stroke-width%3D%221%22%2F%3E%3C%2Fsvg%3E");opacity:.62;
+ box-shadow:2px 6px 12px #100b1252;transform:rotate(-18deg);pointer-events:none}
+.cs-v7-season-heading{display:flex;align-items:baseline;justify-content:space-between;gap:4px 10px;flex-wrap:wrap}
+.cs-v7-season-heading small{color:var(--text-2);white-space:nowrap;font-variant-numeric:tabular-nums}
+[data-workspace=coach] .cs-hub-metrics .cs-v5-season-card .dashboard-metric{min-height:84px;padding:8px clamp(8px,2vw,15px)}
+[data-workspace=coach] .cs-hub-metrics .cs-v5-season-card .metric-value{font-size:clamp(26px,3vw,44px);letter-spacing:-.05em}
+.cs-v5-season-card .dashboard-metric>small{font-size:11px;line-height:1.2}
+.cs-v5-match-heading .cs-fixture-storage{padding:3px 6px;border:1px solid #be77945c;border-radius:5px;font-size:10px;line-height:1.1}
+.cs-versus .cs-v5-match-heading{flex-wrap:wrap}
+.cs-v7-dated-chart .trend-grid{stroke-dasharray:none;opacity:.65}
+.cs-v7-dated-chart .cs-v6-chart-date{font-size:10px}
+.cs-v7-chart-last{fill:color-mix(in srgb,var(--accent-ink) 24%,transparent)}
+.cs-v7-attention .attention-row{display:grid;grid-template-columns:30px minmax(0,1fr) auto 15px;align-items:center;gap:6px;min-height:50px;padding:6px;margin-block:3px}
+.cs-v7-attention .attention-row .metric-icon{width:26px;height:26px}
+.cs-v7-attention .attention-text small{overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.cs-v7-attention .cs-v7-task-rank{font-size:10px;line-height:1;border:1px solid var(--sep);padding:4px;border-radius:5px;color:var(--text-2)}
+.cs-v7-attention .priority-4 .cs-v7-task-rank,.cs-v7-attention .priority-3 .cs-v7-task-rank{color:var(--accent-ink);background:var(--accent-soft)}
+.cs-v7-attention .attention-heading{margin-bottom:4px}
+
+/* Portrait edges merge with the sporting surface in either presentation. */
+.cs-players:not(.cs-compact) .cs-v5-player .cs-v5-player-visual{
+ background:radial-gradient(ellipse at 70% 76%,#88456236,transparent 69%),repeating-linear-gradient(133deg,transparent 0 12px,#ad72940e 13px 14px)
+}
+.cs-players:not(.cs-compact) .cs-v5-player .cs-v5-player-visual .cs-card-photo{opacity:0}
+.cs-players:not(.cs-compact) .cs-v5-player:not([data-portrait]) .cs-v5-player-visual .cs-portrait-fallback{display:grid}
+.cs-players:not(.cs-compact) .cs-v5-player[data-portrait] .cs-v5-player-visual .cs-card-photo{opacity:1}
+.cs-players:not(.cs-compact) .cs-v5-player[data-portrait=full] .cs-v5-player-visual .cs-card-photo{
+ object-fit:cover;object-position:center 21%;mask-image:radial-gradient(ellipse 72% 89% at 61% 40%,#000 43%,#000c 63%,transparent 100%);
+}
+.cs-players:not(.cs-compact) .cs-v5-player[data-portrait=cutout] .cs-v5-player-visual .cs-card-photo{
+ object-fit:contain;object-position:70% bottom;mask-image:linear-gradient(180deg,#000 76%,#0008 93%,#0001 100%)
+}
+.cs-players:not(.cs-compact) .cs-v5-player .cs-v5-player-visual .cs-portrait-jersey,.cs-v5-profile-aside .cs-portrait-jersey{
+ filter:saturate(.88) brightness(.86) drop-shadow(0 2px 5px #0e081750)
+}
+.cs-players:not(.cs-compact) .cs-v5-player[data-number-missing=true] .cs-card-jersey{color:var(--text-2);font-weight:620;font-size:20px}
+.cs-v5-player-stat>span:first-child,.cs-v5-player-stat-empty{font-size:11px}
+.cs-v5-player-stat>span:last-child{font-size:15px}
+.cs-v7-profile-meta{display:flex;flex-wrap:wrap;align-items:center;gap:4px 9px;font-size:13px;color:var(--text-2)}
+.cs-v7-profile-meta strong{font-variant-numeric:tabular-nums;color:inherit}
+.cs-v5-profile .cs-profile-portrait>img{opacity:0}
+.cs-v5-profile .cs-profile-portrait:not([data-portrait]) .cs-portrait-fallback{display:grid}
+.cs-v5-profile .cs-profile-portrait[data-portrait]>img{opacity:1}
+.cs-v5-profile .cs-profile-portrait[data-portrait=cutout]>img{
+ object-fit:contain;object-position:center bottom;mask-image:linear-gradient(180deg,#000 74%,#000b 91%,transparent)}
+.cs-v5-profile .cs-profile-portrait[data-portrait=full]>img{
+ object-fit:cover;object-position:center 21%;mask-image:radial-gradient(ellipse 83% 84% at 49% 35%,#000 53%,#000a 75%,transparent)}
+.cs-v5-profile .cs-profile-portrait::before,.cs-v5-profile .cs-profile-jersey{display:none}
+.cs-v7-sample{color:var(--text-2);font-size:11px;line-height:1.17}
+.cs-v5-profile [data-low-sample=true] .cs-v7-sample{justify-self:start;padding:2px 4px;background:var(--card);border-radius:4px}
+@media(min-width:1180px){
+ .cs-workspace-page[data-page=profile] .cs-v5-profile .cs-v5-profile-aside{gap:0;overflow:hidden;padding:0;
+  background:linear-gradient(161deg,var(--accent-soft),var(--card-2) 53%,var(--card));}
+ .cs-workspace-page[data-page=profile] .cs-v5-profile .cs-profile-portrait{border:0;border-radius:0;aspect-ratio:1.12}
+ .cs-workspace-page[data-page=profile] .cs-v5-profile .cs-v5-player-aside-copy{padding:0 10px 9px}
+ .cs-v5-profile .cs-v6-goals-rail{margin:0 8px 8px}
+ .cs-workspace-page[data-page=profile] .cs-v5-profile .cs-profile-intro{padding:12px 14px;
+   background:linear-gradient(100deg,var(--accent-soft),var(--card-2) 63%,var(--card));border-radius:12px;border:1px solid var(--sep)}
+}
+@media(max-width:700px){
+ .cs-v7-hub-ball{inset-inline-end:10%;opacity:.38}
+ .cs-versus .cs-fixture-pair{gap:5px}
+ .cs-versus .cs-fixture-team{font-size:clamp(11px,3.2vw,14px)}
+ .cs-versus .cs-fixture-score{font-size:clamp(22px,6.6vw,34px)}
+ .cs-players:not(.cs-compact) .cs-v5-player{grid-template-rows:clamp(92px,27vw,122px) auto minmax(18px,1fr) auto}
+ .cs-players:not(.cs-compact) .cs-v5-player .cs-v5-player-identity strong{
+  display:-webkit-box;-webkit-box-orient:vertical;-webkit-line-clamp:3;overflow:hidden;
+  font-size:clamp(13px,3.5vw,16px);line-height:1.18
+ }
+ .cs-players:not(.cs-compact) .cs-v5-player .cs-v5-player-visual{width:76%;mask-image:linear-gradient(90deg,transparent,#000 24%)}
+ .cs-players:not(.cs-compact) .cs-v5-player[data-portrait] .cs-v5-player-visual{width:81%}
+ .cs-v5-player-stat>span:first-child,.cs-v5-player-stat-empty{font-size:clamp(11px,3vw,12px)}
+ .cs-v5-player-stat>span:last-child{font-size:clamp(12px,3.8vw,16px)}
+ .cs-v7-profile-meta{color:#ece0ea;font-size:11px}
+ .cs-v5-profile .cs-profile-intro h2{font-size:clamp(18px,5.1vw,26px);text-wrap:initial}
+ .cs-v5-profile .cs-profile-intro .profile-kicker{font-size:11px;line-height:1.12}
+ .cs-v5-profile .cs-profile-pages{flex-wrap:nowrap;gap:5px;max-width:100%;min-width:0;
+  overflow:auto;scrollbar-width:thin;padding:2px;overscroll-behavior-inline:contain}
+ .cs-v5-profile .cs-profile-pages .btn{flex:none;padding-inline:9px;font-size:12px}
+ .cs-v5-profile .cs-profile-pages .btn:focus-visible{outline-offset:-2px}
+ .cs-v5-profile-chart .cs-v7-dated-chart svg{max-height:none}
+}
+
+.cs-v7-attention .attention-text>strong{display:flex;align-items:center;gap:4px}
+.cs-v7-task-count{font-size:10px;font-weight:650;line-height:1.2;
+ border-radius:4px;padding:1px 3px;color:var(--text-2);background:var(--accent-soft)}
+.cs-v5-player-stat>span:last-child{white-space:nowrap;overflow-wrap:normal}
+.cs-v7-edit-short{display:none}
+@media(max-width:355px){
+ .cs-players:not(.cs-compact) .cs-v5-player-stats{grid-auto-columns:minmax(0,1.05fr) minmax(0,1fr) minmax(0,.84fr)}
+ .cs-v5-player-stat>span:last-child{letter-spacing:-.04em}
+ .cs-v7-edit-full{display:none}
+ .cs-v7-edit-short{display:initial}
+}

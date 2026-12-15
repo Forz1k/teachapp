@@ -117,9 +117,9 @@ export async function makeCoachPortrait(file,{crop={},preview=false,decode=(blob
   for(const width of preview?[256]:portraitWidths){
    const height=width*5/4;
    c.width=width;c.height=height;
-   const ctx=c.getContext('2d',{alpha:false});
+   const ctx=c.getContext('2d',{alpha:type!=='image/jpeg'});
    if(!ctx)throw Error('Обработка изображения недоступна.');
-   ctx.fillStyle='#111c30';ctx.fillRect(0,0,width,height);
+   if(type==='image/jpeg'){ctx.fillStyle='#111c30';ctx.fillRect(0,0,width,height);}
    ctx.drawImage(bitmap,rect.x,rect.y,rect.width,rect.height,0,0,width,height);
    const blob=await new Promise(r=>c.toBlob(r,'image/webp',0.84));
    if(blob?.type!=='image/webp'||blob.size>maxVariantBytes)
