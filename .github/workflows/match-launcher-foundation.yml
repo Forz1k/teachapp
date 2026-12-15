@@ -51,7 +51,26 @@ jobs:
           ! grep -F 'uses-permission:' "$out/apk-permissions.txt"
           (cd "$out"; sha256sum TeachApp-Match-Launcher-0.1.0-debug.apk | tee SHA256SUMS.txt)
           git rev-parse HEAD > "$out/commit.txt"
-          git archive --format=zip --prefix=TeachApp-Match-Launcher-0.1.0/ HEAD:tools/android-match-launcher > "$out/TeachApp-Match-Launcher-0.1.0-source.zip"
+          python3 - <<'PY'
+          import os, pathlib, subprocess, zipfile
+          root = pathlib.Path(os.environ['GITHUB_WORKSPACE'])
+          base = root / 'tools/android-match-launcher'
+          files = subprocess.check_output(['git', '-C', str(root), 'ls-files', '-z', '--', 'tools/android-match-launcher']).decode().split('\0')
+          files = [root / p for p in files if p]
+          required = {'settings.gradle', 'app/build.gradle', 'app/src/main/AndroidManifest.xml', 'app/src/main/java/ru/myteachapp/matchlauncher/MainActivity.java', 'adb/Install.ps1'}
+          names = {p.relative_to(base).as_posix() for p in files}
+          assert required <= names and len(files) >= 15, f'Missing source files: {required-names}'
+          archive = pathlib.Path(os.environ['RUNNER_TEMP']) / 'match-launcher/TeachApp-Match-Launcher-0.1.0-source.zip'
+          prefix = 'TeachApp-Match-Launcher-0.1.0/'
+          with zipfile.ZipFile(archive, 'w', compression=zipfile.ZIP_DEFLATED) as z:
+              for p in sorted(files):
+                  assert p.is_file() and not p.is_symlink(), p
+                  z.write(p, prefix + p.relative_to(base).as_posix())
+          with zipfile.ZipFile(archive) as z:
+              assert z.testzip() is None
+              assert set(z.namelist()) == {prefix + p for p in names}
+              print(f'Source archive verified: {len(z.namelist())} files')
+          PY
           cp -r adb "$out/adb"
           cp README.md "$out/README.md"
       - uses: actions/upload-artifact@v4
