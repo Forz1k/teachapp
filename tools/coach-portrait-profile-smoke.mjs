@@ -19,6 +19,18 @@ const browser=desktop?await chromium.launch({executablePath:process.env.CHROME_B
 try{
  const ctx=await browser.newContext(desktop?{viewport:{width:1440,height:940},reducedMotion:'reduce'}:{...devices['iPhone 13'],reducedMotion:'reduce'});
  const page=await ctx.newPage(), requests=[],errors=[];
+ await page.addInitScript(()=>{
+  const request=window.fetch.bind(window);
+  window.__photoProbes=[];
+  window.fetch=(input,init)=>{
+   const url=new URL(typeof input==='string'?input:input instanceof URL?input.href:input.url,location.href);
+   if(url.origin==='https://live.myteachapp.ru'&&url.pathname==='/api/player-publication/capability'){
+    window.__photoProbes.push(init?.method??'GET');
+    return Promise.reject(new TypeError('Simulated cross-origin capability failure'));
+   }
+   return request(input,init);
+  };
+ });
  page.on('pageerror',e=>errors.push(e.message));
  await ctx.route('**/*',r=>{
   const q=r.request(),url=new URL(q.url());
@@ -70,9 +82,8 @@ try{
  await panel.getByRole('button',{name:'Назад',exact:true}).click();await panel.waitFor({state:'hidden'});
  assert.equal(await profile.locator('.cs-profile-portrait img').count(),0);
  assert.equal(requests.some(([method,path])=>method==='POST'||path.endsWith('/coach')),false);
- assert.ok(requests.some(([method,path])=>method==='GET'&&path==='/api/player-publication/capability'));
- // WebKit can also emit its intentionally intercepted CORS failure as a page error.
- assert.deepEqual(errors.filter(x=>!/^(?:https?:\/)?\/live\.myteachapp\.ru\/api\/player-publication\/capability due to access control checks\.$/.test(x)),[]);
+ assert.ok((await page.evaluate(()=>window.__photoProbes)).includes('GET'));
+ assert.deepEqual(errors,[]);
  console.log('PHOTO PROFILE '+(desktop?'CHROMIUM':'WEBKIT')+' PASS: capability failure, local-only consent, exact athlete, file preview, separate confirmation, save and delete; zero outside connections or publication commands.');
  await ctx.close();
 }finally{await browser.close();server.close();server.closeAllConnections();}
