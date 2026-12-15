@@ -1,0 +1,139 @@
+/* Real Chromium smoke: synthetic data in a temporary profile, no external network. */
+import {createServer} from 'node:http';
+import {readFile,mkdir,mkdtemp,rm,writeFile} from 'node:fs/promises';
+import {existsSync} from 'node:fs';
+import {tmpdir} from 'node:os';
+import {join,resolve,extname,sep} from 'node:path';
+import {spawn,spawnSync} from 'node:child_process';
+import assert from 'node:assert/strict';
+const sleep=ms=>new Promise(r=>setTimeout(r,ms));
+const root=process.cwd(),dir=resolve('artifacts/coach-studio-v2');await mkdir(dir,{recursive:true});
+const profile=await mkdtemp(join(tmpdir(),'teachapp-browser-'));
+const binaries=[process.env.CHROME_BIN,'google-chrome','google-chrome-stable','chromium','chromium-browser','C:\\Program Files (x86)\\Microsoft\\Edge\\Application\\msedge.exe','C:\\Program Files\\Google\\Chrome\\Application\\chrome.exe'].filter(Boolean);
+const binary=binaries.find(p=>existsSync(p)||spawnSync(p,['--version'],{stdio:'ignore'}).status===0);
+if(!binary)throw Error('Chromium / Chrome not found; set CHROME_BIN');
+const types={'.html':'text/html; charset=utf-8','.js':'text/javascript; charset=utf-8','.mjs':'text/javascript; charset=utf-8','.css':'text/css; charset=utf-8','.json':'application/json','.webmanifest':'application/manifest+json','.png':'image/png','.webp':'image/webp','.svg':'image/svg+xml'};
+const server=createServer(async(req,res)=>{
+ try{const u=new URL(req.url,'http://localhost'),path=resolve(root,'.'+decodeURIComponent(u.pathname.endsWith('/')?u.pathname+'index.html':u.pathname));
+  if(path!==root&&!path.startsWith(root+sep))throw Error('path');
+  const data=await readFile(path);res.writeHead(200,{'Content-Type':types[extname(path)]||'application/octet-stream','Cache-Control':'no-cache'});res.end(data);
+ }catch{res.writeHead(404);res.end();}
+});
+await new Promise(r=>server.listen(0,'127.0.0.1',r));
+const origin='http://127.0.0.1:'+server.address().port;
+const proc=spawn(binary,['--headless=new','--lang=ru-RU','--no-sandbox','--disable-dev-shm-usage','--disable-background-networking','--no-first-run','--no-default-browser-check','--remote-debugging-port=0','--user-data-dir='+profile,'about:blank'],{stdio:'ignore'});
+let ws,closed=false;const pending=new Map(),exceptions=[],report=[],registrations=new Map();
+const wait=async(fn,label,timeout=20000)=>{const end=Date.now()+timeout;let last;while(Date.now()<end){try{const v=await fn();if(v)return v;}catch(e){last=e.message;}await sleep(100);}throw Error(label+' timed out'+(last?': '+last:''));};
+try{
+ const port=await wait(async()=>Number((await readFile(join(profile,'DevToolsActivePort'),'utf8')).split('\n')[0]),'Chrome port');
+ const page=await wait(async()=>{const a=await fetch('http://127.0.0.1:'+port+'/json/list').then(r=>r.json());return a.find(x=>x.type==='page');},'CDP target');
+ ws=new WebSocket(page.webSocketDebuggerUrl);await new Promise((res,rej)=>{ws.onopen=res;ws.onerror=rej;});
+ let id=0;
+ ws.onmessage=e=>{const m=JSON.parse(e.data);if(m.id&&pending.has(m.id)){const p=pending.get(m.id);pending.delete(m.id);clearTimeout(p.timer);if(m.error)p.reject(Error(JSON.stringify(m.error)));else p.resolve(m.result);}if(m.method==='ServiceWorker.workerRegistrationUpdated')for(const registration of m.params.registrations)registrations.set(registration.scopeURL,registration);if(m.method==='Runtime.exceptionThrown')exceptions.push(m.params.exceptionDetails.text+' '+(m.params.exceptionDetails.exception?.description||''));};
+ function send(method,params={}){return new Promise((resolve,reject)=>{const key=++id,timer=setTimeout(()=>{pending.delete(key);reject(Error('CDP timeout '+method));},30000);pending.set(key,{resolve,reject,timer});ws.send(JSON.stringify({id:key,method,params}));});}
+ async function evalJs(expression){const r=await send('Runtime.evaluate',{expression,awaitPromise:true,returnByValue:true});if(r.exceptionDetails)throw Error(r.exceptionDetails.exception?.description||r.exceptionDetails.text);return r.result.value;}
+ const exists=selector=>evalJs('Boolean(document.querySelector('+JSON.stringify(selector)+'))');
+ const ready=selector=>wait(()=>exists(selector),selector);
+ const click=selector=>evalJs('(()=>{const n=document.querySelector('+JSON.stringify(selector)+');if(!n)throw Error("Missing selector");n.click();return true})()');
+ const clickText=(selector,value)=>wait(()=>evalJs('(()=>{const n=[...document.querySelectorAll('+JSON.stringify(selector)+')].find(n=>n.textContent.trim()==='+JSON.stringify(value)+');if(!n)return false;n.click();return true})()'),value);
+ async function closeSheet(){await evalJs('(async()=>{const u=await import("./js/ui.js");if(u.coachWorkspaceId()&&!u.isSheetOpen())u.closeCoachWorkspace();else u.closeSheet();return true})()');await sleep(350);}
+ const expandCoach=title=>evalJs(`(()=>{const n=[...document.querySelectorAll('.coach-desk-disclosure > summary strong')].find(n=>n.textContent===${JSON.stringify(title)});if(!n)throw Error('Missing coach tools group');const d=n.closest('details');if(!d.open)d.querySelector('summary').click();return d.open})()`);
+ async function nav(label){await click('.workspace-nav [aria-label="'+label+'"]');await sleep(120);}
+ async function theme(value){await evalJs('(async()=>{const s=await import("./js/store.js"),v=await import("./js/screens/settings.js");await s.saveSettings({theme:'+JSON.stringify(value)+'});v.applyTheme('+JSON.stringify(value)+');return true})()');await sleep(100);}
+ async function viewport(width,height){await send('Emulation.setDeviceMetricsOverride',{width,height,deviceScaleFactor:1,mobile:width<700});await sleep(100);}
+ async function capture(name){
+  const g=await evalJs('(()=>{const w=innerWidth,doc=document.documentElement,nav=document.querySelector(".workspace-nav"),sheet=document.querySelector(":is(.sheet.show,.cs-workspace-page.show:not(body:has(.sheet.show) *))");return {w,scroll:doc.scrollWidth,nav:nav?nav.getBoundingClientRect().toJSON():null,sheet:sheet?sheet.getBoundingClientRect().toJSON():null,theme:doc.dataset.theme}})()');
+  assert.ok(g.scroll<=g.w+3,name+' document overflow '+JSON.stringify(g));
+  if(g.nav)assert.ok(g.nav.left>=-2&&g.nav.right<=g.w+2,name+' navigation outside viewport');
+  if(g.sheet)assert.ok(g.sheet.left>=-2&&g.sheet.right<=g.w+2,name+' sheet outside viewport');
+  const s=await send('Page.captureScreenshot',{format:'png',fromSurface:true});await writeFile(join(dir,name+'.png'),Buffer.from(s.data,'base64'));report.push({name,...g});console.log('UI PASS '+name+' '+g.w+'px '+g.theme);
+ }
+ await send('Page.enable');await send('Runtime.enable');await send('Network.enable');
+
+ const sizes=[[1920,1080],[1440,900],[1366,768],[1024,768],[768,1024],[430,932],[390,844],[360,800],[844,390]];
+ await viewport(1440,900);await send('Page.navigate',{url:origin+'/index.html'});await ready('.workspace-nav');
+ await clickText('.workspace-option','Тренер');await ready('.coach-desk');await theme('dark');await capture('1440-00-empty-coach');
+ await evalJs(`(async()=>{
+  const C=await import('./js/coach.js'),V=await import('./js/match-protocol.js'),M=await import('./js/model.js'),
+    T=await import('./js/tactics.js'),W=await import('./js/workbench.js'),P=await import('./js/coach-portraits.js');
+  const today=M.todayIso(),team=await C.saveTeam({name:'Демо «Северные совы»'}),players=[];
+  const names=['Александра Ростовская-Волконская','Софья Долгорукая','Елизавета Ветрова','Мария Соколова','Дарья Янтарная','Алина Северина','Анна Светлова','Вероника Зорина','Ольга Громова','Ирина Горская','Наталья Морская','Полина Крылова'];
+  const roles=Object.keys(C.positions);
+  for(let i=0;i<names.length;i++)players.push(await C.savePlayer({teamId:team.id,name:names[i],number:i+1,position:roles[i%roles.length]}));
+  const roster=players.map(p=>p.id),lineup=roster.slice(0,6),away=Array.from({length:6},(_,i)=>({id:'away'+i,name:'Соперник '+(i+1),number:i+1})),awayLineup=away.map(p=>p.id);
+  const elements=[['Разминка',15],['Приём в парах',18],['Атака по диагонали',20],['Групповой блок',12],['Игра 6×6',15]].map(([name,minutes])=>({name,minutes,activityId:'volley'}));
+  await C.saveTraining({teamId:team.id,date:today,time:'17:45',title:'Приём и переход в атаку',minutes:90,roster,exercises:elements,held:false});
+  await C.saveTraining({teamId:team.id,date:M.addDays(today,-2),time:'15:45',title:'Скоростная подача',minutes:90,roster,exercises:elements,held:true,attendance:Object.fromEntries(roster.slice(0,10).map(p=>[p,'present']))});
+  for(const [i,s] of [[0,2],[1,1],[2,2],[3,0]])await C.saveMatch({teamId:team.id,date:M.addDays(today,-9+i),opponent:['Рубин','Волна','Высота','Олимп'][i],competition:'Контрольные игры',sets:s===2?[{ours:25,theirs:20},{ours:25,theirs:21}]:[{ours:18,theirs:25},{ours:25,theirs:20},{ours:11,theirs:15}],roster,stats:{[roster[0]]:{points:5+i,blocks:i}}});
+  const base={teamId:team.id,date:today,teamName:team.name,opponent:'Демо «Волна»',competition:'Тестовая лига',roster,ourPlayers:players,awayPlayers:away,awayLineup,lineup,libero:null,scheme:'5-1',bestOf:3,target:25,decider:15,firstServe:'ours'};
+  let d=await C.startDetailedMatch({...base,date:M.addDays(today,-1),opponent:'Демо «Высота»'});
+  const touch=(st,side,action,result,quality='unknown',zone=null)=>({side,action,result,quality,zone,player:(side==='ours'?st.lineup:st.awayLineup)[0]});
+  for(let j=0;j<90;j++){
+    const st=V.replayDetailed(d);if(st.finished)break;
+    if(st.setEnded){d=await C.changeLiveMatch(d.id,d.revision,{type:'next',lineup,awayLineup,serve:'theirs'});continue;}
+    const j0=st.score.ours+st.score.theirs,winner=j0%5===3?'theirs':'ours',server=st.serve,other=server==='ours'?'theirs':'ours';
+    const action=winner==='ours'&&j%6===0?'block':'attack',kind=action==='block'?'block':'kill';
+    const touches=[touch(st,server,'serve','continue'),touch(st,other,'receive','continue',j%3?'positive':'perfect'),
+      touch(st,'ours','defense','continue','positive'),touch(st,'ours','set','continue','positive'),
+      {...touch(st,winner,action,'point','positive',j%4===0?6:1+j%4),player:(winner==='ours'?st.lineup:st.awayLineup)[action==='block'?1:0]}];
+    d=await C.changeLiveMatch(d.id,d.revision,{type:'rally',side:winner,kind,player:(winner==='ours'?st.lineup:st.awayLineup)[action==='block'?1:0],captureMode:'pro',captureComplete:true,touches});
+  }
+  await C.finishLiveMatch(d.id,d.revision);
+  let live=await C.startDetailedMatch(base);
+  for(let n=0;n<29;n++)live=await C.changeLiveMatch(live.id,live.revision,{type:'rally',side:n%7<4?'ours':'theirs',kind:'point',player:null,captureMode:'quick'});
+  await W.saveWork({kind:'event',name:'Подготовить мячи на игру',date:today,time:'17:20',minutes:15,eventType:'task',note:'',remind:30,done:false});
+  const markers=T.initialMarkers();
+  for(let i=0;i<3;i++)await T.saveBoard({kind:'tacticBoard',teamId:team.id,name:['Блок и страховка','Выход связующей','Переход после приёма'][i],note:'Синтетическая схема для проверки',markers,arrows:[{id:'motion-a',style:'move',from:{x:150,y:530},to:{x:220,y:370}},{id:'motion-b',style:'ball',from:{x:220,y:370},to:{x:135,y:95}}],revision:0});
+  const news=(await import('./js/public-media-drafts.js')).newNewsDraft(team.id,{type:'result',date:today,title:'Закрыли контрольный матч в двух партиях',body:'Демонстрационный материал для локальной приёмки. Не публикуется.'});delete news.id;await W.saveWork(news);
+  const canvas=document.createElement('canvas');canvas.width=256;canvas.height=320;const ctx=canvas.getContext('2d');
+  ctx.fillStyle='#522738';ctx.fillRect(0,0,256,320);ctx.fillStyle='#d87d9a';ctx.beginPath();ctx.arc(128,97,46,0,Math.PI*2);ctx.fill();ctx.beginPath();ctx.ellipse(128,258,94,105,0,0,Math.PI*2);ctx.fill();
+  const picture=await new Promise(r=>canvas.toBlob(r,'image/png'));const portrait=await P.makeCoachPortrait(new File([picture],'fixture.png',{type:'image/png'}));
+  await P.coachPortraitRepository({permitted:()=>true}).replace(team,players[0],portrait);
+  return {team:team.id,live:live.id};
+ })()`);
+ await send('Page.reload',{ignoreCache:true});await ready('.cs-hub-metrics');
+ const surface=async(id,element)=>{await ready('.cs-workspace-page[data-page='+id+'] '+element);assert.equal(await exists('.sheet.show'),false,id+' must not be a dialog');};
+ const activate=key=>evalJs('document.querySelector(".cs-nav-'+key+'").click()');
+ async function routeShots(w){
+  await nav('Главная');await ready('.cs-hub-metrics');await capture(w+'-01-hub');
+  await nav('Команда');await ready('.cs-card-photo');await capture(w+'-02-roster');await click('.cs-player');await surface('profile','.cs-profile-hero');await ready('.cs-profile-portrait img');await capture(w+'-03-profile');
+  await nav('Матчи');await clickText('.coach-desk button','Продолжить матч');await surface('live','.vp-board-score');await capture(w+'-04-live');
+  if(w===1440){assert.equal(await evalJs('document.querySelector(".vp-board-points").getBoundingClientRect().bottom<=innerHeight'),true,'point controls fit');await click('.cs-workspace-focus');assert.equal(await evalJs('getComputedStyle(document.querySelector(".workspace-nav")).display'),'none');await click('.cs-workspace-focus');}
+  await activate('analytics');await ready('.cs-team-radar');await ready('.cs-attack-cell');await capture(w+'-05-analytics');
+  await nav('Тренировки');await clickText('.coach-desk button','Открыть план и посещаемость');await surface('training','.cs-timeline-proportional');await capture(w+'-06-training');
+  await activate('tactics');await surface('tactics','.cs-tactical-workspace');await ready('.cs-tactic-playback');await capture(w+'-07-tactics');
+  await activate('ai');await surface('ai','.cs-ai-hero-score');await capture(w+'-08-ai');
+  await activate('media');await surface('media','.cs-media-preview');await capture(w+'-09-media');
+ }
+ for(const [w,h] of sizes){await viewport(w,h);if([1440,1024,390].includes(w))await routeShots(w);else {
+   await nav('Матчи');await clickText('.coach-desk button','Продолжить матч');await surface('live','.vp-board-score');await capture(w+'-live-'+h);
+  }}
+ await viewport(1440,900);
+ await nav('Команда');await ready('.cs-player');await click('.cs-player:nth-child(2)');await surface('profile','.cs-profile-hero');
+ assert.equal(await exists('.cs-profile-portrait img'),false);await capture('empty-03-profile');
+ await nav('Матчи');await expandCoach('Подготовка и завершение матча');await clickText('.coach-desk button','Тестовый LIVE-матч');
+ await clickText('.sheet.show button','Начать тест · до 25 очков');await surface('live','.vp-board-score');await capture('empty-04-live');
+ await nav('Главная');await ready('.cs-hub-metrics');
+ const emptyId=await evalJs('(async()=>{const C=await import("./js/coach.js");return (await C.saveTeam({name:"Демо: команда без записей"})).id;})()');
+ await nav('Команда');await ready('select[aria-label="Текущая команда"] option[value="'+emptyId+'"]');
+ await evalJs(`(()=>{const n=document.querySelector('select[aria-label="Текущая команда"]');n.value=${JSON.stringify(emptyId)};n.dispatchEvent(new Event('change'));return true;})()`);
+ await wait(()=>evalJs('document.querySelector(".cs-roster-directory")?.textContent.includes("Нет действующих игроков")'),'empty roster');await capture('empty-02-roster');
+ await nav('Главная');await ready('.cs-hub-metrics');await capture('empty-01-hub');
+ await activate('analytics');await ready('.cs-performance-empty');await capture('empty-05-analytics');
+ await nav('Тренировки');await clickText('.coach-desk button','+ Тренировка');await surface('training','.cs-timeline');await capture('empty-06-training');
+ await activate('tactics');await surface('tactics','.cs-tactical-workspace');await capture('empty-07-tactics');
+ await activate('ai');await surface('ai','.cs-ai-hub');await capture('empty-08-ai');
+ await activate('media');await surface('media','.cs-media-preview');await capture('empty-09-media');
+ await nav('Тренировки');await clickText('.coach-desk button','+ Тренировка');await surface('training','.cs-timeline');
+ await evalJs(`(()=>{const n=document.querySelector('.cs-training-meta input');n.value='QA: сохранение плана';return true;})()`);
+ await clickText('.cs-training-form button','+ Упражнение');await ready('.cs-training-exercise-fields input');
+ await evalJs(`(()=>{const n=document.querySelector('.cs-training-exercise-fields input');n.value='Приём в парах';n.dispatchEvent(new Event('input',{bubbles:true}));return true;})()`);
+ await clickText('.cs-training-form button','Сохранить');
+ await wait(()=>evalJs('(async()=>{const C=await import("./js/coach.js");return (await C.loadCoach()).coachTrainings.some(t=>t.title==="QA: сохранение плана"&&t.exercises.some(e=>e.name==="Приём в парах"));})()'),'saved training in local database');
+ assert.deepEqual(exceptions,[]);
+ console.log('STUDIO II QA COMPLETE',report.length);
+}finally{
+ await writeFile(join(dir,'report.json'),JSON.stringify({screens:report,exceptions},null,2));
+ ws?.close();proc.kill();if(!closed){server.close();server.closeAllConnections?.();}
+ await sleep(500);await rm(profile,{recursive:true,force:true,maxRetries:3,retryDelay:100}).catch(()=>{});
+}

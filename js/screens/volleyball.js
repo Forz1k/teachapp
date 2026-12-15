@@ -50,7 +50,7 @@ export async function openMatchCenter(team,refresh,options={}){
  try{
  const {data}=await C.loadCoachTeamScope(team.id,'center'),players=data.coachPlayers,active=players.filter(p=>!p.archived);
  const body=el('div',{class:'vb-stack'},[el('h2',{text:'Площадка и матч · '+team.name}),p('Черновик матча сохраняется после каждого действия. Статистика отражает только отмеченные действия.')]);
- const back=()=>openMatchCenter(team,refresh);
+ const back=()=>{if(ui.coachWorkspaceId()==='live'||ui.coachWorkspaceId()==='matchSetup')ui.closeCoachWorkspace({restore:false});return openMatchCenter(team,refresh);};
  const check=btn('Предматчевая проверка',async()=>{check.disabled=true;try{await C.probeLiveStorage();const readiness=await checkLiveReadiness(team.id),drafts=await C.listLiveMatches(team.id);if(!body.isConnected)return;openSheet(el('div',{class:'vb-stack'},[el('h2',{text:'Готовность к LIVE'}),p('✓ Локальная база: пробная запись и удаление прошли без изменения данных.'),p((active.length>=6?'✓':'!')+' Действующих игроков: '+active.length+' (нужно не менее 6; фактический состав и ограничения проверяются при настройке).'),p((navigator.serviceWorker?.controller?'✓':'!')+' Офлайн-кеш: '+(navigator.serviceWorker?.controller?'приложение контролируется Service Worker; это не гарантия полного кеша':'откройте приложение онлайн перед игрой')),p(navigator.onLine===false?'! Интернет недоступен по данным браузера. LIVE сохраняется локально.':'✓ Сеть доступна по данным браузера; сервер может быть недоступен.'),el('p',{role:'status',text:(readiness.ready?'✓ ':'! ')+readiness.text}),btn('Настроить публикацию / вход',()=>openPublicPortal(team,back),'wide'),p('Незавершённых черновиков команды: '+drafts.length),p('Проверьте питание устройства, свободное место, составы и фактическую работу тестового матча. При отсутствии сети публичный счёт не обновляется.'),btn('Тестовый LIVE-матч',openRehearsal,'primary wide'),btn('Назад',back,'wide')]));}catch(e){toast('Локальная запись не проверена: '+e.message);}finally{check.disabled=false;}},'wide');
  if(options.draftId){const draft=data.coachLive.find(x=>x.teamId===team.id&&x.id===options.draftId);if(draft){if(draft.mode==='dual')openDetailedMatch(draft,back,refresh);else live(team,players,draft,refresh);return;}}
  let opening=false;
@@ -133,7 +133,7 @@ function live(team,players,initial,refresh){
    court(players,s.lineup,d.libero,s.liberoFor,s.serve,id=>{selected=id;draw();}),p('Выбран: '+name(players,selected)));
   if(s.finished)body.append(p('Матч завершён'),btn('Сохранить в историю матчей',async()=>{
     if(busy||!await ui.confirmDialog({title:'Сохранить матч?',text:'Счёт и отмеченные действия будут перенесены в историю. Черновик будет закрыт.',ok:'Сохранить'}))return;
-    busy=true;try{await C.finishLiveMatch(d.id,d.revision);ui.closeSheet();await refresh();}catch(e){toast(e.message);}finally{busy=false;}
+    busy=true;try{await C.finishLiveMatch(d.id,d.revision);if(ui.coachWorkspaceId()==='live')ui.closeCoachWorkspace();else ui.closeSheet();await refresh();}catch(e){toast(e.message);}finally{busy=false;}
   },'primary wide'));
   else if(s.setEnded){
     const prev=d.events.filter(ev=>ev.type==='next').at(-1)?.lineup||d.lineup;
@@ -154,7 +154,7 @@ function live(team,players,initial,refresh){
    btn('Отменить последнее действие',()=>{if(d.events.length)perform(null);},'wide'),btn('Сохранить черновик и выйти',()=>openMatchCenter(team,refresh),'wide'),
    btn('Удалить черновик',async()=>{if(busy||!await ui.confirmDialog({title:'Удалить черновик?',text:'Действия этого матча будут удалены.',ok:'Удалить',danger:true}))return;busy=true;try{await C.discardLiveMatch(d.id,d.revision);openMatchCenter(team,refresh);}catch(e){toast(e.message);}finally{busy=false;}},'wide'));
  }
- draw();openSheet(body,{fullHeight:true,match:true});
+ draw();ui.openCoachWorkspace('live',body,{fullHeight:true,match:true,onBack:()=>{ui.closeCoachWorkspace({restore:false});void openMatchCenter(team,refresh);}});
 }
 
 async function exportDraft(d){try{

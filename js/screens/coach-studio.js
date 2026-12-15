@@ -1,5 +1,5 @@
 import {studioIcon} from '../coach-studio-design.js';
-import {el,icon} from '../ui.js';
+import {el,icon,coachSurfaceSelector} from '../ui.js';
 import {coachPortraitRepository} from '../coach-portraits.js';
 import {isEncryptedStorage} from '../db.js';
 import {PRIVACY_VISIBILITY_EVENT} from '../privacy-shield.js';
@@ -144,7 +144,7 @@ export function bindGalleryPortraits(list,team,rows){
 // The profile reads only a local derivative. Closing or covering the sheet drops its URL.
 export function bindLocalProfilePortrait(sheet,frame,team,player){
   let active=true,revision=0,url=null;
-  const permitted=()=>active&&sheet.isConnected&&sheet.closest('.sheet')?.classList.contains('show')&&
+  const permitted=()=>active&&sheet.isConnected&&sheet.closest(coachSurfaceSelector)&&
     !document.hidden&&!isEncryptedStorage()&&!document.body.classList.contains('privacy-covered');
   const repo=coachPortraitRepository({permitted});
   function clear(){
@@ -172,7 +172,7 @@ export function bindLocalProfilePortrait(sheet,frame,team,player){
     window.removeEventListener(PRIVACY_VISIBILITY_EVENT,refresh);
     document.removeEventListener('visibilitychange',refresh);
   }
-  function onSheetChange(){if(!sheet.isConnected||!sheet.closest('.sheet')?.classList.contains('show'))stop();}
+  function onSheetChange(){if(!sheet.isConnected||!sheet.closest(coachSurfaceSelector))stop();}
   window.addEventListener('teachapp:sheet-content',onSheetChange);
   window.addEventListener('pagehide',stop,{once:true});
   window.addEventListener(PRIVACY_VISIBILITY_EVENT,refresh);
@@ -180,19 +180,31 @@ export function bindLocalProfilePortrait(sheet,frame,team,player){
   requestAnimationFrame(refresh);
 }
 
-export function schedule(exercises,planned=null){
+export function schedule(exercises,planned=null,onSelect=null){
   const {blocks,total}=timeline(exercises);
-  const known=total!==null&&total>0&&blocks.length<=6;
+  const known=total!==null&&total>0&&Number.isFinite(planned)&&planned>0;
+  const scale=known?Math.max(planned,total):null;
+  const remaining=known?Math.max(0,planned-total):0;
+  const description=(total===null?'Не все минуты указаны':total+' мин в плане')+
+    (planned>0?' · занятие '+planned+' мин':'')+(known&&total>planned?' · превышение '+(total-planned)+' мин':'');
+  const blocksList=blocks.map(({start,end},i)=>{
+    const label=exercises[i].name||'Упражнение '+(i+1),duration=end===null?'Время не указано':(end-start)+' мин';
+    const layout=known?'--cs-segment:'+String((end-start)/scale*100)+'%':null;
+    const labelLine=[strong(label),small(duration)];
+    return el('li',{style:layout},[onSelect?el('button',{type:'button',class:'cs-segment-button',
+      'aria-label':label+' · '+duration,onclick:()=>onSelect(i)},labelLine):el('span',{class:'cs-segment-description'},labelLine)]);
+  });
+  const units=known?[0,...new Set([.25,.5,.75,1].map(n=>Math.round(scale*n)).filter(n=>n>0))]:[];
+  const tick=n=>Math.floor(n/60)+':'+String(n%60).padStart(2,'0');
   return el('div',{class:'cs-timeline'},[
-    el('div',{class:'cs-timeline-head'},[strong('Хронометраж'),small((total===null?'Не все минуты указаны':total+' мин в плане')+(planned>0?' · занятие '+planned+' мин':''))]),
+    el('div',{class:'cs-timeline-head'},[strong('Хронометраж'),small(description)]),
+    known?el('div',{class:'cs-timeline-ticks','aria-hidden':'true'},units.map(n=>small(tick(n)))):null,
     blocks.length?el('ol',{
-      class:'cs-timeline-blocks'+(known?' cs-timeline-scaled':''),
-      'aria-label':'Последовательность упражнений',
-      style:known?'--cs-track:'+blocks.map(({start,end})=>'minmax(68px,'+(end-start)+'fr)').join(' '):null
-    },blocks.map(({start,end},i)=>el('li',{},[
-      small(end===null?'Время не указано':start+'–'+end+' мин'),
-      strong(exercises[i].name||'Упражнение '+(i+1))
-    ]))):small('Добавь упражнение, чтобы увидеть план.')
+      class:'cs-timeline-blocks'+(known?' cs-timeline-proportional':''),
+      'aria-label':'Последовательность упражнений'
+    },[...blocksList,remaining?el('li',{class:'cs-unallocated',style:'--cs-segment:'+(remaining/scale*100)+'%'},[
+      el('span',{class:'cs-segment-description'},[strong('Свободное время'),small(remaining+' мин')])
+    ]):null]):small('Добавь упражнение, чтобы увидеть план.')
   ]);
 }
 

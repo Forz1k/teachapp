@@ -89,7 +89,7 @@ export async function checkLiveBroadcast108(coach,viewer,origin){
  await coachEnter(editor,team);await expectScore(editor,1);
  await editor.getByRole('button',{name:'Восстановить вход для эфира',exact:true}).click();
  await editor.getByRole('button',{name:'Подключить Firebase',exact:true}).waitFor();
- await editor.locator('.sheet.show').getByRole('button',{name:'Назад',exact:true}).click();
+ await editor.locator(':is(.sheet.show,.cs-workspace-page.show:not(body:has(.sheet.show) *))').getByRole('button',{name:'Назад',exact:true}).click();
  await expectScore(editor,1);assert.equal(remote.match.score.ours,0);assert.ok(refreshes>=1);
  await editor.getByRole('button',{name:'Восстановить вход для эфира',exact:true}).waitFor();
  state='online';await editor.evaluate(()=>window.dispatchEvent(new Event('online')));

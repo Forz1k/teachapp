@@ -63,7 +63,7 @@ try{
    await Coach.savePlayer({teamId:team.id,name:'Private Synthetic B',number:8,position:'libero',restrictions:[]});
    Portal.openPublicPortal(team);
   });
-  const sheet=pp.locator('.sheet.show');
+  const sheet=pp.locator(':is(.sheet.show,.cs-workspace-page.show:not(body:has(.sheet.show) *))');
   await sheet.getByRole('button',{name:'Предпросмотр профилей',exact:true}).click();
   const view=sheet.getByRole('region',{name:'Что увидит зритель',exact:true});
   await view.getByText('Карточка скрыта.',{exact:true}).waitFor();
@@ -86,7 +86,7 @@ try{
  try{
   const tp=await tourContext.newPage();await tp.goto(origin+'/index.html');await tp.locator('.workspace-nav').waitFor();
   await tp.evaluate(async()=>{await (await import('./js/screens/tournaments.js')).openTournaments();});
-  const sheet=tp.locator('.sheet.show');await sheet.getByRole('button',{name:'+ Создать соревнование',exact:true}).click();
+  const sheet=tp.locator(':is(.sheet.show,.cs-workspace-page.show:not(body:has(.sheet.show) *))');await sheet.getByRole('button',{name:'+ Создать соревнование',exact:true}).click();
   await sheet.getByRole('button',{name:'Турнир уже начался',exact:true}).click();
   await sheet.getByLabel('Название',{exact:true}).fill('Synthetic group table');
   const groupA=sheet.locator('.coach-card').filter({has:tp.getByRole('heading',{name:'Группа А',exact:true})});
@@ -199,7 +199,7 @@ try{
   await accountContext.route('**/*',route=>{if(new URL(route.request().url()).origin!==origin){outbound.push(route.request().url());return route.abort();}return route.continue();});
   await accountPage.goto(origin+'/index.html');await accountPage.locator('.workspace-nav').waitFor();
   const snapshot=await accountPage.evaluate(async()=>{await (await import('./js/coach.js')).saveTeam({name:'Synthetic account team'});return JSON.stringify(await (await import('./js/db.js')).dumpAll());});
-  await accountPage.locator('.workspace-nav [aria-label="Ещё"]').click();await accountPage.locator('.sheet.show').getByRole('button',{name:'Настройки',exact:true}).click();
+  await accountPage.locator('.workspace-nav [aria-label="Ещё"]').click();await accountPage.locator(':is(.sheet.show,.cs-workspace-page.show:not(body:has(.sheet.show) *))').getByRole('button',{name:'Настройки',exact:true}).click();
   const sections=accountPage.locator('.settings-group:visible');
   assert.equal(await sections.count(),1);
   await accountPage.getByRole('button',{name:'Безопасность',exact:true}).click();
@@ -216,7 +216,7 @@ try{
   await accountPage.locator('.settings-group[data-group="security"]').waitFor();
   await accountPage.getByRole('button',{name:'Аккаунт',exact:true}).click();
   await accountPage.getByRole('button',{name:'Открыть аккаунт и устройства',exact:true}).click();
-  const account=accountPage.locator('.sheet.show');await account.getByRole('heading',{name:'Синхронизация данных',exact:true}).waitFor();
+  const account=accountPage.locator(':is(.sheet.show,.cs-workspace-page.show:not(body:has(.sheet.show) *))');await account.getByRole('heading',{name:'Синхронизация данных',exact:true}).waitFor();
   assert.match(await account.textContent(),/Нет подключения/);assert.match(await account.textContent(),/Synthetic account team/);assert.match(await account.textContent(),/Не подключено/);
   assert.equal(await accountPage.evaluate(()=>document.documentElement.scrollWidth<=innerWidth+1),true);
   assert.equal(await accountPage.evaluate(async()=>JSON.stringify(await (await import('./js/db.js')).dumpAll())),snapshot);
@@ -330,7 +330,7 @@ try{
   assert.equal(passwords,1);assert.equal(issued,1);
   await unifiedPage.getByText('Войдите в тот же аккаунт на устройстве с данными, затем обновите список устройств.',{exact:true}).waitFor();
   assert.equal(await unifiedPage.getByRole('button',{name:'Запросить подключение к данным',exact:true}).count(),0);
-  await unifiedPage.locator('.sheet.show').getByRole('button',{name:'Назад',exact:true}).click();
+  await unifiedPage.locator(':is(.sheet.show,.cs-workspace-page.show:not(body:has(.sheet.show) *))').getByRole('button',{name:'Назад',exact:true}).click();
   await unifiedPage.getByRole('button',{name:'Использовать вход TeachApp ID',exact:true}).waitFor();
   await unifiedPage.getByRole('button',{name:'Использовать вход TeachApp ID',exact:true}).click();
   await unifiedPage.getByRole('button',{name:'Связать',exact:true}).click();
@@ -434,8 +434,8 @@ try{
   assert.equal(writes,0,'first-union confirmation must precede writes');
   await applyUnion.click();
   await pc.getByText(/Синхронизировано ·/).first().waitFor();assert.equal(revision,1);assert.equal(writes,1);
-  await pc.locator('.sheet.show').getByRole('button',{name:'Назад',exact:true}).click();
-  await login(phone,'iPhone');await phone.locator('.sheet.show').getByRole('button',{name:'Назад',exact:true}).click();
+  await pc.locator(':is(.sheet.show,.cs-workspace-page.show:not(body:has(.sheet.show) *))').getByRole('button',{name:'Назад',exact:true}).click();
+  await login(phone,'iPhone');await phone.locator(':is(.sheet.show,.cs-workspace-page.show:not(body:has(.sheet.show) *))').getByRole('button',{name:'Назад',exact:true}).click();
   await phone.bringToFront();await phone.reload();await phone.locator('.workspace-nav').waitFor();
   assert.equal(await waitForRecord(phone,'tid-team-pc'),'TID PC');assert.equal(revision,1);
   await phone.evaluate(async()=>{await (await import('/js/coach.js')).saveTeam({id:'tid-team-phone',name:'TID phone'});});
@@ -869,17 +869,17 @@ try{
  await page.getByRole('button',{name:'Подготовить следующий урок',exact:true}).click();
  await page.getByRole('heading',{name:'Подготовка к уроку',exact:true}).waitFor();
  assert.ok(await page.evaluate(()=>document.documentElement.scrollWidth-innerWidth<=3),'preparation overflow');
- await page.locator('.sheet.show').getByRole('button',{name:'Закрыть',exact:true}).click();
+ await page.locator(':is(.sheet.show,.cs-workspace-page.show:not(body:has(.sheet.show) *))').getByRole('button',{name:'Закрыть',exact:true}).click();
  await page.getByRole('button',{name:'Закрытие периода',exact:true}).click();
  await page.locator('.period-class-summary').waitFor();assert.equal(await page.locator('.period-class-summary').count(),1);
  assert.ok(await page.evaluate(()=>document.documentElement.scrollWidth-innerWidth<=3),'period overview overflow');
- await page.locator('.sheet.show').getByRole('button',{name:'Закрыть',exact:true}).click();
+ await page.locator(':is(.sheet.show,.cs-workspace-page.show:not(body:has(.sheet.show) *))').getByRole('button',{name:'Закрыть',exact:true}).click();
  // KTP checkpoint, replacement and independent copy in the real mobile UI.
  const ktpId=await page.evaluate(async()=>{const S=await import('./js/store.js'),H=await import('./js/ktp-history.js');const k=await S.addKtp({name:'Синтетическое КТП',classIds:[]});await S.appendKtpTopics(k.id,[{name:'Бег'},{name:'Прыжок'}]);await H.saveKtpVersion(k.id,'Первая редакция');await S.replaceKtpTopics(k.id,[{name:'Новая тема'}]);await (await import('./js/screens/ktp.js')).openKtpHistory(k.id);return k.id;});
- await page.locator('.sheet.show').getByRole('heading',{name:'История версий КТП',exact:true}).waitFor();
- await page.waitForFunction(()=>[...document.querySelectorAll('.sheet.show button')].filter(n=>n.textContent==='Создать новый КТП из версии').length===2);
- assert.equal(await page.locator('.sheet.show').getByRole('button',{name:'Создать новый КТП из версии',exact:true}).count(),2);
- const firstVersion=page.locator('.sheet.show .coach-card').filter({has:page.getByRole('heading',{name:'Первая редакция',exact:true})});
+ await page.locator(':is(.sheet.show,.cs-workspace-page.show:not(body:has(.sheet.show) *))').getByRole('heading',{name:'История версий КТП',exact:true}).waitFor();
+ await page.waitForFunction(()=>[...document.querySelectorAll(':is(.sheet.show,.cs-workspace-page.show:not(body:has(.sheet.show) *)) button')].filter(n=>n.textContent==='Создать новый КТП из версии').length===2);
+ assert.equal(await page.locator(':is(.sheet.show,.cs-workspace-page.show:not(body:has(.sheet.show) *))').getByRole('button',{name:'Создать новый КТП из версии',exact:true}).count(),2);
+ const firstVersion=page.locator(':is(.sheet.show,.cs-workspace-page.show:not(body:has(.sheet.show) *)) .coach-card').filter({has:page.getByRole('heading',{name:'Первая редакция',exact:true})});
  await firstVersion.locator('summary').click();
  await firstVersion.getByText('Удалено: Бег',{exact:true}).waitFor();
  assert.ok(await page.evaluate(()=>document.documentElement.scrollWidth-innerWidth<=3),'KTP history overflow');
@@ -888,10 +888,10 @@ try{
  await page.locator('.dialog-backdrop.show .dialog').getByRole('button',{name:'Сохранить',exact:true}).click();
  await page.locator('.dialog-backdrop.show .dialog').getByRole('heading',{name:'Создать независимую копию?',exact:true}).waitFor();
  await page.locator('.dialog-backdrop.show .dialog').getByRole('button',{name:'Создать',exact:true}).click();
- await page.locator('.sheet.show').getByRole('heading',{name:'Восстановленная редакция',exact:true}).waitFor();
+ await page.locator(':is(.sheet.show,.cs-workspace-page.show:not(body:has(.sheet.show) *))').getByRole('heading',{name:'Восстановленная редакция',exact:true}).waitFor();
  const restoredKtp=await page.evaluate(async id=>{const S=await import('./js/store.js');const copy=S.state.ktp.find(k=>k.name==='Восстановленная редакция');return {source:S.topicsOfKtp(id).map(t=>t.name),copy:S.topicsOfKtp(copy.id).map(t=>({name:t.name,confirmed:t.activitiesConfirmed})),classes:copy.classIds};},ktpId);
  assert.deepEqual(restoredKtp,{source:['Новая тема'],copy:[{name:'Бег',confirmed:false},{name:'Прыжок',confirmed:false}],classes:[]});
- await page.evaluate(async()=>{(await import('./js/ui.js')).closeSheet();});
+ await page.evaluate(async()=>{const ui=await import('./js/ui.js');if(ui.coachWorkspaceId()&&!ui.isSheetOpen())ui.closeCoachWorkspace();else ui.closeSheet();});
  console.log('WEBKIT KTP HISTORY PASS: actual history sheet, comparison, confirmed independent copy, original untouched, unreviewed load tags, mobile viewport.');
  // All four 5.3 school tools through real controls.
  const schoolFixture=await page.evaluate(async f=>{
@@ -899,7 +899,7 @@ try{
   const student=S.state.students.find(s=>s.id===f.studentId),r=await P.saveSchoolCompetition({name:'Синтетическая олимпиада',eventType:'olympiad',stage:'school',date:d,time:'',venue:'',status:'completed',note:'',participants:[{studentId:student.lineageId||student.id,className:'',status:'participated',result:'10 баллов',place:1}]});
   await (await import('./js/screens/teacher-portfolio.js')).openSchoolCompetitions();return {id:r.id,date:d};
  },fixture);
- const shown=page.locator('.sheet.show'),dialog=page.locator('.dialog-backdrop.show .dialog');
+ const shown=page.locator(':is(.sheet.show,.cs-workspace-page.show:not(body:has(.sheet.show) *))'),dialog=page.locator('.dialog-backdrop.show .dialog');
  await shown.getByRole('heading',{name:'Олимпиады и школьные мероприятия',exact:true}).waitFor();
  await shown.getByRole('button',{name:'Подготовить следующий этап',exact:true}).click();
  await shown.getByRole('heading',{name:'Следующий этап · Муниципальный',exact:true}).waitFor();
@@ -944,7 +944,7 @@ try{
  assert.ok(await page.evaluate(()=>document.documentElement.scrollWidth-innerWidth<=3),'station overflow');
  const schoolRecords=await page.evaluate(async()=>{const W=await import('./js/workbench.js');return {events:(await W.listWork('schoolCompetition')).length,alternatives:(await W.listWork('lessonAlternative')).length,assignments:(await W.listWork('normAssignment')).map(a=>a.minAttempts),stations:(await W.listWork('stationTemplate')).length};});
  assert.deepEqual(schoolRecords,{events:2,alternatives:1,assignments:[2],stations:1});
- await page.evaluate(async()=>{(await import('./js/ui.js')).closeSheet();});
+ await page.evaluate(async()=>{const ui=await import('./js/ui.js');if(ui.coachWorkspaceId()&&!ui.isSheetOpen())ui.closeCoachWorkspace();else ui.closeSheet();});
  console.log('WEBKIT SCHOOL NEXT PASS: linked olympiad and deadline, persisted lesson task, targeted norm criteria and saved/reused station, no viewport overflow.');
  // Actual mobile live clock, persistence, pause/resume and private player-time view.
  const timedId=await page.evaluate(async()=>{const C=await import('./js/coach.js'),M=await import('./js/model.js'),team=await C.saveTeam({name:'Тест времени'}),players=[];for(let i=0;i<7;i++)players.push(await C.savePlayer({teamId:team.id,name:'Спортсменка '+i,number:i,position:'universal'}));const ids=players.map(p=>p.id),d=await C.startDetailedMatch({teamId:team.id,date:M.todayIso(),teamName:team.name,opponent:'Гости',competition:'',venue:'',roster:ids,ourPlayers:players,awayPlayers:[],lineup:ids.slice(0,6),awayLineup:[],libero:null,scheme:'5-1',bestOf:3,target:15,decider:15,firstServe:'ours',ourSide:'right',liveTiming:true});(await import('./js/screens/match-protocol.js')).openDetailedMatch(d,()=>{},async()=>{});return d.id;});
@@ -972,7 +972,7 @@ try{
  assert.equal(persistedClock.running,false);assert.equal(persistedClock.measured,true);assert.ok(persistedClock.elapsed>=1000);assert.equal(persistedClock.players,6);assert.deepEqual(persistedClock.events,['timeout','timeoutEnd','clock']);
  await page.evaluate(async id=>{const C=await import('./js/coach.js'),d=(await C.loadCoach()).coachLive.find(x=>x.id===id);(await import('./js/screens/match-protocol.js')).openDetailedMatch(d,()=>{},async()=>{});},timedId);
  await shown.getByRole('button',{name:'Возобновить время',exact:true}).waitFor();assert.equal(await shown.locator('.court-time-panel [data-court-time]').first().textContent(),(await page.evaluate(async id=>{const C=await import('./js/coach.js'),V=await import('./js/match-protocol.js'),T=await import('./js/court-time.js');return T.courtTimeLabel(V.courtTime(V.replayDetailed((await C.loadCoach()).coachLive.find(x=>x.id===id))).elapsedMs);},timedId)));
- await page.evaluate(async()=>{(await import('./js/ui.js')).closeSheet();});
+ await page.evaluate(async()=>{const ui=await import('./js/ui.js');if(ui.coachWorkspaceId()&&!ui.isSheetOpen())ui.closeCoachWorkspace();else ui.closeSheet();});
  console.log('WEBKIT COURT TIME PASS: live tick, timeout pause, explicit resume, persisted exact clock and six players, reopen and mobile stats.');
  // Isolated rehearsal: no real coach records or public publishing, even when offline.
  const rehearsalContext=await browser.newContext({...devices['iPhone 13'],locale:'ru-RU',serviceWorkers:'allow'});
@@ -998,7 +998,7 @@ try{
   assert.equal(await rp.evaluate(()=>JSON.parse(localStorage.getItem('teachapp.live.rehearsal.v1')).events[0].assist),'test-a-2');
   await rp.getByRole('button',{name:'Статистика',exact:true}).click();
   await rp.getByRole('heading',{name:'Результативные связки (ассисты)',exact:true}).waitFor();
-  assert.match(await rp.locator('.sheet.show').textContent(),/Отмеченные ассисты: 1 из 1/);
+  assert.match(await rp.locator(':is(.sheet.show,.cs-workspace-page.show:not(body:has(.sheet.show) *))').textContent(),/Отмеченные ассисты: 1 из 1/);
   assert.match(await rp.locator('.vp-live-overview').textContent(),/Детализация 1\/1/);
   await rp.getByRole('heading',{name:/Фактический порядок P1–P6/}).waitFor();
   await rp.getByRole('heading',{name:'Серии набранных и потерянных очков',exact:true}).waitFor();
@@ -1033,8 +1033,8 @@ try{
   console.log('WEBKIT LIVE CONTROLS PASS: paired substitute and return, libero entry/return, historical score correction, no real records.');
   // Use real IndexedDB in the isolated test browser. A concurrent writer must not
   // be overwritten by the old screen. Recovery reopens the latest persisted score.
-  await rp.evaluate(async()=>{(await import('./js/ui.js')).closeSheet();});
-  await rp.locator('.sheet.show').waitFor({state:'hidden'});
+  await rp.evaluate(async()=>{const ui=await import('./js/ui.js');if(ui.coachWorkspaceId()&&!ui.isSheetOpen())ui.closeCoachWorkspace();else ui.closeSheet();});
+  await rp.locator(':is(.sheet.show,.cs-workspace-page.show:not(body:has(.sheet.show) *))').waitFor({state:'hidden'});
   const liveId=await rp.evaluate(async()=>{
    const C=await import('./js/coach.js'),V=await import('./js/screens/match-protocol.js'),M=await import('./js/model.js'),team=await C.saveTeam({name:'Synthetic recovery'}),players=[];
    for(let i=0;i<6;i++)players.push(await C.savePlayer({teamId:team.id,name:'Synthetic '+i,number:i+1,position:'universal'}));
@@ -1084,7 +1084,7 @@ try{
  await profilePeriod.getByRole('button',{name:'Весь архив',exact:true}).click();
  assert.deepEqual(await profileDates.evaluateAll(inputs=>inputs.map(input=>input.value)),['','']);
  assert.match(await shown.textContent(),/По длительности партий: 7:00/);assert.ok(await page.evaluate(()=>document.documentElement.scrollWidth-innerWidth<=3),'historical time overflow');
- await page.evaluate(async()=>{(await import('./js/ui.js')).closeSheet();});
+ await page.evaluate(async()=>{const ui=await import('./js/ui.js');if(ui.coachWorkspaceId()&&!ui.isSheetOpen())ui.closeCoachWorkspace();else ui.closeSheet();});
  console.log('WEBKIT VOLLEYPOINT TIME PASS: actual synthetic PDF upload, timing preview, re-import same ID with preserved record, historical player profile and mobile layout.');
  await page.evaluate(async f=>{const C=await import('./js/coach.js'),A=await import('./js/screens/teach-ai.js'),data=await C.loadCoach(),view=C.teamView(data,f.teamId);A.openTeachAIHub(view);},vpFixture);
  await shown.getByRole('heading',{name:'TeachAI · Анализ матчей',exact:true}).waitFor();
@@ -1097,7 +1097,7 @@ try{
  await shown.getByLabel('Игрок для индивидуального вопроса',{exact:true}).selectOption(vpFixture.playerId);assert.match(await shown.locator('.teach-ai-answer').textContent(),/Индивидуальный разбор/);
  await shown.getByLabel('Вопрос по матчу',{exact:true}).fill('Расскажи о погоде');await shown.getByRole('button',{name:'Спросить',exact:true}).click();assert.match(await shown.locator('.teach-ai-answer').textContent(),/вне доступного анализа/);
  assert.ok(await page.evaluate(()=>document.documentElement.scrollWidth-innerWidth<=3),'TeachAI viewport overflow');
- await page.evaluate(async()=>{(await import('./js/ui.js')).closeSheet();});
+ await page.evaluate(async()=>{const ui=await import('./js/ui.js');if(ui.coachWorkspaceId()&&!ui.isSheetOpen())ui.closeCoachWorkspace();else ui.closeSheet();});
  console.log('WEBKIT TEACHAI PASS: persisted VolleyPoint source, party filter, grounded questions, individual player, unsupported question, mobile layout.');
  // Real mobile lineup screen using a persisted imported match and a completed
  // detailed synthetic match. No real names/data in the fixture.
@@ -1124,14 +1124,14 @@ try{
  await page.evaluate(async f=>{const C=await import('./js/coach.js'),S=await import('./js/screens/coach.js');S.openCoachSearchResult(await C.loadCoach(),{kind:'player',teamId:f.teamId,id:f.playerId},async()=>{});},lineupFixture);
  await shown.getByRole('group',{name:'Профиль игрока',exact:true}).getByRole('button',{name:'Матчи',exact:true}).click();
  await shown.getByRole('heading',{name:'Результативность за 10 минут LIVE',exact:true}).waitFor();assert.match(await shown.textContent(),/Отмеченные личные очки за 10 минут: 5/);
- await page.evaluate(async()=>{(await import('./js/ui.js')).closeSheet();});
+ await page.evaluate(async()=>{const ui=await import('./js/ui.js');if(ui.coachWorkspaceId()&&!ui.isSheetOpen())ui.closeCoachWorkspace();else ui.closeSheet();});
  console.log('WEBKIT LINEUP ANALYSIS PASS: actual persisted LIVE and VolleyPoint, measured joint time, source and player filters, starting positions and player points per 10 minutes.');
  await page.evaluate(async f=>{const C=await import('./js/coach.js'),A=await import('./js/screens/teach-ai.js'),view=C.teamView(await C.loadCoach(),f.teamId);A.openTeachAI(view.matches.find(m=>m.id===f.matchId),view);},lineupFixture);
  await shown.locator('.teach-ai-score').waitFor();assert.equal(await shown.locator('.teach-ai-score').textContent(),'2:0');assert.match(await shown.textContent(),/Известные причины: 15\/30/);
  await shown.getByLabel('Партия',{exact:true}).selectOption('2');assert.equal(await shown.locator('.teach-ai-score').textContent(),'1:0');assert.match(await shown.textContent(),/Известные причины: 0\/15/);
  await shown.getByLabel('Вопрос по матчу',{exact:true}).fill('Эффективность атаки');await shown.getByRole('button',{name:'Спросить',exact:true}).click();assert.match(await shown.locator('.teach-ai-answer').textContent(),/нет достаточной полной выборки/);
  assert.equal(await shown.getByText('Тестовый контур языковой модели',{exact:true}).count(),0);
- await page.evaluate(async()=>{(await import('./js/ui.js')).closeSheet();});
+ await page.evaluate(async()=>{const ui=await import('./js/ui.js');if(ui.coachWorkspaceId()&&!ui.isSheetOpen())ui.closeCoachWorkspace();else ui.closeSheet();});
  console.log('WEBKIT TEACHAI LIVE PASS: actual completed match, whole/party coverage, no invented PRO or enabled cloud route.');
  // Actual weekly dynamics: two weeks with different effort coverage, plus the
  // persisted match time. The test uses a synthetic training date range.
@@ -1148,7 +1148,7 @@ try{
  assert.match(await shown.textContent(),/LIVE 30:00/);
  await shown.getByLabel('Спортсменка для нагрузки',{exact:true}).selectOption('');assert.match(await shown.textContent(),/сумма записей спортсменка × занятие/);
  assert.ok(await page.evaluate(()=>document.documentElement.scrollWidth-innerWidth<=3),'weekly dynamics overflow');
- await page.evaluate(async()=>{(await import('./js/ui.js')).closeSheet();});
+ await page.evaluate(async()=>{const ui=await import('./js/ui.js');if(ui.coachWorkspaceId()&&!ui.isSheetOpen())ui.closeCoachWorkspace();else ui.closeSheet();});
  console.log('WEBKIT TRAINING DYNAMICS PASS: persisted training, missing effort coverage, match exposure, player filter and mobile layout.');
  // Historical PDF video journal is usable without a file for notes; no guessed timestamps.
  await page.evaluate(async f=>{const C=await import('./js/coach.js'),W=await import('./js/workbench.js'),U=await import('./js/screens/video-review.js'),data=await C.loadCoach(),m=data.coachMatches.find(m=>m.id===f.matchId);await W.saveWork({kind:'videoReview',matchId:m.id,anchors:[{index:1,seconds:5},{index:4,seconds:90}],notes:[]});await U.openVideoReview(m,{players:data.coachPlayers.filter(p=>p.teamId===f.teamId)});},vpFixture);
@@ -1249,7 +1249,7 @@ try{
  await shown.getByRole('button',{name:'Предпросмотр',exact:true}).click();
  await shown.getByRole('heading',{name:'Недельные циклы',exact:true}).waitFor();await shown.getByRole('heading',{name:'Вне этапов',exact:true}).waitFor();assert.doesNotMatch(await shown.locator('.document-preview').textContent(),/PRIVATE PHASE NOTE/);
  assert.ok(await page.evaluate(()=>document.documentElement.scrollWidth-innerWidth<=3),'season document overflow');
- await page.evaluate(async()=>{(await import('./js/ui.js')).closeSheet();});
+ await page.evaluate(async()=>{const ui=await import('./js/ui.js');if(ui.coachWorkspaceId()&&!ui.isSheetOpen())ui.closeCoachWorkspace();else ui.closeSheet();});
  console.log('WEBKIT DOCUMENTS PASS: actual school-year and season plan selectors, preview, privacy and mobile layout.');
  // Browser-level reminder UI and app-wide dispatch; mock only the operating
  // system notification transport. Real PWA permission UI requires a device.
@@ -1267,7 +1267,7 @@ try{
  await shown.getByRole('heading',{name:'Рабочий календарь',exact:true}).waitFor();
  await shown.getByRole('button',{name:'Включить / выключить системные напоминания',exact:true}).click();
  await page.waitForFunction(()=>window.__reminderTest.sent.length===1);
- await page.evaluate(async()=>{(await import('./js/ui.js')).closeSheet();const W=await import('./js/workbench.js'),M=await import('./js/model.js');await W.saveWork({kind:'event',name:'PRIVATE SECOND EVENT',date:M.todayIso(),time:'00:00',minutes:0,eventType:'task',note:'',remind:0,done:false});window.dispatchEvent(new Event('focus'));});
+ await page.evaluate(async()=>{const ui=await import('./js/ui.js');if(ui.coachWorkspaceId()&&!ui.isSheetOpen())ui.closeCoachWorkspace();else ui.closeSheet();const W=await import('./js/workbench.js'),M=await import('./js/model.js');await W.saveWork({kind:'event',name:'PRIVATE SECOND EVENT',date:M.todayIso(),time:'00:00',minutes:0,eventType:'task',note:'',remind:0,done:false});window.dispatchEvent(new Event('focus'));});
  await page.waitForFunction(()=>window.__reminderTest.sent.length===2);
  assert.doesNotMatch(JSON.stringify(await page.evaluate(()=>window.__reminderTest.sent)),/PRIVATE/);
  await page.evaluate(async()=>{const R=await import('./js/reminder-controller.js');R.saveReminderPreferences({enabled:false,sources:['custom']});window.__reminderTest.restore();delete window.__reminderTest;});
@@ -1454,7 +1454,7 @@ try{
  // Opening the optional sync UI must not contact any relay.
  let relayRequests=0;page.on('request',r=>{if(r.url().includes('/v1/snapshot/'))relayRequests++;});
  await page.locator('.workspace-nav [aria-label="Ещё"]').click();
- await page.locator('.sheet.show').getByRole('button',{name:'Настройки',exact:true}).click();
+ await page.locator(':is(.sheet.show,.cs-workspace-page.show:not(body:has(.sheet.show) *))').getByRole('button',{name:'Настройки',exact:true}).click();
  await page.getByRole('button',{name:'Данные',exact:true}).click();
  // Verify a selected encrypted file through the actual settings UI offline,
  // rather than only invoking the helper. No restore or backup timestamp write.
@@ -1539,7 +1539,7 @@ try{
   await p.getByRole('button',{name:'Продолжить',exact:true}).click();
   await p.getByRole('button',{name:'Сохранить',exact:true}).click();
   await p.getByText('Личный код сохранён на этом устройстве.',{exact:true}).waitFor();
-  await p.locator('.sheet.show').getByRole('button',{name:'Закрыть',exact:true}).click();
+  await p.locator(':is(.sheet.show,.cs-workspace-page.show:not(body:has(.sheet.show) *))').getByRole('button',{name:'Закрыть',exact:true}).click();
   await p.locator('.personal-sync-action').waitFor();
   assert.ok(await p.evaluate(()=>document.documentElement.scrollWidth-innerWidth<=3),'personal sync header overflow');
   assert.equal(await p.evaluate(async()=>Boolean((await import('./js/personal-sync.js')).readPersonalCode())),true);

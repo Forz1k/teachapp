@@ -581,3 +581,109 @@
  [data-workspace=coach] .coach-desk-topbar{padding-block:5px}
 }
 .cs-layout-toggle{display:flex;align-items:center;justify-content:center;gap:7px}
+
+/* Coach Studio II: working surfaces are composed in the application, not in dialogs. */
+[data-workspace=coach][data-coach-page] #app > .screen{display:none}
+[data-workspace=coach] .cs-workspace-page{
+ width:min(100%,1600px);min-width:0;margin-inline:auto;padding:12px clamp(12px,2.4vw,36px) calc(90px + var(--safe-b));
+}
+.cs-workspace-page:focus{outline:none}
+.cs-workspace-bar{display:flex;align-items:center;gap:12px;margin-bottom:16px;padding-bottom:8px;border-bottom:1px solid var(--sep)}
+.cs-workspace-back{flex:none;min-height:44px}
+.cs-workspace-caption{min-width:0;overflow-wrap:anywhere;font-size:13px;font-weight:650;color:var(--text-2)}
+.cs-workspace-page :is(.coach-form,.vb-stack,.vp-stack,.cs-training-form){max-width:none;min-width:0}
+.cs-workspace-page :is(.coach-form,.cs-media-hub){padding:0}
+.cs-workspace-page .card-block{border:0;border-radius:var(--kit-radius);background:var(--cs-panel);box-shadow:none}
+.cs-workspace-page :is(h1,h2){overflow-wrap:anywhere;letter-spacing:-.025em}
+.cs-workspace-page :is(.cs-stage-banner,.cs-profile-hero){border:0;box-shadow:none}
+.cs-workspace-page .cs-profile-hero{grid-template-columns:clamp(135px,24vw,300px) minmax(0,1fr);min-height:250px}
+.cs-workspace-page .cs-profile-intro{padding:clamp(14px,2vw,28px)}
+.cs-workspace-page .cs-profile-intro h2{font-size:clamp(23px,3vw,38px)}
+.cs-workspace-page .cs-profile-portrait{background:radial-gradient(ellipse at 70% 55%,#7d2a4450,transparent 70%)}
+.cs-workspace-page .cs-profile-portrait img{mask-image:linear-gradient(90deg,#000 70%,transparent)}
+.cs-workspace-page .cs-ai-banner{border-inline-start:3px solid #9a7baa}
+.cs-ai-hero-score{display:flex;align-items:center;justify-content:space-between;gap:16px;margin-block:8px 14px}
+.cs-ai-hero-score>strong{font-variant-numeric:tabular-nums;white-space:nowrap;font-size:clamp(24px,4vw,42px)}
+.cs-ai-hero-score div{min-width:0;overflow-wrap:anywhere}
+.cs-workspace-page .cs-tactical-workspace{grid-template-columns:minmax(155px,220px) minmax(0,1fr)}
+.cs-workspace-page .cs-tactical-detail .tactic-board.cs-tactic-wide{max-height:min(65vh,620px)}
+.cs-players:not(.cs-compact) .cs-initials{font-size:0;background:#bc7798;border-radius:0;clip-path:polygon(25% 7%,38% 0,44% 15%,56% 15%,62% 0,75% 7%,100% 29%,86% 50%,75% 43%,75% 97%,25% 97%,25% 43%,14% 50%,0 29%);opacity:.2;aspect-ratio:4/5}
+.cs-players:not(.cs-compact) .cs-player strong{max-width:85%}
+:root[data-workspace=coach][data-theme=dark]{--bg:#0b0d12;--card:#14171e;--card-2:#1b1f28;--text:#f2f3f5;--text-2:#a0a5af;--text-3:#a0a5af;--sep:#252831;--cs-panel:var(--card);--cs-metric:var(--card-2)}
+[data-workspace=coach][data-theme=dark]:not([data-accent=orange]) :is(.coach-desk,.coach-desk-topbar,.sheet,.cs-workspace-page) .btn.primary{
+ color:#fff;background:#922b48;border-color:#a33854;box-shadow:none
+}
+[data-workspace=coach][data-theme=dark] .workspace-nav{background:#0f1117}
+[data-workspace=coach][data-theme=dark] .workspace-nav .tab.active{background:#3d1c2a;border-color:#593042}
+[data-workspace=coach] .coach-desk-topbar .coach-desk-context{display:flex;align-items:start;gap:6px;max-width:min(100%,560px);flex:1}
+.coach-desk-topbar:has(.coach-desk-context) h1{position:absolute;width:1px;height:1px;padding:0;overflow:hidden;clip-path:inset(50%);white-space:nowrap}
+.coach-desk-topbar .coach-desk-context .coach-desk-picker{flex:1}
+.coach-desk-topbar .coach-desk-context .coach-desk-disclosure summary small{display:none}
+.cs-timeline .cs-timeline-proportional{display:flex;gap:0;align-items:stretch}
+.cs-timeline-proportional>li{flex:0 0 var(--cs-segment);min-width:0;max-width:100%;padding:0;border-left-width:1px}
+.cs-timeline-ticks{display:flex;justify-content:space-between;gap:4px}
+.cs-timeline-blocks .cs-unallocated{border:1px dashed var(--sep-strong);background:transparent}
+.cs-timeline-blocks :is(.cs-segment-button,.cs-segment-description){display:grid;align-content:center;min-height:60px;width:100%;min-width:0;padding:5px;border:0;text-align:center;border-radius:4px;background:none;color:var(--text);font:inherit}
+.cs-timeline-blocks .cs-segment-button{cursor:pointer}
+.cs-timeline-blocks :is(.cs-segment-button,.cs-segment-description)>*{overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.cs-workspace-match{--court-floor:#ca9a68;--court-edge:#367284;--ours:#194f91;--theirs:#a03d54;--serve:#ffe08c}
+.cs-workspace-match .cs-live-scorecard>.vp-score-number{font-variant-numeric:tabular-nums;font-size:clamp(34px,5vw,60px)}
+.cs-workspace-match .vp-live-board .vp-board-points{position:sticky;bottom:calc(8px + var(--safe-b));z-index:3;background:var(--bg);border-radius:8px}
+.cs-workspace-match .vp-mini-player strong{font-variant-numeric:tabular-nums}
+.cs-workspace-match .vp-match-head{position:relative}
+@media(min-width:1000px){
+ [data-workspace=coach] .coach-desk[data-section=home]:has(>.cs-hub-banner)>.cs-hub-banner{grid-row:1}
+ .coach-desk[data-section=home]>.coach-desk-hero,.coach-desk[data-section=home]>.cs-hub-metrics{grid-row:2}
+ .coach-desk[data-section=home]>.cs-hub-trend,.coach-desk[data-section=home]>.coach-desk-agenda{grid-row:3}
+ .coach-desk[data-section=home]>.cs-results{grid-row:4}
+ .cs-workspace-match{padding-bottom:32px}
+}
+@media(max-width:999px){
+ .cs-workspace-match .vp-live-board .vp-board-points{bottom:calc(54px + var(--safe-b))}
+}
+@media(max-width:700px){
+ .cs-workspace-page .cs-profile-hero{grid-template-columns:minmax(76px,29%) minmax(0,1fr);min-height:160px}
+ .cs-workspace-page .cs-tactical-workspace{grid-template-columns:minmax(0,1fr)}
+ .cs-workspace-page .cs-workspace-bar{margin-bottom:10px}
+ .cs-workspace-match .vp-board-score .vp-mini-player .vp-mini-number{font-size:clamp(12px,4vw,17px)}
+}
+.cs-workspace-focus{margin-left:auto;max-width:48%;min-height:44px}
+[data-workspace=coach]:has(.cs-live-focus) :is(#app > .app-shell,.workspace-nav){display:none}
+[data-workspace=coach]:has(.cs-live-focus) #app{margin:0}
+.cs-live-focus.cs-workspace-page{padding-bottom:calc(16px + var(--safe-b))}
+.cs-live-focus.cs-workspace-match .vp-live-board .vp-board-points{bottom:var(--safe-b)}
+.cs-section-nav{display:flex;gap:8px;flex-wrap:wrap;border-bottom:1px solid var(--sep);padding-bottom:8px}
+.cs-section-nav .btn{display:inline-flex;align-items:center;gap:7px;min-height:44px}
+.cs-roster-directory{display:grid;gap:12px}
+.cs-tactic-tool-court{display:grid;grid-template-columns:46px minmax(0,1fr);align-items:start;gap:8px}
+.cs-tactic-tools{display:grid;gap:5px}
+.cs-tactic-tools .btn{min-width:44px;min-height:44px;display:grid;place-items:center;padding:0}
+.cs-tactic-tools .btn[aria-pressed=true]{background:var(--accent-soft);color:var(--accent-ink)}
+.cs-team-radar+.cs-performance-stats{margin-top:5px}
+.cs-workspace-match .vp-live-board .vp-match-head{padding-block:8px;gap:6px}
+.cs-workspace-match .vp-reason-shortcuts{margin-top:0}
+@media(max-width:700px){.cs-section-nav .btn{flex:1 1 124px}}
+.cs-media-preview-sizes{display:flex;flex-wrap:wrap;gap:6px}
+.cs-media-preview-sizes .btn[aria-pressed=true]{color:var(--accent-ink);background:var(--accent-soft)}
+.cs-viewer-preview{color:#f4f3f6;background:#090b10;border:1px solid #292e38;border-radius:12px;padding:12px;min-width:0;width:100%;margin-inline:auto}
+.cs-viewer-preview-phone{max-width:250px}
+.cs-viewer-preview .cs-media-preview-team{border-color:#292e38}
+.cs-viewer-preview-news{background:#13161e;border-radius:8px;margin-top:12px;padding:12px;display:grid;gap:8px}
+.cs-viewer-preview-kind{color:#f3a5bd;font-size:12px}
+.cs-workspace-page.cs-workspace-match{max-width:1440px}
+.cs-rehearsal-broadcast>.vp-live-status-strip{margin-top:8px}
+.cs-players:not(.cs-compact) .cs-player .cs-initials{font-size:0}
+.cs-live-compact-score{display:none}
+@media(max-width:700px){
+ .cs-workspace-match .cs-workspace-bar{position:sticky;top:var(--safe-t);z-index:5;background:var(--bg);gap:5px}
+ .cs-workspace-match .cs-workspace-caption{position:absolute;width:1px;height:1px;overflow:hidden;clip-path:inset(50%)}
+ .cs-live-compact-score{display:grid;grid-template-areas:'left score right';grid-template-columns:minmax(0,1fr) auto minmax(0,1fr);align-items:center;gap:4px;flex:1;min-width:0;text-align:center}
+ .cs-live-compact-score span{overflow:hidden;text-overflow:ellipsis;white-space:nowrap;font-size:10px;color:var(--text-2)}
+ .cs-live-compact-score strong{font-size:18px;font-variant-numeric:tabular-nums;white-space:nowrap}
+ .cs-workspace-match .cs-workspace-focus{font-size:0;min-width:44px;max-width:44px;padding:0}
+ .cs-workspace-match .cs-workspace-focus::before{content:'⛶';font-size:21px}
+ .cs-workspace-match .cs-workspace-focus[aria-pressed=true]::before{content:'↙'}
+ .cs-workspace-match .cs-workspace-back{padding-inline:7px;font-size:12px}
+}
+[data-workspace=coach][data-coach-page] .update-banner{visibility:hidden;pointer-events:none}
+@media(min-width:1000px){[data-workspace=coach] .workspace-nav .cs-nav-other{margin-top:auto}}

@@ -97,3 +97,5 @@
 | Турниры | [ПК](edge1440-tournaments.png) | [Телефон](webkit390-tournaments.png) |
 
 - [Перенос утверждённого Design Kit и приёмка](APPROVED-KIT.md)
+
+- [Этап II: рабочие страницы и визуальная приёмка](VISUAL-REFINEMENT.md)

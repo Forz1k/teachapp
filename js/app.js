@@ -110,7 +110,7 @@ async function maybeAutoSync(initial=false,manual=false,retry=false){
  if(!syncSession||navigator.onLine===false||document.visibilityState==='hidden'){
   if(manual)ui.toast(navigator.onLine===false?'Нет интернета. Изменения сохранены на устройстве.':'Откройте синхронизацию в настройках для ручного обмена.');return;
  }
- if(!initial&&(ui.isSheetOpen()||document.querySelector('.dialog-backdrop,.privacy-cover')||document.activeElement?.matches('input,textarea,select,[contenteditable=true]')||!manual&&(!native&&!safeAutoRoute()||!retry&&Date.now()-autoAttempt<TID_INTERVAL-5000)))return;
+ if(!initial&&(ui.isCoachSurfaceOpen()||document.querySelector('.dialog-backdrop,.privacy-cover')||document.activeElement?.matches('input,textarea,select,[contenteditable=true]')||!manual&&(!native&&!safeAutoRoute()||!retry&&Date.now()-autoAttempt<TID_INTERVAL-5000)))return;
  clearAutoRetry(manual);autoBusy=true;autoAttempt=Date.now();syncHint='Синхронизация…';updateSyncIndicator();
  const oldTabbar=tabbarEl;
  const attempt=new AbortController();foregroundSync=attempt;
@@ -141,7 +141,7 @@ async function maybeAutoSync(initial=false,manual=false,retry=false){
   else if(manual){const needsReview=result&&(result.phase!=='finished'||result.areas.some(x=>!['synced','setup'].includes(x.status))),hasSetup=result?.areas.some(x=>x.status==='setup');ui.toast(!result?'Закройте другие вкладки TeachApp.':needsReview?'Проверьте синхронизацию в настройках.':hasSetup?'Проверьте первичное подключение контуров в настройках.':'Синхронизация завершена.');}
  }catch{syncHint='Обмен не завершён';if(manual)ui.toast(syncHint);}
  finally{clearTimeout(timer);if(foregroundSync===attempt)foregroundSync=null;notice.remove();ui.setUnderlyingInert(appRoot,false);ui.setUnderlyingInert(oldTabbar,false);ui.setUnderlyingInert(tabbarEl,false);autoBusy=false;updateSyncIndicator();}
- if(firstReview&&!storageRevoked&&accountVisible()&&!ui.isSheetOpen())openTeachAppId(undefined,{firstReview:true});
+ if(firstReview&&!storageRevoked&&accountVisible()&&!ui.isCoachSurfaceOpen())openTeachAppId(undefined,{firstReview:true});
 }
 let journalUpdate = null;
 let renderedRoute = '';
@@ -162,7 +162,9 @@ function render() {
   const pageTop = sameRoute ? page?.scrollTop : 0;
   renderedRoute = route;
   journalUpdate = null;
-  appRoot.replaceChildren();
+  const activeCoachPage=appRoot.querySelector(':scope > .cs-workspace-page');
+  // Do not unmount an editing/recording surface during account, theme or state redraws.
+  for(const child of [...appRoot.children])if(child!==activeCoachPage)child.remove();
   const screen = el('div', { class: 'screen' });
   if(!sameRoute)screen.classList.add('route-enter');
   const workspace=store.state.currentTab==='coach'?'coach':'school';
@@ -172,6 +174,7 @@ function render() {
   ]);
   appRoot.append(el('header',{class:'app-shell'},[el('div',{class:'app-brand'},[el('img',{class:'brand-mark',src:'./icons/brand.svg',alt:'',width:32,height:32}),el('span',{text:'TeachApp'})]),switcher,(accountRuntime().nativeSyncEnabled||readSyncIdentity())?el('button',{class:'icon-btn plain personal-sync-action',type:'button','aria-label':'Синхронизировать сейчас',onclick:()=>void maybeAutoSync(false,true)},[icon('refresh')]):null,el('button',{class:'icon-btn plain search-action',type:'button','aria-label':'Поиск',title:'Поиск',onclick:()=>openSearch(workspace)},[icon('search')]),el('button',{class:'icon-btn plain privacy-action',type:'button','aria-label':isEncryptedStorage()?'Заблокировать защищённый сеанс':'Скрыть данные',title:isEncryptedStorage()?'Заблокировать защищённый сеанс':'Скрыть данные',onclick:()=>ui.coverPrivacy()},[icon('shield')])]),screen);
 
+  if(activeCoachPage)appRoot.querySelector(':scope > .app-shell')?.after(activeCoachPage);
   updateSyncIndicator();
   const tab = store.state.currentTab;
 
@@ -268,16 +271,20 @@ function renderTabbar(){
  const previous=tabbarEl?[...tabbarEl.querySelectorAll('.tab')].findIndex(n=>n.classList.contains('active')):-1;
  const previousArea=tabbarEl?.dataset.area;
  if(tabbarEl)tabbarEl.remove();
- const coach=store.state.currentTab==='coach',active=coach?navigation.coach:store.state.currentTab;
+ const coach=store.state.currentTab==='coach',active=coach?({profile:'roster',training:'trainings',live:'matches',matchSetup:'matches',tactics:'tactics',ai:'ai',media:'media'}[ui.coachWorkspaceId()]??navigation.coach):store.state.currentTab;
  const tabs=coach?[...coachTabs,
    {id:'tournaments',label:'Турниры',icon:'trophy'},{id:'tactics',label:'Тактика',icon:'journal'},
    {id:'ai',label:'TeachAI',icon:'quick'},{id:'media',label:'Медиацентр',icon:'calendar'},
    {id:'other',label:'Ещё',icon:'menu'}]:schoolTabs;
  tabbarEl=el('nav',{class:'tabbar workspace-nav','aria-label':coach?'Навигация тренера':'Навигация учителя'},tabs.map(t=>{
   const current=active===t.id||!coach&&t.id==='more'&&!schoolTabs.some(x=>x.id===active);
-  return el('button',{type:'button',class:'tab'+(coach?' cs-nav-'+t.id:'')+(current?' active':''),'aria-label':t.label,'aria-current':current?'page':null,onclick:()=>{if(coach){
+  return el('button',{type:'button',class:'tab'+(coach?' cs-nav-'+t.id:'')+(current?' active':''),'aria-label':t.label,title:coach?t.label:null,'aria-current':current?'page':null,onclick:()=>{if(coach){
     if(coachRoutes.includes(t.id))setCoachSection(t.id);
-    else appRoot.querySelector('.coach-desk')?.studioAction?.(t.id);
+    else {
+      if(!ui.canNavigateCoachWorkspace()||ui.coachWorkspaceId()===t.id)return;
+      ui.closeCoachWorkspace({restore:false});
+      appRoot.querySelector('.coach-desk')?.studioAction?.(t.id);
+    }
   }else if(t.id==='more')openMore();else setTab(t.id);ui.haptic(6);}},[coach?studioIcon(coachGlyphs[t.id]):icon(t.icon),el('span',{text:t.label})]);
  }));
  if(coach)tabbarEl.prepend(el('div',{class:'cs-sidebar-brand'},[
@@ -298,6 +305,7 @@ async function openSearch(area){
   ui.closeSheet();if(r.kind==='class'){store.selectClass(r.id);store.state.classSubtab='journal';setTab('journal');}else setTab(r.kind==='norm'?'norms':'schedule');
  });}catch(e){ui.toast(e.message);}
 }
+window.addEventListener('teachapp:coach-page',()=>{if(store.state.currentTab==='coach')renderTabbar();});
 function openMore(){
  ui.openSheet(el('div',{class:'coach-form'},[el('h2',{text:'Ещё'}),...TABS.filter(t=>['norms','settings'].includes(t.id)).concat({id:'analytics',label:'Аналитика и отчёты',icon:'chart'}).map(t=>el('button',{class:'btn wide menu-action',type:'button',onclick:()=>{ui.closeSheet();setTab(t.id);}},[icon(t.icon),el('span',{text:t.label}),icon('chevron')])),el('button',{class:'btn wide',type:'button',text:'Закрыть',onclick:ui.closeSheet})]));
 }
@@ -306,12 +314,15 @@ function switchWorkspace(id){
  else setTab(navigation.school);
 }
 window.addEventListener('popstate',event=>{
+ if(!ui.canNavigateCoachWorkspace())return;
+ if(ui.coachWorkspaceId()&& !document.body.classList.contains('privacy-covered'))ui.closeCoachWorkspace();
  const id=event.state?.coachSection;
  if(store.state.currentTab!=='coach'||!coachRoutes.includes(id)||document.body.classList.contains('privacy-covered')||ui.isSheetOpen())return;
  setCoachSection(id,false);
 });
 function setCoachSection(id,record=true){
- if(!coachRoutes.includes(id))return;
+ if(!coachRoutes.includes(id)||!ui.canNavigateCoachWorkspace())return;
+ ui.closeCoachWorkspace({restore:false});
  if(record&&store.state.currentTab==='coach'&&navigation.coach!==id){
    try{
      history.replaceState({...history.state,coachSection:navigation.coach},'');
@@ -324,7 +335,8 @@ function setCoachSection(id,record=true){
 function setTab(id){
  store.refreshSchoolPeriod();
  if(id==='coach'){setCoachSection(navigation.coach);return;}
- if(!schoolRoutes.includes(id))return;
+ if(!schoolRoutes.includes(id)||!ui.canNavigateCoachWorkspace())return;
+ ui.closeCoachWorkspace({restore:false});
  navigation=saveNavigation({...navigation,workspace:'school',school:id});
  store.state.currentTab=id;
  if(id==='journal'&&!store.state.classSubtab)store.state.classSubtab='journal';

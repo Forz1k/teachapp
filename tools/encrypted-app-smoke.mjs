@@ -34,7 +34,7 @@ try{
  await page.getByRole('heading',{name:'Защищённый TeachApp'}).waitFor({timeout:90000});assert.equal(await page.locator('.workspace-nav').count(),0);
  const login=async(values=passwords)=>{for(const [scope,password] of Object.entries(values))await page.locator('input[name='+scope+']').fill(password);await page.getByRole('button',{name:'Войти',exact:true}).click();};
  await login({...passwords,coach:'wrong-key-password'});await page.getByText('Неверный пароль или повреждение хранилища. Данные не изменены.').waitFor({timeout:90000});
- await login();await page.locator('.workspace-nav').waitFor({timeout:90000});const cell=page.locator('[data-student="p"][data-lesson="l"]');await cell.waitFor({timeout:90000});await cell.click();await page.locator('.sheet.show').getByRole('button',{name:'5',exact:true}).click();
+ await login();await page.locator('.workspace-nav').waitFor({timeout:90000});const cell=page.locator('[data-student="p"][data-lesson="l"]');await cell.waitFor({timeout:90000});await cell.click();await page.locator(':is(.sheet.show,.cs-workspace-page.show:not(body:has(.sheet.show) *))').getByRole('button',{name:'5',exact:true}).click();
  await page.waitForFunction(()=>document.querySelector('[data-student="p"][data-lesson="l"]')?.textContent.trim()==='5',{},{timeout:90000});
  const verified=await page.evaluate(async()=>{
   const D=await import('/js/db.js'),C=await import('/js/coach.js'),P=await import('/js/personal-sync.js');await C.saveTeam({id:'t',name:'Демо команда 2',archived:false});
