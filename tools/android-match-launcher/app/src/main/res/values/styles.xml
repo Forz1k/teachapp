@@ -2,7 +2,6 @@
 <resources>
     <style name="AppTheme" parent="android:style/Theme.Holo.NoActionBar">
         <item name="android:windowBackground">#090B10</item>
-        <item name="android:colorAccent">#BD4262</item>
         <item name="android:fontFamily">sans</item>
         <item name="android:windowNoTitle">true</item>
     </style>

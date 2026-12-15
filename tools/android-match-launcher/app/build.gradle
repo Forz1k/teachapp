@@ -5,8 +5,8 @@ android {
     defaultConfig {
         applicationId 'ru.myteachapp.matchlauncher'
         minSdk 19
-        // Independently installed candidate; newer OS policy review is a future gate.
-        targetSdk 32
+        // Current compile/target API; minimum API 19 is the physical acceptance target.
+        targetSdk 35
         versionCode 1
         versionName '0.1.0'
     }
