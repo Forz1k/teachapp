@@ -1,0 +1,40 @@
+name: Legacy Chrome 81 candidate
+on:
+  push:
+    branches: [experiment/legacy-chrome81]
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  isolated-build:
+    if: github.ref == 'refs/heads/experiment/legacy-chrome81'
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '24'
+      - run: node --test tests/legacy-compat.test.mjs
+      - name: Install isolated toolchain
+        run: npm install --prefix "$RUNNER_TEMP/legacy-toolchain" --no-save --package-lock=false esbuild@0.25.12 core-js@3.45.1
+      - name: Transpile the entire reviewed static package
+        run: node tools/legacy-compat.mjs build "$RUNNER_TEMP/teachapp-legacy" "$RUNNER_TEMP/legacy-toolchain"
+      - name: Verify isolation and smoke test local HTTP
+        run: |
+          set -e
+          node tools/legacy-compat.mjs serve "$RUNNER_TEMP/teachapp-legacy" 8181 &
+          PID=$!
+          trap 'kill "$PID" 2>/dev/null || true' EXIT
+          curl --retry 5 --retry-connrefused --retry-delay 1 -fsS -D "$RUNNER_TEMP/legacy-headers" http://127.0.0.1:8181/ -o "$RUNNER_TEMP/legacy-index"
+          grep -F "connect-src 'self'" "$RUNNER_TEMP/legacy-headers"
+          grep -F 'legacy-prelude.js' "$RUNNER_TEMP/legacy-index"
+          curl -fsS http://127.0.0.1:8181/live/ | grep -F 'legacy-prelude.js'
+          curl -fsS http://127.0.0.1:8181/legacy-prelude.js -o /dev/null
+          test "$(curl -s -o /dev/null -w '%{http_code}' http://127.0.0.1:8181/legacy-audit.json)" = 404
+          test "$(curl -s -o /dev/null -w '%{http_code}' -X POST http://127.0.0.1:8181/)" = 405
+      - uses: actions/upload-artifact@v4
+        with:
+          name: legacy-compatibility-inventory
+          path: ${{ runner.temp }}/teachapp-legacy/legacy-audit.json
+          retention-days: 7

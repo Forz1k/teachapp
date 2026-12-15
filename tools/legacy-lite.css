@@ -1,0 +1,11 @@
+/* Candidate-only presentation changes, not a redesign of Volley26 V7.
+   CSS fallbacks for individual screens require visual acceptance. */
+*,*::before,*::after{
+ animation-duration:0.01ms!important;
+ animation-iteration-count:1!important;
+ transition-duration:0.01ms!important;
+ scroll-behavior:auto!important;
+}
+@media (max-width:1100px){
+ button,input,select,textarea{touch-action:manipulation}
+}
