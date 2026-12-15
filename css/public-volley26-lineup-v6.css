@@ -1,0 +1,39 @@
+/* LIVE kit identity travels with the model's side token, not with geometry. */
+.spectator-v2 .live-court[data-current-left=ours]{--court-left-kit:var(--kit-home);--court-right-kit:var(--kit-away)}
+.spectator-v2 .live-court[data-current-left=theirs]{--court-left-kit:var(--kit-away);--court-right-kit:var(--kit-home)}
+.spectator-v2 .live-court .live-court-ground .live-court-surface.left.left{
+ fill:color-mix(in srgb,#e9a664 80%,var(--court-left-kit,#805536))
+}
+.spectator-v2 .live-court .live-court-ground .live-court-surface.right.right{
+ fill:color-mix(in srgb,#e9a664 80%,var(--court-right-kit,#805536))
+}
+.spectator-v2 .live-court[data-alternate-kits] .live-court-player[data-side=theirs] .live-court-number{
+ border-style:dashed;background:repeating-linear-gradient(130deg,#fff1 0 3px,transparent 3px 7px),var(--kit)
+}
+.spectator-v2 .live-court[data-alternate-kits] .live-lineup[data-side=theirs] .live-lineup-name{
+ background:repeating-linear-gradient(135deg,#fff1 0 3px,transparent 3px 9px),linear-gradient(110deg,var(--kit),#12243d)
+}
+.spectator-v2 .live-court .v6-lineup-media{
+ display:grid;place-items:center;min-width:0;position:relative;overflow:hidden;isolation:isolate;
+ inline-size:clamp(2.25rem,3.55cqi,3.35rem);block-size:clamp(2.55rem,4.7cqi,3.85rem);
+ border-radius:.5rem;background:linear-gradient(150deg,color-mix(in srgb,var(--kit) 38%,#253653),#081625);
+ outline:1px solid #c6dbfb22;outline-offset:-1px
+}
+.spectator-v2 .live-court .v6-lineup-media>.v4-lineup-portrait{
+ position:static;display:block;width:100%;height:100%;border-radius:0;object-fit:cover;object-position:center 34%
+}
+.spectator-v2 .live-court .v6-lineup-media>.lineup-kit{width:88%;max-height:88%}
+.spectator-v2 .live-court .live-lineup-line{gap:clamp(.24rem,.69cqi,.58rem);padding-inline:.4rem}
+.spectator-v2 .live-court .live-lineup-label{overflow-wrap:normal;word-break:normal;min-width:0}
+.spectator-v2 .live-court .live-lineup-jersey{
+ min-width:0;display:-webkit-box;-webkit-box-orient:vertical;-webkit-line-clamp:2;
+ white-space:normal;overflow:hidden;overflow-wrap:normal;max-block-size:2.35em
+}
+.spectator-v2 .live-court .live-lineup-caption{overflow:hidden;text-overflow:ellipsis;white-space:nowrap;min-width:0}
+.spectator-v2 .live-court .live-lineup-number{
+ font-size:.65rem;line-height:1;font-weight:800;font-variant-numeric:tabular-nums;color:#cfe3fe
+}
+.spectator-v2 .live-court .live-lineup-row[data-serving=true] .live-lineup-number{color:#ffe19c}
+.spectator-v2 .live-court .live-court-name{
+ max-inline-size:clamp(3.1rem,14cqi,9rem);overflow:hidden;text-overflow:ellipsis;white-space:nowrap
+}

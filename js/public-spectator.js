@@ -1,5 +1,6 @@
 /* Presentation only. Identity, results and permissions remain in the public projection. */
 import {boardPalette} from './match-protocol.js';
+import {publicIdentityFrameKey} from './public-match-identity.js';
 const sides=['ours','theirs'];
 const number=value=>Number.isInteger(value)&&value>=0&&value<=99;
 const same=(a,b)=>String(a??'').trim().toLocaleLowerCase('ru')===String(b??'').trim().toLocaleLowerCase('ru');
@@ -80,11 +81,12 @@ export function spectatorAwards(el,match,team,{crest=null,reveal=false,identity=
   if(who?.photo){
    const image=el('img','v4-award-portrait');
    Object.assign(image,{src:who.photo,alt:'',decoding:'async',referrerPolicy:'no-referrer',width:256,height:320});
-   image.onload=()=>{kit.hidden=true;};image.onerror=()=>{kit.hidden=false;image.remove();};stage.append(image);
+   image.onload=()=>{kit.hidden=true;stage.dataset.portrait='ready';};
+   image.onerror=()=>{delete stage.dataset.portrait;kit.hidden=false;image.remove();};stage.append(image);
   }
   const tag=el('span','award-wordmark','MVP');tag.setAttribute('aria-hidden','true');
   const laurel=awardLaurel(tag.ownerDocument),mirror=laurel.cloneNode(true);mirror.classList.add('award-laurel-mirror');
-  const copy=el('div','sport-award-body',null,el('div','award-heading-lockup',null,laurel,el('div','v3-award-seal',null,awardCrown(tag.ownerDocument),tag),mirror),el('p','award-role','Игрок матча · '+(side==='ours'?team:'команда соперника')),
+  const copy=el('div','sport-award-body',null,el('div','award-heading-lockup',null,laurel,el('div','v3-award-seal',null,awardCrown(tag.ownerDocument),tag),mirror),el('p','award-role','MVP команды'),
    el('h3','sport-award-title',who?.name??'Игрок №'+number),el('p','sport-award-team',null,mark,el('span','',team)));
   const metrics=[['Очки',stats?.points],['Атаки',stats?.attack],['Эйсы',stats?.ace],['Блоки',stats?.block]]
    .filter(([,v])=>Number.isSafeInteger(v)&&v>=0);
@@ -93,7 +95,8 @@ export function spectatorAwards(el,match,team,{crest=null,reveal=false,identity=
    el('p','award-stat-empty','Индивидуальная статистика не опубликована.');
   const player=el('article','sport-award',null,el('div','award-player-scene',null,stage,copy),plate);
   player.dataset.side=side;
-  player.dataset.awardTone=side==='ours'?'gold':'silver';
+  // Both confirmed team awards share the same honour; the schema has no rank.
+  player.dataset.awardTone='gold';
   return player;
  }));
  awards.dataset.count=String(entries.length);
@@ -310,6 +313,31 @@ export function spectatorLineup(rotation,stats,side){
  };
 }
 
+/** Palette by feed identity and optional published tokens, never by screen
+ * position or team names. Similar published kits retain their base color;
+ * the opponent receives a differentiated treatment and contrast stripe. */
+export function spectatorLivePalette(colors,{club=false}={}){
+ const resolve=side=>typeof colors?.[side]==='string'&&Object.hasOwn(boardPalette,colors[side])?boardPalette[colors[side]].end:null;
+ const home=club?'#800020':resolve('ours')||'#293445';
+ const away=resolve('theirs')||'#185791';
+ const rgb=color=>color.match(/[a-f0-9]{2}/gi).map(x=>Number.parseInt(x,16));
+ const a=rgb(home),b=rgb(away);
+ const similar=Math.hypot(...a.map((v,i)=>v-b[i]))<72;
+ // Preserve explicit guest settings. For a club red/red match, the away
+ // color is a contrast kit (not a claim about their official brand).
+ return {ours:home,theirs:similar&&(club||!resolve('theirs'))?'#0c5970':away,similar};
+}
+const lineupPortrait=/^\/api\/player-publication\/[\w-]{16,80}\/[\w-]{16,80}\/portrait\/[1-9][0-9]{0,15}\/[\w-]{16,80}$/;
+export function spectatorIdentityScope(identities,match){
+ const frame=identities&&publicIdentityFrameKey(match);
+ return frame&&identities.key===frame?identities:null;
+}
+export function exactLineupPlayer(identities,side,entry){
+ if(side!=='ours'||!number(entry.number)||!entry.zone)return null;
+ const card=identities?.onCourt?.[entry.zone-1];
+ if(card?.number!==entry.number||typeof card.name!=='string'||typeof card.profile!=='string')return null;
+ return card;
+}
 export function createSpectatorLineups(doc){
  const el=(tag,cls,label,...children)=>{
   const n=doc.createElement(tag);if(cls)n.className=cls;if(label!=null)n.textContent=label;n.append(...children.filter(Boolean));return n;
@@ -325,6 +353,14 @@ export function createSpectatorLineups(doc){
  toolbar.setAttribute('role','group');toolbar.setAttribute('aria-label','Составы команд');
  let focusSide='ours',matchId=null,leftSide='ours',previousKey='',lastMomentKey=null;
  let selected=null;
+ const mediaJobs=new WeakMap(),Observer=doc.defaultView?.IntersectionObserver;
+ const visibility=Observer?new Observer(entries=>{
+  for(const entry of entries)if(entry.isIntersecting){
+   visibility.unobserve(entry.target);
+   if(entry.target.isConnected)mediaJobs.get(entry.target)?.();
+   mediaJobs.delete(entry.target);
+  }
+ }):null;
  const marks=order.map(side=>{
   const b=el('button','sport-segment');b.type='button';b.dataset.side=side;
   b.onclick=()=>{focusSide=side;switchSide();};toolbar.append(b);return b;
@@ -339,15 +375,25 @@ export function createSpectatorLineups(doc){
   const descriptor=entry.zone?(serving?'⬤ Подача':'Зона '+entry.zone):'Вне текущей шестёрки';
   const tag=el('span','live-lineup-caption',descriptor);
   const title=el('span','live-lineup-jersey',who?.name??(entry.number==null?jersey:'Игрок '+jersey));
+  title.title=title.textContent;
   if(who?.position)tag.textContent=[descriptor,who.position].filter(Boolean).join(' · ');
   const main=el('span','live-lineup-label',null,title,tag);
+  if(entry.number!=null&&who?.name){const badge=el('span','live-lineup-number',jersey);main.prepend(badge);}
   const stat=entry.stats?el('span','live-lineup-stat',safeCount(entry.stats.points)):null;
   if(stat)stat.setAttribute('aria-label',safeCount(entry.stats.points)+' очков по опубликованным действиям');
-  const portrait=el('span','lineup-kit',entry.number??'');
+  const jerseyArt=el('span','lineup-kit',entry.number??'');
+  const portrait=el('span','v6-lineup-media',null,jerseyArt);
   portrait.setAttribute('aria-hidden','true');
-  if(who?.photo){
-   const photo=el('img','v4-lineup-portrait');Object.assign(photo,{src:who.photo,alt:'',width:42,height:52,loading:'lazy',decoding:'async',referrerPolicy:'no-referrer'});
-   photo.onerror=()=>photo.remove();portrait.append(photo);
+  if(typeof who?.photo==='string'&&lineupPortrait.test(who.photo)&&who.photo.split('/')[4]===who.profile){
+   const photo=el('img','v4-lineup-portrait');
+   Object.assign(photo,{alt:'',width:48,height:54,decoding:'async',referrerPolicy:'no-referrer'});
+   // While this exact image is being decoded, the only rendered child is
+   // the jersey. A removed row (scope change, expiry, consent revocation)
+   // can never resurrect a late image.
+   photo.onload=()=>{if(portrait.isConnected)portrait.replaceChildren(photo);};
+   photo.onerror=()=>{if(portrait.isConnected)portrait.replaceChildren(jerseyArt);};
+   if(visibility){mediaJobs.set(portrait,()=>{photo.src=who.photo;});visibility.observe(portrait);}
+   else photo.src=who.photo;
   }
   const opts=[portrait,main,...(stat?[stat]:[])];
   const key=side+':'+(entry.zone?'zone'+entry.zone:'number'+entry.number);
@@ -358,7 +404,7 @@ export function createSpectatorLineups(doc){
    el('div','live-lineup-row',null,el('div','live-lineup-line',null,...opts));
   n.dataset.lineupKey=key;
   if(entry.stats){
-   n.open=selected===key;n.firstElementChild.setAttribute('aria-label',jersey+' · '+descriptor+' · статистика');
+   n.open=selected===key;n.firstElementChild.setAttribute('aria-label',[who?.name,jersey,descriptor,who?.position,'статистика'].filter(Boolean).join(' · '));
    n.firstElementChild.onclick=()=>{selected=n.open?null:key;};
   }
   if(serving)n.dataset.serving='true';
@@ -367,24 +413,25 @@ export function createSpectatorLineups(doc){
  }
  return {left:left.node,right:right.node,toolbar,update({match,team,view,moment,identities=null,showMoment=false,animateEvent=false,serving=null}){
   if(matchId!==match.id){matchId=match.id;focusSide='ours';selected=null;previousKey='';lastMomentKey=null;}
+  const scope=spectatorIdentityScope(identities,match);
   const labels=[team,match.opponent];
   leftSide=view.left==='theirs'?'theirs':'ours';
   const data=Object.fromEntries(order.map(side=>[side,spectatorLineup(view[side],match.stats,side)]));
   const nextMomentKey=showMoment&&moment?.seq!=null?match.set+':'+moment.seq:null;
   const animate=animateEvent&&nextMomentKey!=null&&nextMomentKey!==lastMomentKey;
   if(nextMomentKey!=null)lastMomentKey=nextMomentKey;
-  const key=JSON.stringify([labels,leftSide,data,serving,nextMomentKey,identities?.onCourt]);
+  const key=JSON.stringify([labels,leftSide,data,serving,nextMomentKey,scope?.onCourt]);
   for(const [i,b] of marks.entries())if(b.textContent!==labels[i])b.textContent=labels[i];
   switchSide();
   if(key===previousKey)return;
-  previousKey=key;
+  previousKey=key;visibility?.disconnect();
   const active=doc.activeElement?.closest?.('[data-lineup-key]');
   for(const [place,side] of [[left,leftSide],[right,leftSide==='ours'?'theirs':'ours']]){
    const label=labels[order.indexOf(side)]||'Команда';
    place.node.dataset.side=side;place.node.setAttribute('aria-label','Состав: '+label);
    if(place.header.textContent!==label)place.header.textContent=label;
    const roster=data[side];
-   const content=roster?[el('p','live-lineup-group','На площадке'),...roster.active.map(entry=>row(entry,side,serving===side&&entry.zone===1,moment,animate,side==='ours'?identities?.onCourt?.[entry.zone-1]:null)),
+   const content=roster?[el('p','live-lineup-group','На площадке'),...roster.active.map(entry=>row(entry,side,serving===side&&entry.zone===1,moment,animate,exactLineupPlayer(scope,side,entry))),
     ...(roster.other.length?[el('p','live-lineup-group','Другие игроки матча'),...roster.other.map(entry=>row(entry,side,false,moment,animate))]:[])]:
     [el('p','live-lineup-empty','Расстановка команды не опубликована.')];
    place.list.replaceChildren(...content);

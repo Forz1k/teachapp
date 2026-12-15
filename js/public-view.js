@@ -735,6 +735,22 @@ function matchHero(state,latest,fresh,pinned){
  hero.append(board,actions);
  return hero;
 }
+// Keep the event/protocol CTA visible. Calendar, download, sharing and
+// scoreboard are still native buttons; the disclosure provides one tab stop.
+function compactClubHeroActions(hero){
+ const actions=hero.querySelector('.board-actions');if(!actions)return;
+ const secondary=[...actions.children].filter(button=>!button.matches('.day-action'));
+ if(!secondary.length)return;
+ const menu=el('details','v6-club-actions');
+ const summary=el('summary','', 'Ещё действия');
+ const controls=el('div','v6-club-action-items',null,...secondary);
+ menu.append(summary,controls);actions.append(menu);
+ menu.addEventListener('keydown',event=>{
+  if(menu.open&&event.key==='Escape'&&!document.body.classList.contains('fan-fullscreen')){
+   event.preventDefault();menu.open=false;summary.focus();
+  }
+ });
+}
 // A new score alone doesn't need to recreate the hero, logos or buttons.
  // Any change to identity, service, timeout visibility, freshness or sets
  // takes the ordinary render path. Rebind the existing full-screen control.
@@ -758,6 +774,7 @@ function liveHomeHero(state,latest,fresh,pinned,edition,presentation){
  const node=matchHero(state,latest,fresh,pinned);
  if(!pinned){
   dressHomeHero(node,presentation);
+  if(primaryPage&&!testId&&location.origin===siteIdentity.origin)compactClubHeroActions(node);
   if(primaryPage&&!testId&&['club','matchday'].includes(edition)&&!state.preMatch){
    node.classList.add('club-poster');
    const mark=el('img','day-club-mark');
@@ -1289,7 +1306,8 @@ function draw({celebrate=null,spotlightKey=null}={}){
   if(!liveCourt){if(game.court||game.courtMotion)loadMatchCourt();return false;}
   const selection=liveMatchChoice?.binding===viewerPageLink(shareLink)&&liveMatchChoice.id===game.id?liveMatchChoice.section:null;
   liveCourt.setVisible(!document.hidden&&!(compactClubMatch(game)&&['lineup','stats','timeline'].includes(selection)));
-  return liveCourt.update({match:game,team:teamName(),fresh,deviceTest,test:Boolean(testId),logos:{...game.logos,...(primaryPage&&!testId?{ours:clubCrest}:{})},
+  return liveCourt.update({match:game,team:teamName(),fresh,deviceTest,test:Boolean(testId),
+   clubIdentity:primaryPage||Boolean(testId&&location.origin===siteIdentity.origin),logos:{...game.logos,...(primaryPage&&!testId?{ours:clubCrest}:{})},
    competition:data?.schedule?.find(f=>f.id===game.scheduledId)?.competition,commentary:liveCommentary(game,teamName()),timeoutActive:fresh&&publicTimeoutRemaining(game,now)!==null});
  };
  const courtPrimary=game=>['live','break'].includes(game?.status);

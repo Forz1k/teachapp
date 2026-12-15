@@ -1,0 +1,63 @@
+import {test} from 'node:test';
+import assert from 'node:assert/strict';
+import {JSDOM} from 'jsdom';
+import {createLiveCourt} from '../js/public-match-court.js';
+import {publicIdentityFrameKey} from '../js/public-match-identity.js';
+import {createSpectatorLineups,spectatorLivePalette} from '../js/public-spectator.js';
+const profile='neutral-fixture-9001',teamKey='test-team-00000001';
+const photo='/api/player-publication/'+teamKey+'/'+profile+'/portrait/1/test-asset-0000001';
+const match={id:'match_1800000000000',status:'live',serve:'ours',set:1,score:{ours:5,theirs:3},setsWon:{ours:0,theirs:0},
+ opponent:'Синтетическая B',colors:{ours:'blue',theirs:'red'},stats:[],events:[],
+ court:{version:1,left:'ours',ours:[7,2,3,4,5,6],theirs:[1,2,3,4,5,6]}};
+const sample={name:'Нейтральное длинное имя без реального человека',number:7,position:'Связующая',profile,photo};
+const ids=(m,player=sample)=>({key:publicIdentityFrameKey(m),onCourt:[player,null,null,null,null,null]});
+test('club burgundy is identity-bound; other sites retain published colors; similar contrast gets a shape cue',()=>{
+ assert.deepEqual(spectatorLivePalette(match.colors,{club:true}),{ours:'#800020',theirs:'#0c5970',similar:true});
+ assert.deepEqual(spectatorLivePalette(match.colors),{ours:'#123C79',theirs:'#812238',similar:false});
+ const explicit=spectatorLivePalette({ours:'red',theirs:'red'});
+ assert.equal(explicit.ours,explicit.theirs);assert.equal(explicit.similar,true);
+ assert.equal(spectatorLivePalette({ours:'constructor',theirs:'text'}).ours,'#293445');
+});
+test('confirmed sports data and corresponding roster move when sides change, without swapping team colors',()=>{
+ const dom=new JSDOM('<body></body>',{url:'https://example.test/'}),host=createLiveCourt(dom.window.document);
+ dom.window.document.body.append(host.node);
+ const update=(game,clubIdentity)=>host.update({match:game,team:'Нейтральная A',fresh:true,clubIdentity,test:true});
+ update(match,true);
+ assert.equal(host.node.style.getPropertyValue('--kit-home'),'#800020');
+ assert.equal(host.node.querySelector('.live-lineup').dataset.side,'ours');
+ assert.equal(host.node.querySelector('.live-lineup [data-serving]').dataset.lineupKey,'ours:zone1');
+ assert.equal(host.node.dataset.currentLeft,'ours');
+ update({...match,court:{...match.court,left:'theirs'}},true);
+ assert.equal(host.node.querySelector('.live-lineup').dataset.side,'theirs');
+ assert.equal(host.node.querySelector('.live-lineup[data-side=ours] [data-serving]').dataset.lineupKey,'ours:zone1');
+ assert.equal(host.node.style.getPropertyValue('--kit-home'),'#800020');
+ assert.equal(host.node.style.getPropertyValue('--kit-away'),'#0c5970');
+ assert.equal(host.node.dataset.currentLeft,'theirs');
+ update(match,false);
+ assert.equal(host.node.style.getPropertyValue('--kit-home'),'#123C79');
+ assert.equal(host.node.style.getPropertyValue('--kit-away'),'#812238');
+ dom.window.close();
+});
+test('a sole image slot changes only for the exact authorized frame and zone; failures, expiry and late load cannot leak',()=>{
+ const dom=new JSDOM('<body></body>',{url:'https://example.test/'}),doc=dom.window.document;
+ const created=[],original=doc.createElement.bind(doc);
+ doc.createElement=(tag,...args)=>{const n=original(tag,...args);if(tag==='img')created.push(n);return n;};
+ const ui=createSpectatorLineups(doc);doc.body.append(ui.left,ui.right);
+ const update=(m,identities)=>ui.update({match:m,team:'Нейтральная A',view:m.court,identities,serving:'ours'});
+ const media=()=>doc.querySelector('.live-lineup[data-side=ours] .v6-lineup-media');
+ update(match,ids({...match,score:{ours:5,theirs:4}}));
+ assert.equal(created.length,0);assert.equal(media().firstElementChild.className,'lineup-kit');
+ update(match,ids(match,{...sample,number:8}));assert.equal(created.length,0);
+ update(match,ids(match,{...sample,photo:photo.replace(profile,'different-fixture-001')}));
+ assert.equal(created.length,0);assert.equal(media().children.length,1);
+ update(match,ids(match));assert.equal(created.length,1);
+ assert.equal(media().firstElementChild.className,'lineup-kit');
+ assert.equal(doc.querySelectorAll('img').length,0);
+ created.at(-1).onload();
+ assert.equal(media().children.length,1);assert.equal(media().firstElementChild.tagName,'IMG');
+ assert.equal(doc.querySelector('.live-lineup[data-side=theirs] img'),null);
+ created.at(-1).onerror();assert.equal(media().firstElementChild.className,'lineup-kit');
+ update(match,null);assert.doesNotMatch(ui.left.textContent,/без реального человека/);
+ created.at(-1).onload();assert.equal(doc.querySelectorAll('img').length,0);
+ dom.window.close();
+});

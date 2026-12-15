@@ -130,3 +130,22 @@
  .fan-court-layout[data-active-side=ours] > [data-side=ours]{border-inline-end:3px double var(--accent)}
  .fan-court-layout[data-active-side=theirs] > [data-side=theirs]{border-inline-start:3px double var(--accent)}
 }
+
+/* V6: secondary actions no longer compete with the match and score. */
+.matchday-home .board-actions:has(.v6-club-actions){padding-block:.18rem .34rem;gap:.45rem}
+.v6-club-actions{position:relative;min-width:0;color:#a7bcd5}
+.v6-club-actions summary{
+ list-style:none;display:inline-flex;align-items:center;gap:.46rem;min-height:44px;
+ padding:.35rem .7rem;border-radius:.55rem;cursor:pointer;font-size:.81rem;font-weight:650;
+}
+.v6-club-actions summary::after{content:"";width:.38rem;height:.38rem;border:solid currentColor;border-width:0 1px 1px 0;transform:rotate(45deg) translateY(-.1rem)}
+.v6-club-actions summary::-webkit-details-marker{display:none}
+.v6-club-actions summary:focus-visible{outline:2px solid #90b8fe;outline-offset:-2px}
+.v6-club-actions[open] summary{color:#f2f6ff;background:#152a44}
+.v6-club-actions[open] summary::after{transform:rotate(225deg)}
+.v6-club-action-items{
+ display:flex;flex-wrap:wrap;gap:.25rem;padding:.28rem .14rem .34rem;min-width:0;
+}
+.v6-club-action-items :is(button,a){max-width:100%;min-height:44px;white-space:normal}
+.spectator-v2 .skip:not(:focus){clip-path:inset(50%);width:1px;height:1px;padding:0;overflow:hidden;white-space:nowrap;transform:none}
+.spectator-v2 .skip:focus{z-index:100;outline:2px solid #9dccff}

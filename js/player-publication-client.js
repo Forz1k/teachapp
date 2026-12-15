@@ -150,16 +150,24 @@ function parseProfile(value,id){
  });
  return row;
 }
+// Use only the already validated 4:5 public derivative. It keeps the crop
+// saved by the coach; display does not recrop or derive new identity data.
+function portraitArt(el,art,row,badge,{lazy=false,ready='has-photo'}={}){
+ const jersey=el('span','v6-squad-jersey');jersey.setAttribute('aria-hidden','true');
+ art.append(jersey,badge);
+ if(!row.photo)return;
+ const image=el('img','sport-profile-photo');
+ Object.assign(image,{alt:'',width:256,height:320,loading:lazy?'lazy':'eager',decoding:'async',referrerPolicy:'no-referrer'});
+ image.onload=()=>art.classList.add(ready);
+ image.onerror=()=>{art.classList.remove(ready);image.remove();};
+ art.prepend(image);image.src=row.photo;
+}
 function profilePanel(el,row,back){
  const go=el('button','sport-link','← К составу');
  go.type='button';go.onclick=back;
- const art=el('div','volley-profile-picture',null,el('span','squad-number','№ '+row.number));
- if(row.photo){
-  const photo=el('img','sport-profile-photo');
-  Object.assign(photo,{alt:'',width:256,height:320,decoding:'async',referrerPolicy:'no-referrer'});
-  photo.onerror=()=>photo.remove();
-  art.prepend(photo);photo.src=row.photo;
- }
+ const art=el('div','volley-profile-picture v6-profile-art');
+ art.setAttribute('aria-hidden','true');
+ portraitArt(el,art,row,el('span','squad-number','№ '+row.number),{ready:'v3-has-photo'});
  const emblem=el('img','v3-profile-crest');
  Object.assign(emblem,{src:new URL('../icons/fan-crest.svg',import.meta.url).href,alt:'',width:36,height:45,decoding:'async'});
  const mvp=row.history.filter(g=>g.mvp);
@@ -172,12 +180,14 @@ function profilePanel(el,row,back){
   ...summaries.map(([key,value])=>[metrics[key],value]),
   ...(row.history.length?[['Матчи в истории',row.history.length],['MVP в истории',mvp.length]]:[])
  ].map(([label,value])=>el('div','',null,el('dt','',label),el('dd','',value))));
- if(row.photo)art.classList.add('v3-has-photo');
- art.querySelector('img')?.addEventListener('error',()=>art.classList.remove('v3-has-photo'));
- const hero=el('header','volley-profile-banner',null,art,description,counts.childElementCount?counts:null);
- const gameCard=g=>el('article','volley-profile-game',null,el('div','',null,
-   el('strong','',g.opponent),el('p','muted',g.date.split('-').reverse().join('.')+(g.mvp?' · MVP':''))),
-   el('b','',g.score),el('small','muted',Object.entries(g.stats).map(([k,n])=>metrics[k]+': '+n).join(' · ')));
+ const hero=el('header','volley-profile-banner v6-profile-banner',null,art,description,counts.childElementCount?counts:null);
+ const gameCard=g=>{
+  const stats=Object.entries(g.stats);
+  const opponent=el('strong','',g.opponent);opponent.title=g.opponent;
+  return el('article','volley-profile-game v6-profile-game',null,el('div','',null,
+   opponent,el('p','muted',g.date.split('-').reverse().join('.')+(g.mvp?' · MVP':''))),
+   el('b','',g.score),stats.length?el('small','muted',stats.map(([k,n])=>metrics[k]+': '+n).join(' · ')):null);
+ };
  const none=message=>el('p','muted',message);
  const chart=()=>{
   const games=[...row.history].reverse(),values=games.map(g=>g.stats.points).filter(Number.isSafeInteger);
@@ -224,7 +234,7 @@ function profilePanel(el,row,back){
    readout);
  };
  const sections=[
-  ['Обзор',()=>[el('h2','','Последние встречи'),...(row.history.length?row.history.slice(0,3).map(gameCard):[none('Публичной истории матчей пока нет.')])]],
+  ['Обзор',()=>[el('h2','','Последние встречи'),...(row.history.length?[el('div','v6-profile-recent',null,...row.history.slice(0,3).map(gameCard))]:[none('Публичной истории матчей пока нет.')])]],
   ['Статистика',()=>[el('h2','','Статистика игрока'),chart()]],
   ['Матчи',()=>[el('h2','','История матчей'),...(row.history.length?row.history.map(gameCard):[none('История не опубликована.')])]],
   ['Достижения',()=>[el('h2','','Награды MVP'),...(mvp.length?mvp.map(gameCard):[none('Подтверждённых наград в опубликованной истории пока нет.')])]],
@@ -250,26 +260,21 @@ function profilePanel(el,row,back){
 }
 export function renderPublicRoster(el,rows,{openProfile=null}={}){
 
- const grid=el('div','sport-player-grid published-squad');
+ const grid=el('div','sport-player-grid published-squad v6-published-squad');
  for(const row of rows){
   const jersey='№ '+row.number;
   const badge=el('span','squad-number',jersey);
   if(row.name)badge.setAttribute('aria-hidden','true');
-  const art=el('div','squad-art',null,badge);
-  const card=el('article','squad-card',null,art);
-  if(row.photo){
-   const image=el('img','sport-profile-photo');
-   Object.assign(image,{alt:'',width:256,height:320,loading:'lazy',decoding:'async',referrerPolicy:'no-referrer'});
-   image.onload=()=>art.classList.add('has-photo');
-   image.onerror=()=>{art.classList.remove('has-photo');image.remove();};
-   art.prepend(image);image.src=row.photo;
-  }
-  if(row.name||row.position)card.append(el('div','squad-caption',null,
-   row.name?el('h3','',null,el('span','squad-prefix',jersey+' · '),row.name):null,row.position?el('p','',row.position):null));
-  if(row.stats){
-   const list=el('dl','squad-stats');
+  const art=el('div','squad-art');
+  portraitArt(el,art,row,badge,{lazy:true});
+  const name=row.name?el('h3','',null,el('span','squad-prefix',jersey+' · '),row.name):null;
+  if(name)name.title=row.name;
+  const info=row.name||row.position?el('div','squad-caption',null,name,row.position?el('p','',row.position):null):null;
+  const list=row.stats?el('dl','squad-stats'):null;
+  const card=el('article','squad-card',null,art,info,list);
+  card.dataset.publicFields=info||list?'details':'number';
+  if(list){
    for(const [key,value] of Object.entries(row.stats))list.append(el('div','',null,el('dt','',metrics[key]),el('dd','',value)));
-   card.append(list);
   }
   if(row.name||row.position||row.photo||row.stats){
    const toggle=el('button','squad-expand','↗');

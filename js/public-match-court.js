@@ -1,8 +1,8 @@
 /* A schematic of published rotational zones, not live positional tracking. */
 import {COURT_ANONYMOUS,readPublicCourt,readPublicCourtMotion} from './public-court-data.js';
 import {createPublicArenaReplay} from './public-arena-replay.js';
-import {createSpectatorLineups} from './public-spectator.js';
-import {boardPalette,courtDisplayZones,reasons} from './match-protocol.js';
+import {createSpectatorLineups,spectatorLivePalette,spectatorIdentityScope,exactLineupPlayer} from './public-spectator.js';
+import {courtDisplayZones,reasons} from './match-protocol.js';
 const front=zone=>zone===2||zone===3||zone===4;
 const label=zone=>front(zone)?'передняя линия':'задняя линия';
 let remembered=null,rosterView=null;
@@ -260,7 +260,9 @@ export function createLiveCourt(doc){
  const commentCopy=make('div','live-comment-copy');commentCopy.setAttribute('role','status');commentCopy.append(commentKicker,commentTitle,commentDetail);
  const closeComment=button('×',()=>cancelDirector());
  closeComment.classList.add('live-comment-close');closeComment.setAttribute('aria-label','Закрыть игровую плашку');closeComment.hidden=true;
- commentator.append(v5Plate,v5Sweep,eventArt,commentCopy,accent,commentPoint,closeComment);
+ const eventRail=make('div','v6-event-rail');
+ eventRail.append(closeComment,commentPoint,accent);
+ commentator.append(v5Plate,v5Sweep,eventArt,commentCopy,eventRail);
  const markers=make('div','live-court-players'),missing=make('span','live-court-missing','Расстановка соперника не опубликована');
  ground.append(lines,overlays,markers,missing,highlight,timeoutSlot);
  const detail=make('p','live-court-player-info','Нажми на номер, чтобы увидеть игрока и зону.');detail.setAttribute('aria-live','polite');
@@ -313,14 +315,16 @@ export function createLiveCourt(doc){
   const score=final?match.setsWon:match.score;
   const serving=fresh&&match.status==='live'&&!current.timeoutActive?match.serve:null;
   host.toggleAttribute('data-test-colors',Boolean(current.test||current.deviceTest));
-  if(!current.test&&!current.deviceTest){
-   const palette=['ours','theirs'].map(side=>Object.hasOwn(boardPalette,match.colors?.[side])?boardPalette[match.colors[side]]:null);
-   if(palette[0]&&palette[1]&&palette[0]!==palette[1]){
-    host.style.setProperty('--home-disk',palette[0].end);
-    host.style.setProperty('--away-disk',palette[1].end);
-    host.style.setProperty('--away-ink','#fff');
-   }else for(const property of ['--home-disk','--away-disk','--away-ink'])host.style.removeProperty(property);
-  }else for(const property of ['--home-disk','--away-disk','--away-ink'])host.style.removeProperty(property);
+  const colors=spectatorLivePalette(match.colors,{club:current.clubIdentity===true});
+  host.toggleAttribute('data-alternate-kits',colors.similar);
+  host.style.setProperty('--home-disk',colors.ours);
+  host.style.setProperty('--away-disk',colors.theirs);
+  host.style.setProperty('--kit-home',colors.ours);
+  host.style.setProperty('--kit-away',colors.theirs);
+  host.style.setProperty('--home-disk-ink','#fff');
+  host.style.setProperty('--away-ink','#fff');
+  host.style.setProperty('--lc-ours','color-mix(in srgb,'+colors.ours+' 30%,#fff)');
+  host.style.setProperty('--lc-theirs','color-mix(in srgb,'+colors.theirs+' 30%,#fff)');
   for(const [side,slot] of [[left,leftBoard],[left==='ours'?'theirs':'ours',rightBoard]]){
    slot.node.dataset.side=side;
    slot.points.dataset.side=side;
@@ -370,7 +374,7 @@ export function createLiveCourt(doc){
   scorePaint={matchId:match.id,left};
 
  }
- function drawMarkers(view,moment,animate){
+ function drawMarkers(view,moment,animate,scope){
   const left=view.left==='theirs'?'theirs':'ours';
   missing.hidden=!!view.theirs;missing.dataset.side=left==='theirs'?'left':'right';
   const keep=new Set();
@@ -396,7 +400,7 @@ export function createLiveCourt(doc){
     btn.classList.toggle('is-target',isSame(moment?.to,side,zone));
     if(selected?.key===key){selected.zone=zone;selectedHere=true;}
     btn.setAttribute('aria-pressed',String(selected?.key===key));
-    const fullName=side==='ours'&&!replaying?identities?.onCourt?.[i]?.name||syntheticName(side,n):syntheticName(side,n);
+    const fullName=exactLineupPlayer(scope,side,{zone,number:n})?.name||syntheticName(side,n);
     btn.setAttribute('aria-label',[name(side),'P'+zone,n<0?'номер не опубликован':'номер '+n,fullName,serving?'Подача':''].filter(Boolean).join(', '));
     btn.dataset.matchControl='live-court-'+key;
     btn.style.left=coord.x/2+'%';btn.style.top=coord.y/112*100+'%';
@@ -572,9 +576,11 @@ export function createLiveCourt(doc){
   text(title,replaying?'Повтор розыгрыша':'Площадка');
   drawBoard(view);
   host.dataset.currentLeft=view.left;
-  lineups.update({match:current.match,team:current.team,view,moment,identities:!replaying?identities:null,showMoment:current.fresh&&!replaying,animateEvent,
+  const scope=current.clubIdentity===true&&current.fresh===true&&!current.test&&!current.deviceTest&&!replaying?
+   spectatorIdentityScope(identities,current.match):null;
+  lineups.update({match:current.match,team:current.team,view,moment,identities:scope,showMoment:current.fresh&&!replaying,animateEvent,
    serving:replaying?moment?.serve:current.fresh&&current.match.status==='live'&&!current.timeoutActive?current.match.serve:null});
-  drawMarkers(view,replaying||moment&&signature(moment.history)===signature(view)?moment:null,animate);
+  drawMarkers(view,replaying||moment&&signature(moment.history)===signature(view)?moment:null,animate,scope);
   drawTrail(moment);
   const fallback=showLatest?legacy:null;
   const number=moment?.number??fallback?.number;
