@@ -531,7 +531,7 @@
   width:clamp(29px,7vw,35px);height:clamp(29px,7vw,35px);font-size:clamp(15px,3.8vw,18px)
  }
  .cs-workspace-match .coach-live-console .cs-live-arena .vp-board-score .cs-court-compact-name{
-  width:auto;max-width:100%;padding-inline:3px;font-size:clamp(11px,2.95vw,13px);line-height:1.12;
+  width:auto;max-width:100%;padding-inline:3px;font-size:clamp(11.5px,3.05vw,13px);line-height:1.16;
   color:#fff;background:#3c201cb8;border-radius:3px;text-shadow:none
  }
  .cs-workspace-match .coach-live-console .cs-live-arena .vp-board-score .vp-mini-player.serving .cs-court-compact-name{

@@ -1025,8 +1025,13 @@ try{
   await rp.locator('.vp-undo').click();await rp.waitForFunction(()=>document.querySelector('.vp-score-side.ours strong')?.textContent==='0');
   assert.equal(await rp.evaluate(async()=>JSON.stringify(await (await import('./js/coach.js')).loadCoach())),before);
   assert.equal(await rp.evaluate(()=>JSON.parse(localStorage.getItem('teachapp.live.rehearsal.v1')).events.length),0);
-  // Rehearsal exercise for the new mobile bench, libero and historical score editor.
-  await rp.locator('.vp-bench-open').click();await rp.locator('[data-sub-out="test-a-1"]').click();
+  // Rehearsal resumed outside the coach workspace: the actual fallback sheet
+  // must still expose the bench entry point to touch, not just keep it in DOM.
+  assert.equal(await rp.locator('.sheet.show.sheet-match .vp-bench-open').count(),1);
+  const bench=rp.getByRole('button',{name:'Замены / либеро',exact:true});
+  await bench.waitFor({state:'visible'});
+  assert.ok((await bench.boundingBox())?.height>=44,'fallback bench tap target');
+  await bench.tap();await rp.locator('[data-sub-out="test-a-1"]').click();
   await rp.locator('[data-sub-in="test-a-7"]').click();await rp.getByRole('button',{name:'Подтвердить замену',exact:true}).click();await rp.waitForFunction(()=>JSON.parse(localStorage.getItem('teachapp.live.rehearsal.v1')).events[0]?.in==='test-a-7');
   await rp.locator('.vp-bench-open').click();await rp.locator('[data-sub-out="test-a-7"]').click();await rp.locator('[data-sub-in="test-a-1"]').click();await rp.getByRole('button',{name:'Подтвердить замену',exact:true}).click();
   await rp.waitForFunction(()=>JSON.parse(localStorage.getItem('teachapp.live.rehearsal.v1')).events.length===2);

@@ -191,7 +191,8 @@ export async function openMediaCenter(team,back,finished=null){
  const featured=models.length?el('section',{class:'cs-v7-media-feature', 'aria-label':'Материалы из календаря и архива'},[
   el('header',{},[el('div',{},[el('small',{text:'ПО ДАННЫМ КОМАНДЫ'}),el('h3',{text:'Матч в фокусе'})]),
    btn('Материалы матчей',()=>run(()=>matchMaterials()))]),
-  el('div',{class:'cs-v7-media-spotlights'},models.map(eventCover))]):null;
+  models.length>1?el('small',{class:'cs-rc-media-count',text:'Карточек: '+models.length+' · листай вправо'}):null,
+  el('div',{class:'cs-v7-media-spotlights',role:'region','aria-label':'Карточки матчей',tabindex:models.length>1?0:null},models.map(eventCover))]):null;
  const publications=[
   el('section',{class:'cs-v5-media-drafts','aria-label':'Черновики'},[el('h3',{text:'Галерея материалов'}),el('div',{class:'cs-v6-media-filters',role:'group','aria-label':'Фильтр по статусу'},filterButtons),total,gallery]),
   version?card('Опубликованные новости',...version.value.news.map(n=>card(n.title,p(n.date),p(n.body),P.portalInfo(id).data.enabled?btn('Снять с публикации',()=>run(async()=>{if(await confirmDialog({title:'Снять новость?',text:n.title,ok:'Снять',danger:true}))await send({...version.value,news:version.value.news.filter(x=>x.publicId!==n.publicId)});})) : null)),...(!version.value.news.length?[p('Нет публикаций')]:[])):null

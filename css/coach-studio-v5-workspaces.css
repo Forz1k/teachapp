@@ -164,3 +164,9 @@
 .cs-viewer-preview-phone{max-width:375px}
 .cs-media-preview{scroll-margin-block-start:12px}
 .cs-media-preview:focus-visible{outline:2px solid var(--kit-focus);outline-offset:3px}
+
+.cs-rc-media-count{display:none}
+.cs-v7-media-spotlights:focus-visible{outline:2px solid var(--accent-ink);outline-offset:-2px}
+@media(max-width:560px){
+ .cs-rc-media-count{display:block;color:var(--text-2);font-size:.77rem}
+}

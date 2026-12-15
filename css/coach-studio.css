@@ -837,7 +837,10 @@
 }
 
 /* V4: short landscape is a separate work surface, not a narrow desktop. */
+/* The fallback sheet is used when LIVE is opened outside the coach workspace.
+   Keep the same bench and libero entry point there, including after reload. */
 .cs-landscape-bench{display:none}
+.sheet.sheet-match .cs-live-arena .cs-landscape-bench{display:block;width:auto;min-height:44px;margin:6px 0 0}
 .cs-court-controls{display:contents}
 [data-court-half=left]>.cs-live-scorecard{position:relative}
 [data-court-half=left]>.cs-live-scorecard::after{
