@@ -53,7 +53,7 @@ public final class NativeMatchActivity extends Activity {
     private TextView label(LinearLayout parent,String value,int size,int color){TextView t=text(value,size,color);parent.addView(t);return t;}
     private void weight(LinearLayout row,View v){LinearLayout.LayoutParams p=new LinearLayout.LayoutParams(0,-2,1);p.setMargins(dp(4),dp(4),dp(4),dp(4));row.addView(v,p);}
     private Button button(String value,Runnable run,boolean enabled,boolean primary){
-        Button b=new Button(this);b.setText(value);b.setTextAllCaps(false);b.setTextSize(15);b.setTextColor(TEXT);b.setMinHeight(dp(48));b.setPadding(dp(10),dp(5),dp(10),dp(5));
+        Button b=new Button(this);b.setText(value);b.setAllCaps(false);b.setTextSize(15);b.setTextColor(TEXT);b.setMinHeight(dp(48));b.setPadding(dp(10),dp(5),dp(10),dp(5));
         b.setBackgroundResource(primary?R.drawable.primary_button:R.drawable.action_button);b.setEnabled(enabled);b.setOnClickListener(v->run.run());return b;
     }
     private void pair(String a,Runnable ra,boolean ena,String b,Runnable rb,boolean enb){
