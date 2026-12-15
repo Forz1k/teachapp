@@ -66,14 +66,29 @@ export function camera(yaw,pitch,zoom,aspect,focus=null){
  result.basis=[c,s,h,v];result.lens=[scaleX,scale,fx,fy];
  return result;
 }
+const cameraProfiles={
+ ace:{label:'Подача · камера за игроком',yaw:.46,pitch:.16,zoom:.28,weight:.47,setup:.27},
+ kill:{label:'Атака · камера у сетки',yaw:-.34,pitch:.29,zoom:.35,weight:.53,setup:.30},
+ tip:{label:'Скидка · высокая камера',yaw:-.18,pitch:-.20,zoom:.21,weight:.45,setup:.32},
+ block:{label:'Блок · камера вдоль сетки',yaw:.52,pitch:.21,zoom:.37,weight:.52,setup:.64},
+};
 export function replayCamera(view,base,m,t){
  const point=m?.author&&zonePoint(view.left,m.author.side,m.author.zone);
- if(!point||!['ace','kill','tip','block'].includes(m.kind))return {angles:base,focus:null};
- const timing=m.kind==='block'?arrival:release;
- const intensity=ease(0,timing,t)*(1-ease(.66,.98,t));
- const home=Math.sign(point[0]),height=m.kind==='ace'?1.25:1.75;
- return {angles:[base[0]+home*.11*intensity,base[1]-.07*intensity,base[2]+.16*intensity],
-  focus:{point:[point[0],height,point[2]],weight:.31*intensity}};
+ const style=cameraProfiles[m?.kind];
+ if(!point||!style)return {angles:base,focus:null,label:null};
+ const home=Math.sign(point[0]),route=flight(m);
+ const strength=ease(0,style.setup,t)*(1-ease(.78,1,t));
+ const follow=m.kind==='block'?0:route?ease(release,arrival,t):0;
+ const landing=route?.at(follow);
+ const focus=[point[0],m.kind==='ace'?1.25:1.75,point[2]];
+ if(m.kind==='ace')focus[0]=home*8.15;
+ if(m.kind==='block')focus[0]=home*.3;
+ if(landing)for(let k=0;k<3;k++)focus[k]=mix(focus[k],landing[k],follow*.7);
+ return {
+  angles:[base[0]+home*style.yaw*strength,clamp(base[1]-style.pitch*strength,.17,1.42),base[2]+style.zoom*strength],
+  focus:strength?{point:focus,weight:style.weight*strength}:null,
+  label:style.label,
+ };
 }
 export function qualityAfter(level,averageMs){
  return averageMs>38?Math.max(0,level-1):level;

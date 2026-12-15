@@ -25,7 +25,7 @@ await new Promise((ok,fail)=>{server.once('error',fail);server.listen(0,'127.0.0
 const origin='http://127.0.0.1:'+server.address().port;
 const errors=[],checks=[];
 try {
- for(const [width,height] of [[320,740],[390,844],[768,1024],[1440,960],[2560,1440]]){
+ for(const [width,height] of [[320,740],[360,780],[390,844],[430,932],[768,1024],[1440,960],[2560,1440]]){
   const reduced=width!==1440;
   const page=await browser.newPage({viewport:{width,height},isMobile:engine!=='firefox'&&width<=430,hasTouch:width<=430,locale:'ru-RU',serviceWorkers:'block',reducedMotion:reduced?'reduce':'no-preference'});
   page.on('pageerror',err=>errors.push(err.message));
@@ -36,7 +36,7 @@ try {
    const schedule=window.setTimeout.bind(window),clear=window.clearTimeout.bind(window);
    const held=new Map();let handle=-1;
    window.setTimeout=(fn,ms,...args)=>{
-    if(!window.__holdPresentation||![2350,2500].includes(ms))return schedule(fn,ms,...args);
+    if(!window.__holdPresentation||![2200,2500,2600].includes(ms))return schedule(fn,ms,...args);
     const id=handle--;held.set(id,{fn,ms,args});return id;
    };
    window.clearTimeout=id=>{if(held.has(id))held.delete(id);else clear(id);};
@@ -138,14 +138,14 @@ try {
    const card=page.locator('.live-court-ground .live-court-comment[data-kind=ace]:visible');
    await card.waitFor({timeout:3000});
    assert.equal(await card.locator('.live-event-number').textContent(),'№7');
-   assert.match(await card.evaluate(node=>getComputedStyle(node,'::before').backgroundImage),/volley26-ace-frame\.svg/);
+   assert.match(await card.evaluate(node=>getComputedStyle(node,'::after').backgroundImage),/volley26-ace-frame\.svg/);
    assert.ok(await card.evaluate(node=>{
     const ground=node.parentElement.getBoundingClientRect(),card=node.getBoundingClientRect();
     const board=document.querySelector('.live-court-board').getBoundingClientRect();
     return card.top>=ground.top&&card.bottom<=ground.bottom&&card.top>board.bottom;
    }),'event card stays on court below the score');
    assert.deepEqual(await page.locator('.live-score-pair .live-court-points').allTextContents(),['17','12']);
-   assert.ok(await page.evaluate(()=>window.__hasHeld(2350)));
+   assert.ok(await page.evaluate(()=>window.__hasHeld(2600)));
    await screenshot('event-ace');
    const close=card.getByRole('button',{name:'Закрыть игровую плашку',exact:true});
    const box=await close.boundingBox();
@@ -156,7 +156,9 @@ try {
     await card.waitFor({state:'hidden'});
     assert.equal(await page.locator('.live-court').getAttribute('data-view'),'live');
    }else{
-    assert.ok(await page.evaluate(()=>window.__fireHeld(2350)));
+    assert.ok(await page.evaluate(()=>window.__fireHeld(2200)));
+    await page.locator('.live-court-comment[data-leaving]').waitFor();
+    assert.ok(await page.evaluate(()=>window.__fireHeld(2600)));
     await page.locator('.live-court[data-view=replay]').waitFor({timeout:4000});
     assert.ok(await page.evaluate(()=>window.__hasHeld(2500)));
    }
@@ -172,7 +174,7 @@ try {
    await page.keyboard.press('Escape');
    await streak.waitFor({state:'hidden'});
    assert.equal(await page.locator('.live-court').getAttribute('data-view'),'live');
-   assert.equal(await page.evaluate(()=>window.__hasHeld(2350)||window.__hasHeld(2500)),false);
+   assert.equal(await page.evaluate(()=>window.__hasHeld(2600)||window.__hasHeld(2500)),false);
    await page.evaluate(()=>{window.__holdPresentation=false;});
    await feed({...base,match:{...match,courtMotion:{...match.courtMotion,revision:13,transition:'courtFix'}}});
   }
@@ -183,6 +185,7 @@ try {
   await page.locator('[data-live-match-tab=overview]').click();
   await page.evaluate(()=>window.scrollTo(0,0));
   if(width===1440&&engine==='chromium'){
+   await page.locator('.v3-live-more>summary').click();
    const arena=page.getByRole('button',{name:'3D-повтор',exact:true});await arena.click();
    await page.locator('.arena-root canvas').waitFor();
    assert.equal(await page.locator('.live-court-ground').isVisible(),false);
@@ -208,7 +211,11 @@ try {
   const timeoutStart=await page.evaluate(()=>Date.now());
   const timeout={side:'ours',startedAt:timeoutStart,deadline:timeoutStart+30000,remaining:1,ownStreak:2};
   await feed({...base,updatedAt:timeoutStart,match:{...match,timeout}});
-  await page.locator('.live-court-ground[data-timeout] .fan-timeout').waitFor();
+  const timeoutGraphic=page.locator('.live-court-ground[data-timeout] .fan-timeout');
+  await timeoutGraphic.waitFor();
+  assert.match(await timeoutGraphic.locator('.fan-timeout-remaining').textContent(),/: 1$/);
+  assert.ok(await timeoutGraphic.evaluate(node=>node.getBoundingClientRect().width/node.closest('.live-court-ground').getBoundingClientRect().width>.96));
+  assert.equal(await timeoutGraphic.locator('.fan-timeout-brand').count(),1);
   assert.equal(await page.getByRole('button',{name:'Повтор',exact:true}).isVisible(),false);
   await feed({...base,match});
   const substituted={...match,court:{...court,ours:[7,14,2,6,9,10]},courtMotion:{...match.courtMotion,revision:11,transition:'sub'}};

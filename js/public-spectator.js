@@ -60,6 +60,12 @@ function awardLaurel(doc){
  }
  return svg;
 }
+function awardCrown(doc){
+ const ns='http://www.w3.org/2000/svg',svg=doc.createElementNS(ns,'svg'),outline=doc.createElementNS(ns,'path');
+ for(const [key,value] of Object.entries({class:'v3-award-crown',viewBox:'0 0 42 25','aria-hidden':'true',focusable:'false'}))svg.setAttribute(key,value);
+ outline.setAttribute('d','M4 5 13 12 21 3l8 9 9-7-4 14H8ZM10 22h22');outline.setAttribute('fill','none');outline.setAttribute('stroke','currentColor');outline.setAttribute('stroke-width','2.1');outline.setAttribute('stroke-linejoin','round');outline.setAttribute('stroke-linecap','round');
+ svg.append(outline);return svg;
+}
 export function spectatorAwards(el,match,team,{crest=null,reveal=false}={}){
  const entries=confirmedSpectatorAwards(match,team);if(!entries.length)return null;
  const heading=el('h2','award-stage-title','MVP матча');heading.id='match-mvp-title';
@@ -72,7 +78,7 @@ export function spectatorAwards(el,match,team,{crest=null,reveal=false}={}){
   const stage=el('div','award-art',null,awardJersey(el,number));
   const tag=el('span','award-wordmark','MVP');tag.setAttribute('aria-hidden','true');
   const laurel=awardLaurel(tag.ownerDocument),mirror=laurel.cloneNode(true);mirror.classList.add('award-laurel-mirror');
-  const copy=el('div','sport-award-body',null,el('div','award-heading-lockup',null,laurel,tag,mirror),el('p','award-role','Игрок матча · '+(side==='ours'?team:'команда соперника')),
+  const copy=el('div','sport-award-body',null,el('div','award-heading-lockup',null,laurel,el('div','v3-award-seal',null,awardCrown(tag.ownerDocument),tag),mirror),el('p','award-role','Игрок матча · '+(side==='ours'?team:'команда соперника')),
    el('h3','sport-award-title','Игрок №'+number),el('p','sport-award-team',null,mark,el('span','',team)));
   const metrics=[['Очки',stats?.points],['Атаки',stats?.attack],['Эйсы',stats?.ace],['Блоки',stats?.block]]
    .filter(([,v])=>Number.isSafeInteger(v)&&v>=0);

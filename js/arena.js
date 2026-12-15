@@ -153,6 +153,8 @@ export function mountArena(root,onFailure,onLive){
    if(stage.dataset.detail!==detail)stage.dataset.detail=detail;
    const view=moment?.history??state.view;
    const shot=angles||reduced.matches?{angles:angles??defaultView(),focus:null}:replayCamera(view,defaultView(),moment,t);
+   const angleLabel=shot.label??'Реконструкция';
+   if(cameraBadge.textContent!==angleLabel)cameraBadge.textContent=angleLabel;
    const points=engine.draw({view,prior:moment?null:prior,progress:moment?1:progress,m:moment,t,
     net:2.24,...shot,quality,
     serve:state.serve,width,height,dpr:Math.min(win.devicePixelRatio||1,[1,1.25,1.75,2][quality])});

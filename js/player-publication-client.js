@@ -92,35 +92,69 @@ function profilePanel(el,row,back){
   photo.onerror=()=>photo.remove();
   art.prepend(photo);photo.src=row.photo;
  }
- const description=el('div','volley-profile-copy',null,el('p','sport-eyebrow','Гимназия №26 · Волейбол'),
-  el('h1','',row.name),el('p','',('№ '+row.number+(row.position?' · '+row.position:''))));
- const hero=el('header','volley-profile-banner',null,art,description);
+ const emblem=el('img','v3-profile-crest');
+ Object.assign(emblem,{src:new URL('../icons/fan-crest.svg',import.meta.url).href,alt:'',width:36,height:45,decoding:'async'});
+ const mvp=row.history.filter(g=>g.mvp);
+ const club=el('p','sport-eyebrow v3-profile-club',null,emblem,el('span','','Гимназия №26 · Волейбол'));
+ const description=el('div','volley-profile-copy',null,club,el('h1','',row.name),
+  el('p','',('№ '+row.number+(row.position?' · '+row.position:''))),
+  mvp.length?el('span','v3-profile-mvp','MVP · '+mvp.length):null);
  const summaries=Object.entries(row.stats??{});
  const counts=el('dl','volley-profile-metrics',null,...[
   ...summaries.map(([key,value])=>[metrics[key],value]),
-  ...(row.history.length?[['Матчи в истории',row.history.length],['MVP в истории',row.history.filter(g=>g.mvp).length]]:[])
+  ...(row.history.length?[['Матчи в истории',row.history.length],['MVP в истории',mvp.length]]:[])
  ].map(([label,value])=>el('div','',null,el('dt','',label),el('dd','',value))));
- const matches=el('section','volley-profile-games',null,el('h2','','История матчей'));
- if(!row.history.length)matches.append(el('p','muted','История не опубликована.'));
- else{
-  const ordered=[...row.history].reverse(),values=ordered.map(g=>g.stats.points).filter(Number.isSafeInteger);
-  if(values.length>=2){
-   const high=Math.max(1,...values),bars=el('ol','volley-profile-trend');
-   bars.setAttribute('aria-label','Очки по опубликованным матчам');
-   for(const game of ordered){
-    const value=game.stats.points,known=Number.isSafeInteger(value),text=known?String(value):'—';
-    const bar=el('li','',null,el('strong','',text),el('span','',''));
-    bar.title=game.date+' · '+game.opponent+' · '+(known?value+' очк.':'очки не опубликованы');
-    bar.setAttribute('aria-label',bar.title);bar.style.setProperty('--level',known?String(value/high):'0');
-    bars.append(bar);
-   }
-   matches.append(el('h3','','Набранные очки'),bars);
+ if(row.photo)art.classList.add('v3-has-photo');
+ art.querySelector('img')?.addEventListener('error',()=>art.classList.remove('v3-has-photo'));
+ const hero=el('header','volley-profile-banner',null,art,description,counts.childElementCount?counts:null);
+ const gameCard=g=>el('article','volley-profile-game',null,el('div','',null,
+   el('strong','',g.opponent),el('p','muted',g.date.split('-').reverse().join('.')+(g.mvp?' · MVP':''))),
+   el('b','',g.score),el('small','muted',Object.entries(g.stats).map(([k,n])=>metrics[k]+': '+n).join(' · ')));
+ const none=message=>el('p','muted',message);
+ const chart=()=>{
+  const games=[...row.history].reverse(),values=games.map(g=>g.stats.points).filter(Number.isSafeInteger);
+  if(values.length<2)return none('Недостаточно опубликованных данных для графика очков.');
+  const high=Math.max(2,Math.ceil(Math.max(...values)/4)*4),axis=el('ol','v3-profile-yaxis');
+  axis.setAttribute('aria-hidden','true');
+  [high,high*.75,high*.5,high*.25,0].forEach(value=>axis.append(el('li','',value)));
+  const bars=el('ol','volley-profile-trend'),readout=el('p','v3-profile-chart-note','Выбери матч, чтобы увидеть соперника и очки.');
+  bars.setAttribute('aria-label','Очки по опубликованным матчам');readout.setAttribute('role','status');
+  for(const game of games){
+   const value=game.stats.points,known=Number.isSafeInteger(value);
+   const detail=game.date.split('-').reverse().join('.')+' · '+game.opponent+' · '+(known?value+' очк.':'очки не опубликованы');
+   const point=el('button','v3-profile-chart-point',null,el('strong','',known?value:'—'),el('span','v3-profile-bar'),el('small','',game.date.slice(5).split('-').reverse().join('.')));
+   point.type='button';point.setAttribute('aria-label',detail);point.title=detail;
+   const update=()=>{readout.textContent=detail;};
+   point.onfocus=point.onpointerenter=point.onclick=update;
+   point.style.setProperty('--level',known?String(value/high):'0');
+   bars.append(el('li','',null,point));
   }
-  for(const game of row.history)matches.append(el('article','volley-profile-game',null,el('div','',null,
-   el('strong','',game.opponent),el('p','muted',game.date.split('-').reverse().join('.')+(game.mvp?' · MVP':''))),
-   el('b','',game.score),el('small','muted',Object.entries(game.stats).map(([k,n])=>metrics[k]+': '+n).join(' · '))));
+  return el('div','v3-profile-chart',null,el('h3','','Набранные очки'),el('div','v3-profile-plot',null,axis,bars),readout);
+ };
+ const sections=[
+  ['Обзор',()=>[el('h2','','Последние встречи'),...(row.history.length?row.history.slice(0,3).map(gameCard):[none('Публичной истории матчей пока нет.')])]],
+  ['Статистика',()=>[el('h2','','Статистика игрока'),chart()]],
+  ['Матчи',()=>[el('h2','','История матчей'),...(row.history.length?row.history.map(gameCard):[none('История не опубликована.')])]],
+  ['Достижения',()=>[el('h2','','Награды MVP'),...(mvp.length?mvp.map(gameCard):[none('Подтверждённых наград в опубликованной истории пока нет.')])]],
+ ];
+ const nav=el('div','sport-subnav v3-profile-tabs'),content=el('section','volley-profile-games');
+ nav.setAttribute('role','tablist');nav.setAttribute('aria-label','Разделы профиля');
+ content.id='volley-public-profile-content';content.setAttribute('role','tabpanel');content.tabIndex=0;
+ const buttons=sections.map(([label],i)=>{
+  const button=el('button','sport-segment',label);button.type='button';button.id='volley-profile-tab-'+i;
+  button.setAttribute('role','tab');button.setAttribute('aria-controls',content.id);button.onclick=()=>select(i);
+  button.onkeydown=e=>{
+   const index=e.key==='Home'?0:e.key==='End'?sections.length-1:e.key==='ArrowRight'?(i+1)%sections.length:e.key==='ArrowLeft'?(i+sections.length-1)%sections.length:null;
+   if(index!==null){e.preventDefault();select(index);buttons[index].focus();}
+  };
+  nav.append(button);return button;
+ });
+ function select(i){
+  buttons.forEach((b,j)=>{b.setAttribute('aria-selected',String(i===j));b.tabIndex=i===j?0:-1;});
+  content.setAttribute('aria-labelledby',buttons[i].id);content.replaceChildren(...sections[i][1]());
  }
- return [go,hero,counts.childElementCount?counts:null,matches].filter(Boolean);
+ select(0);
+ return [go,hero,nav,content];
 }
 export function renderPublicRoster(el,rows,{openProfile=null}={}){
 

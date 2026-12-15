@@ -1,7 +1,7 @@
 const VERSION = 'v12.9.2';
 const PREFIX = `teachapp:${self.registration.scope}:`;
 const CACHE = PREFIX + VERSION;
-// Static revision: volley26-v2-broadcast. Refresh the viewer and the compatible coach profile publisher without changing APP_VERSION.
+// Static revision: volley26-v3-broadcast. Refresh the viewer and the compatible coach profile publisher without changing APP_VERSION.
 
 /* Всё, что нужно для запуска. Пути относительные — работает и на GitHub Pages из подпапки. */
 const PRECACHE = [

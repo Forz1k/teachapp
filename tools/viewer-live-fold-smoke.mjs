@@ -292,6 +292,7 @@ try{
     await page.locator('[data-tab=overview]').click();
     await page.locator('[data-live-match-tab=lineup]').click();
     await page.getByText(/Пример на вымышленных номерах/).waitFor();
+    await page.locator('.fan-court button[data-zone]').first().waitFor({state:'attached'});
     assert.equal(await page.locator('.fan-court button[data-zone]').count(),12);
     await feed({...example,match:{...example.match,court:{version:1,left:'theirs',ours:[2,3,4,5,6,1],theirs:[1,2,3,4,5,6]}}});
     await page.waitForFunction(()=>document.querySelector('.fan-court-half')?.dataset.side==='theirs');

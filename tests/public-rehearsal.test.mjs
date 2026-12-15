@@ -81,6 +81,7 @@ test('test viewer reuses public sections with isolated samples and clears on del
   nav('overview');assert.ok(document.querySelector('.fan-reaction-panel'));
   document.querySelector('[data-live-match-tab="lineup"]').click();
   assert.match(document.querySelector('#fan-match-panel').textContent,/Пример на вымышленных номерах/);
+  for(let i=0;i<100&&!document.querySelector('.fan-court button[data-zone]');i++)await new Promise(r=>setTimeout(r,10));
   assert.equal(document.querySelectorAll('.fan-court button[data-zone]').length,12);
   assert.equal(externalRequests,0);globalThis.fetch=noNetwork;
   const target=viewerTarget(w.location.href);let wire=null;

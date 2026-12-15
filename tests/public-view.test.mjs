@@ -123,6 +123,8 @@ test('Fan form opens public results and the rally reader keeps the selected poin
   overview.focus();overview.dispatchEvent(new w.KeyboardEvent('keydown',{key:'End',bubbles:true}));
   assert.equal(document.activeElement.dataset.liveMatchTab,'timeline');
   assert.equal(document.querySelector('[data-live-match-tab=timeline]').getAttribute('aria-selected'),'true');
+  for(let i=0;i<100&&!slider();i++)await new Promise(r=>setTimeout(r,10));
+  assert.ok(slider(),'lazy analytics loads in the selected tab');
   assert.equal(shown(),'2:1');
   slider().focus();slider().value='1';slider().dispatchEvent(new w.Event('input'));
   assert.equal(shown(),'1:1');
