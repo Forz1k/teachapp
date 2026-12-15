@@ -1,6 +1,6 @@
 import {studioIcon,studioTeamCrest} from '../coach-studio-design.js';
 import {el,icon,coachSurfaceSelector} from '../ui.js';
-import {coachPortraitRepository} from '../coach-portraits.js';
+import {coachPortraitRepository,localPortraitFrame} from '../coach-portraits.js';
 import {isEncryptedStorage} from '../db.js';
 import {PRIVACY_VISIBILITY_EVENT} from '../privacy-shield.js';
 import {matchScore,playerAttendance,indexPlayerRecords} from '../coach-analytics.js';
@@ -162,14 +162,14 @@ export function bindGalleryPortraits(list,team,rows){
     pending.set(card,request);
     try{
       const data=await repo.read(team,players.get(card));
-      const photo=data?.variants.find(item=>item.width===256);
+      const photo=localPortraitFrame(data,'chip');
       if(!photo||pending.get(card)!==request||generation!==revision||!permitted()||!visible.has(card))return;
       const presentation=await portraitPresentation(photo.blob);
       if(pending.get(card)!==request||generation!==revision||!permitted()||!visible.has(card))return;
       const url=URL.createObjectURL(photo.blob);
       urls.set(card,url);
       const frame=card.querySelector('.cs-v5-player-visual')||card;
-      const image=el('img',{class:'cs-card-photo',src:url,alt:'',decoding:'async',
+      const image=el('img',{class:'cs-card-photo',src:url,alt:'',decoding:'async','data-framed':data?.frames?.chip?'true':null,
         onload:()=>{if(urls.get(card)===url&&permitted())card.dataset.portrait=presentation;},
         onerror:()=>{if(urls.get(card)===url)clear(card);}});
       frame.prepend(image);
@@ -230,13 +230,13 @@ export function bindLocalProfilePortrait(sheet,frame,team,player){
     const generation=revision;
     try{
       const saved=await repo.read(team,player);
-      const variant=saved?.variants.find(x=>x.width===512)??saved?.variants.find(x=>x.width===256);
+      const variant=localPortraitFrame(saved,'profile');
       if(!variant||generation!==revision||!permitted())return;
       const presentation=await portraitPresentation(variant.blob);
       if(generation!==revision||!permitted())return;
       url=URL.createObjectURL(variant.blob);
       const imageUrl=url;
-      frame.prepend(el('img',{src:url,alt:'',decoding:'async',
+      frame.prepend(el('img',{src:url,alt:'',decoding:'async','data-framed':saved?.frameCrops?'true':null,
         onload:()=>{if(url===imageUrl&&permitted())frame.dataset.portrait=presentation;},
         onerror:()=>{if(url===imageUrl)clear();}}));
     }catch{/* The number remains visible without a local portrait. */}

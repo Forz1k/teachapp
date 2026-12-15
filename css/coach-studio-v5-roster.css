@@ -306,3 +306,9 @@
  .cs-v7-edit-full{display:none}
  .cs-v7-edit-short{display:initial}
 }
+
+/* Do not recrop a portrait explicitly framed by the coach. */
+.cs-players:not(.cs-compact) .cs-v5-player[data-portrait] .cs-v5-player-visual .cs-card-photo[data-framed=true],
+.cs-v5-profile .cs-profile-portrait[data-portrait]>img[data-framed=true]{
+ object-fit:contain;object-position:center;mask-image:none
+}

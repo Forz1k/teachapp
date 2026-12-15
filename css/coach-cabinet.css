@@ -104,9 +104,16 @@
 }
 
 /* Closed coach portrait editor. No public image routes. */
-.th-portraits-crop,.th-portraits-previews{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,8.5rem),1fr));gap:.6rem}
+.th-portraits-previews{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,8.5rem),1fr));align-items:start;gap:.6rem}
 .th-portraits-previews figure{display:grid;gap:.45rem;min-width:0;margin:0;padding:.6rem;background:#111d31;color:#f4f7ff;border:1px solid #3a526e;border-radius:.65rem}
 .th-portraits-previews figcaption{font-size:.79rem;font-weight:750}
-.th-portraits-previews :is(img,.th-portrait-blank){display:grid;place-items:center;aspect-ratio:4/5;width:100%;max-height:12rem;object-fit:cover;border-radius:.45rem;background:linear-gradient(145deg,#4b2948,#142b4d)}
-.th-portraits-previews :is(.th-preview-chip,.th-preview-action) img{aspect-ratio:1.6}
+.th-photo-frame{display:grid;place-items:center;position:relative;overflow:hidden;aspect-ratio:var(--portrait-ratio);width:100%;border-radius:.45rem;background:linear-gradient(145deg,#4b2948,#142b4d)}
+.th-photo-frame>img{display:block;width:100%;height:100%;object-fit:cover;pointer-events:none;user-select:none}
+.th-photo-frame-editable{cursor:grab;touch-action:none}
+.th-photo-frame-editable>img{position:absolute;max-width:none;max-height:none;object-fit:fill}
+.th-photo-frame-editable[data-dragging=true]{cursor:grabbing}
+.th-photo-frame-editable:focus-visible{outline:2px solid #f4c76a;outline-offset:2px}
+.th-frame-controls{display:flex;align-items:center;justify-content:space-between;gap:3px;flex-wrap:wrap}
+.th-frame-controls .th-frame-action{min-width:32px;min-height:44px;padding:2px 6px}
+.th-frame-scale{min-width:3ch;font-size:.73rem;font-variant-numeric:tabular-nums}
 .th-portraits-previews .th-preview-award{border-color:#9c7945;background:linear-gradient(135deg,#402c25,#201b2d)}
