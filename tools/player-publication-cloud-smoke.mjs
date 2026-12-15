@@ -102,6 +102,14 @@ try{
  assert.deepEqual(await (await read()).json(),{authoritative:true,players:[{number:25}]});
  await stop();await start('enabled',true);
  assert.deepEqual(await (await read('capability')).json(),{schema:1,setup:1});
+ const originHeader='https://forz1k.github.io';
+ const probe=()=>mf.dispatchFetch(base+'capability',{headers:{Origin:originHeader}});
+ const before=await probe();
+ assert.equal(before.headers.get('Access-Control-Allow-Origin'),originHeader);
+ assert.match(before.headers.get('Vary'),/Origin/i);
+ assert.deepEqual(await before.json(),{schema:1,setup:1});
+ assert.equal((await mf.dispatchFetch(base+'capability',{headers:{Origin:'https://other.invalid'}})).headers.get('Access-Control-Allow-Origin'),null);
+ assert.equal((await mf.dispatchFetch(base+'roster',{headers:{Origin:originHeader}})).headers.get('Access-Control-Allow-Origin'),null);
  assert.deepEqual(await (await read()).json(),{players:[]});
  assert.equal((await command()).status,404);
  const bind=(id=teamId,to=ownerToken,confirmed=true)=>mf.dispatchFetch(base+'setup',{method:'POST',
@@ -110,6 +118,9 @@ try{
  assert.equal((await bind(teamId,ownerToken,false)).status,400);
  grant=false;assert.equal((await bind()).status,403);grant=true;
  assert.equal((await bind()).status,200);
+ const after=await probe();
+ assert.equal(after.headers.get('Access-Control-Allow-Origin'),originHeader);
+ assert.deepEqual(await after.json(),{schema:1,rosterSync:1});
  assert.equal((await bind('different-team')).status,409);
  assert.equal((await command()).status,428,'grant requires initial anonymous roster');
  assert.equal((await commandFor('roster-sync',{expected:0,players:snapshot})).status,200);
