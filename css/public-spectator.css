@@ -428,6 +428,10 @@ summary.live-lineup-line:focus-visible{outline:2px solid #9ed1ff;outline-offset:
    the footer and the masthead from jumping into/out of the first frame. */
 .spectator-v2 #portal[data-loading]{min-height:calc(100svh - 4.25rem)}
 .spectator-v2 #portal[data-loading] > .hero{align-self:start}
+@media(width > 66rem){
+ .spectator-v2:has(#portal[data-loading]) .portal-nav[hidden]{display:flex!important;min-height:44px;visibility:hidden}
+ .spectator-v2 #portal[data-loading]{min-height:100svh}
+}
 @media(max-width:66rem){
  .spectator-v2:has(#portal[data-loading]) .portal-nav[hidden]{display:grid!important;min-height:3rem;visibility:hidden}
  .spectator-v2 #portal[data-loading]{min-height:calc(100svh - 7rem)}
