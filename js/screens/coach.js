@@ -460,7 +460,7 @@ function trainingForm(team,view,t,refresh,template=null){
         participantNotice(entry,selected.size)?el('span',{class:'ts-warning',text:'Проверить количество участников'}):null,
         el('span',{class:'cs-training-library-add',text:'+ В план'})
       ]);
-      option.draggable=true;option.addEventListener('dragstart',event=>{dragEntry=entry;dragIndex=null;event.dataTransfer?.setData('text/plain',entry.name);if(event.dataTransfer)event.dataTransfer.effectAllowed='copy';});
+      option.draggable=true;option.addEventListener('dragstart',event=>{dragEntry=entry;dragIndex=null;event.dataTransfer?.setData('text/plain','TeachApp exercise');if(event.dataTransfer)event.dataTransfer.effectAllowed='copy';});
       option.addEventListener('dragend',()=>{dragEntry=null;dragIndex=null;});
       const detail=el('details',{class:'ts-library-detail'},[el('summary',{text:'Методика и схема'})]);
       detail.addEventListener('toggle',()=>{
@@ -532,7 +532,7 @@ function trainingForm(team,view,t,refresh,template=null){
       const tone=toneFor(x);
       const description=sourceFor(x)?.description;
       const card=el('li',{'data-exercise-tone':tone},[el('b',{class:'cs-training-order',text:String(i+1)}),choose,el('small',{text:(tone==='neutral'?activityName(x.activityId):exerciseToneLabels[tone])+' · '+(x.minutes==null?'без времени':x.minutes+' мин')}),description?el('p',{class:'cs-training-card-description',text:description}):null]);
-      card.draggable=true;card.addEventListener('dragstart',event=>{dragIndex=i;dragEntry=null;event.dataTransfer?.setData('text/plain',label);if(event.dataTransfer)event.dataTransfer.effectAllowed='move';});
+      card.draggable=true;card.addEventListener('dragstart',event=>{dragIndex=i;dragEntry=null;event.dataTransfer?.setData('text/plain','TeachApp exercise');if(event.dataTransfer)event.dataTransfer.effectAllowed='move';});
       card.addEventListener('dragend',()=>{dragIndex=null;dragEntry=null;});
       card.addEventListener('dragover',event=>{if(dragEntry||dragIndex!==null){event.preventDefault();if(event.dataTransfer)event.dataTransfer.dropEffect=dragEntry?'copy':'move';}});
       card.addEventListener('drop',event=>{if(!dragEntry&&dragIndex===null)return;event.preventDefault();event.stopPropagation();dropAt(i);});
@@ -600,7 +600,7 @@ function trainingForm(team,view,t,refresh,template=null){
       libraryStatus,el('div',{class:'ts-filter-row'},[categoryFilter,levelFilter,recommendFilter]),
       !t?.held?el('div',{class:'ts-filter-row'},[templatePicker,applyTemplate]):null,library]),
     el('div',{class:'cs-training-plan-grid'},[el('section',{class:'cs-training-plan-list'},[el('h4',{text:'Последовательность'}),el('small',{class:'ts-meta',text:'Перетащи карточку в план или нажми «В план». Порядок также меняется кнопками.'}),cards]),editor]),
-    !t?.held?trainingLivePanel(()=>exercises,sourceFor):null);
+    !t?.held?trainingLivePanel(()=>{const planned=number(minutes),total=exercises.reduce((sum,x)=>sum+(Number(x.minutes)||0),0);if(!Number.isInteger(planned)||planned<1||planned>600||total>planned)throw Error('Проверьте длительность занятия: план должен помещаться в заявленное время.');return exercises;},sourceFor):null);
   function drawRoster(){
     roster.replaceChildren();
     for(const player of players){

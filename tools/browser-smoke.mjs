@@ -190,7 +190,7 @@ await viewport(390,844);await theme('light');await nav('Матчи');await expan
  await evalJs('(()=>{const s=document.querySelector("select[aria-label=\\"Готовый шаблон тренировки\\"]");s.value="basics";s.dispatchEvent(new Event("change"));return true;})()');
  await clickText('.cs-training-form button','Применить шаблон');await ready('.cs-training-form .cs-training-cards li');
  assert.match(await evalJs('document.querySelector(".cs-training-form .cs-timeline-head").textContent'),/60 мин в плане · занятие 60 мин/);
- await clickText('.cs-training-form button','Начать по текущему плану');assert.match(await evalJs('document.querySelector(".ts-live-panel .ts-clock").textContent'),/^\\d+:\\d{2}$/);
+ await clickText('.cs-training-form button','Начать по текущему плану');assert.match(await evalJs('document.querySelector(".ts-live-panel .ts-clock").textContent'),/^[0-9]+:[0-9]{2}$/);
  await clickText('.cs-training-form button','Пауза');assert.equal(await exists('.ts-live-panel .ts-live-picture svg'),true);
  await clickText('.cs-training-form button','Следующее');assert.match(await evalJs('document.querySelector(".ts-live-panel").textContent'),/2 \/ 7/);
  await capture('390-training-studio-live');await closeSheet();
