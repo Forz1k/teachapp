@@ -1,7 +1,8 @@
 const VERSION = 'v12.9.2';
 const PREFIX = `teachapp:${self.registration.scope}:`;
-const CACHE = PREFIX + 'volley26-v7-isolated:' + VERSION;
-// Distinct storage namespace: do not reuse cached rehearsal bytes from 12.9.2.
+const CACHE = PREFIX + VERSION;
+// Static revision: volley26-v7-isolated. Install replaces every precached asset with cache:'reload'.
+// Keep the version-key contract used by coach update diagnostics; the fan worker has its own revision.
 
 /* Всё, что нужно для запуска. Пути относительные — работает и на GitHub Pages из подпапки. */
 const PRECACHE = [
