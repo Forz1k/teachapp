@@ -88,6 +88,24 @@ try {
   assert.deepEqual(await page.locator('.live-score-pair .live-court-points').allTextContents(),['16','12']);
   assert.equal(await page.locator('.live-set-chip.is-current').textContent(),'П3');
   await screenshot('live');
+  if(width===390||width===1440){
+   const next={...moment,seq:10,before:moment.after,after:{ours:17,theirs:12}};
+   await feed({...base,match:{...match,score:next.after,courtMotion:{...match.courtMotion,revision:11,moments:[moment,next]}}});
+   const card=page.locator('.live-court-ground .live-court-comment[data-kind=ace]:visible');
+   await card.waitFor({timeout:3000});
+   assert.equal(await card.locator('.live-event-number').textContent(),'№7');
+   assert.match(await card.evaluate(node=>getComputedStyle(node,'::before').backgroundImage),/volley26-ace-frame\.svg/);
+   assert.ok(await card.evaluate(node=>{
+    const ground=node.parentElement.getBoundingClientRect(),card=node.getBoundingClientRect();
+    const board=document.querySelector('.live-court-board').getBoundingClientRect();
+    return card.top>=ground.top&&card.bottom<=ground.bottom&&card.top>board.bottom;
+   }),'event card stays on court below the score');
+   assert.deepEqual(await page.locator('.live-score-pair .live-court-points').allTextContents(),['17','12']);
+   await screenshot('event-ace');
+   await page.waitForFunction(()=>document.querySelector('.live-court-comment').hidden);
+   await page.locator('.live-court[data-view=live]').waitFor({timeout:6000});
+   await feed({...base,match:{...match,courtMotion:{...match.courtMotion,revision:12,transition:'courtFix'}}});
+  }
   await page.locator('[data-live-match-tab=stats]').click();
   await page.locator('.flow-map').waitFor({timeout:4000});
   assert.equal(await page.locator('.flow-map-cell').count(),12);

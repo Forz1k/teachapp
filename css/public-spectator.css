@@ -852,3 +852,83 @@ summary.live-lineup-line:focus-visible{outline:2px solid #9ed1ff;outline-offset:
  .spectator-v2 .club-poster .day-copy .day-action{min-height:44px}
  .sport-club-banner[data-club=home]::before{background:linear-gradient(90deg,#150d2022,#390f25e8 61%),url('../icons/match-huddle-mobile.webp') left top/auto 100% no-repeat}
 }
+
+/* Volley26 · tokens from the design kit. Scope club accents to its own route. */
+:root:has(.spectator-v2[data-identity="volley26"]){background:#060d19}
+:root[data-theme="light"]:has(.spectator-v2[data-identity="volley26"]){background:#eef3fa}
+.spectator-v2[data-identity="volley26"]{
+ --club-wine:#831638;--club-pink:#e84c79;--club-action:#187ee5;--club-award:#ffcc6a;
+}
+:root:not([data-theme="light"]) .spectator-v2[data-identity="volley26"]{
+ --bg:#060d19;--panel:#0d192a;--surface:#142238;--line:#26374d;--ink:#f4f7fc;--muted:#a6b6cc;
+ --club:var(--club-wine);--blue:var(--club-action);--gold:var(--club-award);
+ background:radial-gradient(ellipse at 63% -20%,#112344 0,transparent 58rem),var(--bg);
+}
+.spectator-v2 .brand-label{min-width:0}
+.spectator-v2 .brand-label strong{
+ overflow:hidden;text-overflow:ellipsis;white-space:nowrap;letter-spacing:-.032em;
+}
+.spectator-v2[data-identity="volley26"] .brand-mark{width:2.1rem;height:2.65rem;flex:none}
+.spectator-v2[data-identity="volley26"] .brand-label small{
+ color:var(--muted);font-size:.645rem;font-weight:690;letter-spacing:.085em;text-transform:uppercase;
+}
+.spectator-v2[data-identity="volley26"] .top{border-color:var(--line)}
+.spectator-v2[data-identity="volley26"] .brand:focus-visible,
+.spectator-v2[data-identity="volley26"] .portal-nav button:focus-visible{
+ outline:2px solid var(--accent);outline-offset:3px;
+}
+.spectator-v2[data-identity="volley26"] .club-poster{border-color:#62374d}
+.spectator-v2[data-identity="volley26"] .club-poster .day-copy{align-self:center;justify-items:start}
+.spectator-v2[data-identity="volley26"] .club-poster .day-cover::before{
+ background:linear-gradient(90deg,#2c0c1dea 0%,#1d1029cb 42%,#060d1990 75%,#060d1980 100%),
+   linear-gradient(0deg,#060d19 0%,transparent 42%),url('../icons/match-huddle.webp') right 30%/cover no-repeat;
+}
+.spectator-v2 .day-club-mark{
+ display:block;width:clamp(2.9rem,5.25vw,5.1rem);height:auto;margin:0 0 .18rem;
+ filter:drop-shadow(0 6px 12px #08071180);pointer-events:none;
+}
+.spectator-v2[data-identity="volley26"] .club-poster .day-label::before{background:var(--club-pink)}
+.spectator-v2[data-identity="volley26"] .club-poster .day-stage{
+ background:linear-gradient(135deg,#28172bed,#0d192af5 70%);border-color:#684a67;
+}
+@media(max-width:850px){
+ .spectator-v2[data-identity="volley26"] .club-poster .day-copy{padding-top:.12rem}
+ .spectator-v2[data-identity="volley26"] .club-poster .day-cover::before{
+  background:linear-gradient(90deg,#240c1df2,#1c102cc7 48%,#060d1972),
+   linear-gradient(0deg,#060d19 0%,#060d19c2 48%,transparent 85%),
+   url('../icons/match-huddle-mobile.webp') right top/auto 74% no-repeat;background-color:#060d19;
+ }
+}
+@media(min-width:1051px){
+ .spectator-v2 .sport-dashboard:has(> :nth-child(4):last-child){grid-template-columns:repeat(4,minmax(0,1fr))}
+}
+
+/* Original frame layer from the Volley26 kit; text and number stay in the DOM. */
+.spectator-v2 .live-court-comment[data-kind=ace]{--volley-frame:url('../icons/volley26-ace-frame.svg');--volley-signal:#ff85ae}
+.spectator-v2 .live-court-comment:is([data-kind=kill],[data-kind=attack],[data-kind=clean],[data-kind=tip]){
+ --volley-frame:url('../icons/volley26-attack-frame.svg');--volley-signal:#ff9bac;
+}
+.spectator-v2 .live-court-comment[data-kind=block]{--volley-frame:url('../icons/volley26-block-frame.svg');--volley-signal:#9bcaff}
+.spectator-v2 .live-court-ground .live-court-comment:has(.live-event-number:not([hidden])){
+ position:absolute;z-index:5;isolation:isolate;width:min(34rem,92%);max-width:92%;min-width:0;
+ gap:clamp(.38rem,2cqw,1rem);padding:clamp(.55rem,2.1cqw,1.3rem) clamp(.9rem,4cqw,2.2rem);
+ background:#101325;border:0;border-radius:8px;box-shadow:none;
+}
+.spectator-v2 .live-court-ground .live-court-comment:has(.live-event-number:not([hidden]))::before{
+ content:"";position:absolute;inset:-1px;z-index:-1;
+ background:var(--volley-frame,none) center/100% 100% no-repeat;
+}
+.spectator-v2 .live-court-ground .live-court-comment strong{
+ font-size:clamp(1rem,5cqw,2.55rem);text-shadow:0 2px 6px #03030a;line-height:1;
+}
+.spectator-v2 .live-court-ground .live-court-comment .live-event-number{
+ font-size:clamp(1.05rem,6.6cqw,3rem);text-shadow:0 2px 6px #03030a;
+}
+.spectator-v2 .live-court-ground .live-court-comment .live-comment-point{
+ color:#fff;background:#12182be8;border-color:var(--volley-signal,#9bcaff);box-shadow:none;
+ font-size:clamp(.74rem,3cqw,1.15rem);padding:.25rem .4rem;white-space:nowrap;
+}
+.spectator-v2 .live-court-ground .live-court-comment small{color:var(--volley-signal,#9bcaff);font-size:clamp(.48rem,1.9cqw,.65rem)}
+.spectator-v2 .live-court-ground .live-court-comment .live-comment-copy span{
+ color:#f4f7fc;min-width:0;overflow-wrap:anywhere;font-size:clamp(.58rem,2.5cqw,.9rem);
+}

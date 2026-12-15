@@ -414,6 +414,7 @@ export function createLiveCourt(doc){
   text(commentTitle,hero?momentLabel(m)+'!':comment?.headline||(m&&momentLabel(m))||'Розыгрыш');
   text(commentDetail,hero?name(m.actor):comment?.detail||[m?name(m.actor):'',m?.number!=null?'№'+m.number:''].filter(Boolean).join(' · '));
   text(commentPoint,m?'+1':'');
+  (hero?ground:host).append(commentator);
   commentator.hidden=false;
   directorTimer=win?.setTimeout(()=>{
    cancelDirector();

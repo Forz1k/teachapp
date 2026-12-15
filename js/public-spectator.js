@@ -121,13 +121,16 @@ export function spectatorOverview(el,{team,upcoming,past,fixtureHref,resultHref,
  const records=past.length?el('div','sport-results-mini',null,...past.slice(0,3).map(r=>resultLine(el,r,resultHref(r),team))):el('p','muted','Опубликованных результатов пока нет.');
  const label=standing?(standing.place?standing.place+' место · '+standing.points+' очк.':'Вне зачёта'):null;
  const standingBox=el('div','sport-standing',null,
-  award?spectatorBadge(el,award,match):crest?el('img','sport-mini-crest'):null,
-  el('div','',null,el('strong','',award?'MVP · №'+award.number:label||team),el('p','muted',award?award.team:label?'Турнирная таблица':'Место в группе пока не опубликовано')));
+  crest?el('img','sport-mini-crest'):null,
+  el('div','',null,el('strong','',label||team),el('p','muted',label?'Турнирная таблица':'Место в группе пока не опубликовано')));
  const standImage=standingBox.querySelector('img');if(standImage){standImage.alt='';standImage.width=42;standImage.height=42;standImage.src=crest;}
  const grid=el('div','sport-dashboard',null,showNext?smallCard(el,'Ближайшая встреча',nextGame(el,future,dayLabel,fixtureHref),control(el,'Расписание',()=>choose('schedule'))):
   smallCard(el,'Баланс встреч',past.length?record(el,past):el('p','muted','Пока нет завершённых матчей.'),control(el,'О команде',()=>choose('teams'))),
   smallCard(el,'Последние результаты',records,control(el,'Все результаты',()=>choose('results'))),
-  smallCard(el,award?'MVP матча':standing?'Положение команды':'Команда',standingBox,award?control(el,'Игроки',()=>choose('players')):control(el,'Турниры',()=>choose('tournaments'))));
+  smallCard(el,standing?'Положение команды':'Команда',standingBox,control(el,'Турниры',()=>choose('tournaments'))));
+ if(award)grid.append(smallCard(el,'MVP матча',el('div','sport-standing',null,spectatorBadge(el,award,match),
+  el('div','',null,el('strong','','Игрок №'+award.number),el('p','muted',award.team))),
+  link(el,'Итоги матча',resultHref(match),'sport-link')));
  if(mode==='live'&&matchHref)grid.prepend(smallCard(el,'Матч идёт',el('p','muted','Счёт и события обновляются автоматически.'),link(el,'В матч-центр',matchHref,'sport-primary')));
  return grid;
 }

@@ -9,8 +9,9 @@ const assetsBase=custom?scope:new URL('../',scope);
  * direct HTML response; a redirected response cannot serve a manual nav. */
 const shell=scope.href;
 const prefix='teachapp-viewer:'+scope.href+':';
-const cacheName=prefix+VERSION+':spectator-v2-compact-cover';
+const cacheName=prefix+VERSION+':volley26-club-identity';
 const shellFiles=[
+ 'icons/volley26-ace-frame.svg','icons/volley26-attack-frame.svg','icons/volley26-block-frame.svg',
  'css/public-matchday.css','css/public-spectator.css','js/public-spectator.js','js/player-publication-client.js','js/public-arena-replay.js','icons/brand.svg','icons/spectator-court.webp','icons/match-huddle.webp','icons/match-huddle-mobile.webp','js/public-matchday.js','css/public-portal.css','css/public-match-analytics.css','css/public-match-court.css','css/public-match-scoreboard.css',
  'icons/fan-crest.svg','icons/fan-brand.svg','icons/fan-pwa-192.png','icons/fan-pwa-512.png',
  'js/court-time.js','js/live-commentary-lines.js','js/match-capture.js',

@@ -629,7 +629,13 @@ function liveHomeHero(state,latest,fresh,pinned,edition,presentation){
  const node=matchHero(state,latest,fresh,pinned);
  if(!pinned){
   dressHomeHero(node,presentation);
-  if(primaryPage&&!testId&&['club','matchday'].includes(edition)&&!state.preMatch)node.classList.add('club-poster');
+  if(primaryPage&&!testId&&['club','matchday'].includes(edition)&&!state.preMatch){
+   node.classList.add('club-poster');
+   const mark=el('img','day-club-mark');
+   Object.assign(mark,{src:clubCrest,alt:'',width:112,height:141,decoding:'async'});
+   mark.setAttribute('aria-hidden','true');
+   node.querySelector('.day-copy')?.prepend(mark);
+  }
  }
  liveHeroMemo=signature?{signature,node}:null;
  return node;
@@ -1207,12 +1213,17 @@ const brand=document.querySelector('.brand'),brandMark=document.getElementById('
 const arenaVisibility=()=>document.documentElement.toggleAttribute('data-arena-suspended',document.hidden);
 arenaVisibility();document.addEventListener('visibilitychange',arenaVisibility);
 function updateBrand(){
- const name=teamName();
+ const name=teamName(),club=primaryPage&&!testId;
+ document.body.dataset.identity=club?'volley26':'guest';
+ const contextLabel=club?'Волейбол · Челябинск':'Волейбольный матч-центр';
+ for(const id of ['brand-context','footer-context']){
+  const context=document.getElementById(id);if(context&&context.textContent!==contextLabel)context.textContent=contextLabel;
+ }
  for(const id of ['brand-team','footer-team']){const n=document.getElementById(id);if(n&&n.textContent!==name)n.textContent=name;}
  const title=name+' — волейбольный матч-центр';
  if(document.title!==title)document.title=title;
- if(brand)brand.setAttribute('aria-label','TeachApp · '+name+' — матч-центр');
- const crest=primaryPage&&!testId?clubCrest:genericCrest;
+ if(brand)brand.setAttribute('aria-label',name+' — матч-центр');
+ const crest=club?clubCrest:genericCrest;
  if(brandMark&&brandMark.src!==crest)brandMark.src=crest;
  if(favicon&&favicon.href!==crest)favicon.href=crest;
  const description=document.querySelector('meta[name="description"]');
@@ -1223,7 +1234,7 @@ function viewerMotion(value){const v=normalizeMotion(value);document.documentEle
 try{viewerMotion(window.localStorage.getItem('teachapp:viewer-motion'));}catch{viewerMotion('full');}
 if(motionControl)motionControl.onclick=()=>{const modes=['full','subtle','off'];viewerMotion(modes[(modes.indexOf(document.documentElement.dataset.motion)+1)%3]);};
 const theme=document.getElementById('theme');
-function setTheme(value){document.documentElement.dataset.theme=value;const label=value==='light'?'Включить тёмную тему':'Включить светлую тему';if(theme){theme.setAttribute('aria-label',label);theme.title=label;}const color=document.querySelector('meta[name="theme-color"]');if(color)color.content=value==='light'?'#f5f2ef':'#080f1d';try{window.localStorage.setItem('teachapp:viewer-theme',value);}catch{}}
+function setTheme(value){document.documentElement.dataset.theme=value;const label=value==='light'?'Включить тёмную тему':'Включить светлую тему';if(theme){theme.setAttribute('aria-label',label);theme.title=label;}const color=document.querySelector('meta[name="theme-color"]');if(color)color.content=value==='light'?'#f5f2ef':'#060d19';try{window.localStorage.setItem('teachapp:viewer-theme',value);}catch{}}
 try{setTheme(window.localStorage.getItem('teachapp:viewer-theme')==='light'?'light':'dark');}catch{setTheme('dark');}
 if(theme)theme.onclick=()=>setTheme(document.documentElement.dataset.theme==='light'?'dark':'light');
 const share=document.getElementById('share');
