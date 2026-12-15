@@ -141,7 +141,7 @@ function chart(rows,current,mode,names,select){
  const min=isLead?-max:0,first=domain[0].index,last=domain.at(-1).index;
  const x=i=>left+(last===first?chartWidth/2:chartWidth*(i-first)/(last-first));
  const y=n=>top+(rep-top)*(max-n)/(max-min);
- const graphic=svg('svg',{viewBox:'0 0 '+width+' '+height,role:'img','aria-label':isLead?'Преимущество по опубликованным розыгрышам':'Изменение счёта по опубликованным розыгрышам',class:'match-flow-chart'});
+ const graphic=svg('svg',{viewBox:'0 0 '+width+' '+height,role:'img','aria-label':isLead?'Преимущество по опубликованным розыгрышам':'Изменение счёта по опубликованным розыгрышам',class:'match-flow-chart v5-flow-chart'});
  // Convert taps to chart coordinates even inside a scaled or letterboxed SVG.
  graphic.onclick=event=>{
   const matrix=graphic.getScreenCTM?.();
@@ -218,7 +218,7 @@ function targetMap(moments,set,names){
 }
 
 function teamComparison(stats,names,title,{published,points,continuous}){
- const block=el('div','match-flow-stats'),table=el('table');
+ const block=el('div','match-flow-stats v5-stat-card'),table=el('table','v5-stat-comparison');
  const classified=published-stats.ours.unclassified-stats.theirs.unclassified;
  const complete=continuous&&classified===points;
  const observed=metrics.filter(([key])=>complete||sides.some(side=>stats[side][key]>0));
@@ -234,7 +234,8 @@ function teamComparison(stats,names,title,{published,points,continuous}){
   const peak=Math.max(1,stats.ours[key],stats.theirs[key]);
   for(const side of sides){
    const count=stats[side][key],cell=row.insertCell();
-   cell.textContent=count||(!complete?'—':'0');
+   cell.append(el('span','v5-stat-number',count||(!complete?'—':'0')));
+   cell.dataset.side=side;
    cell.style.setProperty('--extent',100*count/peak+'%');
   }
  }
@@ -247,7 +248,7 @@ export function publicMatchAnalyticsPanel(match,teamName,options={}){
  const names={ours:teamName||'Наша команда',theirs:match.opponent||'Соперник'};
  const key=(options.rehearsal?'test:':'match:')+String(match.id??'');
  let saved=choices.get(key)??null;
- const panel=el('section','card match-flow-panel');
+ const panel=el('section','card match-flow-panel v5-flow-analyst');
  const sectionTitle=el('h2','',options.compact?'График счёта':'Ход матча и статистика');
  const header=el('header','volley-flow-header');
  const title=el('div','volley-flow-title');
@@ -259,8 +260,12 @@ export function publicMatchAnalyticsPanel(match,teamName,options={}){
  const available=data.sets.filter(s=>s.rows.length);
  for(const s of data.sets){
   const row=el('li','flow-set-slot');
+  row.dataset.edge=s.score.ours===s.score.theirs?'equal':s.score.ours>s.score.theirs?'ours':'theirs';
   const selectable=available.length>1&&s.rows.length>0;
-  const item=selectable?createButton('','match-flow-set-result'):el('div','match-flow-set-result'),label=el('span','','Партия '+s.number+(s.finished?'':' · текущая')),value=el('strong','',scoreText(s.score)),diff=el('small','',s.score.ours===s.score.theirs?'Равный счёт':names[s.score.ours>s.score.theirs?'ours':'theirs']+' +'+Math.abs(margin(s.score)));
+  const gap=Math.abs(margin(s.score));
+  const leadName=s.score.ours===s.score.theirs?null:names[s.score.ours>s.score.theirs?'ours':'theirs'];
+  const item=selectable?createButton('','match-flow-set-result'):el('div','match-flow-set-result'),label=el('span','','Партия '+s.number+(s.finished?'':' · текущая')),value=el('strong','',scoreText(s.score)),diff=el('small','v5-set-magnitude',null,
+   el('span','v5-set-edge-team',leadName?leadName+' ':null),el('b','',leadName?'+'+gap:'Равный счёт'));
   if(selectable){
    item.dataset.matchControl='flow-set-'+s.number;
    item.onclick=()=>selectSet(s);

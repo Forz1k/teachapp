@@ -1,0 +1,7 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="1000" height="340" viewBox="0 0 1000 340" fill="none">
+<defs><linearGradient id="heat" x2="0" y2="1"><stop stop-color="#ff8350" stop-opacity=".11"/><stop offset=".57" stop-color="#d64036" stop-opacity=".47"/><stop offset="1" stop-color="#ffb262" stop-opacity=".9"/></linearGradient><radialGradient id="coal"><stop stop-color="#fd8751" stop-opacity=".7"/><stop offset="1" stop-color="#f16f74" stop-opacity="0"/></radialGradient></defs>
+<ellipse cx="822" cy="333" rx="322" ry="254" fill="url(#coal)"/>
+<path d="M609 340c-18-58 32-87 51-125 26-52 10-98 8-125 50 31 51 84 54 100 19-16 37-52 39-82 5-51 49-85 72-101-17 42-2 92 14 114 23 30 43 57 33 104 31-14 40-57 43-82 43 41 78 115 56 197z" fill="url(#heat)"/>
+<path d="M752 340c-9-53 20-89 46-116 18-21 25-53 21-69 45 45 18 88 60 117 21-12 30-28 33-47 21 29 30 83 21 115z" fill="#fcb276" opacity=".42"/>
+<g fill="#ffd6a2"><path d="m955 50-8 26-3-15zm-52 32-11 38-3-23zm-182-29-6 28-5-14zm-79 74-8 19-1-11z" opacity=".8"/><circle cx="819" cy="54" r="3"/><circle cx="908" cy="182" r="2"/><circle cx="932" cy="127" r="2.5"/><circle cx="713" cy="159" r="3"/></g>
+</svg>

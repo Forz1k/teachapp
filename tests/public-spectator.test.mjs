@@ -85,10 +85,17 @@ test('home preserves standings when a confirmed MVP is also available',()=>{
   tournament:[{rows:[{name:'Клуб',own:true,place:2,points:18}]}],
   match:{id:'demo',status:'finished',opponent:'Команда B',spotlight:{kind:'mvp',ours:8},stats:[]}};
  const home=spectatorOverview(el,hub);
- assert.match(home.textContent,/2 место · 18 очк/);
+ assert.deepEqual([...home.querySelectorAll('.v5-standing-numbers dd')].map(n=>n.textContent),['2','18']);
  assert.equal(home.querySelector('a[href="#demo"]').textContent,'Итоги матча');
  assert.equal(home.querySelectorAll('img').length,0);
- assert.doesNotMatch(spectatorOverview(el,{...hub,match:{...hub.match,status:'live'}}).textContent,/MVP матча/);
+ assert.doesNotMatch(spectatorOverview(el,{...hub,match:{...hub.match,status:'live'}}).textContent,/MVP/);
+ const match={...hub.match,startedAt:1700000000000};
+ const subject={...hub,match,awardIdentity:{matchId:'demo',profile:{number:8,name:'Учебный пример',photo:'/test-portrait.png'}}};
+ assert.equal(spectatorOverview(el,subject).querySelector('img')?.getAttribute('src'),'/test-portrait.png');
+ const wrong={...subject,awardIdentity:{...subject.awardIdentity,matchId:'different'}};
+ assert.equal(spectatorOverview(el,wrong).querySelector('img'),null);
+ const newer={id:'result_new',startedAt:match.startedAt+1,opponent:'Команда B',setsWon:{ours:3,theirs:1}};
+ assert.equal(spectatorOverview(el,{...subject,past:[newer]}).querySelector('.v5-home-award'),null);
 });
 
 test('club roster shows the actual six in a separate section without names or photos',()=>{

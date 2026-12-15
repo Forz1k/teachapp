@@ -1273,7 +1273,7 @@ function draw({celebrate=null,spotlightKey=null}={}){
  const awardsFor=game=>{
   if(game.status!=='finished'||game.spotlight?.kind!=='mvp'){awardStage=null;return null;}
   const team=teamName(),crest=primaryPage&&!testId?clubCrest:null;
-  const identity=identityView?.mvp??null;
+  const identity=fresh&&game.id===data.match?.id?identityView?.mvp??null:null;
   const key=JSON.stringify([game.id,game.startedAt,game.spotlight,game.stats,team,game.opponent,game.colors,game.logos,crest,identity]);
   if(awardStage?.key!==key){
    const reveal=fresh&&!document.hidden&&motionAllowed()&&document.documentElement.dataset.motion==='full'&&
@@ -1336,6 +1336,7 @@ function draw({celebrate=null,spotlightKey=null}={}){
  if(mediaVisible()){parts.push(mediaPanel());mount(parts);return;}
  const hub={team:teamName(),upcoming,past,dayLabel:date,
   match:m,mode:state.mode,isClub:primaryPage&&!testId,crest:primaryPage&&!testId?clubCrest:genericCrest,
+  awardIdentity:fresh&&m?.status==='finished'&&m.id===data.match?.id&&identityView?.mvp?{matchId:m.id,profile:identityView.mvp}:null,
   competition:state.next?.competition||media?.tournament?.name,
   achievements:(media?.news??[]).filter(n=>n.type==='achievement').sort((a,b)=>b.date.localeCompare(a.date)),
   season:(()=>{const year=archiveSeason(state.next?.startAt??past[0]?.startedAt);return year===null?null:'Сезон '+year+'/'+String(year+1).slice(-2);})(),

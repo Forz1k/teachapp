@@ -221,8 +221,8 @@ export function createLiveCourt(doc){
  const commentKicker=make('small','','КОММЕНТАТОР'),commentTitle=make('strong'),commentDetail=make('span'),commentPoint=make('span','live-comment-point');
  const heroNumber=make('b','live-event-number'),eventArt=make('div','live-event-art'),accent=make('div','live-event-accent');
  eventArt.setAttribute('aria-hidden','true');accent.setAttribute('aria-hidden','true');
- const jersey=svg('svg',{viewBox:'0 0 124 126',class:'live-event-jersey',focusable:'false'});
- jersey.append(
+ const jersey=make('div','live-event-kit'),vectorKit=svg('svg',{viewBox:'0 0 124 126',class:'live-event-jersey',focusable:'false'});
+ vectorKit.append(
   svg('path',{d:'M43 10 54 16 Q62 19 70 16L81 10 107 21 121 51 98 62 91 51 93 118Q62 126 31 118L33 51 26 62 3 51 17 21Z',class:'event-shirt-shell'}),
   svg('path',{d:'M43 10Q51 35 62 35T81 10M17 21l17 30M107 21 90 51M22 56 10 51M102 56l12-5M31 113Q62 121 93 113',class:'event-shirt-trim'}),
   svg('path',{d:'M41 54 37 108M83 54l4 54M45 77l-3 32M79 77l3 32',class:'event-shirt-fold'}));
@@ -246,11 +246,21 @@ export function createLiveCourt(doc){
  };
  const portrait=make('img','v4-event-portrait');portrait.alt='';portrait.hidden=true;portrait.decoding='async';portrait.referrerPolicy='no-referrer';
  portrait.onerror=()=>{portrait.hidden=true;jersey.removeAttribute('hidden');};
- eventArt.append(jersey,crest,portrait,heroNumber);accent.append(sign,planet);
+ function optionalArt(name,parent,cls){
+  const img=make('img',cls);img.alt='';img.decoding='async';img.draggable=false;img.hidden=true;
+  img.onload=()=>{parent.setAttribute('data-art-loaded','');img.hidden=false;};
+  img.onerror=()=>{parent.removeAttribute('data-art-loaded');img.hidden=true;};
+  return {img,load:()=>{if(!img.hasAttribute('src'))img.src=new URL('../icons/'+name,import.meta.url).href;}};
+ }
+ const rasterKit=optionalArt('volley26-v5-kit.webp',jersey,'v5-kit-raster'),rasterBall=optionalArt('volley26-v5-ball.webp',accent,'v5-ball-raster');
+ jersey.append(vectorKit,rasterKit.img);
+ eventArt.append(jersey,crest,portrait,heroNumber);accent.append(sign,planet,rasterBall.img);
+ const v5Plate=make('span','v5-motion-plate'),v5Sweep=make('span','v5-motion-sweep');
+ v5Plate.setAttribute('aria-hidden','true');v5Sweep.setAttribute('aria-hidden','true');
  const commentCopy=make('div','live-comment-copy');commentCopy.setAttribute('role','status');commentCopy.append(commentKicker,commentTitle,commentDetail);
  const closeComment=button('×',()=>cancelDirector());
  closeComment.classList.add('live-comment-close');closeComment.setAttribute('aria-label','Закрыть игровую плашку');closeComment.hidden=true;
- commentator.append(eventArt,commentCopy,accent,commentPoint,closeComment);
+ commentator.append(v5Plate,v5Sweep,eventArt,commentCopy,accent,commentPoint,closeComment);
  const markers=make('div','live-court-players'),missing=make('span','live-court-missing','Расстановка соперника не опубликована');
  ground.append(lines,overlays,markers,missing,highlight,timeoutSlot);
  const detail=make('p','live-court-player-info','Нажми на номер, чтобы увидеть игрока и зону.');detail.setAttribute('aria-live','polite');
@@ -517,6 +527,8 @@ export function createLiveCourt(doc){
   else if(!mark)crest.removeAttribute('src');
   text(heroNumber,streak?String(run):number);
   accent.hidden=!hero;
+  if(individual&&!streak)rasterKit.load();
+  if(['ace','kill','attack','clean','tip'].includes(kind))rasterBall.load();
   ground.toggleAttribute('data-broadcast-live',hero);
   commentator.dataset.run=streak?String(run):'';
   signPath.setAttribute('d',signs[kind==='attack'||kind==='clean'?'kill':kind]??'');

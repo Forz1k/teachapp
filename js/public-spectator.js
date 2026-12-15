@@ -75,7 +75,7 @@ export function spectatorAwards(el,match,team,{crest=null,reveal=false,identity=
   const teamLogo=side==='ours'&&crest?crest:match.logos?.[side];
   const mark=teamLogo?el('img','award-team-mark'):null;
   if(mark){Object.assign(mark,{src:teamLogo,alt:'',width:32,height:32,decoding:'async',loading:'lazy'});mark.onerror=()=>mark.remove();}
-  const who=side==='ours'?identity:null;
+  const who=side==='ours'&&identity?.number===number?identity:null;
   const kit=awardJersey(el,number),stage=el('div','award-art',null,kit);
   if(who?.photo){
    const image=el('img','v4-award-portrait');
@@ -92,10 +92,12 @@ export function spectatorAwards(el,match,team,{crest=null,reveal=false,identity=
    el('div','',null,el('dt','',label),el('dd','',safeCount(value))))):
    el('p','award-stat-empty','Индивидуальная статистика не опубликована.');
   const player=el('article','sport-award',null,el('div','award-player-scene',null,stage,copy),plate);
-  player.dataset.side=side;return player;
+  player.dataset.side=side;
+  player.dataset.awardTone=side==='ours'?'gold':'silver';
+  return player;
  }));
  awards.dataset.count=String(entries.length);
- const particles=el('div','volley-award-particles');particles.setAttribute('aria-hidden','true');
+ const particles=el('div','volley-award-particles v5-award-atmosphere');particles.setAttribute('aria-hidden','true');
  for(let i=0;i<14;i++){
   const spark=el('i','');spark.style.setProperty('--x',((i*37+9)%100)+'%');
   spark.style.setProperty('--y',((i*23+14)%83)+'%');spark.style.setProperty('--d',(i%5*80)+'ms');
@@ -146,28 +148,55 @@ function resultLine(el,row,href,team,expanded=false){
  return a;
 }
 function nextGame(el,future,dayLabel,fixtureHref){
- return el('div','sport-next-line',null,el('time','sport-eyebrow',dayLabel(future.startAt)),link(el,future.opponent,fixtureHref(future.id)));
+ const time=el('time','sport-eyebrow',dayLabel(future.startAt));
+ time.dateTime=new Date(future.startAt).toISOString();
+ const opponent=link(el,future.opponent,fixtureHref(future.id),'sport-link v5-fixture-name');
+ return el('div','sport-next-line v5-fixture-row',null,time,opponent,
+  future.competition?el('small','muted v5-fixture-context',future.competition):null);
 }
-export function spectatorOverview(el,{team,upcoming,past,fixtureHref,resultHref,choose,dayLabel,tournament,matchHref,mode,match,crest}){
- const future=upcoming[0],award=confirmedSpectatorAwards(match,team)[0];
+export function spectatorOverview(el,{team,upcoming,past,fixtureHref,resultHref,choose,dayLabel,tournament,matchHref,mode,match,crest,awardIdentity=null}){
+ // Only the current confirmed final may supply a last-match award. Unknown
+ // archive projections never inherit an award or a photograph by jersey.
+ const lastFinal=match?.status==='finished'&&!past.some(row=>row.id!==match.id&&row.startedAt>=match.startedAt)?match:null;
+ const awards=confirmedSpectatorAwards(lastFinal,team),award=awards.find(row=>row.side==='ours')??awards[0];
  const group=tournament?.find(g=>g.rows?.some(r=>r.own||same(r.name,team)));
  const standing=group?.rows?.find(r=>r.own||same(r.name,team));
- const showNext=future&&mode!=='upcoming';
- const records=past.length?el('div','sport-results-mini',null,...past.slice(0,3).map(r=>resultLine(el,r,resultHref(r),team))):el('p','muted','Опубликованных результатов пока нет.');
- const label=standing?(standing.place?standing.place+' место · '+standing.points+' очк.':'Вне зачёта'):null;
- const standingBox=el('div','sport-standing',null,
-  crest?el('img','sport-mini-crest'):null,
-  el('div','',null,el('strong','',label||team),el('p','muted',label?'Турнирная таблица':'Место в группе пока не опубликовано')));
- const standImage=standingBox.querySelector('img');if(standImage){standImage.alt='';standImage.width=42;standImage.height=42;standImage.src=crest;}
- const grid=el('div','sport-dashboard',null,showNext?smallCard(el,'Ближайшая встреча',nextGame(el,future,dayLabel,fixtureHref),control(el,'Расписание',()=>choose('schedule'))):
-  smallCard(el,'Баланс встреч',past.length?record(el,past):el('p','muted','Пока нет завершённых матчей.'),control(el,'О команде',()=>choose('teams'))),
-  smallCard(el,'Последние результаты',records,control(el,'Все результаты',()=>choose('results'))),
-  smallCard(el,standing?'Положение команды':'Команда',standingBox,control(el,'Турниры',()=>choose('tournaments'))));
- if(award)grid.append(smallCard(el,'MVP матча',el('div','sport-standing',null,spectatorBadge(el,award,match),
-  el('div','',null,el('strong','','Игрок №'+award.number),el('p','muted',award.team))),
-  link(el,'Итоги матча',resultHref(match),'sport-link')));
- if(mode==='live'&&matchHref)grid.prepend(smallCard(el,'Матч идёт',el('p','muted','Счёт и события обновляются автоматически.'),link(el,'В матч-центр',matchHref,'sport-primary')));
- return grid;
+ const next=upcoming.slice(mode==='upcoming'?1:0,mode==='upcoming'?3:2);
+ const cards=[];
+ if(mode==='live'&&matchHref)cards.push(smallCard(el,'Матч идёт',el('p','muted','Счёт и события обновляются автоматически.'),link(el,'В матч-центр',matchHref,'sport-primary')));
+ if(next.length)cards.push(smallCard(el,next.length===1?'Ближайшая встреча':'Ближайшие встречи',el('div','v5-next-games',null,...next.map(row=>nextGame(el,row,dayLabel,fixtureHref))),
+  control(el,'Всё расписание',()=>choose('schedule'))));
+ if(past.length)cards.push(smallCard(el,'Последние результаты',
+  el('div','sport-results-mini',null,...past.slice(0,3).map(r=>resultLine(el,r,resultHref(r),team))),
+  control(el,'Все результаты',()=>choose('results'))));
+ if(standing){
+  const rank=el('div','v5-standing-data',null,el('div','v5-standing-label',null,el('strong','',team),
+    el('small','muted',standing.place?'Место в группе':'Вне зачёта')),
+   standing.place?el('dl','v5-standing-numbers',null,...[['Место',standing.place],['Очки',standing.points]].map(([label,value])=>
+    el('div','',null,el('dt','',label),el('dd','',safeCount(value))))):null);
+  const mark=crest?el('img','sport-mini-crest'):null;
+  if(mark)Object.assign(mark,{src:crest,alt:'',width:42,height:42,loading:'lazy',decoding:'async'});
+  cards.push(smallCard(el,'Положение команды',el('div','sport-standing v5-overview-standing',null,mark,rank),
+    control(el,'Турнирная таблица',()=>choose('tournaments'))));
+ }
+ if(award){
+  const who=award.side==='ours'&&awardIdentity?.matchId===lastFinal.id&&awardIdentity.profile?.number===award.number?awardIdentity.profile:null;
+  const portrait=spectatorBadge(el,award,lastFinal);
+  if(who?.photo){
+   const image=el('img','v5-mvp-portrait');
+   Object.assign(image,{alt:'',width:96,height:120,loading:'lazy',decoding:'async',referrerPolicy:'no-referrer'});
+   image.onerror=()=>image.remove();portrait.append(image);image.src=who.photo;
+  }
+  const brief=smallCard(el,'MVP последнего матча',el('div','sport-standing',null,portrait,
+   el('div','',null,el('strong','',who?.name??'Игрок №'+award.number),el('p','muted',award.team),
+    Number.isSafeInteger(award.stats?.points)?el('small','v5-mvp-caption',award.stats.points+' очк. · подтверждено тренером'):null)),
+   link(el,'Итоги матча',resultHref(lastFinal),'sport-link'));
+  brief.classList.add('v5-home-award');cards.push(brief);
+ }
+ if(!cards.length)cards.push(smallCard(el,'Клубный календарь',
+  el('p','muted',mode==='upcoming'?'Других опубликованных встреч пока нет.':'Расписание и результаты появятся здесь после публикации.'),
+  control(el,'Расписание',()=>choose('schedule')),control(el,'О команде',()=>choose('teams'))));
+ return el('div','sport-dashboard v5-club-dashboard',null,...cards);
 }
 function publishedMetrics(el,rows){
  return el('dl','sport-metrics',null,...rows.map(([label,value])=>
@@ -181,6 +210,7 @@ export function spectatorTeam(el,{team,competition,crest,match,upcoming,past,day
   competition?el('p','sport-club-competition',caption):null,season?el('p','sport-club-season',season):null,el('p','muted','Профиль команды')));
  intro.id='volley-team-overview';
  intro.dataset.club=isClub?'home':'other';
+ intro.classList.add('v5-club-profile');
  const group=tournament?.find(g=>g.rows?.some(r=>r.own||same(r.name,team)));
  const standing=group?.rows?.find(r=>r.own||same(r.name,team));
  const mark=img.cloneNode();mark.className='sport-watermark';intro.append(mark);
@@ -203,7 +233,8 @@ export function spectatorTeam(el,{team,competition,crest,match,upcoming,past,day
   summary.id='volley-team-stats';sidebar.append(summary);
  }
  if(upcoming.length)sidebar.append(smallCard(el,'Следующий соперник',nextGame(el,upcoming[0],dayLabel,fixtureHref),control(el,'Расписание',()=>choose('schedule'))));
- const data=el('div','sport-club-body',null,history,sidebar.childElementCount?sidebar:null);
+ const data=el('div','sport-club-body v5-club-body',null,history,sidebar.childElementCount?sidebar:null);
+ if(!sidebar.childElementCount)data.dataset.compact='true';
  const rotation=match?.status==='live'?spectatorLineup(match.court?.ours,match.stats,'ours'):null;
  const active=rotation?.active.filter(entry=>entry.number!==null)||[];
  const roster=active.length?el('section','card sport-club-roster',null,
