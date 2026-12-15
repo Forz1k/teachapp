@@ -81,13 +81,18 @@ export async function openMediaCenter(team,back,finished=null){
    const button=btn(label,()=>edit(null,{type}));button.prepend(studioIcon(({news:'list',announcement:'calendar',achievement:'cup',result:'match'})[type]));
    return button;
   }));
- const latest=drafts[0]??null,portal=P.portalLink(id);
+ const latest=drafts[0]??null;
+ let portal='';
+ // The optional public link must not prevent the local editor from opening.
+ if(P.portalInfo(id).data.enabled){
+  try{portal=P.portalLink(id,document.baseURI);}catch{/* No configured public link. */}
+ }
  const preview=el('article',{class:'card-block cs-media-preview','aria-label':'Предпросмотр публикации'},[
   el('small',{text:'ПРЕДПРОСМОТР · ЧЕРНОВИК'}),
   el('div',{class:'cs-media-preview-team'},[crest?el('img',{src:crest,alt:'',width:32,height:32}):studioIcon('ball'),el('strong',{text:team.name})]),
   latest?el('small',{text:newsTypes[latest.type]+' · '+latest.date}):null,
   latest?el('h3',{text:latest.title}):null,p(latest?.body||'Пока нет локальных черновиков.'),
-  portal&&P.portalInfo(id).data.enabled?el('a',{href:portal,target:'_blank',rel:'noopener noreferrer',text:'Открыть зрительский сайт'}):null
+  portal?el('a',{href:portal,target:'_blank',rel:'noopener noreferrer',text:'Открыть зрительский сайт'}):null
  ]);
  const workspace=el('div',{class:'cs-media-workspace'}),content=el('div',{class:'vb-stack'}),status=el('div',{class:'vb-stack'});
  const controls=[p(P.portalInfo(id).data.enabled?'Страница опубликована.':'Страница скрыта. Владелец может проверить и удалить сохранённые публикации до повторного открытия страницы.'),btn('Материалы завершённых матчей',()=>run(()=>matchMaterials())),btn(version?'Обновить серверную версию':'Получить серверную версию',()=>run(refresh)),loadError?el('p',{role:'alert',text:loadError}):null,version?card('Состояние медиацентра',p(version.exists?'На сервере сохранена публикация.':'Серверная публикация отсутствует.'),p('Новости: '+version.value.news.length+' / 20'),btn('Резервная копия и восстановление',recovery),version.exists?btn('Удалить все серверные публикации',()=>run(async()=>{if(!await confirmDialog({title:'Удалить весь медиацентр с сервера?',text:'Будут удалены все серверные новости и публичная копия турнира, включая скрытые записи. Локальные черновики, турнир и LIVE-счёт останутся.',ok:'Удалить',danger:true}))return;const etag=version.etag;version=null;try{version=await P.purgeMediaVersion(id,etag,{confirmed:true});toast('Удаление медиацентра подтверждено');}finally{await draw();}})):null):null];
