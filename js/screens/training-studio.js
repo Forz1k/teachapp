@@ -65,6 +65,7 @@ export function trainingDetails(entry,count){
     notice?el('p',{class:'ts-warning',text:notice}):null,
     e.featured?el('p',{class:'ts-featured-note',text:'✦ Рекомендуем · '+e.featuredReason+' Редакционная подборка, не рейтинг популярности.'}):null,
     e.recognizedFormat?el('p',{text:'Известный формат: '+e.recognizedFormat}):null,
+    e.variantFamily?el('small',{text:'Вариант базового упражнения · '+e.variantFamily}):null,
     el('dl',{class:'ts-method'},fields.flatMap(([label,value])=>[el('dt',{text:label}),el('dd',{text:value})])),
     el('small',{text:'Методический черновик. Тренер подтверждает технику, дозировку и ограничения; один тег нагрузки не заменяет проверку.'})
   ]);

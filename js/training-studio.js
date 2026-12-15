@@ -56,3 +56,19 @@ export function liveSnapshot(items){
 }
 export const remainingMs=(deadline,now)=>Math.max(0,deadline-now);
 export const clockLabel=ms=>{const s=Math.ceil(Math.max(0,ms)/1000);return Math.floor(s/60)+':'+String(s%60).padStart(2,'0');};
+
+/** A strict workbench snapshot: no new keys or database schema changes. */
+export function workExercise(entry){
+  const e=entry.catalogItem;
+  if(!e)throw Error('Требуется карточка каталога');
+  const category=({warmup:'warmup',recovery:'cooldown',strength:'fitness',specific:'fitness',games:'games'})[e.category]||'volleyball';
+  const description=[e.execution,'Цель: '+e.objective,'Акцент: '+e.coachingCue,'Критерий: '+e.successMetric,'Упростить: '+e.easier,'Усложнить: '+e.harder,'Безопасность: '+e.safety,'Методический черновик; проверить нагрузку.'].join('\n');
+  return {id:'builtin-'+entry.id,kind:'exercise',name:entry.name,category,activityId:entry.activityId,minutes:entry.minutes,description,equipment:entry.equipment,level:e.level===1?'beginner':e.level===3?'advanced':'all'};
+}
+export async function loadTrainingWorkExercises(){
+  const {default:data}=await import('./training-catalog-data.js');
+  return filterTrainingRows(catalogEntries(data)).map(workExercise);
+}
+export function catalogTopicFromWorkId(id){
+  return /^builtin-training-(attack|block|serve|receive|defense|setting|tactics|strength|specific|warmup|games|recovery)-\d+$/.exec(String(id))?.[1]||null;
+}

@@ -57,3 +57,16 @@ test('live snapshot is independent of edits and time uses a deadline',()=>{
   assert.throws(()=>liveSnapshot([{name:'A',minutes:601}]));
   assert.equal(remainingMs(2000,2500),0);assert.equal(clockLabel(61001),'1:02');assert.equal(clockLabel(0),'0:00');
 });
+
+import {validateWorkRecord} from '../js/workbench.js';
+import {workExercise,catalogTopicFromWorkId} from '../js/training-studio.js';
+import {trainingRecommendations} from '../js/match-tactics.js';
+test('all catalog cards can be used as strict workbench snapshots',()=>{
+  const work=rows.map(workExercise);
+  for(const entry of work){assert.doesNotThrow(()=>validateWorkRecord(entry));assert.ok(catalogTopicFromWorkId(entry.id));}
+  assert.equal(new Set(work.map(e=>e.id)).size,400);
+  const rec=trainingRecommendations({detailed:10,rallies:20,errors:[{kind:'serveError',count:3}]},work);
+  assert.equal(rec.length,1);assert.equal(rec[0].exercises.length,5);
+  assert.ok(rec[0].exercises.every(e=>catalogTopicFromWorkId(e.id)==='serve'));
+  assert.equal(trainingRecommendations({detailed:9,rallies:20,errors:[{kind:'serveError',count:3}]},work).length,0);
+});

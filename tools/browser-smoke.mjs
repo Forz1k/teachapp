@@ -173,10 +173,27 @@ await viewport(390,844);await theme('light');await nav('Матчи');await expan
  await nav('Тренировки');assert.equal(await exists('.cs-card-photo'),false,'leaving roster clears photos');
 
  await nav('Тренировки');await clickText('button','Открыть план и посещаемость');await ready('.cs-workspace-page[data-page=training] .cs-training-form');
+ await wait(()=>evalJs('document.querySelector(".cs-training-form .ts-meta")?.textContent.includes("400 карточек")'),'Training Studio catalog');
+ assert.equal(await evalJs('document.querySelectorAll(".cs-training-form .ts-library-card").length'),8);
+ assert.equal(await evalJs('document.querySelectorAll(".cs-training-form .ts-library-card .ts-badge").length'),8);
+ await click('.cs-training-form .ts-library-card summary');await ready('.cs-training-form .ts-library-detail[open] .ts-method');
+ assert.equal(await exists('.cs-training-form .ts-library-detail[open] svg.ts-diagram-svg'),true);
+ await capture('390-training-studio-catalog');
+ await viewport(1440,900);await theme('dark');await capture('1440-training-studio-catalog');
+ await viewport(390,844);await theme('light');
  await clickText(':is(.sheet.show,.cs-workspace-page.show:not(body:has(.sheet.show) *)) button','+ Упражнение');await ready('.cs-training-form .cs-timeline-blocks li');
  assert.match(await evalJs('document.querySelector(".cs-training-form .cs-timeline-head").textContent'),/10 мин в плане · занятие 60 мин/);
  assert.deepEqual(await evalJs('Array.from(document.querySelectorAll(".cs-timeline-proportional > li")).map(x=>Math.round(parseFloat(x.style.getPropertyValue("--cs-segment"))))'),[17,83]);
  await closeSheet();
+ await nav('Тренировки');await clickText('button','+ Тренировка');await ready('.cs-training-form');
+ await wait(()=>evalJs('document.querySelector("select[aria-label=\\"Готовый шаблон тренировки\\"]")?.options.length===16'),'15 training templates');
+ await evalJs('(()=>{const s=document.querySelector("select[aria-label=\\"Готовый шаблон тренировки\\"]");s.value="basics";s.dispatchEvent(new Event("change"));return true;})()');
+ await clickText('.cs-training-form button','Применить шаблон');await ready('.cs-training-form .cs-training-cards li');
+ assert.match(await evalJs('document.querySelector(".cs-training-form .cs-timeline-head").textContent'),/60 мин в плане · занятие 60 мин/);
+ await clickText('.cs-training-form button','Начать по текущему плану');assert.match(await evalJs('document.querySelector(".ts-live-panel .ts-clock").textContent'),/^\\d+:\\d{2}$/);
+ await clickText('.cs-training-form button','Пауза');assert.equal(await exists('.ts-live-panel .ts-live-picture svg'),true);
+ await clickText('.cs-training-form button','Следующее');assert.match(await evalJs('document.querySelector(".ts-live-panel").textContent'),/2 \/ 7/);
+ await capture('390-training-studio-live');await closeSheet();
  // Media center: real local editor; public actions are disabled until a server version is available.
  await evalJs('(async()=>{const C=await import("./js/coach.js"),M=await import("./js/screens/public-media.js");await M.openMediaCenter((await C.loadCoach()).coachTeams[0],()=>{});return true})()');
  await wait(()=>evalJs('document.querySelector(":is(.sheet.show,.cs-workspace-page.show:not(body:has(.sheet.show) *))")?.textContent.includes("Медиацентр команды")'),'media center');assert.equal(await evalJs('Array.from(document.querySelector(":is(.sheet.show,.cs-workspace-page.show:not(body:has(.sheet.show) *)) .vb-stack").childNodes).some(n=>n.nodeType===3&&n.textContent==="null")'),false);

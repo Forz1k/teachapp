@@ -4,6 +4,8 @@ import {documentTypes} from '../documents.js';
 import {exportLocalLibrary,parseLibrary,importLocalLibrary,MAX_LIBRARY_BYTES} from '../portable-library.js';
 import {openGymBoards,openGymView} from './methodical.js';
 import * as W from '../workbench.js';
+import {catalogEntries,filterTrainingRows,templatePlan,trainingLevels,workExercise,loadTrainingWorkExercises} from '../training-studio.js';
+import {trainingDiagram,trainingDetails} from './training-studio.js';
 import {catalog,validPeriod} from '../health.js';
 import {el,openSheet,closeSheet,toast,confirmDialog,downloadBlob,promptDialog} from '../ui.js';
 import {equipmentCard} from './resources.js';
@@ -30,7 +32,7 @@ function exportPlan(plan){
  downloadBlob(new Blob(['\uFEFF'+text],{type:'text/plain;charset=utf-8'}),'plan.txt');
 }
 export async function planForm(existing,back,context){
- const e=existing||{},exercises=[...W.builtinExercises,...await W.listWork('exercise')],name=inp(e.name||''),mode=select(Object.entries(W.contexts),e.context||context||'school'),minutes=inp(e.minutes||45,'number',{min:1,max:600}),goal=area(e.goal||''),equipment=inp(e.equipment||''),audience=inp(e.audience||''),items=structuredClone(e.items||[]);
+ const e=existing||{},isCoach=(e.context||context)==='coach',curated=isCoach?await loadTrainingWorkExercises().catch(()=>[]):[],exercises=[...curated,...W.builtinExercises,...await W.listWork('exercise')],name=inp(e.name||''),mode=select(Object.entries(W.contexts),e.context||context||'school'),minutes=inp(e.minutes||45,'number',{min:1,max:600}),goal=area(e.goal||''),equipment=inp(e.equipment||''),audience=inp(e.audience||''),items=structuredClone(e.items||[]);
  const resources=structuredClone(e.resources||[]),stock=await W.listWork('inventory'),stockPick=select([['','Выберите инвентарь'],...stock.filter(r=>!r.archived).map(r=>[r.id,r.name])]),resourceQty=inp(1,'number',{min:1,step:1}),resourceList=el('div',{class:'coach-stack'});
  function drawResources(){resourceList.replaceChildren(equipmentCard(resources,stock),...resources.map((r,i)=>btn('Убрать '+r.name,()=>{resources.splice(i,1);drawResources();})));}drawResources();
  const resourceBox=card('Потребность в инвентаре',[field('Инвентарь',stockPick),field('Количество',resourceQty),btn('+ Добавить потребность',()=>{const r=stock.find(x=>x.id===stockPick.value),q=num(resourceQty);if(!r||!Number.isInteger(q)||q<1||q>1000000)return toast('Выберите инвентарь и количество');const old=resources.find(x=>x.itemId===r.id);if(old){old.qty=q;old.name=r.name;old.unit=r.unit;}else if(resources.length<50)resources.push({itemId:r.id,name:r.name,unit:r.unit,qty:q});drawResources();}),resourceList,p('Проверка не резервирует и не списывает инвентарь.')]);
@@ -106,12 +108,43 @@ export async function openCircuitBuilder(back=closeSheet,initialClass=S.state.cu
  }catch(e){toast(e.message);}
 }
 export async function openLibrary(context='school'){
- let mode='exercise',query='',category='';
+ let mode='exercise',query='',category='',featuredOnly=false,level='',page=0,revision=0;
  async function draw(){
+  const request=++revision;
   try{
    const body=stack([el('h2',{text:'Библиотека и конспекты'}),el('div',{class:'segmented library-tabs'},[el('button',{type:'button',class:mode==='exercise'?'active':'',text:'Упражнения',onclick:()=>{mode='exercise';draw();}}),el('button',{type:'button',class:mode==='plan'?'active':'',text:'Конспекты',onclick:()=>{mode='plan';draw();}})])]);
    const remove=async r=>{if(await confirmDialog({title:'Удалить запись?',text:'Копии упражнения в сохранённых конспектах останутся.',ok:'Удалить',danger:true})){try{await W.deleteWork(r.id,r.kind);await draw();}catch(e){toast(e.message);}}};
-   if(mode==='exercise'){
+   if(mode==='exercise'&&context==='coach'){
+    const [personal,loaded]=await Promise.all([W.listWork('exercise'),import('../training-catalog-data.js').catch(()=>null)]);
+    if(request!==revision)return;
+    const entries=loaded?catalogEntries(loaded.default):[],all=[...entries,...personal,...W.builtinExercises].map(e=>({...e,categoryLabel:e.categoryLabel||W.exerciseCategories[e.category]}));
+    const search=inp(query,'search',{placeholder:'Название, методика или инвентарь','aria-label':'Поиск упражнений'}),
+      labels=new Map(all.map(e=>[e.category,e.categoryLabel||'Другое'])),
+      cat=select([['','Все направления'],...[...labels]],category),lv=select([['','Любой уровень'],...Object.entries(trainingLevels)],level),
+      featured=select([['all','Все упражнения'],['featured','Только рекомендуемые']],featuredOnly?'featured':'all'),
+      list=el('div',{class:'coach-stack ts-standalone-list'});
+    function drawCatalog(reset=false){
+      if(reset)page=0;
+      query=search.value;category=cat.value;level=lv.value;featuredOnly=featured.value==='featured';
+      const hits=filterTrainingRows(all,{query,category,level,featuredOnly}),pages=Math.max(1,Math.ceil(hits.length/8));page=Math.min(page,pages-1);
+      const back=btn('Назад',()=>{page--;drawCatalog();list.querySelector('summary')?.focus();}),forward=btn('Далее',()=>{page++;drawCatalog();list.querySelector('summary')?.focus();});
+      back.disabled=page===0;forward.disabled=page>=pages-1;
+      list.replaceChildren(...hits.slice(page*8,page*8+8).map(e=>{
+        if(!e.catalogItem)return card(e.name,[p(e.description),p('Инвентарь: '+(e.equipment||'не указан')),btn(e.id.startsWith('builtin-')?'Создать свою копию':'Редактировать',()=>exerciseForm(e,draw)),e.id.startsWith('builtin-')?null:btn('Удалить',()=>remove(e))]);
+        const detail=el('details',{class:'ts-library-detail'},[el('summary',{text:'Методика и схема'})]);
+        detail.addEventListener('toggle',()=>{if(detail.open&&detail.childElementCount===1)detail.append(trainingDetails(e));});
+        return el('article',{class:'ts-standalone-card'},[
+          e.featured?el('span',{class:'ts-badge',text:'✦ Рекомендуем'}):null,
+          trainingDiagram(e,{compact:true}),el('h3',{text:e.name}),el('small',{text:e.categoryLabel+' · '+e.minutes+' мин'}),p(e.description),detail,
+          btn('Создать свою копию',()=>exerciseForm(workExercise(e),draw))]);
+      }),!hits.length?p('Нет упражнений по выбранным фильтрам.'):null,
+        el('div',{class:'ts-standalone-pagination'},[back,el('span',{role:'status',text:hits.length+' упражнений · '+(page+1)+' / '+pages}),forward]));
+    }
+    search.oninput=()=>drawCatalog(true);cat.onchange=lv.onchange=featured.onchange=()=>drawCatalog(true);
+    body.classList.add('ts-standalone');
+    body.append(p(loaded?entries.length+' методических карточек · 48 редакционных рекомендаций. Проверьте методику перед занятием.':'Каталог недоступен. Показаны базовые и личные упражнения.'),btn('+ Упражнение',()=>exerciseForm(null,draw),'primary'),field('Поиск',search),el('div',{class:'ts-standalone-filters'},[field('Направление',cat),field('Уровень',lv),field('Рекомендации',featured)]),list);
+    drawCatalog();
+   }else if(mode==='exercise'){
     const all=[...W.builtinExercises,...await W.listWork('exercise')],search=inp(query,'search',{placeholder:'Поиск'}),cat=select([['','Все категории'],...Object.entries(W.exerciseCategories)],category),list=el('div',{class:'coach-stack'});
     const filter=()=>{query=search.value;category=cat.value;list.replaceChildren(...W.librarySearch(all,query,category).map(e=>card(e.name,[el('div',{class:'work-tags'},[el('span',{class:'status-pill',text:W.exerciseCategories[e.category]}),el('span',{class:'status-pill',text:e.minutes+' мин'})]),p(e.description),p('Инвентарь: '+(e.equipment||'не указан')),btn(e.id.startsWith('builtin-')?'Создать свою копию':'Редактировать',()=>exerciseForm(e,draw)),e.id.startsWith('builtin-')?null:btn('Удалить',()=>remove(e))])));};
     search.oninput=filter;cat.onchange=filter;filter();body.append(btn('+ Упражнение',()=>exerciseForm(null,draw),'primary'),field('Поиск',search),field('Категория',cat),list);
@@ -119,13 +152,13 @@ export async function openLibrary(context='school'){
     const plans=await W.listWork('plan');body.append(btn('+ Конспект',()=>planForm(null,draw,context),'primary'),...plans.map(r=>card(r.name,[el('div',{class:'work-tags'},[el('span',{class:'status-pill',text:W.contexts[r.context]}),el('span',{class:'status-pill',text:r.minutes+' мин'}),el('span',{class:'status-pill',text:r.items.length+' упражнений'})]),p(r.goal),el('div',{class:'phase-summary'},Object.entries(W.phases).map(([id,label])=>el('div',{},[el('small',{text:label}),el('strong',{text:r.items.filter(i=>i.phase===id).reduce((n,i)=>n+i.minutes,0)+' мин'})]))),btn('Открыть / редактировать',()=>planForm(r,draw,context)),btn('Копировать',()=>planForm({...r,id:undefined,name:r.name+' (копия)'},draw,context)),...(r.tactics||[]).map(b=>btn('Схема · '+b.name,()=>openBoardView(b,draw))),...(r.gymBoards||[]).map(b=>btn('Схема зала · '+b.name,()=>openGymView(b,draw))),btn('Экспорт текста',()=>exportPlan(r)),btn('Удалить',()=>remove(r))])));
    }
    if(context==='school')body.append(btn('Резервные сценарии уроков',()=>openFallbackBuilder(draw)),btn('Конструктор круговой тренировки',()=>openCircuitBuilder(draw)));
-   body.append(btn('Конструктор спортивного зала',openGymBoards),btn('КТП, тактика и шаблоны документов',()=>openMaterials(draw)),btn('Импорт / экспорт библиотеки',()=>openPortableLibrary(draw)),btn('Закрыть',closeSheet));openSheet(body);
-  }catch(e){toast(e.message);}
+   body.append(btn('Конструктор спортивного зала',openGymBoards),btn('КТП, тактика и шаблоны документов',()=>openMaterials(draw)),btn('Импорт / экспорт библиотеки',()=>openPortableLibrary(draw)),btn('Закрыть',closeSheet));if(request===revision)openSheet(body,{fullHeight:context==='coach'});
+  }catch(e){if(request===revision)toast(e.message);}
  }
  await draw();
 }
 export async function chooseTrainingPlan(onChoose){
- try{const plans=(await W.listWork('plan')).filter(p=>p.context==='coach');openSheet(stack([el('h2',{text:'Шаблон тренировки'}),...plans.map(p=>btn(p.name+' · '+p.minutes+' мин',()=>onChoose(p,W.planExercises(p)))),!plans.length?p('Создайте конспект тренировки в библиотеке.'):null,btn('Закрыть',closeSheet)]));}catch(e){toast(e.message);}
+ try{const [saved,loaded]=await Promise.all([W.listWork('plan'),import('../training-catalog-data.js').catch(()=>null)]),plans=saved.filter(p=>p.context==='coach'),entries=loaded?catalogEntries(loaded.default):[];openSheet(stack([el('h2',{text:'Шаблон тренировки'}),el('h3',{text:'Готовые планы'}),...((loaded?.default.templates||[]).map(t=>btn(t.title+' · '+t.durationMinutes+' мин',()=>{const draft=templatePlan(t,entries);onChoose(draft,draft.exercises);}))),!loaded?p('Готовые шаблоны недоступны.'):null,el('h3',{text:'Мои конспекты'}),...plans.map(p=>btn(p.name+' · '+p.minutes+' мин',()=>onChoose(p,W.planExercises(p)))),!plans.length?p('Сохранённых конспектов пока нет.'):null,btn('Закрыть',closeSheet)]),{fullHeight:true});}catch(e){toast(e.message);}
 }
 
 async function openPortableLibrary(back){
