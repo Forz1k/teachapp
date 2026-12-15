@@ -157,8 +157,14 @@ export function coachPortraitRepository({indexedDB=globalThis.indexedDB,permitte
    });
   }finally{db.close();}
  };
+ // WebKit can leave an IndexedDB write pending when a structured clone
+ // contains several canvas-encoded Blobs. Persist only validated WebP bytes
+ // and recreate Blobs for display; existing Blob rows remain readable.
+ const forDisplay=value=>value?{...value,variants:value.variants.map(({bytes,blob,width,height})=>({
+  width,height,blob:bytes instanceof ArrayBuffer?new Blob([bytes],{type:'image/webp'}):blob
+ }))}:value;
  return {
-  read:(team,player)=>{const id=key(team,player);return run('readonly',s=>s.get(id));},
+  read:async(team,player)=>{const id=key(team,player),value=await run('readonly',s=>s.get(id));if(!permitted())throw Error('Доступ к локальному редактору закрыт.');return forDisplay(value);},
   remove:(team,player)=>{const id=key(team,player);return run('readwrite',s=>s.delete(id));},
   async replace(team,player,prepared){
    const id=key(team,player),crop=normalizePortraitCrop(prepared?.crop);
@@ -167,13 +173,13 @@ export function coachPortraitRepository({indexedDB=globalThis.indexedDB,permitte
    for(const [i,width] of portraitWidths.entries()){
     const item=prepared.variants[i],height=width*5/4;
     if(item?.width!==width||item.height!==height||item.blob?.type!=='image/webp'||item.blob.size>maxVariantBytes)reject();
-    const info=inspectPortrait(new Uint8Array(await item.blob.arrayBuffer()),{encoded:true});
+    const bytes=await item.blob.arrayBuffer(),info=inspectPortrait(new Uint8Array(bytes),{encoded:true});
     if(info.width!==width||info.height!==height)reject();
-    variants.push({width,height,blob:item.blob});
+    variants.push({width,height,bytes});
    }
    const value={schema:1,visibility:'private',crop,variants};
    await run('readwrite',s=>s.put(value,id));
-   return value;
+   return forDisplay(value);
   }
  };
 }

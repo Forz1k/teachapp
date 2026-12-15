@@ -1,7 +1,7 @@
 const VERSION = 'v12.9.2';
 const PREFIX = `teachapp:${self.registration.scope}:`;
 const CACHE = PREFIX + VERSION;
-// Static revision: coach-navigation-20261215. Change worker bytes so installed PWAs fetch the navigation fix without changing APP_VERSION.
+// Static revision: coach-portraits-20261215. Change worker bytes so installed PWAs fetch the coach portrait fix without changing APP_VERSION.
 
 /* Всё, что нужно для запуска. Пути относительные — работает и на GitHub Pages из подпапки. */
 const PRECACHE = [

@@ -35,18 +35,31 @@ export async function encodeCoachPortrait(blob){
  return btoa(result);
 }
 export function createCoachPublicationBinding({drafts,available,command,describe=async()=>({}),disabled=()=>false}){
- let authority=null,expected=0;
+ let authority=null,expected=0,target=null,unavailable=false;
  return {
   get online(){return authority==='server';},
+  get localOnly(){return authority==='local';},
+  get capabilityUnavailable(){return unavailable;},
   async read(teamId,playerId){
+   authority=null;target=null;unavailable=false;
    if(disabled())throw Error('Редактирование недоступно.');
-   authority=await available(teamId)?'server':'local';
-   if(authority==='local')return drafts.read(teamId,playerId);
+   let server=false;
+   try{server=await available(teamId);}catch{unavailable=true;}
+   if(disabled())throw Error('Редактирование недоступно.');
+   // A failed capability probe permits only a labelled private draft, never
+   // a public grant/revocation. Errors after authoritative read attempt stay hard failures.
+   if(!server){
+    const value=await drafts.read(teamId,playerId);
+    if(disabled())throw Error('Редактирование недоступно.');
+    target=[teamId,playerId];authority='local';return value;
+   }
    const answer=await command(teamId,{action:'read',teamId,playerId});
+   if(disabled())throw Error('Редактирование недоступно.');
+   target=[teamId,playerId];authority='server';
    expected=answer.revision;return answer.allowed;
   },
   async set(teamId,playerId,allowed,confirmed){
-   if(disabled()||!authority)throw Error('Откройте карточку заново.');
+   if(disabled()||!authority||target?.[0]!==teamId||target?.[1]!==playerId)throw Error('Откройте карточку заново.');
    if(authority==='local')return drafts.set(teamId,playerId,allowed,confirmed);
    const extra=allowed?await describe():{};
    if(disabled())throw Error('Редактирование недоступно.');

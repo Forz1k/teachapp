@@ -72,3 +72,33 @@ test('worker authorizer requires verified identity of the exact owner and a curr
  grant=false;assert.equal(await auth('synthetic'),false);
  owner=false;grant=true;assert.equal(await auth('synthetic'),false);
 });
+
+test('unreachable capability only permits an explicit local draft and never uploads or queues it',async()=>{
+ let dial=0,value=false,described=0,commands=0,reachable=false;
+ const client=createCoachPublicationBinding({drafts:{
+  read:async()=>value,
+  set:async(_team,_player,allowed,confirmed)=>{assert.equal(confirmed,true);return value=allowed;}
+ },available:async()=>{dial++;if(!reachable)throw new TypeError('Cross-origin capability unavailable');return true;},
+ describe:async()=>{described++;return data;},
+ command:async(_team,x)=>{commands++;assert.deepEqual(x,{action:'read',teamId:privateTeam,playerId:record});return {allowed:false,revision:0};}});
+ assert.equal(await client.read(privateTeam,record),false);
+ assert.equal(client.online,false);assert.equal(client.localOnly,true);assert.equal(client.capabilityUnavailable,true);
+ await assert.rejects(client.set(privateTeam,'another-player',true,true),/заново/);
+ assert.equal(await client.set(privateTeam,record,true,true),true);assert.equal(value,true);
+ assert.equal(dial,1);assert.equal(described,0);assert.equal(commands,0);
+ reachable=true;
+ assert.equal(await client.read(privateTeam,record),false,'local draft never becomes a public grant');
+ assert.equal(client.online,true);assert.equal(client.localOnly,false);assert.equal(client.capabilityUnavailable,false);
+ assert.equal(dial,2);assert.equal(commands,1);assert.equal(described,0);
+});
+
+test('server permission rejection cannot fall back to a local acknowledgement',async()=>{
+ let localCalls=0,describeCalls=0;
+ const client=createCoachPublicationBinding({
+  drafts:{read:async()=>{localCalls++;},set:async()=>{localCalls++;}},available:async()=>true,
+  command:async()=>{throw Error('Server rejected permission');},describe:async()=>{describeCalls++;return data;}
+ });
+ await assert.rejects(client.read(privateTeam,record),/rejected/);
+ await assert.rejects(client.set(privateTeam,record,true,true),/заново/);
+ assert.equal(localCalls,0);assert.equal(describeCalls,0);assert.equal(client.localOnly,false);
+});
