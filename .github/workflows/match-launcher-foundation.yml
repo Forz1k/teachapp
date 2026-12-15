@@ -1,0 +1,65 @@
+name: Match Launcher Android Foundation
+on:
+  push:
+    branches: [experiment/match-launcher-v0.1]
+    paths:
+      - 'tools/android-match-launcher/**'
+      - '.github/workflows/match-launcher-foundation.yml'
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  build:
+    if: github.ref == 'refs/heads/experiment/match-launcher-v0.1'
+    runs-on: ubuntu-latest
+    timeout-minutes: 25
+    defaults:
+      run:
+        working-directory: tools/android-match-launcher
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '17'
+      - uses: gradle/actions/setup-gradle@v4
+        with:
+          gradle-version: '8.9'
+      - name: Install Android SDK
+        run: sdkmanager "platforms;android-35" "build-tools;35.0.0"
+      - name: Build and lint
+        run: gradle --no-daemon :app:lintDebug :app:assembleDebug
+      - name: Verify APK compatibility and signing
+        run: |
+          set -euo pipefail
+          mkdir -p "$RUNNER_TEMP/match-launcher"
+          out="$RUNNER_TEMP/match-launcher"
+          apk="$out/TeachApp-Match-Launcher-0.1.0-debug.apk"
+          cp app/build/outputs/apk/debug/app-debug.apk "$apk"
+          tools="$ANDROID_HOME/build-tools/35.0.0"
+          "$tools/aapt" dump badging "$apk" | tee "$out/apk-badging.txt"
+          grep -Fx "sdkVersion:'19'" "$out/apk-badging.txt"
+          grep -F "package: name='ru.myteachapp.matchlauncher' versionCode='1' versionName='0.1.0'" "$out/apk-badging.txt"
+          "$tools/apksigner" verify --min-sdk-version 19 --verbose --print-certs "$apk" | tee "$out/apk-signature.txt"
+          grep -F "Verified using v1 scheme (JAR signing): true" "$out/apk-signature.txt"
+          test "$(stat -c%s "$apk")" -lt 5242880
+          "$tools/aapt" dump permissions "$apk" | tee "$out/apk-permissions.txt"
+          ! grep -F 'uses-permission:' "$out/apk-permissions.txt"
+          (cd "$out"; sha256sum TeachApp-Match-Launcher-0.1.0-debug.apk | tee SHA256SUMS.txt)
+          git rev-parse HEAD > "$out/commit.txt"
+          git archive --format=zip --prefix=TeachApp-Match-Launcher-0.1.0/ HEAD:tools/android-match-launcher > "$out/TeachApp-Match-Launcher-0.1.0-source.zip"
+          cp -r adb "$out/adb"
+          cp README.md "$out/README.md"
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: match-launcher-lint
+          path: tools/android-match-launcher/app/build/reports/lint-results-debug.*
+          if-no-files-found: warn
+      - uses: actions/upload-artifact@v4
+        with:
+          name: TeachApp-Match-Launcher-0.1.0-QA
+          path: ${{ runner.temp }}/match-launcher/
+          retention-days: 14

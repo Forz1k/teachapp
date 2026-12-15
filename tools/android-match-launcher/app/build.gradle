@@ -1,0 +1,25 @@
+plugins { id 'com.android.application' }
+android {
+    namespace 'ru.myteachapp.matchlauncher'
+    compileSdk 35
+    defaultConfig {
+        applicationId 'ru.myteachapp.matchlauncher'
+        minSdk 19
+        // Independently installed candidate; newer OS policy review is a future gate.
+        targetSdk 32
+        versionCode 1
+        versionName '0.1.0'
+    }
+    compileOptions {
+        sourceCompatibility JavaVersion.VERSION_1_8
+        targetCompatibility JavaVersion.VERSION_1_8
+    }
+    buildTypes {
+        debug { debuggable true }
+        release { minifyEnabled false }
+    }
+    lint {
+        abortOnError true
+        checkReleaseBuilds true
+    }
+}

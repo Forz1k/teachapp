@@ -1,0 +1,36 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="app_name">TeachApp Match Launcher</string>
+    <string name="brand">TeachApp</string>
+    <string name="terminal">MATCH TERMINAL</string>
+    <string name="foundation">FOUNDATION · V0.1</string>
+    <string name="workspace">Подготовка терминала</string>
+    <string name="workspace_desc">Нативный рабочий экран тренера. Ведение матча будет доступно после проверки совместимого клиента TeachApp.</string>
+    <string name="open_chrome">Открыть Chrome</string>
+    <string name="chrome_missing">Chrome не установлен или отключён</string>
+    <string name="chrome_ready">Chrome · %1$s</string>
+    <string name="chrome_unknown">Chrome · версия неизвестна</string>
+    <string name="status_title">Состояние устройства</string>
+    <string name="home_active">TeachApp выбран домашним экраном</string>
+    <string name="home_inactive">Домашний экран не назначен TeachApp</string>
+    <string name="home_unknown">Не удалось определить домашний экран</string>
+    <string name="device">Android %1$s · API %2$d</string>
+    <string name="battery">Заряд: %1$d%% %2$s</string>
+    <string name="battery_charging">· питание подключено</string>
+    <string name="battery_unplugged">· от аккумулятора</string>
+    <string name="battery_unknown">Заряд неизвестен</string>
+    <string name="setup_home">Выбор рабочего стола</string>
+    <string name="other_home">Открыть другой рабочий стол</string>
+    <string name="home_dialog">Выбери рабочий стол Android</string>
+    <string name="home_help_title">Смена рабочего стола по умолчанию</string>
+    <string name="home_help">Если TeachApp выбран по умолчанию, в сведениях о приложении нажми «Удалить настройки по умолчанию» (или аналогичный пункт), затем Home и выбери штатный лаунчер. Удалять системные приложения не нужно.</string>
+    <string name="app_info">Сведения о приложении</string>
+    <string name="system_settings">Настройки Android</string>
+    <string name="full_on">Полный экран: включён</string>
+    <string name="full_off">Полный экран: выключен</string>
+    <string name="no_other_home">Другой домашний экран не найден. Открой настройки Android.</string>
+    <string name="cannot_open">Не удалось открыть выбранное приложение</string>
+    <string name="settings_failed">Не удалось открыть настройки. Используй системную панель или ADB.</string>
+    <string name="footer">Локальная сборка · без доступа к аккаунту и данным матчей</string>
+    <string name="cancel">Отмена</string>
+</resources>
