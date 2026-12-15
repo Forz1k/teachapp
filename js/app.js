@@ -282,7 +282,7 @@ function coachSidebarPreference(value){
  try{if(value!==undefined)localStorage.setItem(key,value?'1':'0');return localStorage.getItem(key)==='1';}
  catch{return value===true;}
 }
-const coachGlyphs={home:'home',roster:'users',trainings:'calendar',matches:'match',analytics:'chart',tournaments:'cup',tactics:'tactic',ai:'spark',media:'media',other:'list'};
+const coachGlyphs={home:'home',roster:'users',trainings:'calendar',matches:'match',analytics:'chart',tournaments:'cup',tactics:'tactic',ai:'spark',media:'media',other:'more'};
 const coachTabs=[
  {id:'home',label:'Главная',icon:'home'},{id:'roster',label:'Команда',icon:'classes'},{id:'trainings',label:'Тренировки',icon:'quick'},{id:'matches',label:'Матчи',icon:'trophy'},{id:'analytics',label:'Аналитика',icon:'chart'}
 ];
@@ -309,11 +309,14 @@ function renderTabbar(){
  if(coach){
  const apply=value=>{
   document.documentElement.classList.toggle('cs-sidebar-compact',value);
-  control.setAttribute('aria-pressed',String(value));
-  control.setAttribute('aria-label',value?'Развернуть сайдбар':'Свернуть сайдбар');
-  control.title=control.getAttribute('aria-label');
+  const label=value?'Развернуть боковую панель':'Свернуть боковую панель';
+  control.setAttribute('aria-expanded',String(!value));
+  control.setAttribute('aria-label',label);
+  control.title=label;
+  control.replaceChildren(studioIcon(value?'sidebarExpand':'sidebarCollapse'),el('span',{text:'Свернуть панель'}));
  };
- const control=el('button',{class:'icon-btn plain cs-sidebar-toggle',type:'button',onclick:()=>apply(coachSidebarPreference(!document.documentElement.classList.contains('cs-sidebar-compact')))},[studioIcon('list')]);
+ tabbarEl.id='coach-workspace-navigation';
+ const control=el('button',{class:'icon-btn plain cs-sidebar-toggle',type:'button','aria-controls':tabbarEl.id,onclick:()=>apply(coachSidebarPreference(!document.documentElement.classList.contains('cs-sidebar-compact')))});
  apply(coachSidebarPreference());
  tabbarEl.prepend(el('div',{class:'cs-sidebar-brand'},[
   el('img',{src:coachBrand,alt:'',width:43,height:43}),

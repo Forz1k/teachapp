@@ -64,6 +64,14 @@
 }
 [data-workspace=coach] .cs-shell-team .coach-desk-picker:has(select:focus-visible){outline:2px solid var(--kit-focus);border-radius:var(--cs-action-radius)}
 [data-workspace=coach] .cs-shell-actions .cs-shell-menu{min-width:44px}
+/* This summary is a menu button, not the chevron of a disclosure row. */
+[data-workspace=coach] .cs-shell-actions .cs-shell-menu>summary{
+ width:44px;height:44px;display:grid;place-items:center;place-content:center;padding:0;
+}
+[data-workspace=coach] .cs-shell-actions .cs-shell-menu>summary>svg{width:20px;height:20px;transform:none}
+[data-workspace=coach] .cs-shell-actions .cs-shell-menu>summary:focus-visible{
+ outline:2px solid var(--kit-focus);outline-offset:2px;border-radius:var(--cs-action-radius)
+}
 [data-workspace=coach] .cs-shell-actions .cs-shell-menu[open]>.coach-desk-disclosure-content{width:min(310px,calc(100vw - 28px));inset-inline-end:0;inset-inline-start:auto}
 [data-workspace=coach] .cs-shell-actions .cs-shell-menu details>summary{
  display:flex;align-items:center;min-height:44px;padding:4px 8px;list-style:none;text-align:start
