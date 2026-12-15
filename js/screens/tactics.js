@@ -17,11 +17,17 @@ const svgNode=(tag,attrs={})=>{const n=document.createElementNS(ns,tag);for(cons
 let markerCounter=0;
 export function boardGraphic(board,{selected='',pending=null,onPoint=null,onSelect=null,wide=false}={}){
  const svg=svgNode('svg',{viewBox:wide?'0 0 600 300':'0 0 300 600',class:wide?'tactic-board cs-tactic-wide':'tactic-board',role:onSelect?'group':'img','aria-label':board.name||'Тактическая схема'});
+ const uid='tactic-'+(++markerCounter),defs=svgNode('defs');
+ const floor=svgNode('linearGradient',{id:uid+'-floor',x2:1,y2:1,gradientUnits:'objectBoundingBox'});
+ floor.append(svgNode('stop',{offset:'0%', 'stop-color':'#bd946d'}),svgNode('stop',{offset:'100%','stop-color':'#936548'}));defs.append(floor);
+ const mesh=svgNode('pattern',{id:uid+'-mesh',patternUnits:'userSpaceOnUse',width:5,height:4});
+ mesh.append(svgNode('path',{d:'M0 0H5 M0 0V4',stroke:'#c3cfda','stroke-width':.5}));defs.append(mesh);svg.append(defs);
  const court=svgNode('g',wide?{transform:'matrix(0 1 -1 0 600 0)'}:{});svg.append(court);
- court.append(svgNode('rect',{x:0,y:0,width:300,height:600,rx:10,fill:'#D0A171'}),svgNode('rect',{x:8,y:8,width:284,height:584,rx:3,fill:'none',stroke:'#fff','stroke-width':3}));
- for(const y of [200,300,400])court.append(svgNode('line',{x1:8,x2:292,y1:y,y2:y,stroke:y===300?'#244052':'#fff','stroke-width':y===300?8:3}));
- const defs=svgNode('defs'),id='tactic-arrow-'+(++markerCounter);
- for(const [style,color] of [['move','#123D80'],['ball','#8D2E24']]){const m=svgNode('marker',{id:id+'-'+style,markerWidth:7,markerHeight:7,refX:6,refY:3.5,orient:'auto'});m.append(svgNode('path',{d:'M0 0L7 3.5L0 7z',fill:color}));defs.append(m);}svg.append(defs);
+ court.append(svgNode('rect',{x:0,y:0,width:300,height:600,rx:10,fill:'url(#'+uid+'-floor)'}),svgNode('rect',{x:8,y:8,width:284,height:584,rx:3,fill:'none',stroke:'#fff','stroke-width':3}));
+ for(const y of [200,400])court.append(svgNode('line',{x1:8,x2:292,y1:y,y2:y,stroke:'#fff','stroke-width':2,opacity:.8}));
+ court.append(svgNode('rect',{x:4,y:296,width:292,height:8,fill:'#192832',rx:1}),svgNode('rect',{x:4,y:296,width:292,height:8,fill:'url(#'+uid+'-mesh)',rx:1}));
+ const id=uid+'-arrow';
+ for(const [style,color] of [['move','#123D80'],['ball','#8D2E24']]){const m=svgNode('marker',{id:id+'-'+style,markerWidth:7,markerHeight:7,refX:6,refY:3.5,orient:'auto'});m.append(svgNode('path',{d:'M0 0L7 3.5L0 7z',fill:color}));defs.append(m);}
  for(const a of board.arrows){const c=a.style==='ball'?'#8D2E24':'#123D80';court.append(svgNode('line',{x1:a.from.x,y1:a.from.y,x2:a.to.x,y2:a.to.y,stroke:c,'stroke-width':3.5,'stroke-dasharray':a.style==='ball'?'5 4':'none','marker-end':'url(#'+id+'-'+a.style+')'}));}
  for(const m of board.markers){
   const marker=svgNode('circle',{cx:m.x,cy:m.y,r:17,fill:m.side==='ours'?'#194F91':'#9A3D54',stroke:m.id===selected?'#FFF2A0':'#fff','stroke-width':m.id===selected?4:2,...(onSelect?{tabindex:0,role:'button','aria-label':'Фишка '+m.label,'aria-pressed':String(m.id===selected)}:{})});
@@ -45,11 +51,17 @@ function playback(board,{wide=false}={}){
  const status=p('Готово к просмотру · '+lines.length+' шагов');
  status.setAttribute('role','status');
  const progress=el('progress',{value:0,max:lines.length,'aria-label':'Шаги схемы'});
- const control=(name,glyph,action)=>el('button',{class:'btn cs-v5-tactic-control',type:'button','aria-label':name,title:name,'data-glyph':glyph,onclick:action},[el('span',{class:'cs-v5-sr-label',text:name})]);
+ const transportIcon=kind=>{
+  const icon=studioIcon(kind==='play'?'play':'arrow');
+  if(kind==='pause')icon.firstElementChild.setAttribute('d','M9 5v14 M15 5v14');
+  if(kind==='back')icon.firstElementChild.setAttribute('transform','translate(24 0) scale(-1 1)');
+  return icon;
+ };
+ const control=(name,kind,action)=>el('button',{class:'btn cs-v5-tactic-control',type:'button','aria-label':name,title:name,onclick:action},[el('span',{class:'cs-v5-sr-label',text:name}),transportIcon(kind)]);
  const position=el('span',{class:'cs-v5-tactic-position','aria-hidden':'true'});
- const previous=control('Назад на шаг','‹',()=>show(current-1,false));
- const next=control('Вперёд на шаг','›',()=>show(current+1,false));
- const play=control('Воспроизвести','▶',()=>{
+ const previous=control('Назад на шаг','back',()=>show(current-1,false));
+ const next=control('Вперёд на шаг','next',()=>show(current+1,false));
+ const play=control('Воспроизвести','play',()=>{
   if(playing){animation?.pause();playing=false;update();return;}
   if(animation?.playState==='paused'){playing=true;animation.play();update();return;}
   const reduced=globalThis.matchMedia?.('(prefers-reduced-motion: reduce)').matches||document.documentElement.dataset.motion==='off';
@@ -60,7 +72,7 @@ function playback(board,{wide=false}={}){
   previous.disabled=current<0;
   next.disabled=current>=lines.length-1;
   const action=playing?'Пауза':animation?.playState==='paused'?'Продолжить':'Воспроизвести';
-  play.setAttribute('aria-label',action);play.title=action;play.dataset.glyph=playing?'Ⅱ':'▶';play.firstChild.textContent=action;
+  play.setAttribute('aria-label',action);play.title=action;play.firstChild.textContent=action;if(play.dataset.icon!==action){play.dataset.icon=action;play.lastChild.replaceWith(transportIcon(playing?'pause':'play'));}
   position.textContent=Math.max(0,current+1)+' / '+lines.length;
   if(current<0){status.textContent='Готово к просмотру · '+lines.length+' шагов';return;}
   const arrow=board.arrows[current];
@@ -121,10 +133,10 @@ function boardForm(team,existing,back){
  markers.onchange=()=>{selected=markers.value;draw();};mode.onchange=()=>{pending=null;draw();};draw();
  const save=btn('Сохранить схему',async()=>{save.disabled=true;try{await saveBoard({id:b.id,kind:'tacticBoard',teamId:team.id,name:name.value.trim(),note:note.value.trim(),markers:draft.markers,arrows:draft.arrows,revision:b.revision??0});saved=true;await back();}catch(e){toast(e.message);}finally{save.disabled=false;}},'primary');
  const sheet=stack([el('header',{class:'cs-v5-workspace-head'},[el('h2',{text:'Редактор схемы'}),p(team.name)]),
- el('div',{class:'cs-tactic-editor'},[el('div',{class:'coach-stack'},[el('div',{class:'cs-tactic-tool-court'},[tools,holder]),status,field('Режим',mode),el('div',{class:'cs-tactic-controls'},[
+ el('div',{class:'cs-tactic-editor'},[el('div',{class:'coach-stack'},[el('div',{class:'cs-tactic-tool-court'},[tools,holder]),status,el('details',{class:'cs-v6-tactics-commands'},[el('summary',{text:'История изменений'}),el('div',{class:'cs-tactic-controls'},[
  btn('Отменить изменение',()=>{const prev=undo.pop();if(prev){redo.push(structuredClone(draft));Object.assign(draft,prev);pending=null;draw();}}),
  btn('Повторить изменение',()=>{const next=redo.pop();if(next){undo.push(structuredClone(draft));Object.assign(draft,next);pending=null;draw();}})
- ])]),el('div',{class:'coach-stack'},[field('Название',name),field('Фишка',markers),el('div',{class:'coach-columns'},[field('Подпись (номер / роль)',label),field('Сторона',side)]),btn('Изменить фишку',()=>{const m=draft.markers.find(m=>m.id===selected);if(m&&label.value.trim()&&label.value.length<=12){checkpoint();m.label=label.value.trim();m.side=side.value;draw();}}),btn('+ Фишка',()=>{if(draft.markers.length<24){checkpoint();selected=uid('marker');draft.markers.push({id:selected,label:String(draft.markers.length+1),side:side.value,x:150,y:side.value==='ours'?500:100});draw();}}),btn('Убрать выбранную фишку',()=>{if(selected){checkpoint();draft.markers=draft.markers.filter(m=>m.id!==selected);draw();}}),btn('Убрать последнюю стрелку',()=>{if(draft.arrows.length){checkpoint();draft.arrows.pop();pending=null;draw();}}),field('Методические заметки',note),save,btn('Назад',exit)])])]);
+ ])])]),el('div',{class:'coach-stack'},[field('Название',name),field('Фишка',markers),el('div',{class:'coach-columns'},[field('Подпись (номер / роль)',label),field('Сторона',side)]),btn('Изменить фишку',()=>{const m=draft.markers.find(m=>m.id===selected);if(m&&label.value.trim()&&label.value.length<=12){checkpoint();m.label=label.value.trim();m.side=side.value;draw();}}),btn('+ Фишка',()=>{if(draft.markers.length<24){checkpoint();selected=uid('marker');draft.markers.push({id:selected,label:String(draft.markers.length+1),side:side.value,x:150,y:side.value==='ours'?500:100});draw();}}),btn('Убрать выбранную фишку',()=>{if(selected){checkpoint();draft.markers=draft.markers.filter(m=>m.id!==selected);draw();}}),btn('Убрать последнюю стрелку',()=>{if(draft.arrows.length){checkpoint();draft.arrows.pop();pending=null;draw();}}),field('Методические заметки',note),save,btn('Назад',exit)])])]);
  sheet.classList.add('cs-tactic-sheet');
  const workspace=openCoachWorkspace('tactics',sheet,{fullHeight:true,onBack:exit,canNavigate:()=>{
    if(!dirty())return true;toast('Сохрани схему или нажми «Назад», чтобы выйти без сохранения.');return false;

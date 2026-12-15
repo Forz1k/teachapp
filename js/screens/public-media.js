@@ -1,4 +1,4 @@
-import {studioTeamCrest,studioIcon} from '../coach-studio-design.js';
+import {studioTeamCrest,studioIcon,studioButton} from '../coach-studio-design.js';
 import * as P from '../public-publisher.js';
 import * as W from '../workbench.js';
 import {newsTypes,planMediaNews,planMediaTournament,newsDraftStatus,createMediaBackup,planMediaRecovery} from '../public-media.js';
@@ -12,8 +12,18 @@ import {todayIso} from '../model.js';
 const p=text=>el('p',{text}),btn=(text,onclick,disabled=false)=>el('button',{type:'button',class:'btn wide',text,onclick,disabled}),card=(title,...children)=>el('section',{class:'card-block'},[el('h3',{text:title}),...children]),field=(label,control)=>el('label',{class:'field'},[el('span',{text:label}),control]);
 const mediaKinds={news:'list',announcement:'calendar',achievement:'cup',result:'match'};
 const draftStatus={unknown:'Серверная версия не получена',local:'Только локальный черновик',published:'Совпадает с публикацией',changed:'Изменён после публикации'};
+function mediaCover(type,title,date,team){
+ const crest=studioTeamCrest(team);
+ return el('div',{class:'cs-v5-media-cover','data-type':type},[
+  el('div',{class:'cs-v6-cover-art','aria-hidden':'true'},[studioIcon(type==='news'?'ball':mediaKinds[type])]),
+  el('div',{class:'cs-v6-cover-club'},[crest?el('img',{src:crest,alt:'',width:23,height:23}):studioIcon('crest'),el('span',{text:team})]),
+  el('small',{text:newsTypes[type]}),el('h3',{text:title}),el('small',{text:date})]);
+}
+function newsPreview(news){
+ return el('article',{class:'media-news'},[el('p',{class:'cs-viewer-preview-kind',text:[news.date,newsTypes[news.type]].filter(Boolean).join(' · ')}),el('h3',{text:news.title}),el('p',{class:'media-body',text:news.body})]);
+}
 export async function openMediaCenter(team,back,finished=null){
- const body=el('div',{class:'vb-stack cs-media-hub'}),id=team.id;let version=null,busy=false,loadError='',selectedDraftId=null;
+ const body=el('div',{class:'vb-stack cs-media-hub'}),id=team.id;let version=null,busy=false,loadError='',selectedDraftId=null,filterState='all';
  const openPage=(node,opts)=>openCoachWorkspace('media',node,opts);
  const run=async fn=>{if(busy)return;busy=true;const surface=document.querySelector('.sheet.show')??document.querySelector('.cs-workspace-page.show[data-page=media]');const controls=[...(surface?.querySelectorAll('button,input,select,textarea')??[])],wasDisabled=controls.map(b=>b.disabled);controls.forEach(b=>b.disabled=true);try{await fn();}catch(e){toast(e.status===412?'Конфликт версии. Получите серверную версию и повторите предпросмотр.':e.message);}finally{busy=false;controls.forEach((b,i)=>b.disabled=wasDisabled[i]);}};
  const refresh=async()=>{version=null;loadError='';try{version=await P.loadMediaVersion(id);}catch(e){loadError=e.status===401||e.status===403?'Нет доступа к медиацентру (Firebase '+e.status+'). Проверьте подключение владельца и правила publicMedia.':e.message;throw e;}finally{await draw();}};
@@ -21,10 +31,8 @@ export async function openMediaCenter(team,back,finished=null){
  const edit=(old,seed=old)=>{if(busy)return;const type=el('select',{'aria-label':'Тип новости'},Object.entries(newsTypes).map(([value,text])=>el('option',{value,text})));type.value=seed?.type||'news';const date=el('input',{type:'date',value:seed?.date||todayIso(),'aria-label':'Дата новости'}),title=el('input',{value:seed?.title||'',maxlength:120,'aria-label':'Заголовок новости'}),text=el('textarea',{rows:6,maxlength:2000,'aria-label':'Текст новости'},[seed?.body||'']);const sheet=el('div',{class:'vb-stack cs-editor'},[el('h2',{text:'Черновик новости'}),p('Вводите только разрешённую к публикации информацию. Имена учащихся, контакты, сведения о здоровье и внутренние заметки не публикуйте.'),field('Тип',type),field('Дата',date),field('Заголовок',title),field('Текст',text),btn('Сохранить локально',()=>run(async()=>{const draft=newNewsDraft(id,{type:type.value,date:date.value,title:title.value,body:text.value},old);const input={...draft};if(!old)delete input.id;await W.saveWork(input);await draw();if(sheet.isConnected&&sheet.closest(coachSurfaceSelector))openPage(body,{fullHeight:true});})),btn('Назад',()=>{if(busy)return;void draw();openPage(body,{fullHeight:true});})]);
  const preview=el('article',{class:'card-block cs-preview','aria-label':'Предпросмотр новости'});
  function update(){
-   preview.replaceChildren(el('div',{class:'cs-stage-banner'},[
-     el('small',{text:'ПРЕДПРОСМОТР · НЕ ОПУБЛИКОВАНО'}),el('h2',{text:team.name})
-   ]),el('small',{text:type.selectedOptions[0].text+' · '+date.value}),
-     el('h2',{text:title.value||'Без заголовка'}),p(text.value||'Текст новости появится здесь'));
+   preview.replaceChildren(el('p',{text:'Локальный предпросмотр · не опубликовано'}),
+    el('div',{class:'cs-viewer-preview'},[newsPreview({type:type.value,date:date.value,title:title.value||'Без заголовка',body:text.value||'Текст новости появится здесь'})]));
  }
  sheet.addEventListener('input',update);update();
  const editor=el('div',{class:'vb-stack'},[...sheet.children]);
@@ -67,21 +75,27 @@ export async function openMediaCenter(team,back,finished=null){
    const teamLabel=source.team||team.name;
    const story=buildMatchStory(record,teamLabel),recap=buildMatchRecap(record,teamLabel,story);
    const items=initial?.items || postMatchMaterials(record,source.team||team.name,source.schedule,Date.now(),{publishNumbers:source.settings?.numbers===true && source.settings.stats===true});
-   list.replaceChildren(...items.map(item=>card(item.title,el('div',{class:'cs-media-match-template','data-template-type':item.type},[
-     el('div',{class:'cs-media-match-side'},[studioIcon('crest'),el('strong',{text:item.team})]),
-     el('div',{class:'cs-media-match-center'},[el('small',{text:newsTypes[item.type]}),
-       el('strong',{text:item.score||'VS'}),el('small',{text:item.date})]),
-     el('div',{class:'cs-media-match-side'},[studioIcon('crest'),el('strong',{text:item.opponent})])
-    ]),p(item.details),
+   const badge=name=>{const src=studioTeamCrest(name);return el('div',{class:'cs-media-match-side'},[
+     src?el('img',{src,alt:'',width:38,height:38}):studioIcon('crest'),el('strong',{text:name})]);};
+   list.replaceChildren(...items.map(item=>{
+    const meta=item.type==='announcement'?item.details:[item.date,record?.competition].filter(Boolean).join(' · ');
+    const sets=record?.sets||[];
+    const won=sets.filter(s=>s.ours>s.theirs).length,lost=sets.filter(s=>s.theirs>s.ours).length;
+    const winner=item.type==='result'&&won!==lost?(won>lost?item.team:item.opponent):'';
+    const visual=item.type==='result'||item.type==='announcement'?el('div',{class:'cs-media-match-template','data-template-type':item.type},[
+     badge(item.team),el('div',{class:'cs-media-match-center'},[el('small',{text:newsTypes[item.type]}),
+      el('strong',{text:item.score||'VS'}),el('small',{text:meta}),winner?el('small',{text:'Победитель: '+winner}):null]),badge(item.opponent)]):
+     mediaCover(item.type,item.title,meta,item.team);
+    return card(item.title,visual,p(item.details),
     btn('Оформить изображение',()=>openStudio({...item,scope:id},show)),
-    item.title==='Обзор матча'?null:btn('Подготовить публикацию',()=>edit(null,{...item,body:[item.team+' — '+item.opponent,item.details].join('\n')})))));
+    item.title==='Обзор матча'?null:btn('Подготовить публикацию',()=>edit(null,{...item,body:[item.team+' — '+item.opponent,item.details].join('\n')})));}));
    if(story)list.prepend(card('Матч за 60 секунд',p('Интерактивная история по сохранённому результату. Просмотр и экспорт кадров без публикации.'),btn('Открыть историю матча',()=>openMatchStory(story,id,show))));
    if(recap)list.prepend(card('Текстовый обзор матча',p('Источник: '+recap.source+'. Черновик виден только в кабинете тренера.'),btn('Редактировать черновик обзора',()=>edit(null,recap))));
    if(!items.length)list.append(p('Материалы появятся после сохранения результата с подтверждённым счётом партий.'));
   }
   select.onchange=render;render();show();
  }
- async function draw(){const drafts=(await W.listWork('publicNewsDraft')).filter(r=>r.teamId===id);const banner=el('header',{class:'cs-v5-workspace-head cs-v5-media-head'},[el('h2',{text:'Медиацентр команды'}),el('button',{class:'btn primary',type:'button',text:'+ Новая публикация',onclick:()=>edit(null)})]);
+ async function draw(){const drafts=(await W.listWork('publicNewsDraft')).filter(r=>r.teamId===id);const banner=el('header',{class:'cs-v5-workspace-head cs-v5-media-head'},[el('h2',{text:'Медиацентр команды'}),studioButton({className:'primary',tone:'primary',text:'+ Новая публикация',onClick:()=>edit(null)})]);
  const crest=studioTeamCrest(team.name);
  const types=el('div',{class:'cs-media-types',role:'group','aria-label':'Тип новой публикации'},
   Object.entries(newsTypes).map(([type,label])=>{
@@ -97,7 +111,7 @@ export async function openMediaCenter(team,back,finished=null){
  const selectedNews=el('div',{class:'cs-viewer-preview-news'});
  function selectPreview(d){
   selectedDraftId=d?.id??null;selectedNews.dataset.type=d?.type||'news';
-  selectedNews.replaceChildren(...[d?el('span',{class:'cs-viewer-preview-kind',text:newsTypes[d.type]+' · '+d.date}):null,d?el('h3',{text:d.title}):null,p(d?.body||'Пока нет локальных черновиков.')].filter(Boolean));
+  selectedNews.replaceChildren(d?newsPreview(d):p('Пока нет локальных черновиков.'));
   for(const button of body.querySelectorAll('[data-preview-draft]'))button.setAttribute('aria-pressed',String(button.dataset.previewDraft===selectedDraftId));
  }
  selectPreview(latest);
@@ -120,18 +134,35 @@ export async function openMediaCenter(team,back,finished=null){
  const controls=[p(P.portalInfo(id).data.enabled?'Страница опубликована.':'Страница скрыта. Владелец может проверить и удалить сохранённые публикации до повторного открытия страницы.'),btn('Материалы завершённых матчей',()=>run(()=>matchMaterials())),btn(version?'Обновить серверную версию':'Получить серверную версию',()=>run(refresh)),loadError?el('p',{role:'alert',text:loadError}):null,version?card('Состояние медиацентра',p(version.exists?'На сервере сохранена публикация.':'Серверная публикация отсутствует.'),p('Новости: '+version.value.news.length+' / 20'),btn('Резервная копия и восстановление',recovery),version.exists?btn('Удалить все серверные публикации',()=>run(async()=>{if(!await confirmDialog({title:'Удалить весь медиацентр с сервера?',text:'Будут удалены все серверные новости и публичная копия турнира, включая скрытые записи. Локальные черновики, турнир и LIVE-счёт останутся.',ok:'Удалить',danger:true}))return;const etag=version.etag;version=null;try{version=await P.purgeMediaVersion(id,etag,{confirmed:true});toast('Удаление медиацентра подтверждено');}finally{await draw();}})):null):null];
  const draftCard=d=>{
   const state=newsDraftStatus(d,version);
-  const select=el('button',{type:'button',class:'btn cs-v5-media-view','data-preview-draft':d.id,'aria-pressed':String(d.id===selectedDraftId),text:'Показать рядом',onclick:()=>selectPreview(d)});
+  const select=el('button',{type:'button',class:'btn cs-v5-media-view','data-preview-draft':d.id,'aria-pressed':String(d.id===selectedDraftId),text:'Предпросмотр',onclick:()=>selectPreview(d)});
   const actions=el('details',{class:'cs-v5-media-actions'},[
    el('summary',{text:'Действия','aria-label':'Действия: '+d.title}),
    btn('Предпросмотр и публикация',()=>run(()=>publish(d)),!version||!P.portalInfo(id).data.enabled||state==='published'),
    btn('Удалить черновик',()=>run(async()=>{if(!await confirmDialog({title:'Удалить локальный черновик?',text:'Опубликованная копия останется доступной до отдельного снятия.',ok:'Удалить',danger:true}))return;await W.deleteWork(d.id,d.kind);await draw();}))]);
   return el('article',{class:'cs-media-material','data-type':d.type},[
-   el('div',{class:'cs-v5-media-cover'},[studioIcon(mediaKinds[d.type]),el('small',{text:newsTypes[d.type]}),el('h3',{text:d.title}),el('small',{text:d.date})]),
-   el('span',{class:'cs-v5-media-status',text:draftStatus[state]}),p(d.body),
+   mediaCover(d.type,d.title,d.date,team.name),
+   el('span',{class:'cs-v5-media-status','data-state':state,text:draftStatus[state]}),el('p',{class:'cs-v6-media-excerpt',text:d.body}),
    el('div',{class:'cs-v5-media-card-tools'},[btn('Редактировать',()=>edit(d)),select,actions])]);
  };
+ const gallery=el('div',{class:'cs-v5-media-grid'});
+ const total=el('p',{class:'cs-v6-media-count',role:'status'});
+ const counts=Object.fromEntries(Object.keys(draftStatus).map(k=>[k,drafts.filter(d=>newsDraftStatus(d,version)===k).length]));
+ const labels={all:'Все',unknown:'Не сверены',local:'Локальные',published:'Опубликованы',changed:'Изменены'};
+ const filterButtons=Object.keys(labels).filter(k=>k==='all'||counts[k]||filterState===k).map(k=>{
+  const button=studioButton({text:labels[k]+' · '+(k==='all'?drafts.length:counts[k]),pressed:false,onClick:()=>{filterState=k;drawGallery();}});
+  button.dataset.state=k;
+  return button;
+ });
+ function drawGallery(){
+  const filtered=filterState==='all'?drafts:drafts.filter(d=>newsDraftStatus(d,version)===filterState);
+  if(!filtered.some(d=>d.id===selectedDraftId))selectPreview(filtered[0]??null);
+  gallery.replaceChildren(...(filtered.length?filtered.map(draftCard):[p(drafts.length?'Нет материалов с этим статусом.':'Сохрани первую новость, чтобы увидеть её здесь.')]));
+  total.textContent='Материалов: '+filtered.length;
+  for(const button of filterButtons)button.setAttribute('aria-pressed',String(button.dataset.state===filterState));
+ }
+ drawGallery();
  const publications=[
-  el('section',{class:'cs-v5-media-drafts','aria-label':'Черновики'},[el('h3',{text:'Черновики · '+drafts.length}),drafts.length?el('div',{class:'cs-v5-media-grid'},drafts.map(draftCard)):p('Сохрани первую новость, чтобы увидеть её здесь.')]),
+  el('section',{class:'cs-v5-media-drafts','aria-label':'Черновики'},[el('h3',{text:'Галерея материалов'}),el('div',{class:'cs-v6-media-filters',role:'group','aria-label':'Фильтр по статусу'},filterButtons),total,gallery]),
   version?card('Опубликованные новости',...version.value.news.map(n=>card(n.title,p(n.date),p(n.body),P.portalInfo(id).data.enabled?btn('Снять с публикации',()=>run(async()=>{if(await confirmDialog({title:'Снять новость?',text:n.title,ok:'Снять',danger:true}))await send({...version.value,news:version.value.news.filter(x=>x.publicId!==n.publicId)});})) : null)),...(!version.value.news.length?[p('Нет публикаций')]:[])):null
  ];
  const competitions=[btn('Выбрать турнир для публикации',()=>run(async()=>{if(!P.portalInfo(id).data.enabled)throw Error('Сначала опубликуйте страницу команды');if(!version)await refresh();const tournaments=await W.listWork('tournament');const preview=el('div',{class:'vb-stack'},[el('h2',{text:'Выберите турнир'}),p('Публичная копия содержит названия команд, места, расписание и итоговые счета. Обновляется только по подтверждению.'),...tournaments.map(t=>btn(t.name,()=>{if(busy)return;try{const expected=version;if(!expected)throw Error('Сначала получите опубликованную версию');const projection=tournamentProjection(t),plan=planMediaTournament(expected.value,projection);openSheet(el('div',{class:'vb-stack'},[el('h2',{text:projection.name}),p('Предпросмотр: '+projection.rows.length+' команд, '+projection.games.length+' игр'),...projection.rows.map(r=>p(r.place+' · '+r.name+' · '+r.points)),p(plan.previous?'Будет заменён турнир: '+plan.previous.name:'Новая публикация турнира'),...projection.games.map(g=>p(g.a+' — '+g.b+' · '+[g.date,g.time,g.venue,g.score||g.status].filter(Boolean).join(' · '))),btn('Подтвердить публикацию',()=>run(async()=>{if(!plan.changed){toast('Эта версия турнира уже опубликована');return;}if(version!==expected)throw Error('Серверная версия изменилась. Откройте предпросмотр заново.');if(!await confirmDialog({title:'Заменить публичный турнир?',text:'Подтвердите разрешение на публикацию всех названий, места и расписания. Существующая публичная копия турнира будет заменена.',ok:'Опубликовать'}))return;await send(plan.next,expected);openPage(body,{fullHeight:true});})),btn('Назад',()=>{if(!busy)openSheet(preview);})]));}catch(e){toast(e.message);}})),btn('Назад',()=>{if(!busy)openPage(body,{fullHeight:true});})]);openSheet(preview);})),version?.value.tournament?card('Публичный турнир',p(version.value.tournament.name),P.portalInfo(id).data.enabled?btn('Снять турнир',()=>run(async()=>{if(!await confirmDialog({title:'Снять турнир?',text:'Локальный турнир сохранится.',ok:'Снять',danger:true}))return;const next={...version.value};delete next.tournament;await send(next);})) : null) : null];

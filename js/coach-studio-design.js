@@ -7,6 +7,7 @@ const paths=Object.freeze({
   "calendar": "M3 5h18v16H3z M7 3v4 M17 3v4 M3 10h18",
   "chart": "M3 21h18 M5 18v-6 M10 18V8 M15 18V4 M20 18v-9",
   "crest": "M12 2 21 5v6c0 5-4 9-9 11-5-2-9-6-9-11V5z M7 11 10 14 17 7",
+  "chevron": "M9 5l7 7-7 7",
   "clock": "M12 2a10 10 0 1 0 0 20 10 10 0 0 0 0-20 M12 6v6l4 2",
   "close": "M5 5l14 14 M19 5 5 19",
   "cup": "M7 3h10v7a5 5 0 0 1-10 0z M7 5H3v3a5 5 0 0 0 5 5 M17 5h4v3a5 5 0 0 1-5 5 M12 15v6 M8 21h8",
@@ -19,6 +20,7 @@ const paths=Object.freeze({
   "play": "M8 4l12 8-12 8z",
   "plus": "M12 4v16 M4 12h16",
   "pointer": "M4 3l15 10-7 1-3 7z",
+  "shield": "M12 2l8 3v6c0 5-3 8-8 11-5-3-8-6-8-11V5z",
   "settings": "M12 3v3 M12 18v3 M3 12h3 M18 12h3 M5 5l2 2 M17 17l2 2 M5 19l2-2 M17 7l2-2 M12 7a5 5 0 1 0 0 10 5 5 0 0 0 0-10",
   "spark": "M12 2l2.5 7.5L22 12l-7.5 2.5L12 22l-2.5-7.5L2 12l7.5-2.5z",
   "swap": "M3 7h18l-4-4 M21 17H3l4 4",
@@ -42,4 +44,34 @@ export function studioIcon(name){
 export function studioTeamCrest(name){
  // The bundled owl belongs to Gymnasium No. 26, not to all teams in the cabinet.
  return /^гимназия\s*(?:№\s*)?26$/iu.test(String(name).trim())?clubCrest:null;
+}
+
+/** One offline control constructor for Coach Studio and its local Playground. */
+export function studioButton({text='', label='', glyph='', tone='secondary', className='', pressed, busy=false, disabled=false, onClick}={}){
+ const button=document.createElement('button');
+ button.type='button';
+ button.className=['btn',className].filter(Boolean).join(' ');
+ if(tone)button.dataset.variant=tone;
+ if(label)button.setAttribute('aria-label',label);
+ if(typeof pressed==='boolean')button.setAttribute('aria-pressed',String(pressed));
+ if(busy)button.setAttribute('aria-busy','true');
+ button.disabled=Boolean(disabled);
+ if(glyph)button.append(studioIcon(glyph));
+ if(text)button.append(document.createTextNode(text));
+ if(onClick)button.addEventListener('click',onClick);
+ return button;
+}
+
+/** Wraps a native select without replacing its keyboard, iOS picker or label. */
+export function studioTeamPicker(select,name){
+ const make=(className,...children)=>{
+  const span=document.createElement('span');span.className=className;
+  span.setAttribute('aria-hidden','true');span.append(...children);return span;
+ };
+ const label=document.createElement('label');
+ label.className='coach-desk-picker';
+ const crest=studioTeamCrest(name);
+ const emblem=crest?Object.assign(document.createElement('img'),{src:crest,alt:'',width:34,height:34}):studioIcon('crest');
+ label.append(make('cs-team-emblem',emblem),make('cs-team-full-name',name||'Выбрать команду'),make('cs-team-expand',studioIcon('chevron')),select);
+ return label;
 }

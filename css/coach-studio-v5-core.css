@@ -85,3 +85,53 @@
 [data-workspace=coach] .cs-shell-team .coach-desk-picker>.cs-team-full-name{display:block;color:var(--text);font-size:clamp(13px,1.3vw,17px)}
 [data-workspace=coach] .cs-shell-team .coach-desk-picker>:is(.cs-team-emblem,.cs-team-expand){display:grid}
 @media(max-width:700px){[data-workspace=coach] .cs-shell-team .coach-desk-picker>.cs-team-full-name{font-size:clamp(13px,3.8vw,16px)}}
+
+/* V6 mastering tokens: editorial graphite, claret actions and short feedback. */
+:root[data-workspace="coach"] {
+  --cs-depth-bg:#11131a;
+  --cs-depth-surface:#191c25;
+  --cs-depth-soft:#242631;
+  --cs-motion-fast:110ms;
+  --cs-motion-time:175ms;
+  --cs-motion-route:210ms;
+  --cs-motion-ease:cubic-bezier(.2,.68,.26,1);
+  --kit-accent:#892346;
+  --kit-accent-top:#a03456;
+  --kit-accent-dark:#392032;
+  --cs-brand:#8a2445;
+}
+:root[data-workspace="coach"][data-theme="dark"] {
+  --bg:#0b0d12;--card:var(--cs-depth-surface);--card-2:#20232d;
+  --sep:#30333f;--cs-rose:#eea0b8;--kit-focus:#f3a5be;
+  --cs-panel:linear-gradient(145deg,#191c25,#141720 80%);
+}
+:root[data-workspace="coach"][data-theme="light"] {
+  --bg:#f4f3f5;--card:#fff;--card-2:#f0edf0;--sep:#ddd6df;
+  --cs-rose:#9b3155;--kit-focus:#9b3155;
+}
+[data-workspace=coach][data-theme=dark]:not([data-accent=orange]) :is(.coach-desk,.cs-workspace-page,.sheet) .btn.primary:not(.vp-ours,.vp-theirs){
+  background:linear-gradient(165deg,var(--kit-accent-top),var(--kit-accent));
+  border-color:#b45473;box-shadow:none;
+}
+[data-workspace=coach] .cs-workspace-bar {
+ min-width:0;gap:7px;isolation:isolate;
+}
+[data-workspace=coach] .cs-workspace-caption {
+ min-width:0;text-wrap:pretty;overflow-wrap:anywhere;line-height:1.15;
+}
+[data-workspace=coach] .cs-workspace-bar .cs-workspace-back {min-width:0;white-space:nowrap;flex:none}
+[data-workspace=coach] .cs-workspace-bar .cs-workspace-privacy {padding:0;flex:none;width:44px}
+[data-workspace=coach] .cs-workspace-page :is(input,textarea,[contenteditable="true"]){scroll-margin-block:68px 90px}
+@media(max-width:700px){
+ [data-workspace=coach] .cs-workspace-page:not(.cs-workspace-match){
+  padding-inline:max(12px,env(safe-area-inset-left)) max(12px,env(safe-area-inset-right));
+ }
+ [data-workspace=coach] .cs-workspace-page:has(.cs-editor :is(input,textarea):focus)~.workspace-nav,
+ [data-workspace=coach]:has(.cs-workspace-page .cs-editor :is(input,textarea):focus) .workspace-nav{visibility:hidden}
+}
+@media(prefers-reduced-motion:no-preference){
+ [data-workspace=coach]:not([data-motion=off]) :is(.workspace-nav .tab,.cs-pages .btn,.cs-shell-team .coach-desk-picker,.btn[data-variant]){
+  transition:background-color var(--cs-motion-time) var(--cs-motion-ease),border-color var(--cs-motion-time) var(--cs-motion-ease),color var(--cs-motion-fast) ease;
+ }
+ [data-workspace=coach]:not([data-motion=off]) .cs-workspace-page:not(.cs-workspace-match){animation-duration:var(--cs-motion-route);animation-timing-function:var(--cs-motion-ease)}
+}

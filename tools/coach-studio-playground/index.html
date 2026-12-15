@@ -5,9 +5,14 @@
 <title>Design Playground · TeachApp</title>
 <link rel="stylesheet" href="../../css/app.css">
 <link rel="stylesheet" href="../../css/design.css">
+<link rel="stylesheet" href="../../css/coach-cabinet.css">
+<link rel="stylesheet" href="../../css/coach-live.css">
 <link rel="stylesheet" href="../../css/coach-studio-tokens.css">
 <link rel="stylesheet" href="../../css/coach-studio.css">
 <link rel="stylesheet" href="../../css/coach-studio-v5-core.css">
+<link rel="stylesheet" href="../../css/coach-studio-v5-roster.css">
+<link rel="stylesheet" href="../../css/coach-studio-v5-training.css">
+<link rel="stylesheet" href="../../css/coach-studio-v5-workspaces.css">
 <link rel="stylesheet" href="./playground.css">
 <main class="cs-lab">
 <header class="lab-toolbar">
@@ -63,6 +68,17 @@
   <article class="lab-stack"><h3 class="cs-type-card">Площадка и маркеры</h3><div class="lab-court" role="group" aria-label="Тестовая половина площадки"><button type="button" aria-pressed="true" aria-label="Номер 8, выбран">8</button><button type="button" aria-pressed="false" aria-label="Номер 12">12</button><button type="button" aria-pressed="false" aria-label="Номер 6">6</button></div></article>
   <article class="lab-stack"><h3 class="cs-type-card">График · 3 измерения</h3><svg class="lab-chart" viewBox="0 0 220 100" role="img" aria-label="Три искусственных значения: 3, 5, 4"><path d="M12 80H211M12 48H211M12 16H211" stroke="var(--sep)" fill="none"/><path d="M17 79L105 24L200 51" stroke="var(--cs-rose)" stroke-width="3" fill="none"/><g fill="var(--cs-rose)"><circle cx="17" cy="79" r="4"/><circle cx="105" cy="24" r="4"/><circle cx="200" cy="51" r="4"/></g></svg></article>
   <article class="lab-stack"><h3 class="cs-type-card">Известные попадания</h3><div class="lab-heat" aria-label="Число попаданий по зонам"><span aria-label="Зона 4: 0" style="--v:0%">0</span><span aria-label="Зона 3: 2" style="--v:18%">2</span><span aria-label="Зона 2: 5" style="--v:35%">5</span><span aria-label="Зона 5: 1" style="--v:9%">1</span><span aria-label="Зона 6: 4" style="--v:28%">4</span><span aria-label="Зона 1: 0" style="--v:0%">0</span></div></article>
+ </div>
+</section>
+<section class="lab-section">
+ <h2 class="cs-type-section">Реальные компоненты Studio</h2>
+ <div class="lab-shared-controls"><div id="lab-team" class="cs-shell-team"></div>
+  <div class="lab-row"><button class="btn" type="button" data-variant="secondary" data-action="drawer">Открыть шторку</button>
+   <button class="btn" type="button" data-variant="secondary" data-action="toast" title="Быстрое локальное уведомление">Показать уведомление</button></div>
+ </div>
+ <div class="lab-production-samples">
+  <article class="lab-stack" id="lab-roster"><h3 class="cs-type-card">Состав без портретов</h3></article>
+  <article class="lab-stack cs-training-form" id="lab-timeline"><h3 class="cs-type-card">Шкала длительности</h3></article>
  </div>
 </section>
 <section class="lab-section">

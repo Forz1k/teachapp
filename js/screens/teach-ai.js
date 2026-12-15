@@ -28,8 +28,8 @@ function aiScore(match,view,report){
 function aiEvidence(report){
  const coverage=report.coverage,attack=report.ownPositive.find(x=>x.kind==='kill');
  return el('div',{class:'cs-v5-ai-evidence'},[
-  el('div',{},[el('small',{text:'Известные причины:'}),el('strong',{text:(coverage.total?' '+coverage.known+'/'+coverage.total:' —')})]),
-  el('div',{},[el('strong',{text:attack?String(attack.count):'—'}),el('small',{text:'Отмеченные результативные атаки'})])]);
+  el('div',{},[el('small',{text:'Известные причины:'}),el('strong',{text:(coverage.total?' '+coverage.known+'/'+coverage.total:' —')}),el('small',{text:coverage.total?'Отмечено в протоколе':'Нет последовательности розыгрышей'})]),
+  el('div',{},[el('small',{text:'Результативные атаки'}),el('strong',{text:attack?String(attack.count):'—'}),el('small',{text:'Только отмеченные действия · не эффективность'})])]);
 }
 export function openTeachAI(match,view,back=closeSheet){
  const players=view.players||[],names=Object.fromEntries(players.map(x=>[x.id,label(players,x.id)])),part=select([[0,'Весь матч'],...match.sets.map((_,i)=>[i+1,'Партия '+(i+1)])],0),min=select([[5,'5 наблюдений'],[10,'10 наблюдений'],[20,'20 наблюдений']],10);

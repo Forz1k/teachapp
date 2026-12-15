@@ -5,7 +5,7 @@ import {isEncryptedStorage} from '../db.js';
 import {PRIVACY_VISIBILITY_EVENT} from '../privacy-shield.js';
 import {matchScore,playerAttendance,indexPlayerRecords} from '../coach-analytics.js';
 import {filterPlayers,timeline,season} from '../coach-studio.js';
-import {seasonCapture} from '../match-capture.js';
+import {captureIssue,seasonCapture} from '../match-capture.js';
 import {replayDetailed,courtDisplayZones} from '../match-protocol.js';
 
 const action=(text,onclick,cls='btn')=>el('button',{type:'button',class:cls,text,onclick});
@@ -85,9 +85,13 @@ export function directory(team,view,positions,open,edit=null){
         ['Очки',match?.recorded?match.points:null]
       ].filter(([,value])=>value!=null);
       const metrics=el('span',{class:'cs-v5-player-stats'},data.length?data.map(([label,value])=>
-        el('span',{class:'cs-v5-player-stat'},[el('span',{text:label}),el('span',{text:String(value)})])
+        el('span',{class:'cs-v5-player-stat'},[
+          el('span',{},label==='В заявке'?[el('span',{class:'cs-v6-roster-label',text:label}),
+            el('abbr',{class:'cs-v6-roster-abbr',title:'Матчи в заявке','aria-label':'Матчи в заявке',text:'Заяв.'})]:[label]),
+          el('span',{text:String(value)})
+        ])
       ):[el('span',{class:'cs-v5-player-stat-empty',text:'Нет записанной статистики'})]);
-      const number=el('b',{class:'cs-card-jersey',text:p.number==null?'—':'№'+p.number});
+      const number=el('b',{class:'cs-card-jersey',text:p.number==null?'—':(compact?'№':'')+p.number,title:p.number==null?'Без номера':'Игровой номер '+p.number});
       const name=strong(p.name),role=small(positions[p.position]||'Амплуа не указано');
       const card=el('button',{class:'cs-player player-directory-row cs-v5-player',type:'button',onclick:()=>open(p)},compact?
         [number,name,role,metrics]:[
@@ -231,15 +235,22 @@ export function bindLocalProfilePortrait(sheet,frame,team,player){
   requestAnimationFrame(refresh);
 }
 
+export const exerciseToneLabels=Object.freeze({warm:'Разминка',serve:'Подача',receive:'Приём',pass:'Передача',attack:'Атака',block:'Блок',defense:'Защита',game:'Игра',neutral:'Другое',rest:'Резерв'});
+export function exerciseToneIcon(tone){
+ const glyph=studioIcon(({warm:'spark',serve:'arrow',receive:'swap',pass:'pointer',attack:'ball',block:'grid',defense:'crest',game:'users',rest:'clock'})[tone]??'list');
+ glyph.classList.add('cs-training-tone-icon');
+ return glyph;
+}
 export function exerciseColor(exercise){
   const n=String(exercise.name||'').toLocaleLowerCase('ru');
-  if(/размин|разогрев/.test(n))return 'warm';
+  if(exercise.category==='warmup'||/размин|разогрев/.test(n))return 'warm';
   if(/подач/.test(n))return 'serve';
   if(/при[её]м/.test(n))return 'receive';
   if(/атак|напада/.test(n))return 'attack';
+  if(exercise.activityId==='pass'||/передач/.test(n))return 'pass';
   if(/блок/.test(n))return 'block';
   if(/защит/.test(n))return 'defense';
-  if(/игра|розыгрыш/.test(n))return 'game';
+  if(exercise.category==='games'||/игра|розыгрыш/.test(n))return 'game';
   return 'neutral';
 }
 
@@ -254,8 +265,7 @@ export function schedule(exercises,planned=null,onSelect=null,selected=-1){
     const label=exercises[i].name||'Упражнение '+(i+1),duration=end===null?'Время не указано':(end-start)+' мин';
     const layout=known?'--cs-segment:'+String((end-start)/scale*100)+'%':null;
     const tone=exerciseColor(exercises[i]);
-    const short=({warm:'Р',serve:'П',receive:'Пр',attack:'А',block:'Б',defense:'З',game:'И'})[tone]??String(i+1);
-    const labelLine=[el('b',{class:'cs-segment-short','aria-hidden':'true',text:short}),strong(label),small(duration)];
+    const labelLine=[el('span',{class:'cs-segment-short'},[exerciseToneIcon(tone)]),strong(label),small(duration)];
     return el('li',{style:layout,'data-exercise-tone':tone},[onSelect?el('button',{type:'button',class:'cs-segment-button',
       'aria-pressed':String(selected===i),'data-exercise-index':String(i),'aria-label':label+' · '+duration,onclick:()=>onSelect(i)},labelLine):el('span',{class:'cs-segment-description'},labelLine)]);
   });
@@ -268,7 +278,7 @@ export function schedule(exercises,planned=null,onSelect=null,selected=-1){
       class:'cs-timeline-blocks'+(known?' cs-timeline-proportional':''),
       'aria-label':'Последовательность упражнений'
     },[...blocksList,remaining?el('li',{class:'cs-unallocated',style:'--cs-segment:'+(remaining/scale*100)+'%'},[
-      el('span',{class:'cs-segment-description',title:'Свободное время · '+remaining+' мин'},[el('b',{class:'cs-segment-short','aria-hidden':'true',text:'·'}),strong('Свободное время'),small(remaining+' мин')])
+      el('span',{class:'cs-segment-description',title:'Свободное время · '+remaining+' мин'},[el('span',{class:'cs-segment-short'},[exerciseToneIcon('rest')]),strong('Свободное время'),small(remaining+' мин')])
     ]):null]):small('Добавь упражнение, чтобы увидеть план.')
   ]);
 }
@@ -325,7 +335,50 @@ function performanceRadar(indicators,activate){
   return svg;
 }
 
-export function performanceOverview(matches,openDetails){
+function performanceComparisons(timelines,summary,players){
+  const known=new Map(players.map(p=>[p.id,p]));
+  const playersByPoints=new Map(),lineups=new Map();
+  for(const timeline of timelines){
+    for(const rally of timeline){
+      if(rally.type!=='rally')continue;
+      const six=rally.before?.lineups?.ours;
+      if(six?.length===6&&new Set(six).size===6&&six.every(id=>known.has(id))){
+        const ordered=six.slice().sort(),key=JSON.stringify(ordered);
+        const row=lineups.get(key)??{ordered,won:0,total:0};
+        row.total++;row.won+=Number(rally.side==='ours');lineups.set(key,row);
+      }
+      if(!rally.captureComplete||captureIssue(rally))continue;
+      for(const touch of rally.touches??[]){
+        if(touch.side!=='ours'||touch.result!=='point'||!known.has(touch.player))continue;
+        playersByPoints.set(touch.player,(playersByPoints.get(touch.player)??0)+1);
+      }
+    }
+  }
+  const metrics=[];
+  const pointLeaders=[...playersByPoints].sort((a,b)=>b[1]-a[1]||known.get(a[0]).name.localeCompare(known.get(b[0]).name,'ru')).slice(0,5);
+  if(pointLeaders.length)metrics.push(['Очки игроков','Только зарегистрированные результативные действия в полных розыгрышах.',pointLeaders.map(([id,n])=>({name:known.get(id).name,value:String(n),scale:n/pointLeaders[0][1]}))]);
+  const actualLineups=[...lineups.values()].filter(r=>r.total>=30).sort((a,b)=>b.total-a.total||b.won-a.won).slice(0,3);
+  if(actualLineups.length)metrics.push(['Сочетания на площадке','Доля выигранных розыгрышей, не эффективность игроков. От 30 наблюдений на сочетание.',actualLineups.map(r=>{
+    const roster=r.ordered.map(id=>known.get(id)),slots=roster.every(p=>Number.isInteger(p.number))&&new Set(roster.map(p=>p.number)).size===6;
+    const name=slots?roster.map(p=>p.number).sort((a,b)=>a-b).map(n=>'№'+n).join(' · '):roster.map(p=>p.name).sort((a,b)=>a.localeCompare(b,'ru')).join(' · ');
+    return {name,value:Math.round(r.won/r.total*100)+'%',detail:r.won+' из '+r.total+' розыгрышей',scale:r.won/r.total};
+  })]);
+  const names={serve:'Подача',receive:'Приём',set:'Передача',attack:'Атака',block:'Блок',defense:'Защита',freeball:'Свободный мяч'};
+  const errors=Object.entries(summary.counts).filter(([,n])=>n.error>0).sort((a,b)=>b[1].error-a[1].error);
+  if(errors.length){
+    const count=errors.reduce((sum,[,n])=>sum+n.error,0);
+    metrics.push(['Ошибки по действиям','Зафиксировано '+count+' ошибок в полных розыгрышах.',errors.map(([key,n])=>({
+      name:names[key]??key,value:String(n.error),detail:'из '+n.resultKnown+' с известным исходом',scale:n.error/count
+    }))]);
+  }
+  return metrics.length?el('section',{class:'cs-v6-analysis-extras','aria-label':'Сравнение по данным матчей'},metrics.map(([title,caption,rows])=>el('section',{class:'card-block cs-v6-analysis-extra'},[
+    el('h3',{text:title}),el('p',{text:caption}),el('ul',{},rows.map(({name,value,detail,scale})=>el('li',{},[
+      el('div',{},[small(name),strong(value)]),el('span',{class:'cs-v6-evidence-scale','aria-hidden':'true'},[el('i',{style:'--cs-evidence-fill:'+scale*100+'%'})]),detail?small(detail):null
+    ])))
+  ]))):null;
+}
+
+export function performanceOverview(matches,openDetails,players=[]){
   const limit=12,timelines=[],checkedDates=[];
   const selected=matches.filter(m=>m.detail).slice().sort((a,b)=>b.date.localeCompare(a.date)).slice(0,limit);
   for(const match of selected){
@@ -371,7 +424,7 @@ export function performanceOverview(matches,openDetails){
   ]);
   let metric='count',selectedZone=null;
   const labels={count:'атак',point:'очков',error:'ошибок'};
-  const legendMax=small('');
+  const legendMax=small(''),legendTitle=strong('');
   const zoneStatus=el('small',{class:'cs-zone-status',role:'status',text:'Выбери зону: покажу её долю среди атак с известной зоной.'});
   const zoneNodes=[];
   const controls=['count','point','error'].map((key,i)=>el('button',{class:'btn',type:'button',
@@ -379,6 +432,7 @@ export function performanceOverview(matches,openDetails){
   function drawZone(){
     const max=Math.max(0,...zones.zones.map(row=>row[metric]));
     controls.forEach((b,i)=>b.setAttribute('aria-pressed',String(['count','point','error'][i]===metric)));
+    legendTitle.textContent=({count:'Атаки',point:'Очки',error:'Ошибки'})[metric];
     legendMax.textContent=max+' '+labels[metric];
     for(const [z,b] of zoneNodes){
       const n=zones.zones[z-1][metric];
@@ -404,10 +458,10 @@ export function performanceOverview(matches,openDetails){
       el('p',{text:'Зональные данные: '+zones.known+' из '+zones.total+'. Без точных координат.'})]),
     zones.known?el('div',{class:'cs-heat-modes',role:'group','aria-label':'Метрика карты атак'},controls):null,
     layout??el('p',{class:'cs-performance-empty',text:'Нет атак с указанной зоной.'}),
-    zones.known?el('div',{class:'cs-heat-legend'},[small('0'),el('span',{'aria-hidden':'true'}),legendMax]):null,
+    zones.known?el('div',{class:'cs-v6-zone-legend'},[legendTitle,el('div',{class:'cs-heat-legend'},[small('0'),el('span',{'aria-hidden':'true'}),legendMax])]):null,
     zones.known?zoneStatus:null,
     action('Подробная карта и фильтры',openDetails,'btn wide')
   ]);
   if(zones.known)drawZone();
-  return el('div',{class:'cs-performance-grid cs-v5-analysis'},[stats,heat]);
+  return el('div',{class:'cs-performance-grid cs-v5-analysis'},[stats,heat,performanceComparisons(timelines,summary,players)]);
 }

@@ -8,7 +8,7 @@
 .cs-v5-tactic-library .cs-tactical-list .btn[aria-pressed=true]{background:var(--accent-soft)}
 .cs-workspace-page[data-page=tactics] .cs-tactical-detail{padding:12px}
 .cs-workspace-page[data-page=tactics] .cs-tactic-wide{border:0;background:#191c22;border-radius:10px;overflow:hidden}
-.cs-workspace-page[data-page=tactics] .cs-tactic-wide>g>rect:first-child{fill:#ae6c45}
+.cs-workspace-page[data-page=tactics] .cs-tactic-wide>g>rect:first-child:not([fill^="url"]){fill:#ae6c45}
 .cs-workspace-page[data-page=tactics] .cs-tactic-wide>g>line:not([marker-end]){stroke:#fff1d9;stroke-width:2}
 .cs-workspace-page[data-page=tactics] .cs-tactic-wide>g>line[y1="300"]:not([marker-end]){stroke-width:4}
 .cs-workspace-page[data-page=tactics] .cs-tactic-wide>g>line[marker-end]{stroke:#fff3df}
@@ -67,4 +67,54 @@
  .cs-v5-tactic-library{padding:4px 0;border:0;background:transparent}
  .cs-v5-ai-history .cs-ai-recent{max-height:none}
  .cs-v5-media-head>.btn{min-height:44px}
+}
+/* V6 graphics for the modular workspaces. */
+.cs-v5-tactic-control::before{content:none}
+.cs-v5-tactic-control>.cs-kit-icon{width:21px;height:21px}
+.cs-v5-tactic-transport .cs-v5-tactic-control:first-child{background:#742b43}
+.cs-v5-tactic-transport progress{accent-color:#9b4766}
+.cs-tactic-tools>.btn[aria-pressed=true]{background:#73324b;color:#fff4f7;border-color:#ac6b81}
+.cs-tactic-tools>.btn:focus-visible,.cs-v5-tactic-control:focus-visible,.cs-v6-media-filters>.btn:focus-visible{outline:2px solid currentColor;outline-offset:2px}
+.cs-tactic-wide [role=button]:focus-visible{outline:none;stroke:#fff1b4;stroke-width:4}
+.cs-v6-tactics-commands>summary{cursor:pointer;min-height:44px;padding:12px 0}
+.cs-ai-workspace{grid-template-columns:minmax(0,1fr) minmax(12rem, min(25%,19rem))}
+.cs-v5-ai-head>.cs-kit-icon{color:#987cab}
+.cs-v5-ai-result{border-top:2px solid #816294}
+.cs-v5-ai-evidence>div{align-content:start;min-width:0}
+.cs-v5-ai-evidence small{overflow-wrap:anywhere}
+.cs-v5-ai-evidence strong{font-variant-numeric:tabular-nums;font-size:clamp(24px,4vw,36px)}
+.cs-v6-media-filters{display:flex;flex-wrap:wrap;gap:6px;margin-block:8px 0}
+.cs-v6-media-filters>.btn{min-height:44px;padding:6px 12px}
+.cs-v6-media-filters>.btn[aria-pressed=true]{background:#743349;border-color:#ac627e;color:#fff7fa}
+.cs-v6-media-count{margin-block:4px 10px;color:var(--text-2);font-size:.78rem}
+.cs-v5-media-cover{min-height:126px;overflow:hidden;background:radial-gradient(ellipse at 98% 30%,var(--media-color),transparent 70%),linear-gradient(145deg,#27232b,#14131a)}
+.cs-v5-media-cover[data-type=announcement]{--media-color:#385580}
+.cs-v5-media-cover[data-type=achievement]{--media-color:#78551f}
+.cs-v5-media-cover[data-type=result]{--media-color:#633247}
+.cs-v6-cover-art{position:absolute;inset:0;z-index:-1;background:repeating-linear-gradient(145deg,transparent 0 23px,#f6dfea23 23px 24px,transparent 24px 48px);mask-image:linear-gradient(95deg,transparent 18%,#000 85%);pointer-events:none}
+.cs-v5-media-cover .cs-v6-cover-art>.cs-kit-icon{position:absolute;inset:auto -12px -28px auto;width:150px;height:150px;opacity:.38;transform:rotate(-17deg)}
+.cs-v6-cover-club{display:flex;align-items:center;gap:7px;min-width:0;font-size:.78rem;color:#f8eaf0}
+.cs-v6-cover-club>span{overflow-wrap:anywhere}
+.cs-v5-media-cover .cs-v6-cover-club>.cs-kit-icon{position:static;width:21px;height:21px;opacity:1;z-index:auto;flex:none}
+.cs-v6-media-excerpt{display:-webkit-box;-webkit-box-orient:vertical;-webkit-line-clamp:2;overflow:hidden}
+.cs-v5-media-status[data-state=published]{border-color:#468866}
+.cs-v5-media-status[data-state=changed]{border-color:#a17b48}
+.cs-viewer-preview{color-scheme:dark;background:#211e21;color:#faf5f1;border-color:#453e42}
+.cs-viewer-preview .media-news{padding-block:.7rem;border-bottom:1px solid #453e42;overflow-wrap:anywhere}
+.cs-viewer-preview .media-news h3{margin-block:.3rem}
+.cs-viewer-preview .media-body{white-space:pre-wrap}
+.cs-viewer-preview .cs-viewer-preview-kind{color:#ff91a6}
+.cs-media-match-template .cs-media-match-center>strong{font-variant-numeric:tabular-nums;font-size:clamp(22px,6vw,48px);white-space:nowrap;line-height:1}
+@media(max-width:860px){.cs-ai-workspace{grid-template-columns:minmax(0,1fr)}}
+@media(max-width:560px){
+ .cs-v5-media-cover{min-height:106px}.cs-v6-cover-art{opacity:.8}
+ .cs-v6-media-filters{flex-wrap:nowrap;overflow-x:auto}.cs-v6-media-filters>.btn{flex:none}
+ .cs-tactic-tool-court{grid-template-columns:minmax(0,1fr)}.cs-tactic-tool-court .cs-tactic-tools{display:flex;gap:6px}
+}
+@media(max-width:700px){
+ .cs-workspace-page[data-page=tactics] .cs-tactical-workspace:has(.cs-tactic-mobile-picker){
+  grid-template-columns:minmax(0,1fr) max-content;gap:8px;align-items:center;
+ }
+ .cs-workspace-page[data-page=tactics] .cs-tactical-workspace:has(.cs-tactic-mobile-picker) .cs-tactical-detail{grid-column:1/-1}
+ .cs-workspace-page[data-page=tactics] .cs-tactical-workspace:has(.cs-tactic-mobile-picker) .cs-v5-tactic-library .btn{min-height:44px;width:auto;padding-inline:12px}
 }

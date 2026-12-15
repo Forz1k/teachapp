@@ -30,3 +30,8 @@ body{margin:0;background:var(--bg);color:var(--text);font:14px/1.5 var(--kit-fon
 .lab-tile meter{width:100%}
 #lab-dialog{margin:auto;max-width:min(420px,calc(100% - 24px));padding:20px;background:var(--card);color:var(--text);border:1px solid var(--sep);border-radius:var(--kit-radius)}
 #lab-dialog::backdrop{background:#0009}
+.lab-shared-controls {display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,290px),1fr));gap:16px;align-items:start}
+.lab-shared-controls .cs-shell-team{display:block;min-width:0}
+.lab-production-samples{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,310px),1fr));gap:20px;align-items:start}
+.lab-production-samples article{min-width:0;justify-items:stretch}
+.lab-production-samples .cs-players{grid-template-columns:repeat(auto-fit,minmax(min(100%,140px),1fr))}

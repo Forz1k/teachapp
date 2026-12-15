@@ -94,9 +94,21 @@ try{
   await groupA.getByLabel('Команда 1',{exact:true}).fill('Synthetic A');await groupA.getByLabel('Очки',{exact:true}).fill('8');
   await groupB.getByLabel('Команда 1',{exact:true}).fill('Synthetic B');await groupB.getByLabel('Очки',{exact:true}).fill('12');
   await groupB.getByRole('button',{name:'+ Команда',exact:true}).click();await groupB.getByLabel('Команда 2',{exact:true}).fill('Synthetic C');await groupB.getByLabel('Очки',{exact:true}).nth(1).fill('15');
-  await sheet.getByRole('button',{name:'Создать турнир',exact:true}).click();await sheet.getByText('2. Synthetic B · 12 оч.',{exact:true}).waitFor();
-  const team=sheet.locator('.card-block.coach-stack').filter({hasText:'Synthetic B'});
-  await team.getByRole('button',{name:'+3',exact:true}).click();await sheet.getByText('1. Synthetic B · 15 оч.',{exact:true}).waitFor();
+  await sheet.getByRole('button',{name:'Создать турнир',exact:true}).click();
+  const standings=sheet.locator('[data-tournament-group]'),tableB=standings.filter({has:tp.getByRole('heading',{name:'Группа Б',exact:true})});
+  const teamB=tableB.getByRole('row').filter({has:tp.getByRole('rowheader',{name:'Synthetic B',exact:true})});
+  const teamC=tableB.getByRole('row').filter({has:tp.getByRole('rowheader',{name:'Synthetic C',exact:true})});
+  async function standing(row,rank,points){
+   await row.getByRole('rowheader').waitFor();
+   await row.locator('.cs-v5-table-rank').filter({hasText:new RegExp('^'+rank+'$')}).waitFor();
+   await row.locator('.standing-points').filter({hasText:new RegExp('^'+points+'$')}).waitFor();
+  }
+  await standing(teamB,2,12);await standing(teamC,1,15);
+  assert.deepEqual(await standings.locator('h3').allTextContents(),['Группа Б','Группа А']);
+  await tableB.getByText('Изменить очки',{exact:true}).click();
+  const editor=tableB.locator('.cs-v5-tournament-editor').filter({has:tp.getByRole('spinbutton',{name:'Очки Synthetic B',exact:true})});
+  await editor.getByRole('button',{name:'+3',exact:true}).click();
+  await standing(teamB,1,15);await standing(teamC,1,15);
   assert.ok(await tp.evaluate(()=>document.documentElement.scrollWidth-innerWidth<=3));
   const result=await tp.evaluate(async()=>{const W=await import('./js/workbench.js'),T=await import('./js/tournaments.js');const t=(await W.listWork('tournament')).find(x=>x.manual);return {points:t.teams.find(x=>x.name==='Synthetic B').points,games:T.gamesOf(t).length};});
   assert.deepEqual(result,{points:15,games:0});console.log('WEBKIT MANUAL TOURNAMENT PASS: groups, starting points, +3, equal places, persisted without fake games');

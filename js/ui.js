@@ -1,6 +1,7 @@
 import {screenLockEnabled,verifyScreenLock,PRIVACY_VISIBILITY_EVENT} from './privacy-shield.js';
 import {animateOnce} from './motion.js';
 import {isEncryptedStorage} from './db.js';
+import {studioButton} from './coach-studio-design.js';
 /* ui.js — мелкие строительные блоки интерфейса: иконки, шторка, тост, диалог, haptic.
    Никаких зависимостей. Только DOM. */
 
@@ -105,15 +106,15 @@ export function openCoachWorkspace(id,content,opts={}){
  const scroll=old?.scroll??document.scrollingElement?.scrollTop??0;
  if(sheetEl?.classList.contains('show')||sheetOpening)dismissSheet({restore:false});
  closeCoachWorkspace({restore:false});
- const title=id==='live'?'LIVE-матч':content.querySelector('h1,h2,h3')?.textContent||'Рабочее пространство тренера';
+ const title=opts.title||(id==='live'?'LIVE-матч':id==='profile'?'Профиль спортсменки':content.querySelector('h1,h2,h3')?.textContent||'Рабочее пространство тренера');
  const label=el('span',{class:'cs-workspace-caption',text:title});
- const back=el('button',{class:'btn cs-workspace-back',type:'button',text:'← Назад',onclick:opts.onBack||(()=>closeCoachWorkspace())});
- const focusMode=opts.match?el('button',{class:'btn cs-workspace-focus',type:'button',text:'На весь экран','aria-pressed':'false',onclick:()=>{
+ const back=studioButton({className:'cs-workspace-back',text:'← Назад',tone:'secondary',onClick:opts.onBack||(()=>closeCoachWorkspace())});
+ const focusMode=opts.match?studioButton({className:'cs-workspace-focus',text:'На весь экран',tone:'secondary',pressed:false,onClick:()=>{
   const active=node.classList.toggle('cs-live-focus');
   focusMode.setAttribute('aria-pressed',String(active));focusMode.textContent=active?'Выйти из полноэкранного':'На весь экран';
  }}):null;
- const privacy=el('button',{class:'icon-btn plain cs-workspace-privacy',type:'button',
-  'aria-label':'Скрыть данные',title:'Скрыть данные',onclick:coverPrivacy},[icon('shield')]);
+ const privacy=studioButton({className:'icon-btn plain cs-workspace-privacy',tone:'icon',label:'Скрыть данные',glyph:'shield',onClick:coverPrivacy});
+ privacy.title='Скрыть данные';
  const header=el('header',{class:'cs-workspace-bar'},[back,label,focusMode,privacy]);
  const node=el('main',{class:'cs-workspace-page show'+(opts.match?' cs-workspace-match sheet-match':''),'data-page':id,'aria-label':title,tabindex:-1},[header,content]);
  coachPage={node,focus,scroll,onClose:opts.onClose,canNavigate:opts.canNavigate};
