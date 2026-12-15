@@ -105,11 +105,21 @@ export async function rosterAvailability(fetcher=globalThis.fetch,origin=playerP
 export async function rosterCapability(fetcher=globalThis.fetch,origin=playerPublicationOrigin){
  return await rosterAvailability(fetcher,origin)==='ready';
 }
-export async function encodeCoachPortrait(blob){
- if(!(blob instanceof Blob)||blob.type!=='image/webp'||blob.size>96*1024)throw Error('Не удалось подготовить публичную миниатюру.');
+const thumbBytes=96*1024, profileBytes=224*1024;
+const publicPortraitBlob=(blob,max)=>blob instanceof Blob&&blob.type==='image/webp'&&blob.size>=12&&blob.size<=max;
+export async function encodeCoachPortrait(blob,{profile=false}={}){
+ if(!publicPortraitBlob(blob,profile?profileBytes:thumbBytes))throw Error('Не удалось подготовить публичное фото.');
  const bytes=new Uint8Array(await blob.arrayBuffer());let result='';
  for(let i=0;i<bytes.length;i+=4096)result+=String.fromCharCode(...bytes.subarray(i,i+4096));
  return btoa(result);
+}
+export async function prepareCoachPublicPortraits(record){
+ // The list stays light, and the large profile keeps the independently edited crop.
+ const variants=Array.isArray(record?.variants)?record.variants:[];
+ const thumb=[256,96].map(w=>variants.find(v=>v.width===w&&v.height===w*5/4&&publicPortraitBlob(v.blob,thumbBytes))).find(Boolean);
+ if(!thumb)return {};
+ const profile=[record?.frames?.profile, ...variants.filter(v=>v.width===512)].find(v=>v?.width===512&&v.height===640&&publicPortraitBlob(v.blob,profileBytes));
+ return {photo:await encodeCoachPortrait(thumb.blob),...(profile?{profilePhoto:await encodeCoachPortrait(profile.blob,{profile:true})}:{})};
 }
 export function createCoachPublicationBinding({drafts,available,command,describe=async()=>({}),disabled=()=>false}){
  let authority=null,expected=0,rosterExpected,target=null,unavailable=false;
@@ -158,6 +168,9 @@ export function createCoachPublicationBinding({drafts,available,command,describe
 function parseProfile(value,id){
  const row=publicRosterRows({players:[value]})?.[0];
  if(row?.profile!==id||!Array.isArray(value.history)||value.history.length>24)return null;
+ const profilePhoto=value.profilePhoto;
+ if(row.photo&&typeof profilePhoto==='string'&&photoPath.test(profilePhoto)&&profilePhoto.split('/').slice(0,-1).join('/')===row.photo.split('/').slice(0,-1).join('/')&&
+  profilePhoto.split('/')[4]===id&&profilePhoto!==row.photo)row.profilePhoto=profilePhoto;
  row.history=value.history.flatMap(item=>{
   if(typeof item?.date!=='string'||!/^\d{4}-\d{2}-\d{2}$/.test(item.date)||
    typeof item.opponent!=='string'||!item.opponent.trim()||item.opponent.length>120||!/^([0-5]):([0-5])$/.test(item.score??''))return [];
@@ -167,22 +180,26 @@ function parseProfile(value,id){
 }
 // Use only the already validated 4:5 public derivative. It keeps the crop
 // saved by the coach; display does not recrop or derive new identity data.
-function portraitArt(el,art,row,badge,{lazy=false,ready='has-photo'}={}){
+function portraitArt(el,art,row,badge,{lazy=false,profile=false,ready='has-photo'}={}){
  const jersey=el('span','v6-squad-jersey');jersey.setAttribute('aria-hidden','true');
  art.append(jersey,badge);
  if(!row.photo)return;
  const image=el('img','sport-profile-photo');
- Object.assign(image,{alt:'',width:256,height:320,loading:lazy?'lazy':'eager',decoding:'async',referrerPolicy:'no-referrer'});
+ let large=profile&&Boolean(row.profilePhoto);
+ Object.assign(image,{alt:'',width:large?512:256,height:large?640:320,loading:lazy?'lazy':'eager',decoding:'async',referrerPolicy:'no-referrer'});
  image.onload=()=>art.classList.add(ready);
- image.onerror=()=>{art.classList.remove(ready);image.remove();};
- art.prepend(image);image.src=row.photo;
+ image.onerror=()=>{
+  if(large&&row.photo){large=false;image.width=256;image.height=320;image.src=row.photo;return;}
+  art.classList.remove(ready);image.remove();
+ };
+ art.prepend(image);image.src=large?row.profilePhoto:row.photo;
 }
 function profilePanel(el,row,back){
  const go=el('button','sport-link','← К составу');
  go.type='button';go.onclick=back;
  const art=el('div','volley-profile-picture v6-profile-art');
  art.setAttribute('aria-hidden','true');
- portraitArt(el,art,row,el('span','squad-number','№ '+row.number),{ready:'v3-has-photo'});
+ portraitArt(el,art,row,el('span','squad-number','№ '+row.number),{ready:'v3-has-photo',profile:true});
  const emblem=el('img','v3-profile-crest');
  Object.assign(emblem,{src:new URL('../icons/fan-crest.svg',import.meta.url).href,alt:'',width:36,height:45,decoding:'async'});
  const mvp=row.history.filter(g=>g.mvp);

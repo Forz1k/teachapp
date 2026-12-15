@@ -19,7 +19,7 @@ import {openStudio} from './studio.js';
 import * as C from '../coach.js';
 import * as db from '../db.js';
 import {playerPublicationPermissionDrafts} from '../public-player-preview.js';
-import {createCoachPublicationBinding,encodeCoachPortrait} from '../player-publication-client.js';
+import {createCoachPublicationBinding,prepareCoachPublicPortraits} from '../player-publication-client.js';
 import {portalInfo,playerRosterPublicationMode,publishedPlayerPermissionAvailable,sendPlayerPermission,removePlayerBeforeRosterChange} from '../public-publisher.js';
 import {coachPortraitRepository} from '../coach-portraits.js';
 
@@ -238,7 +238,6 @@ function publicationBinding(team,player,view){
  return createCoachPublicationBinding({drafts,disabled,available:publishedPlayerPermissionAvailable,command:sendPlayerPermission,
   describe:async()=>{
    const saved=await portrait.read(team,player);
-   const item=saved?.variants?.find(v=>v.width===256&&v.blob.size<=96*1024)??saved?.variants?.find(v=>v.width===96);
    // Only the stable private player ID links matches. Send no internal IDs,
    // raw protocols, participation estimates, contact or training information.
    const rows=view.matches.filter(m=>m.teamId===team.id&&m.roster?.includes(player.id));
@@ -254,8 +253,8 @@ function publicationBinding(team,player,view){
     return [{date:m.date,opponent:m.opponent.trim().slice(0,120),score:result.join(':'),stats,...(mvp?{mvp:true}:{})}];
    }).sort((a,b)=>b.date.localeCompare(a.date)).slice(0,24);
    const sums=C.playerSeasonStats(rows,player.id).summary.sums;
-   const photo=item?await encodeCoachPortrait(item.blob):undefined;
-   return {name:player.name,number:player.number,position:player.position,stats:sums,history:entries,...(photo?{photo}:{})};
+   const photos=await prepareCoachPublicPortraits(saved);
+   return {name:player.name,number:player.number,position:player.position,stats:sums,history:entries,...photos};
   }});
 }
 function playerCard(team,player,view,refresh,{publication:showPermission=false}={}){

@@ -15,9 +15,9 @@ const origin='https://viewer.example',coach='https://coach.example',base='/api/p
 const scope='demo-scope-public1',privateTeam='team-fixture';
 const record='player-fixture';
 const photo='UklGRiIAAABXRUJQVlA4IBYAAAAwAQCdASoBAAEADsD+JaQAA3AAAAAA';
-function fixture({matchIdentityEnabled=false,clock=Date.now}={}){
+function fixture({matchIdentityEnabled=false,clock=Date.now,onGet=async()=>{}}={}){
  const map=new Map();let seq=0,tail=Promise.resolve(),owner=true;
- const get=async k=>structuredClone(map.get(k));
+ const get=async k=>{const value=structuredClone(map.get(k));await onGet(k);return value;};
  const storage={get,put:async(k,v)=>map.set(k,structuredClone(v)),delete:async k=>map.delete(k)};
  storage.transaction=fn=>{const job=tail.then(()=>fn(storage));tail=job.catch(()=>null);return job;};
  const service=createPlayerPublicationService({origin,scope,privateTeam,coachOrigins:[coach],storage,matchIdentityEnabled,clock,authorize:async token=>owner&&token==='trusted-coach',
@@ -226,4 +226,65 @@ test('expired, absent and overlong grants fail; competing roster CAS and explici
  assert.equal((await f.command({action:'roster-remove',teamId:privateTeam,playerId:record,expected:current.revision,rosterExpected:current.rosterVersion})).status,200);
  assert.equal(f.map.has('player:'+record),false);
  assert.equal([...f.map.keys()].some(k=>k.startsWith('portrait:')),false);
+});
+function syntheticWebp(width,height,length){
+ // Structurally valid RIFF/VP8 frame header; this test asserts byte transport,
+ // bounds and storage, not raster decoding.
+ const bytes=Buffer.alloc(length);
+ bytes.write('RIFF');bytes.writeUInt32LE(length-8,4);bytes.write('WEBPVP8 ',8);bytes.writeUInt32LE(length-20,16);
+ bytes.set([0,0,0,157,1,42],20);bytes.writeUInt16LE(width,26);bytes.writeUInt16LE(height,28);
+ return bytes.toString('base64');
+}
+const hq=syntheticWebp(512,640,224*1024);
+test('HQ is profile-only; both chunks are reconstructed at exact cap and replaced without affecting legacy thumbs',async()=>{
+ const f=fixture();
+ for(const input of [{photo:undefined},{profilePhoto:photo},{profilePhoto:syntheticWebp(512,640,224*1024+2)}]){
+  assert.equal((await f.command({...data,profilePhoto:hq,...input})).status,400);
+ }
+ assert.equal((await f.command({...data,profilePhoto:hq})).status,200);
+ const row=(await (await f.read(base+'roster')).json()).players[0];
+ assert.equal(row.profilePhoto,undefined);
+ const href=base+'profile/'+row.profile;
+ const direct=(await (await f.read(row.photo.split('/portrait/')[0])).json());
+ assert.equal(direct.profilePhoto,undefined);
+ const profile=await (await f.read(href)).json();
+ assert.notEqual(profile.profilePhoto,row.photo);
+ assert.equal(profile.photo,row.photo);
+ const picture=await f.read(profile.profilePhoto);
+ assert.equal(picture.headers.get('Content-Type'),'image/webp');
+ assert.match(picture.headers.get('Cache-Control'),/no-store/);
+ assert.equal(Buffer.from(await picture.arrayBuffer()).toString('base64'),hq);
+ assert.deepEqual([...f.map].filter(([key])=>key.startsWith('profile-portrait:')).map(([,value])=>value.length),[112*1024,112*1024]);
+ assert.equal((await f.command({...data,action:'refresh',expected:1,rosterExpected:1})).status,200);
+ assert.equal((await f.read(profile.profilePhoto)).status,404);
+ assert.equal((await f.read(row.photo)).status,404);
+ const updated=await (await f.read(href)).json();
+ assert.equal(updated.profilePhoto,undefined);assert.equal((await f.read(updated.photo)).status,200);
+ assert.equal([...f.map.keys()].some(key=>key.startsWith('profile-portrait:')),false);
+});
+test('revocation beats already read HQ bytes; archive, number change and expired roster cleanup remove all photo data',async()=>{
+ let time=Date.now();
+ for(const operation of ['revoke','archive','renumber','expire']){
+  let wait,release;const blocked=new Promise(resolve=>{wait=resolve;});
+  let intercept=true;
+  const f=fixture({clock:()=>time,onGet:async key=>{
+   if(intercept&&key.startsWith('profile-portrait:')&&key.endsWith(':0')){
+    intercept=false;await new Promise(resolve=>{release=resolve;wait();});
+   }
+  }});
+  assert.equal((await f.command({...data,expiresAt:time+1000,profilePhoto:hq})).status,200);
+  const old=(await (await f.read(base+'roster')).json()).players[0];
+  const profile=await (await f.read(base+'profile/'+old.profile)).json();
+  const inFlight=f.read(profile.profilePhoto);
+  await blocked;
+  try{
+   if(operation==='expire')time+=1000;
+   const update=operation==='revoke'?{action:'set',allowed:false,expected:1}:operation==='archive'?{action:'roster-remove',expected:1,rosterExpected:1}:
+    {action:'roster-sync',expected:1,players:[{playerId:record,number:operation==='renumber'?8:7}]};
+   assert.equal((await f.command({teamId:privateTeam,playerId:record,...update})).status,200);
+  }finally{release();}
+  assert.equal((await inFlight).status,404);
+  assert.equal((await f.read(old.photo)).status,404);
+  assert.equal([...f.map.keys()].some(k=>k.startsWith('portrait:')||k.startsWith('profile-portrait:')),false);
+ }
 });

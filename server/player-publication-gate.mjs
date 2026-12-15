@@ -24,9 +24,13 @@ function approved(slot,now){
    !revision(c.grantedAt)||c.grantedAt>now||!revision(c.expiresAt)||c.expiresAt<=now)return null;
  return c;
 }
-function portraitFor(slot){
- const p=slot.portrait;
+function portraitFor(slot,variant='portrait'){
+ const p=slot[variant];
  return p?.playerId===slot.athlete?.id&&p?.teamId===slot.teamId&&key(p.assetKey)&&key(p.version)?p:null;
+}
+export function projectProfilePhoto(slot,now){
+ const consent=slot&&approved(slot,now),asset=consent&&portraitFor(slot,'profilePortrait');
+ return asset?base+slot.publicTeam+'/'+slot.publicSlot+'/portrait/'+consent.revision+'/'+asset.version:null;
 }
 export function projectPlayerCard(slot,now){
  if(slot?.active!==true||!opaqueSlot(slot)||!number(slot.number))return null;
@@ -60,15 +64,16 @@ export function createPlayerPublicationGate({origin,readSlot,readPortrait,clock=
    if(!slot)return missing();
    const c=approved(slot,clock());
    if(photo===undefined)return reply(JSON.stringify(projectPlayerCard(slot,clock())),200);
-   const p=c&&portraitFor(slot);
+   const variant=portraitFor(slot)?.version===asset?'portrait':'profilePortrait';
+   const p=c&&portraitFor(slot,variant),hq=variant==='profilePortrait';
    if(!p||String(c.revision)!==version||p.version!==asset)return missing();
-   const raw=await readPortrait(p.assetKey);
-   if(!(raw instanceof Uint8Array)||raw.length>768*1024)return missing();
+   const raw=await readPortrait(p.assetKey,variant);
+   if(!(raw instanceof Uint8Array)||raw.length>(hq?224:768)*1024)return missing();
    const image=Uint8Array.from(raw);
    const picture=inspectPortrait(image,{encoded:true});
-   if(picture.type!=='image/webp'||picture.width>1024||picture.height>2048)return missing();
+   if(picture.type!=='image/webp'||(hq?(picture.width!==512||picture.height!==640):(picture.width>1024||picture.height>2048)))return missing();
    // An in-flight private read must not outlive a revocation/replacement.
-   const after=await lookup(),fresh=after&&approved(after,clock()),current=fresh&&portraitFor(after);
+   const after=await lookup(),fresh=after&&approved(after,clock()),current=fresh&&portraitFor(after,variant);
    if(!current||fresh.revision!==c.revision||after.athlete.id!==slot.athlete.id||current.version!==asset||current.assetKey!==p.assetKey)return missing();
    return reply(image,200,'image/webp');
   }catch{return missing();}

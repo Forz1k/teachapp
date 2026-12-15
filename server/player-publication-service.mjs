@@ -1,7 +1,7 @@
 /* One private roster, explicit owner authorization, CAS at the commit point.
  * The storage adapter is a private Durable Object or a synthetic transaction
  * store. This module never writes to the public Firebase match feeds. */
-import {createPlayerPublicationGate,projectPlayerCard} from './player-publication-gate.mjs';
+import {createPlayerPublicationGate,projectPlayerCard,projectProfilePhoto} from './player-publication-gate.mjs';
 import {readPrivateMatchIdentity,resolveMatchIdentityView} from './public-match-identity-service.mjs';
 import {inspectPortrait} from '../js/coach-portraits.js';
 const base='/api/player-publication/';
@@ -12,7 +12,7 @@ const positions=new Set(['setter','outside','opposite','middle','libero','univer
 const names=['points','attackKills','aces','blocks','assists'];
 const secure={'Cache-Control':'private, no-store, max-age=0','X-Content-Type-Options':'nosniff'};
 const maxConsentAge=180*86400000;
-const maxPortrait=96*1024,maxBody=142*1024;
+const maxPortrait=96*1024,maxProfilePortrait=224*1024,maxBody=448*1024,chunkSize=112*1024;
 const rosterKey='roster-v1',rosterVersionKey='roster-version-v1',rosterManagedKey='roster-managed-v1';
 const revision=v=>Number.isSafeInteger(v)&&v>=0;
 const matchStoreKey='match-identity-v1',matchPath=/^match_\d{10,16}$/;
@@ -49,18 +49,32 @@ async function boundedJSON(request){
   if(size>maxBody){await reader.cancel();throw Error('body too large');}body+=decoder.decode(value,{stream:true});
  }return JSON.parse(body+decoder.decode());}finally{reader.releaseLock();}
 }
-function picture(input){
+function picture(input,hq=false){
+ const limit=hq?maxProfilePortrait:maxPortrait;
  if(input===undefined)return null;
- if(typeof input!=='string'||input.length>maxPortrait*4/3+4||!/^[-A-Za-z0-9+/]+={0,2}$/.test(input))throw Error('invalid portrait');
+ if(typeof input!=='string'||input.length>limit*4/3+4||!/^[-A-Za-z0-9+/]+={0,2}$/.test(input))throw Error('invalid portrait');
  const bytes=Uint8Array.from(atob(input),c=>c.charCodeAt(0));
  const p=inspectPortrait(bytes,{encoded:true});
- if(bytes.length>maxPortrait||p.type!=='image/webp'||p.width>256||p.height>320)throw Error('invalid portrait');
+ if(bytes.length>limit||p.type!=='image/webp'||(hq?(p.width!==512||p.height!==640):(p.width>256||p.height>320)))throw Error('invalid portrait');
  return bytes;
+}
+const hqKey=(asset,i)=>'profile-portrait:'+asset+':'+i;
+async function deletePortraits(tx,row){
+ if(row?.portrait)await tx.delete('portrait:'+row.portrait.assetKey);
+ if(row?.profilePortrait)for(const i of [0,1])await tx.delete(hqKey(row.profilePortrait.assetKey,i));
+}
+async function readProfilePortrait(storage,key){
+ const [first,second]=await Promise.all([storage.get(hqKey(key,0)),storage.get(hqKey(key,1))]);
+ if(!(first instanceof Uint8Array)||!(second instanceof Uint8Array)||!first.length||
+  first.length>chunkSize||second.length>chunkSize||(second.length&&first.length!==chunkSize))return null;
+ const joined=new Uint8Array(first.length+second.length);
+ joined.set(first);joined.set(second,first.length);
+ return joined;
 }
 export function createPlayerPublicationService({origin,coachOrigins,scope,privateTeam,storage,authorize,requireRosterSync=false,matchIdentityEnabled=false,clock=Date.now,identifier=()=>crypto.randomUUID()}){
  if(new URL(origin).origin!==origin||!opaque(scope)||!athleteKey(privateTeam)||!Array.isArray(coachOrigins)||typeof authorize!=='function')throw TypeError('Invalid private roster binding');
  const readSlot=async(team,id)=>team!==scope?null:storage.get('slot:'+id);
- const gate=createPlayerPublicationGate({origin,readSlot,readPortrait:key=>storage.get('portrait:'+key),clock});
+ const gate=createPlayerPublicationGate({origin,readSlot,readPortrait:(key,variant)=>variant==='profilePortrait'?readProfilePortrait(storage,key):storage.get('portrait:'+key),clock});
  const response=(status,body,cors='')=>new Response(body===null?null:JSON.stringify(body),{status,headers:{
   ...secure,'Content-Type':'application/json; charset=utf-8',...(cors?{'Access-Control-Allow-Origin':cors,'Vary':'Origin'}:{})
  }});
@@ -126,13 +140,13 @@ export function createPlayerPublicationService({origin,coachOrigins,scope,privat
         players.delete(id);
         if(!row.athlete||nowRecord(row,clock).allowed){kept.push(row);continue;}
         // Expired identity is discarded without dropping the assigned jersey.
-        if(row.portrait)await tx.delete('portrait:'+row.portrait.assetKey);
-        const {athlete,portrait,stats,history,...rest}=row;
+        await deletePortraits(tx,row);
+        const {athlete,portrait,profilePortrait,stats,history,...rest}=row;
         const clean={...rest,publicSlot:identifier(),consent:{playerId:id,allowed:false,revision:row.consent.revision+1}};
         await tx.delete('slot:'+row.publicSlot);await tx.put('player:'+id,clean.publicSlot);await tx.put('slot:'+clean.publicSlot,clean);kept.push(clean);
         continue;
        }
-       if(row.portrait)await tx.delete('portrait:'+row.portrait.assetKey);
+       await deletePortraits(tx,row);
        await tx.delete('slot:'+row.publicSlot);await tx.delete('player:'+id);
       }
       for(const [id,number] of players){
@@ -162,7 +176,7 @@ export function createPlayerPublicationService({origin,coachOrigins,scope,privat
       if(previous.revision!==input.expected||version!==input.rosterExpected)return {status:409,data:previous};
       if(!prior)return {status:200,data:previous};
       const rows=await readRoster(tx);
-      if(prior.portrait)await tx.delete('portrait:'+prior.portrait.assetKey);
+      await deletePortraits(tx,prior);
       await tx.delete('slot:'+id);await tx.delete('player:'+input.playerId);
       await tx.put(rosterKey,rows.filter(row=>row.publicSlot!==id).map(rosterEntry));
       await tx.put(rosterVersionKey,version+1);await tx.put(rosterManagedKey,true);
@@ -173,12 +187,12 @@ export function createPlayerPublicationService({origin,coachOrigins,scope,privat
     const refresh=input.action==='refresh',allowed=refresh||input.allowed===true;
     if((!refresh&&(input.action!=='set'||typeof input.allowed!=='boolean'))||!revision(input.expected)||
       (refresh&&!revision(input.rosterExpected)))return response(400,null,cors);
-    let name=null,photo=null,position=null,stats={},history;
+    let name=null,photo=null,hq=null,position=null,stats={},history;
     if(allowed){
      if((!refresh&&(input.confirmed!==true||!revision(input.expiresAt)))||!jersey(input.number)||typeof input.name!=='string'||!input.name.trim()||input.name.length>120||/[\x00-\x1f\x7f]/.test(input.name))return response(400,null,cors);
      name=input.name.trim();position=positions.has(input.position)?input.position:null;
      stats=Object.fromEntries(names.filter(k=>Number.isInteger(input.stats?.[k])&&input.stats[k]>=0&&input.stats[k]<=9999).map(k=>[k,input.stats[k]]));
-     try{photo=picture(input.photo);}catch{return response(400,null,cors);}
+     try{photo=picture(input.photo);hq=picture(input.profilePhoto,true);if(hq&&!photo)throw Error('missing thumbnail');}catch{return response(400,null,cors);}
      if(input.history!==undefined){
       history=profileHistory(input.history);
       if(!history)return response(400,null,cors);
@@ -202,7 +216,12 @@ export function createPlayerPublicationService({origin,coachOrigins,scope,privat
       consent:allowed?{allowed,playerId:input.playerId,teamId:privateTeam,revision,grantedAt:refresh?prior.consent.grantedAt:stamp,expiresAt:refresh?prior.consent.expiresAt:input.expiresAt}:{allowed:false,playerId:input.playerId,revision}};
      if(allowed){row.athlete={id:input.playerId,teamId:privateTeam,number:input.number,name,position,archived:false};row.stats=stats;if(history?.length)row.history=history;}
      if(assetVersion){row.portrait={playerId:input.playerId,teamId:privateTeam,assetKey:assetVersion,version:assetVersion};await tx.put('portrait:'+assetVersion,photo);}
-     if(prior?.portrait)await tx.delete('portrait:'+prior.portrait.assetKey);
+     if(hq){
+      const asset=identifier();
+      row.profilePortrait={playerId:input.playerId,teamId:privateTeam,assetKey:asset,version:asset};
+      await tx.put(hqKey(asset,0),hq.slice(0,chunkSize));await tx.put(hqKey(asset,1),hq.slice(chunkSize));
+     }
+     await deletePortraits(tx,prior);
      if(priorId&&priorId!==id)await tx.delete('slot:'+priorId);
      await tx.put('player:'+input.playerId,id);await tx.put('slot:'+id,row);
      await tx.put(rosterKey,[...roster.filter(r=>r.publicSlot!==priorId).map(rosterEntry),rosterEntry(row)]);await tx.put(rosterVersionKey,version+1);
@@ -243,9 +262,10 @@ export function createPlayerPublicationService({origin,coachOrigins,scope,privat
   if(publicId!==null){
    if(!opaque(publicId))return response(404,null);
    try{
-    const row=await readSlot(scope,publicId),card=projectPlayerCard(row,clock());
+    const row=await readSlot(scope,publicId),now=clock(),card=projectPlayerCard(row,now);
     if(!card?.name||row.publicSlot!==publicId||row.publicTeam!==scope)return response(404,null);
-    return response(200,{...card,profile:publicId,history:profileHistory(row.history??[])??[]});
+    const profilePhoto=projectProfilePhoto(row,now);
+    return response(200,{...card,profile:publicId,...(profilePhoto?{profilePhoto}:{}),history:profileHistory(row.history??[])??[]});
    }catch{return response(503,null);}
   }
   return gate(request);
