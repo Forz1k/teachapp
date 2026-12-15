@@ -14,7 +14,9 @@ const binaries=[process.env.CHROME_BIN,'google-chrome','google-chrome-stable','c
 const binary=binaries.find(p=>existsSync(p)||spawnSync(p,['--version'],{stdio:'ignore'}).status===0);
 if(!binary)throw Error('Chromium / Chrome not found; set CHROME_BIN');
 const types={'.html':'text/html; charset=utf-8','.js':'text/javascript; charset=utf-8','.mjs':'text/javascript; charset=utf-8','.css':'text/css; charset=utf-8','.json':'application/json','.webmanifest':'application/manifest+json','.png':'image/png','.webp':'image/webp','.svg':'image/svg+xml'};
+let originUnavailable=false;
 const server=createServer(async(req,res)=>{
+ if(originUnavailable){res.destroy();return;}
  try{const u=new URL(req.url,'http://localhost'),path=resolve(root,'.'+decodeURIComponent(u.pathname.endsWith('/')?u.pathname+'index.html':u.pathname));
   if(path!==root&&!path.startsWith(root+sep))throw Error('path');
   const data=await readFile(path);res.writeHead(200,{'Content-Type':types[extname(path)]||'application/octet-stream','Cache-Control':'no-cache'});res.end(data);
@@ -316,13 +318,18 @@ try{
  await click('.cs-shell-menu > summary');await capture('320-coach-menu');await click('.cs-shell-menu > summary');
  await capture('320-coach-header');
  await wait(()=>evalJs('Boolean(navigator.serviceWorker.controller)'),'application service worker controls the page');
+ originUnavailable=true;
  await send('Network.emulateNetworkConditions',{offline:true,latency:0,downloadThroughput:0,uploadThroughput:0});
  await send('Page.reload',{ignoreCache:false});
  await ready('.cs-team-full-name');
- assert.equal(await evalJs('navigator.onLine'),false);
+ // Cached documents can be restored with navigator.onLine still true in Chromium's
+ // CDP emulation; check actual reachability of a resource outside the PWA allowlist.
+ const networkUnavailable=await evalJs('(async()=>{try{return !(await fetch("/tools/coach-studio-playground/playground.css?offlineProbe=1",{cache:"no-store"})).ok;}catch{return true;}})()');
+ assert.equal(networkUnavailable,true,'an uncached online resource cannot be fetched');
  assert.equal(await evalJs('document.querySelector(".cs-team-full-name").textContent'),qaLongTeam);
  assert.equal(await evalJs('!![...document.styleSheets].find(s=>s.href?.endsWith("coach-studio-v5-core.css")&&s.cssRules.length>0)'),true);
  await capture('320-coach-offline-reload');
+ originUnavailable=false;
  await send('Network.emulateNetworkConditions',{offline:false,latency:0,downloadThroughput:-1,uploadThroughput:-1});
  // The local-only playground is deliberately excluded from the app's PWA cache.
  await send('Network.setBypassServiceWorker',{bypass:true});
