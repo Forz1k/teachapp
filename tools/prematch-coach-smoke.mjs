@@ -164,7 +164,11 @@ try{
  assert.match(await p.getByRole('button',{name:'Быстрый',exact:true}).getAttribute('class'),/primary/);
  assert.equal(await p.getByRole('button',{name:'Статистика',exact:true}).isVisible(),true);
  assert.equal(await ours.locator('[data-score-side="ours"]').innerText(),'1');
+ const information=p.locator('.cs-live-information');
+ assert.equal(await information.evaluate(node=>node.open),false,'noncritical history starts collapsed');
+ await information.locator('summary').tap();
  const recent=p.getByRole('region',{name:'Последние события',exact:true});
+ await recent.waitFor({state:'visible'});
  assert.equal(await recent.locator('li').count(),3);
  await recent.getByRole('button',{name:'Уточнить розыгрыш при счёте 1:0',exact:true}).tap();
  await p.getByRole('heading',{name:'Редактирование · сет 1 · 1:0',exact:true}).waitFor();
@@ -507,6 +511,8 @@ try{
   UI.openDetailedMatch(d,()=>{},()=>{});
  },lossMatch.id);
  console.log('TEACHAI LIVE PASS: private loss summary, unknowns, no repeated notice and early timeout completion');
+ // A fresh match starts with its noncritical story collapsed.
+ await information.locator('summary').tap();
  await p.locator('[data-match-story=ahead]').getByText('Демо команда камбэка · Вышли вперёд после −5',{exact:true}).waitFor();
  await p.getByText('Настройки TeachAI Live',{exact:true}).tap();
  const beforeAfter=p.getByRole('region',{name:'До и после тайм-аута'});
