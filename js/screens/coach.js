@@ -143,12 +143,14 @@ export function coachPublicationPermissionCard(team,player,{drafts=playerPublica
  const panel=card('Показ на зрительском сайте',[button,message,mode]);
  let allowed=false,busy=false,unknown=false;
  const editable=team.archived===false&&player.archived===false&&Number.isInteger(player.number);
- const update=()=>{button.textContent='Разрешение: '+(unknown?'не проверено':allowed?'есть':'нет');button.setAttribute('aria-pressed',String(allowed&&!unknown));button.disabled=busy||encrypted||unknown||(!editable&&!allowed);
-  onState?.(encrypted?'Закрыто защищённым режимом':busy?'Проверяем разрешение':unknown?'Разрешение не проверено':allowed?'Разрешение есть':'Публикация запрещена');
+ const update=()=>{button.textContent=(drafts.localOnly?'Согласие (локально): ':'Разрешение: ')+(unknown?'не проверено':allowed?'есть':'нет');button.setAttribute('aria-pressed',String(allowed&&!unknown));button.disabled=busy||encrypted||unknown||(!editable&&!allowed);
+  onState?.(encrypted?'Закрыто защищённым режимом':busy?'Проверяем разрешение':unknown?'Разрешение не проверено':drafts.localOnly?(allowed?'Согласие отмечено локально':'Нет локальной отметки'):(allowed?'Разрешение есть':'Публикация запрещена'));
  };
  if(encrypted){message.textContent='Редактирование недоступно в защищённом режиме.';mode.textContent='';update();return panel;}
- const hint=()=>{message.textContent=allowed?'Разрешение на фото и спортивные данные отмечено.':'Без разрешения в публичной карточке будет только номер.';
-  mode.textContent=drafts.online?'Состояние подтверждается сервером.':'Локальная отметка. Она сама не публикует данные.';};
+ const hint=()=>{
+  message.textContent=drafts.localOnly?'На этом устройстве можно отметить полученное согласие. Оно не отправляет фото или данные на сайт.':allowed?'Разрешение на фото и спортивные данные отмечено.':'Без разрешения в публичной карточке будет только номер.';
+  mode.textContent=drafts.online?'Состояние подтверждается сервером.':drafts.capabilityUnavailable?'Публичный статус не удалось проверить. Изменения на сайт не передаются.':drafts.localOnly?'Публикация для этой карточки не подключена.':'Локальная отметка. Она сама не публикует данные.';
+ };
  busy=true;update();
  void drafts.read(team.id,player.id).then(value=>{allowed=value===true;hint();}).catch(()=>{unknown=true;message.textContent='Не удалось проверить состояние. Открой карточку снова.';mode.textContent='';}).finally(()=>{busy=false;update();});
  button.onclick=async()=>{
@@ -271,6 +273,11 @@ function playerCard(team,player,view,refresh,{publication:showPermission=false}=
   const editor=btn('Редактировать карточку',()=>playerForm(team,player,async()=>{if(ui.coachWorkspaceId()==='profile')ui.closeCoachWorkspace();await refresh();}),'wide');
   editor.setAttribute('aria-label','Редактировать карточку');
   editor.replaceChildren(el('span',{class:'cs-v7-edit-full',text:'Редактировать карточку'}),el('span',{class:'cs-v7-edit-short',text:'Изменить'}));
+  let refreshPortrait=()=>{};
+  const editPortrait=team.archived||player.archived?null:btn('Фото игрока',async()=>{
+    try{const photo=await import('./coach-portraits.js');if(editor.isConnected&&!ui.isSheetOpen())await photo.openCoachPortraits(team,closeSheet,{playerId:player.id,onPortraitChange:refreshPortrait});}
+    catch(e){toast(e.message);}
+  },'wide');
   const publication=disclosure('Публикация и разрешения','Проверяем разрешение',[]);
   publication.open=showPermission;
   const note=publication.querySelector('summary small');
@@ -280,7 +287,7 @@ function playerCard(team,player,view,refresh,{publication:showPermission=false}=
   const sheet=el('div',{class:'coach-form player-profile cs-v5-profile'},[
     el('header',{class:'cs-profile-hero'},[el('aside',{class:'cs-v5-profile-aside','aria-label':'Амплуа и действия'},[
       portrait,el('div',{class:'cs-v5-player-aside-copy'},[
-        editor
+        editor,editPortrait
       ]),goalCard('rail',railGoals)
     ]),el('div',{class:'cs-profile-intro'},[
       el('small',{class:'profile-kicker',text:team.name}),
@@ -304,7 +311,7 @@ function playerCard(team,player,view,refresh,{publication:showPermission=false}=
     ])
   ]);
   if(ui.openCoachWorkspace('profile',sheet,{fullHeight:true})){
-    bindLocalProfilePortrait(sheet,portrait,team,player);
+    refreshPortrait=bindLocalProfilePortrait(sheet,portrait,team,player);
     void listWork('coachGoal').then(rows=>{
       if(!sheet.isConnected)return;
       const goals=rows.filter(g=>g.teamId===team.id&&g.playerId===player.id).slice(0,3);

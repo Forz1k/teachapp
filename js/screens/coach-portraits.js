@@ -12,7 +12,7 @@ const slots=[['В составе','chip'],['Профиль','profile'],['Соб�
 const controls=['x','y','zoom'];
 function range(name,value,min,max){return el('input',{type:'range',name,min,max,value});}
 
-export async function openCoachPortraits(currentTeam,back=closeSheet){
+export async function openCoachPortraits(currentTeam,back=closeSheet,{playerId=null,onPortraitChange=()=>{}}={}){
  const sheet=el('div',{class:'vb-stack th-portraits'});
  const title=el('h2',{text:'Фотографии игроков'});
  const status=el('p',{role:'status',text:'Загружаем локальный состав…'});
@@ -84,7 +84,7 @@ export async function openCoachPortraits(currentTeam,back=closeSheet){
     if(!permitted()||id!==generation||!exact)return;
     saved=await repo.replace(latest.coachTeams[0],exact,prepared);
     queue=queue.filter(f=>f!==source);queueOptions();batch.value='';basis.checked=false;ready=false;
-    show(saved.variants[1]);status.textContent='Сохранено только в этом браузере. На сайт ничего не отправлено.';
+    show(saved.variants[1]);status.textContent='Сохранено только в этом браузере. На сайт ничего не отправлено.';onPortraitChange();
    }catch(e){if(permitted())status.textContent=e.message;}
    finally{saving=false;update();}
   },true);
@@ -93,7 +93,7 @@ export async function openCoachPortraits(currentTeam,back=closeSheet){
    const person=choice();
    if(!await confirmDialog({title:'Удалить портрет с этого устройства?',text:'Состав и результаты не изменятся. Копии на сайте нет.',ok:'Удалить',danger:true})||!permitted())return;
    saving=true;update();
-   try{await repo.remove(team,person);saved=null;show();status.textContent='Локальный портрет удалён.';}
+   try{await repo.remove(team,person);saved=null;show();status.textContent='Локальный портрет удалён.';onPortraitChange();}
    catch(e){if(permitted())status.textContent=e.message;}
    finally{saving=false;update();}
   });
@@ -126,5 +126,7 @@ export async function openCoachPortraits(currentTeam,back=closeSheet){
    previews,field('Есть основание хранить этот портрет локально. Эта отметка не разрешает публикацию.',basis),status,save,remove,goBack);
   wipe=()=>{queue=[];saved=null;ready=false;basis.checked=false;files.value='';select.value='';queueOptions();show();status.textContent='Предпросмотр очищен. Выберите игрока после возврата.';update();};
   status.textContent='Выберите игрока, затем фотографию.';show();update();
+  const preselected=roster.findIndex(player=>player.id===playerId);
+  if(preselected>=0){select.value=String(preselected);await select.onchange();}
  }catch(e){if(sheet.isConnected)status.textContent=e.message;}
 }

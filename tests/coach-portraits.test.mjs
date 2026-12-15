@@ -45,3 +45,19 @@ test('private portraits replace atomically and delete without persisting origina
  await repo.remove(team,player);
  assert.equal(await repo.read(team,player),undefined);
 });
+
+test('store uses binary buffers instead of Blob records while it still reads previous private portraits',async()=>{
+ const idb=new IDBFactory(),repo=coachPortraitRepository({indexedDB:idb,permitted:()=>true});
+ const team={id:'synthetic-team',archived:false},player={id:'synthetic-adult',teamId:team.id,archived:false};
+ const crop={x:50,y:50,zoom:110},variants=portraitWidths.map(width=>({width,height:width*5/4,blob:new Blob([webp(width,width*5/4)],{type:'image/webp'})}));
+ await repo.replace(team,player,{crop,variants});
+ const db=await new Promise((ok,fail)=>{const r=idb.open('teachapp-coach-portraits',1);r.onsuccess=()=>ok(r.result);r.onerror=()=>fail(r.error);});
+ const key=JSON.stringify([team.id,player.id]);
+ const raw=await new Promise(ok=>{const r=db.transaction('portraits').objectStore('portraits').get(key);r.onsuccess=()=>ok(r.result);});
+ assert.equal(raw.visibility,'private');
+ assert.ok(raw.variants.every(x=>x.bytes instanceof ArrayBuffer&&!('blob' in x)));
+ assert.ok((await repo.read(team,player)).variants.every(x=>x.blob.type==='image/webp'&&!('bytes' in x)));
+ await new Promise(ok=>{const tx=db.transaction('portraits','readwrite');tx.objectStore('portraits').put({schema:1,visibility:'private',crop,variants},key);tx.oncomplete=ok;});
+ assert.ok((await repo.read(team,player)).variants.every(x=>x.blob.type==='image/webp'));
+ db.close();
+});

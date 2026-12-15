@@ -254,6 +254,7 @@ export function bindLocalProfilePortrait(sheet,frame,team,player){
   window.addEventListener(PRIVACY_VISIBILITY_EVENT,refresh);
   document.addEventListener('visibilitychange',refresh);
   requestAnimationFrame(refresh);
+  return refresh;
 }
 
 export const exerciseToneLabels=Object.freeze({warm:'Разминка',serve:'Подача',receive:'Приём',pass:'Передача',attack:'Атака',block:'Блок',defense:'Защита',game:'Игра',neutral:'Другое',rest:'Резерв'});
