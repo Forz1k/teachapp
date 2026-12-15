@@ -39,6 +39,7 @@ export async function checkMatchCentre102(context,origin){
  assert.match(await reaction.innerText(),/только в этом браузере/);
 
  await detail('Составы').click();
+ await page.locator('.fan-court-zone').first().waitFor({state:'attached'});
  assert.equal(await page.locator('.fan-court-zone').count(),12);
  await page.locator('.fan-court-half[data-side=ours] .fan-court-zone[data-zone="1"]').click();
  assert.match(await page.locator('.fan-court-detail').textContent(),/P1.+№1.+подача/);
@@ -87,7 +88,8 @@ export async function checkMatchCentre102(context,origin){
   }
  }
  await page.setViewportSize({width:390,height:820});
- await page.locator('.scoreboard-toggle').click();
+ await page.getByLabel('Дополнительные действия',{exact:true}).click();
+ await page.getByRole('button',{name:'Табло на весь экран',exact:true}).click();
  const board=page.locator('#match-scoreboard');
  await board.waitFor();assert.equal(await board.getAttribute('aria-modal'),'true');
  assert.equal(await page.locator('#portal').getAttribute('inert'),'');
@@ -123,6 +125,7 @@ export async function checkMatchCentre102(context,origin){
  assert.equal(await reaction.count(),1);
  assert.equal(await reaction.getByRole('button',{name:'❤️ Верю в команду',exact:true}).getAttribute('aria-pressed'),'false','test never reuses a real choice');
  await detail('Составы').click();
+ await page.locator('.fan-court-zone').first().waitFor({state:'attached'});
  assert.equal(await page.locator('.fan-court-zone').count(),12);
  await feed({schema:1,team:'ТЕСТ · Синие',updatedAt:Date.now()+1,match:{...final,id:trial.id,opponent:trial.opponent},schedule:[],archive:[]});
  await page.locator('.fan-final').waitFor();
