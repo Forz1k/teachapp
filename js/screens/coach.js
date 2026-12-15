@@ -20,7 +20,7 @@ import * as C from '../coach.js';
 import * as db from '../db.js';
 import {playerPublicationPermissionDrafts} from '../public-player-preview.js';
 import {createCoachPublicationBinding,encodeCoachPortrait} from '../player-publication-client.js';
-import {portalInfo,publishedPlayerPermissionAvailable,sendPlayerPermission} from '../public-publisher.js';
+import {portalInfo,playerRosterPublicationMode,publishedPlayerPermissionAvailable,sendPlayerPermission,removePlayerBeforeRosterChange} from '../public-publisher.js';
 import {coachPortraitRepository} from '../coach-portraits.js';
 
 
@@ -100,6 +100,7 @@ function teamForm(team,refresh){
     const r=await C.saveTeam({...team,name:name.value});selectedTeam=r.id;selectedSection='roster';
   },refresh);
 }
+const publicationChangeDisabled=()=>db.isEncryptedStorage()||document.hidden||document.body.classList.contains('privacy-covered');
 function playerForm(team,player,refresh){
   const name=input(player?.name||'','text',{maxlength:200}),num=input(player?.number??'','number',{min:0,max:99,step:1}),position=select(entries(C.positions),player?.position||'universal');
   let limits=(player?.restrictions||[]).map(r=>({...r}));
@@ -115,9 +116,16 @@ function playerForm(team,player,refresh){
   }
   draw();
   form(player?'Карточка игрока':'Новая спортсменка',[field('Имя и фамилия',name),field('Игровой номер',num),field('Позиция',position),
+    player?p('Изменения профиля сохраняются в приложении. Чтобы обновить сайт, сначала синхронизируй номера при их изменении или обнови фото и данные в разделе публикации.'):null,
     p('Указывайте только необходимые ограничения, доступные вам как тренеру. Школьные медицинские сведения не импортируются. Без диагноза.'),list,
     btn('+ Ограничение',()=>{limits.push({activityId:'volley',type:'avoid',dateFrom:todayIso(),dateTo:null});draw();})],
-    ()=>C.savePlayer({...player,teamId:team.id,name:name.value,number:number(num),position:position.value,restrictions:limits}),refresh);
+    async()=>{
+     const updatedNumber=number(num);
+     if(player&&!player.archived&&player.number!==updatedNumber){
+      await removePlayerBeforeRosterChange(team.id,player.id,publicationChangeDisabled);
+     }
+     return C.savePlayer({...player,teamId:team.id,name:name.value,number:updatedNumber,position:position.value,restrictions:limits});
+    },refresh);
 }
 function playerTimeline(match,playerId){
  const body=el('div',{class:'court-time-timeline'}),details=el('details',{},[el('summary',{text:'Шкала нахождения на площадке'}),body]);let loaded=false;
@@ -140,10 +148,15 @@ export function coachPublicationPermissionCard(team,player,{drafts=playerPublica
  const button=btn('Разрешение: нет',null,'wide');
  const message=el('p',{role:'status'});
  const mode=p('Проверяем доступность сервера…');
- const panel=card('Показ на зрительском сайте',[button,message,mode]);
+ const publish=btn('Обновить фото и данные на сайте',null,'wide');
+ const expiry=input('','date',{min:todayIso(),max:new Date(Date.now()+179*86400000).toISOString().slice(0,10)});
+ const expiryField=field('Разрешение действует по (включительно)',expiry);
+ const panel=card('Показ на зрительском сайте',[expiryField,button,publish,message,mode]);
  let allowed=false,busy=false,unknown=false;
  const editable=team.archived===false&&player.archived===false&&Number.isInteger(player.number);
  const update=()=>{button.textContent=(drafts.localOnly?'Согласие (локально): ':'Разрешение: ')+(unknown?'не проверено':allowed?'есть':'нет');button.setAttribute('aria-pressed',String(allowed&&!unknown));button.disabled=busy||encrypted||unknown||(!editable&&!allowed);
+  expiryField.hidden=encrypted||unknown||allowed||!editable||!drafts.online;expiry.disabled=busy;
+  publish.hidden=encrypted||unknown||!allowed||!editable||!drafts.canRefresh;publish.disabled=busy;
   onState?.(encrypted?'Закрыто защищённым режимом':busy?'Проверяем разрешение':unknown?'Разрешение не проверено':drafts.localOnly?(allowed?'Согласие отмечено локально':'Нет локальной отметки'):(allowed?'Разрешение есть':'Публикация запрещена'));
  };
  if(encrypted){message.textContent='Редактирование недоступно в защищённом режиме.';mode.textContent='';update();return panel;}
@@ -159,14 +172,64 @@ export function coachPublicationPermissionCard(team,player,{drafts=playerPublica
   try{
    const next=!allowed;
    if(next&&!editable)return;
+   const until=next&&drafts.online?Date.parse(expiry.value+'T23:59:59.999'):undefined;
+   if(next&&drafts.online&&(!Number.isFinite(until)||until<=Date.now()||until>Date.now()+180*86400000)){
+    message.textContent='Укажи фактическую дату окончания разрешения, не дальше 180 дней.';expiry.focus();return;
+   }
    if(next&&!await confirm({title:'Разрешение получено?',text:'Отметь только если есть разрешение на публичный показ фото, имени, спортивных показателей и истории матчей. Эта кнопка не заменяет согласие.',ok:'Да, разрешение есть'}))return;
    if(!panel.isConnected)return;
-   allowed=await drafts.set(team.id,player.id,next,next);
+   allowed=await drafts.set(team.id,player.id,next,next,until);
    hint();
-  }catch{unknown=true;message.textContent='Не удалось подтвердить изменение. Открой карточку снова.';}
+  }catch{
+   try{allowed=await drafts.read(team.id,player.id);hint();message.textContent='Изменение не подтверждено. Показано текущее состояние сервера; при необходимости повтори действие.';}
+   catch{unknown=true;message.textContent='Не удалось подтвердить изменение. Открой карточку снова.';}
+  }
+  finally{busy=false;update();}
+ };
+ publish.onclick=async()=>{
+  if(publish.hidden||busy||!panel.isConnected)return;
+  busy=true;update();
+  try{
+   allowed=await drafts.refresh(team.id,player.id);
+   hint();message.textContent='Фото и данные обновлены. Срок разрешения не изменился.';
+  }catch{unknown=true;message.textContent='Обновление не подтверждено. Открой карточку снова и проверь разрешение.';}
   finally{busy=false;update();}
  };
  return panel;
+}
+function rosterPublicationCard(team,active){
+ const status=el('p',{role:'status'});
+ const disabled=()=>db.isEncryptedStorage()||document.hidden||document.body.classList.contains('privacy-covered');
+ const setup=btn('Связать команду с сайтом',async()=>{
+  if(disabled()||setup.disabled)return;setup.disabled=true;
+  try{
+   const confirmed=await ui.confirmDialog({title:'Связать '+team.name+' с основным сайтом?',text:'Привязка однократная. Она не публикует номера, имена или фотографии. После неё номера и разрешения можно публиковать раздельно.',ok:'Связать команду'});
+   if(!confirmed||disabled()||!setup.isConnected)return;
+   await sendPlayerPermission(team.id,{action:'bind-team',teamId:team.id,confirmed:true});
+   mode='ready';status.textContent='Команда связана. Теперь можно отправить игровые номера.';
+  }catch(error){status.textContent=error.message||'Не удалось связать команду.';}
+  finally{setup.disabled=false;update();}
+ },'wide');
+ let mode='loading';
+ const send=btn('Синхронизировать номера на сайте',async()=>{
+  if(disabled()||send.disabled)return;
+  send.disabled=true;
+  try{
+   const players=active.filter(player=>Number.isInteger(player.number)&&player.number>=0&&player.number<=99)
+    .map(player=>({playerId:player.id,number:player.number}));
+   if(new Set(players.map(player=>player.number)).size!==players.length){status.textContent='Сначала исправь повторяющиеся номера в составе.';return;}
+   const {version}=await sendPlayerPermission(team.id,{action:'roster-version',teamId:team.id});
+   if(!await ui.confirmDialog({title:'Обновить номера на сайте?',text:'Будет опубликовано номеров: '+players.length+'. У выбывших игроков и при смене номера старые публичные карточки и фото будут удалены. Новые разрешения не выдаются.',ok:'Синхронизировать'}))return;
+   if(disabled()||!send.isConnected)return;
+   await sendPlayerPermission(team.id,{action:'roster-sync',teamId:team.id,expected:version,players});
+   status.textContent='Состав на сайте обновлён. Новых разрешений не выдано.';
+  }catch(error){status.textContent=error.message||'Не удалось обновить состав на сайте.';}
+  finally{send.disabled=false;}
+ },'wide');
+ const update=()=>{setup.hidden=mode!=='setup';send.hidden=mode!=='ready';};
+ update();
+ void playerRosterPublicationMode(team.id).then(result=>{mode=result;if(result==='unavailable')status.textContent='Сервер публикации ещё не подключён к этой команде.';}).catch(()=>{mode='unavailable';status.textContent='Не удалось проверить подключение к сайту.';}).finally(update);
+ return card('Состав на зрительском сайте',[p('Номера активных игроков без имён и фото, если для них нет действующего разрешения.'),setup,send,status]);
 }
 function publicationBinding(team,player,view){
  const drafts=playerPublicationPermissionDrafts(db);
@@ -321,7 +384,10 @@ function playerCard(team,player,view,refresh,{publication:showPermission=false}=
     content,disclosure('Карточка и ограничения','Только для тренера',[
       p('Ограничений внесено: '+player.restrictions.length),
       ...player.restrictions.map(r=>p(activityName(r.activityId)+' · '+(r.type==='avoid'?'не выполнять':'адаптировать')+' · '+r.dateFrom+' — '+(r.dateTo||'бессрочно'))),
-      btn(player.archived?'Вернуть в состав':'В архив',()=>confirm('Изменить состав?','История тренировок и матчей сохранится.',()=>C.savePlayer({...player,archived:!player.archived}),refresh),'wide')
+      btn(player.archived?'Вернуть в состав':'В архив',()=>confirm('Изменить состав?','История тренировок и матчей сохранится.',async()=>{
+       if(!player.archived)await removePlayerBeforeRosterChange(team.id,player.id,publicationChangeDisabled);
+       return C.savePlayer({...player,archived:!player.archived});
+      },refresh),'wide')
     ])
   ]);
   if(ui.openCoachWorkspace('profile',sheet,{fullHeight:true})){
@@ -772,6 +838,7 @@ export async function renderCoach(root,ctx={}){
       }else if(section==='roster'){
         const active=view.players.filter(p=>!p.archived),arch=view.players.filter(p=>p.archived);
         body.append(sectionIntro('Состав команды',active.length+' в активном составе','classes',team.archived?null:btn('+ Игрок',()=>playerForm(team,null,refresh),'primary')));
+        if(!team.archived&&!db.isEncryptedStorage())body.append(rosterPublicationCard(team,active));
         body.append(el('section',{class:'cs-roster-directory','aria-label':'Игроки'},[...directory(team,view,C.positions,(player,opts)=>playerCard(team,player,view,refresh,opts),team.archived?null:player=>playerForm(team,player,refresh)),
           arch.length?disclosure('Архив игроков ('+arch.length+')',null,arch.map(player=>btn(label(player),()=>playerCard(team,player,view,refresh),'wide'))):null]));
         body.append(disclosure('Расстановка и развитие','Подбор состава, цели и тактическая доска',[

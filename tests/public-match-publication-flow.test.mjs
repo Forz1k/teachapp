@@ -47,7 +47,7 @@ test('confirmed score CAS drives the closed sidecar and the real client redacts 
  };
  const view=()=>readMatchIdentityView(raw?.match,{origin:playerPublicationOrigin,primary:true,fresh:true,fetcher:async url=>service(new Request(url))});
  try{
-  await command({action:'set',teamId:team,playerId:athlete.id,expected:0,allowed:true,confirmed:true,number:athlete.number,
+  await command({action:'set',teamId:team,playerId:athlete.id,expected:0,allowed:true,confirmed:true,expiresAt:Date.now()+86400000,number:athlete.number,
    name:'Тестовая спортсменка',position:'outside',photo:'UklGRiIAAABXRUJQVlA4IBYAAAAwAQCdASoBAAEADsD+JaQAA3AAAAAA'});
   await coach.connectPortal(team,{origin:primaryPortal.origin,apiKey:'test_key_public',email:'coach@example.org',password:'test-password',slug:primaryPortal.slug,team:'Гимназия №26'},fetcher);
   coach.setPortalSettings(team,{numbers:true});

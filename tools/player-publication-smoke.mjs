@@ -32,12 +32,15 @@ const origin='http://127.0.0.1:'+server.address().port;
 const data=new Map();
 const storage={get:async k=>structuredClone(data.get(k)),put:async(k,v)=>data.set(k,structuredClone(v)),
  delete:async k=>data.delete(k)};
-storage.transaction=fn=>fn(storage);
+let queue=Promise.resolve();
+storage.transaction=fn=>{const job=queue.then(()=>fn(storage));queue=job.catch(()=>{});return job;};
 service=createPlayerPublicationService({origin,coachOrigins:[origin],scope:'fixture-public-0001',privateTeam:'fixture-cabinet',
- storage,authorize:async token=>token==='local-fixture-coach'});
+ storage,requireRosterSync:true,authorize:async token=>token==='local-fixture-coach'});
 let b;
 try{
  b=await chromium.launch(process.env.CHROMIUM_PATH?{executablePath:process.env.CHROMIUM_PATH}:{});
+ const testRoster=await fetch(origin+'/api/player-publication/coach',{method:'POST',headers:{Origin:origin,Authorization:'Bearer local-fixture-coach','Content-Type':'application/json'},body:JSON.stringify({action:'roster-sync',teamId:'fixture-cabinet',expected:0,players:[{playerId:'fixture-player',number:7},{playerId:'fixture-never-consented',number:9}]})});
+ assert.equal(testRoster.status,200);
  const viewer=await b.newPage({viewport:{width:390,height:844},serviceWorkers:'block'}),coach=await b.newPage({serviceWorkers:'block'});
  for(const page of [viewer,coach])await page.route('**/*',r=>new URL(r.request().url()).origin===origin?r.continue():r.abort());
  await viewer.clock.install();await viewer.goto(origin+'/viewer-fixture');
@@ -63,11 +66,18 @@ try{
   document.querySelector('#root').append(coachPublicationPermissionCard(team,player,{drafts,encrypted:false}));
  });
  await viewer.getByText('№ 7',{exact:true}).waitFor();assert.equal(await viewer.locator('img').count(),0);
+ const expiry=new Date(Date.now()+86400000).toISOString().slice(0,10);
+ await coach.locator('input[type=date]').fill(expiry);
  await coach.getByRole('button',{name:'Разрешение: нет',exact:true}).click();
  await coach.getByRole('button',{name:'Да, разрешение есть',exact:true}).click();
  await coach.getByRole('button',{name:'Разрешение: есть',exact:true}).waitFor();
  await viewer.clock.fastForward(11000);
  await viewer.getByText('№ 7 · Учебный пример',{exact:true}).waitFor();
+ const noConsent=viewer.locator('.squad-card').filter({hasText:'№ 9'});
+ await noConsent.waitFor();
+ assert.equal(await noConsent.getAttribute('data-public-fields'),'number');
+ assert.equal(await noConsent.locator('.v6-squad-jersey').count(),1);
+ assert.equal(await noConsent.locator('img,button,.squad-caption').count(),0);
  const image=viewer.locator('.sport-profile-photo');
  await viewer.waitForFunction(()=>document.querySelector('.sport-profile-photo')?.naturalWidth===1);
  const src=await image.getAttribute('src');assert.ok(src);
@@ -81,6 +91,7 @@ try{
  await coach.getByRole('button',{name:'Разрешение: нет',exact:true}).waitFor();
  assert.equal((await fetch(origin+src)).status,404);
  await viewer.clock.fastForward(11000);
+ await image.waitFor({state:'detached'});
  await viewer.getByText('№ 7',{exact:true}).waitFor();assert.equal(await viewer.locator('img').count(),0);
  console.log('PLAYER PUBLICATION PASS: real coach control → authorized server → open viewer; withdraw removes name, stats and portrait; old URL 404');
 }finally{await b?.close();await new Promise(r=>server.close(r));}

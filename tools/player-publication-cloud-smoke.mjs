@@ -30,11 +30,11 @@ const records=new Map([[ownerToken,owner],[otherToken,other],[revokedToken,owner
 const badSignature=ownerToken.slice(0,ownerToken.lastIndexOf('.')+1)+Buffer.alloc(256).toString('base64url');
 let mf,grant=true,enabled=true,redirect=false,unexpected=0,lookups=0,grantReads=0;
 const json=(value,headers={})=>new Response(JSON.stringify(value),{headers:{'Content-Type':'application/json',...headers}});
-const start=async(mode='enabled')=>{
+const start=async(mode='enabled',enroll=false)=>{
  mf=new Miniflare(convertV4MiniflareOptions({name:'teachapp-player-publication-candidate',modules:true,script,compatibilityDate:'2026-03-01',
   bindings:{PLAYER_PUBLICATION_MODE:mode,PLAYER_IDENTITY_EPOCH:'8'.repeat(64),PLAYER_PUBLIC_TEAM:'fictional-public-scope',
-   PLAYER_PRIVATE_TEAM:'fictional-private-team'},durableObjects:{PLAYER_ROSTER:{className:'PlayerPublicationObject',useSQLite:true}},
-  resourcePersistencePath:root,enableDevRegistry:false,upstream:origin,cf:{colo:'TST',country:'GB'},
+   ...(enroll?{PLAYER_TEAM_ENROLLMENT:'explicit'}:{PLAYER_PRIVATE_TEAM:'fictional-private-team'})},durableObjects:{PLAYER_ROSTER:{className:'PlayerPublicationObject',useSQLite:true}},
+  resourcePersistencePath:enroll?join(root,'explicit'):root,enableDevRegistry:false,upstream:origin,cf:{colo:'TST',country:'GB'},
   async outboundService(req){
    const url=new URL(req.url);
    if(req.url===FIREBASE_JWKS&&req.method==='GET')return json({keys:[key]},{'Cache-Control':'public, max-age=300'});
@@ -53,7 +53,7 @@ const start=async(mode='enabled')=>{
 };
 const stop=async()=>{if(mf){await mf.dispose();mf=null;}};
 const teamId='fictional-private-team',playerId='fixture-athlete';
-const body={action:'set',teamId,playerId,expected:0,allowed:true,confirmed:true,number:17,name:'Спортсменка из теста',
+const body={action:'set',teamId,playerId,expected:0,allowed:true,confirmed:true,expiresAt:Date.now()+86400000,number:17,name:'Спортсменка из теста',
  position:'outside',stats:{points:8},photo:'UklGRiIAAABXRUJQVlA4IBYAAAAwAQCdASoBAAEADsD+JaQAA3AAAAAA'};
 const read=(path='roster')=>mf.dispatchFetch(new URL(path,base));
 const command=(data=body,to=ownerToken)=>mf.dispatchFetch(base+'coach',{method:'POST',
@@ -87,6 +87,42 @@ try{
  await stop();await start();
  assert.deepEqual(await (await read()).json(),{players:[{number:17}]});
  assert.equal((await read(path)).status,404);
+ const commandFor=(action,data={})=>command({teamId,playerId,action,...data});
+ assert.equal((await commandFor('roster-version')).status,200);
+ const snapshot=[{playerId,number:17},{playerId:'fixture-never-approved',number:25}];
+ assert.equal((await commandFor('roster-sync',{expected:2,players:snapshot})).status,200);
+ assert.deepEqual(await (await read()).json(),{authoritative:true,players:[{number:17},{number:25}]});
+ assert.equal((await commandFor('refresh',{expected:2,rosterExpected:3,number:17,name:'Новая подпись'})).status,409);
+ assert.equal((await command({...body,expected:2,rosterExpected:3})).status,200);
+ const next=(await (await read()).json()).players[0];assert.equal((await read(next.photo)).status,200);
+ assert.equal((await commandFor('refresh',{expected:3,rosterExpected:4,number:17,name:'Новая подпись'})).status,200);
+ assert.equal((await read(next.photo)).status,404);
+ assert.equal((await commandFor('roster-remove',{expected:4,rosterExpected:5})).status,200);
+ assert.equal((await read('profile/'+next.profile)).status,404);
+ assert.deepEqual(await (await read()).json(),{authoritative:true,players:[{number:25}]});
+ await stop();await start('enabled',true);
+ assert.deepEqual(await (await read('capability')).json(),{schema:1,setup:1});
+ assert.deepEqual(await (await read()).json(),{players:[]});
+ assert.equal((await command()).status,404);
+ const bind=(id=teamId,to=ownerToken,confirmed=true)=>mf.dispatchFetch(base+'setup',{method:'POST',
+  headers:{Origin:'https://forz1k.github.io',Authorization:'Bearer '+to,'Content-Type':'application/json'},body:JSON.stringify({teamId:id,confirmed})});
+ assert.equal((await bind(teamId,otherToken)).status,403);
+ assert.equal((await bind(teamId,ownerToken,false)).status,400);
+ grant=false;assert.equal((await bind()).status,403);grant=true;
+ assert.equal((await bind()).status,200);
+ assert.equal((await bind('different-team')).status,409);
+ assert.equal((await command()).status,428,'grant requires initial anonymous roster');
+ assert.equal((await commandFor('roster-sync',{expected:0,players:snapshot})).status,200);
+ assert.deepEqual(await (await read()).json(),{authoritative:true,players:[{number:17},{number:25}]});
+ await stop();await start('enabled',true);
+ assert.equal((await bind('different-team')).status,409);
+ assert.equal((await command({...body,expected:1,rosterExpected:1})).status,200);
+ const explicit=await (await read()).json();
+ const photoURL=explicit.players[0].photo;assert.equal((await read(photoURL)).status,200);
+ assert.deepEqual(explicit.players[1],{number:25});
+ assert.equal((await commandFor('set',{allowed:false,expected:2,rosterExpected:2})).status,200);
+ assert.equal((await read(photoURL)).status,404);
+ assert.deepEqual(await (await read()).json(),{authoritative:true,players:[{number:17},{number:25}]});
  assert.equal(unexpected,0);
  console.log('PLAYER PUBLICATION WORKERD PASS: signed owner only, publisher grant, SQLite persistence, revocation and disabled gate');
 }finally{await stop();await rm(root,{recursive:true,force:true});}

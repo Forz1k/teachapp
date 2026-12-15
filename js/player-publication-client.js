@@ -17,6 +17,7 @@ export function publicRosterRows(value){
   // A number-only response cannot acquire identity through untrusted URLs or
   // cached/live match rows. Extra fields are accepted from the roster API only.
   if(typeof raw.name==='string'&&raw.name.trim()&&raw.name.length<=120)row.name=raw.name.trim();
+  if(!row.name){out.push(row);continue;}
   if(Object.hasOwn(positions,raw.position))row.position=positions[raw.position];
   if(typeof raw.photo==='string'&&photoPath.test(raw.photo))row.photo=raw.photo;
   if(row.name&&profileKey(raw.profile))row.profile=raw.profile;
@@ -93,11 +94,16 @@ export async function matchIdentityCapability(fetcher=globalThis.fetch,origin=pl
   return result?.schema===1&&result.matchIdentity===1;
  }catch{return false;}
 }
-export async function rosterCapability(fetcher=globalThis.fetch,origin=playerPublicationOrigin){
+export async function rosterAvailability(fetcher=globalThis.fetch,origin=playerPublicationOrigin){
  const response=await fetcher(origin+root+'capability',requestOptions());
- if(response.status===404)return false;
- if(!response.ok||(await response.json()).schema!==1)throw Error('Сервер разрешений недоступен.');
- return true;
+ if(response.status===404)return 'unavailable';
+ if(!response.ok)throw Error('Сервер разрешений недоступен.');
+ const result=await response.json();
+ if(result?.schema!==1)throw Error('Сервер разрешений недоступен.');
+ return result.setup===1?'setup':'ready';
+}
+export async function rosterCapability(fetcher=globalThis.fetch,origin=playerPublicationOrigin){
+ return await rosterAvailability(fetcher,origin)==='ready';
 }
 export async function encodeCoachPortrait(blob){
  if(!(blob instanceof Blob)||blob.type!=='image/webp'||blob.size>96*1024)throw Error('Не удалось подготовить публичную миниатюру.');
@@ -106,9 +112,10 @@ export async function encodeCoachPortrait(blob){
  return btoa(result);
 }
 export function createCoachPublicationBinding({drafts,available,command,describe=async()=>({}),disabled=()=>false}){
- let authority=null,expected=0,target=null,unavailable=false;
+ let authority=null,expected=0,rosterExpected,target=null,unavailable=false;
  return {
   get online(){return authority==='server';},
+  get canRefresh(){return authority==='server'&&Number.isSafeInteger(rosterExpected);},
   get localOnly(){return authority==='local';},
   get capabilityUnavailable(){return unavailable;},
   async read(teamId,playerId){
@@ -127,15 +134,23 @@ export function createCoachPublicationBinding({drafts,available,command,describe
    const answer=await command(teamId,{action:'read',teamId,playerId});
    if(disabled())throw Error('Редактирование недоступно.');
    target=[teamId,playerId];authority='server';
-   expected=answer.revision;return answer.allowed;
+   expected=answer.revision;rosterExpected=answer.rosterVersion;return answer.allowed;
   },
-  async set(teamId,playerId,allowed,confirmed){
+  async set(teamId,playerId,allowed,confirmed,expiresAt){
    if(disabled()||!authority||target?.[0]!==teamId||target?.[1]!==playerId)throw Error('Откройте карточку заново.');
    if(authority==='local')return drafts.set(teamId,playerId,allowed,confirmed);
    const extra=allowed?await describe():{};
    if(disabled())throw Error('Редактирование недоступно.');
-   const answer=await command(teamId,{...extra,action:'set',teamId,playerId,expected,allowed,confirmed});
-   expected=answer.revision;
+   const answer=await command(teamId,{...extra,action:'set',teamId,playerId,expected,rosterExpected,allowed,confirmed,expiresAt});
+   expected=answer.revision;rosterExpected=answer.rosterVersion;
+   return answer.allowed;
+  },
+  async refresh(teamId,playerId){
+   if(disabled()||!this.canRefresh||target?.[0]!==teamId||target?.[1]!==playerId)throw Error('Откройте карточку заново.');
+   const extra=await describe();
+   if(disabled())throw Error('Редактирование недоступно.');
+   const answer=await command(teamId,{...extra,action:'refresh',teamId,playerId,expected,rosterExpected});
+   expected=answer.revision;rosterExpected=answer.rosterVersion;
    return answer.allowed;
   }
  };
@@ -342,11 +357,11 @@ export function mountPublishedRoster(el,{fallback=[],origin=location.origin,doc=
    const response=await fetcher(origin+root+'roster',requestOptions());
    if(response.status===404&&g===generation){win.clearInterval(interval);clear();return;}
    if(!response.ok)throw Error('unavailable');
-   const rows=publicRosterRows(await response.json());
+   const payload=await response.json(),rows=publicRosterRows(payload);
    if(!rows)throw Error('invalid profile');
    if(g!==generation||!panel.isConnected||doc.hidden)return;
    // No match-local jersey cross-link; profiles use scoped public identifiers.
-   if(rows.length){numbers=rows.map(row=>row.number);render(rows);}else{anonymize();return;}
+   if(rows.length||payload.authoritative===true){numbers=rows.map(row=>row.number);render(rows);}else{anonymize();return;}
    win.clearTimeout(expiry);expiry=win.setTimeout(anonymize,15000);
    const id=selected;
    if(id){
