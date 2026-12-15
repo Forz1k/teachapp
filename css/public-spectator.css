@@ -982,3 +982,52 @@ summary.live-lineup-line:focus-visible{outline:2px solid #9ed1ff;outline-offset:
   background:linear-gradient(90deg,#140d2090,#390f25e8 63%),url('../icons/match-huddle-mobile.webp') left top/auto 100% no-repeat;
  }
 }
+
+/* LIVE · latest confirmed rally, below the independently updated scoreboard. */
+.spectator-v2 .live-court-comment[data-kind=streak]{--volley-frame:url('../icons/volley26-streak-frame.svg');--volley-signal:#ffc998}
+.spectator-v2 .live-court-ground .live-court-comment:has(.live-event-number:not([hidden])){
+ --close-width:44px;
+ grid-template-columns:auto minmax(0,1fr) auto;min-height:44px;
+ gap:clamp(.24rem,1.35cqw,.85rem);
+ padding-inline-end:calc(var(--close-width) + clamp(.24rem,.9cqw,.66rem));
+ background:#100e1deb;
+}
+.spectator-v2 .live-court-ground .live-court-comment:has(.live-comment-point:empty){grid-template-columns:auto minmax(0,1fr)}
+.spectator-v2 .live-court-comment .live-comment-close{
+ position:absolute;inset:50% .13rem auto auto;transform:translateY(-50%);
+ width:44px;height:44px;min-height:44px;display:grid;place-items:center;padding:0;
+ border:0;background:transparent;color:#fff4fb;border-radius:8px;
+ font-size:1.55rem;font-weight:650;line-height:1;pointer-events:auto;
+}
+.spectator-v2 .live-court-comment .live-comment-close[hidden]{display:none}
+.spectator-v2 .live-court-comment .live-comment-close:hover{background:#ffffff20}
+.spectator-v2 .live-court-comment .live-comment-close:focus-visible{
+ outline:2px solid #fff;outline-offset:-4px;
+}
+.spectator-v2 .live-court-comment[data-kind=streak] .live-event-number{color:#ffd19e}
+.spectator-v2 .live-court-comment[data-kind=streak] .live-comment-copy strong{color:#fff3dc}
+@media(prefers-reduced-motion:reduce){
+ .spectator-v2 .live-court-ground .live-court-comment{animation:none}
+}
+
+/* Final · the kit's gold frame and live text; no image of an athlete. */
+.sport-award[data-side="theirs"]{
+ --award:#ffd88d;--award-fade:#b68442;--award-edge:#bc884b;
+ --award-flare:#c8a772;--award-ink:#14233b;
+}
+.sport-award::before{
+ background:radial-gradient(ellipse at 2% 2%,#fff5b470,transparent 41%),
+  repeating-conic-gradient(from 156deg at 16% -18%,transparent 0 7deg,#ffe8b416 7deg 8.5deg,transparent 9deg 24deg);
+ mask-image:radial-gradient(ellipse at 13% 11%,black 1%,transparent 80%);
+}
+.award-heading-lockup{display:flex;align-items:center;gap:.12rem;max-width:100%}
+.award-laurel{flex:0 1 auto;color:#ffd686;width:clamp(.65rem,1.9vw,1.8rem);height:auto;filter:drop-shadow(0 1px 5px #f4ac5580)}
+.award-laurel-mirror{transform:scaleX(-1)}
+.sport-award .award-stat-plate{
+ position:relative;isolation:isolate;border-top:1px solid #e8ba6eaa;
+ background:linear-gradient(180deg,#302018,#0a0c13 80%);
+}
+.sport-award .award-stat-plate::before{
+ content:"";position:absolute;inset:-1px 0 0;z-index:-1;pointer-events:none;opacity:.5;
+ background:url('../icons/volley26-mvp-frame.svg') center 53%/cover no-repeat;
+}

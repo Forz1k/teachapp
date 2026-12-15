@@ -30,7 +30,22 @@ try {
   const page=await browser.newPage({viewport:{width,height},isMobile:engine!=='firefox'&&width<=430,hasTouch:width<=430,locale:'ru-RU',serviceWorkers:'block',reducedMotion:reduced?'reduce':'no-preference'});
   page.on('pageerror',err=>errors.push(err.message));
   await page.route('**/*',r=>new URL(r.request().url()).origin===origin?r.continue():r.abort());
-  await page.addInitScript(()=>{window.EventSource=class {
+  await page.addInitScript(()=>{
+   // Hold only presentation timers during screenshots. The separate folded
+   // LIVE smoke verifies the real cadence without substituting a clock.
+   const schedule=window.setTimeout.bind(window),clear=window.clearTimeout.bind(window);
+   const held=new Map();let handle=-1;
+   window.setTimeout=(fn,ms,...args)=>{
+    if(!window.__holdPresentation||![2350,2500].includes(ms))return schedule(fn,ms,...args);
+    const id=handle--;held.set(id,{fn,ms,args});return id;
+   };
+   window.clearTimeout=id=>{if(held.has(id))held.delete(id);else clear(id);};
+   window.__hasHeld=ms=>[...held.values()].some(t=>t.ms===ms);
+   window.__fireHeld=ms=>{
+    const row=[...held].find(([,t])=>t.ms===ms);if(!row)return false;
+    const [id,t]=row;held.delete(id);t.fn(...t.args);return true;
+   };
+   window.EventSource=class {
    constructor(){this.handlers={};window.__push=payload=>this.handlers.put?.({type:'put',data:JSON.stringify({path:'/',data:payload})});window.__drop=()=>this.onerror?.();window.__open=()=>this.onopen?.();setTimeout(()=>{this.onopen?.();window.__matchStreamReady=true;},0);}
    addEventListener(type,fn){this.handlers[type]=fn;}
    close(){}
@@ -89,6 +104,7 @@ try {
   assert.equal(await page.locator('.live-set-chip.is-current').textContent(),'П3');
   await screenshot('live');
   if(width===390||width===1440){
+   await page.evaluate(()=>{window.__holdPresentation=true;});
    const next={...moment,seq:10,before:moment.after,after:{ours:17,theirs:12}};
    await feed({...base,match:{...match,score:next.after,courtMotion:{...match.courtMotion,revision:11,moments:[moment,next]}}});
    const card=page.locator('.live-court-ground .live-court-comment[data-kind=ace]:visible');
@@ -101,10 +117,36 @@ try {
     return card.top>=ground.top&&card.bottom<=ground.bottom&&card.top>board.bottom;
    }),'event card stays on court below the score');
    assert.deepEqual(await page.locator('.live-score-pair .live-court-points').allTextContents(),['17','12']);
+   assert.ok(await page.evaluate(()=>window.__hasHeld(2350)));
    await screenshot('event-ace');
-   await page.waitForFunction(()=>document.querySelector('.live-court-comment').hidden);
-   await page.locator('.live-court[data-view=live]').waitFor({timeout:6000});
-   await feed({...base,match:{...match,courtMotion:{...match.courtMotion,revision:12,transition:'courtFix'}}});
+   const close=card.getByRole('button',{name:'Закрыть игровую плашку',exact:true});
+   const box=await close.boundingBox();
+   assert.ok(box.width>=44&&box.height>=44);
+   if(reduced){
+    assert.equal(await card.evaluate(node=>getComputedStyle(node).animationName),'none');
+    await close.tap();
+    await card.waitFor({state:'hidden'});
+    assert.equal(await page.locator('.live-court').getAttribute('data-view'),'live');
+   }else{
+    assert.ok(await page.evaluate(()=>window.__fireHeld(2350)));
+    await page.locator('.live-court[data-view=replay]').waitFor({timeout:4000});
+    assert.ok(await page.evaluate(()=>window.__hasHeld(2500)));
+   }
+   const third={...next,seq:11,before:next.after,after:{ours:18,theirs:12}};
+   await feed({...base,match:{...match,score:third.after,courtMotion:{...match.courtMotion,revision:12,moments:[moment,next,third]}}});
+   const streak=page.locator('.live-court-ground .live-court-comment[data-kind=streak]:visible');
+   await streak.waitFor({timeout:2500});
+   assert.equal(await page.locator('.live-court').getAttribute('data-view'),'live','new rally interrupts automated replay');
+   assert.deepEqual(await page.locator('.live-score-pair .live-court-points').allTextContents(),['18','12']);
+   assert.match(await streak.textContent(),/3 подряд/);
+   assert.equal(await streak.locator('.live-comment-point').textContent(),'','a streak does not add another point');
+   await screenshot('event-streak');
+   await page.keyboard.press('Escape');
+   await streak.waitFor({state:'hidden'});
+   assert.equal(await page.locator('.live-court').getAttribute('data-view'),'live');
+   assert.equal(await page.evaluate(()=>window.__hasHeld(2350)||window.__hasHeld(2500)),false);
+   await page.evaluate(()=>{window.__holdPresentation=false;});
+   await feed({...base,match:{...match,courtMotion:{...match.courtMotion,revision:13,transition:'courtFix'}}});
   }
   await page.locator('[data-live-match-tab=stats]').click();
   await page.locator('.flow-map').waitFor({timeout:4000});
@@ -158,6 +200,8 @@ try {
   assert.deepEqual(await awards.locator('.sport-award-title').allTextContents(),['Игрок №7','Игрок №1']);
   assert.deepEqual(await awards.first().locator('.award-stat-plate dd').allTextContents(),['8','5','2','1']);
   assert.equal(await awards.locator('.award-jersey svg').count(),2);
+  assert.equal(await page.locator('.award-stage-caption').textContent(),'Подтверждено тренером');
+  assert.match(await awards.first().locator('.award-stat-plate').evaluate(n=>getComputedStyle(n,'::before').backgroundImage),/volley26-mvp-frame\.svg/);
   assert.equal(await awards.locator('img:not(.award-team-mark)').count(),0,'jersey alone never authorizes an identity photo');
   if(reduced)assert.equal(await awards.first().evaluate(n=>getComputedStyle(n).animationName),'none');
   const panel=await page.locator('.sport-award-section').elementHandle();

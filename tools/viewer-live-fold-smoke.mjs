@@ -3,7 +3,7 @@ import assert from 'node:assert/strict';
 import {createServer} from 'node:http';
 import {mkdir,readFile} from 'node:fs/promises';
 import {resolve,sep,extname,join} from 'node:path';
-import {chromium,webkit} from 'playwright';
+const {chromium,webkit}=await import(process.env.SPECTATOR_PLAYWRIGHT_PATH||'playwright');
 const root=resolve(process.argv[2]||process.cwd());
 const mime={'.html':'text/html; charset=utf-8','.js':'text/javascript; charset=utf-8','.css':'text/css; charset=utf-8','.json':'application/json','.webmanifest':'application/manifest+json','.svg':'image/svg+xml','.png':'image/png','.webp':'image/webp'};
 const server=createServer(async(req,res)=>{
@@ -426,8 +426,13 @@ try{
      await push({type:'rally',side:'ours',kind:'kill',player:'test-a-4',placement:3});
      const commentator=liveCourt.locator('.live-court-comment');
      await commentator.waitFor();
-     const center=await commentator.evaluate(n=>{const box=n.getBoundingClientRect();return Math.abs(box.x+box.width/2-innerWidth/2);});
-     assert.ok(center<3,'commentator is centered on screen');
+     const geometry=await commentator.evaluate(n=>{
+      const box=n.getBoundingClientRect(),court=n.closest('.live-court-ground')?.getBoundingClientRect();
+      const score=n.closest('.live-court').querySelector('.live-court-board').getBoundingClientRect();
+      return court&&{center:Math.abs(box.x+box.width/2-court.x-court.width/2),top:box.top,courtTop:court.top,scoreBottom:score.bottom};
+     });
+     assert.ok(geometry&&geometry.center<3&&geometry.top>=geometry.courtTop&&geometry.top>=geometry.scoreBottom,
+      'commentator is centered on the court and stays below the score');
      await page.waitForFunction(()=>document.querySelector('.live-court')?.dataset.view==='replay');
      await commentator.waitFor({state:'hidden'});
      await page.waitForFunction(()=>document.querySelector('.live-court')?.dataset.view==='live');
