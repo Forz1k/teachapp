@@ -231,6 +231,13 @@ class ReviewTests(unittest.TestCase):
         with self.assertRaisesRegex(ValueError, "Special file"):
             R.verify_archives(review, SHA, paths)
 
+    def test_broadcast_v5_allows_only_the_reviewed_webp_names(self):
+        for name in R.BROADCAST_V5_MEDIA:
+            self.assertTrue(R.static_name(name))
+        self.assertFalse(R.static_name("icons/volley26-v5-player.webp"))
+        self.assertFalse(R.static_name("icons/volley26-v5-photo.webp"))
+        self.assertFalse(R.static_name("artifacts/volley26/v5/authorized-shots/player.webp"))
+
     def test_no_unknown_manifest_fields_or_duplicate_keys(self):
         self.manifest["extra"] = "x"
         review, paths = self.check()

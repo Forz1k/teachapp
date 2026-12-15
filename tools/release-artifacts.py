@@ -26,6 +26,11 @@ REQUIRED = {"index.html", "live/index.html", "manifest.webmanifest", "sw.js",
 VIEWER_FILES = {"fan-sw.js", "live/fan-sw.js", "fan-viewer.webmanifest",
                 "live/fan-viewer.webmanifest"}
 SPECTATOR_SHELL = {"css/public-spectator.css", "js/public-spectator.js", "icons/spectator-court.webp","icons/match-huddle.webp","icons/match-huddle-mobile.webp"}
+BROADCAST_V5_STYLE = "css/public-volley26-broadcast-v5.css"
+BROADCAST_V5_MEDIA = {
+    "icons/volley26-v5-arena.webp", "icons/volley26-v5-arena-small.webp",
+    "icons/volley26-v5-ball.webp", "icons/volley26-v5-kit.webp",
+}
 ARENA_ADAPTER = "js/public-arena-replay.js"
 ARENA_LAZY = {"css/public-arena-replay.css", "js/arena.js", "js/arena-model.js", "js/arena-render.js"}
 
@@ -82,7 +87,7 @@ def safe_name(name):
 
 
 def static_name(name):
-    return name in REQUIRED or name in VIEWER_FILES or name in {".nojekyll", "live/obs.html", "live/admin/index.html", "icons/spectator-court.webp","icons/match-huddle.webp","icons/match-huddle-mobile.webp"} or re.fullmatch(
+    return name in REQUIRED or name in VIEWER_FILES or name in BROADCAST_V5_MEDIA or name in {".nojekyll", "live/obs.html", "live/admin/index.html", "icons/spectator-court.webp","icons/match-huddle.webp","icons/match-huddle-mobile.webp"} or re.fullmatch(
         r"(?:js/(?:[a-z0-9_-]+/)*[a-z0-9_-]+\.js|css/[a-z0-9_-]+\.css|icons/[a-z0-9_-]+\.(?:png|svg))", name) is not None
 
 
@@ -217,6 +222,9 @@ def verify_archives(review, sha, paths, expected_pr=116):
                           entry_limit=1500, file_limit=MAX_FILE, read_contents=True)
     require(REQUIRED | {".nojekyll"} <= set(package) and all(static_name(p) for p in package),
             "Missing or forbidden static path")
+    packaged_broadcast = BROADCAST_V5_MEDIA & set(package)
+    require(packaged_broadcast == (BROADCAST_V5_MEDIA if BROADCAST_V5_STYLE in package else set()),
+            "Unmatched lazy broadcast media")
     paths_in_manifest = []
     for row in manifest["files"]:
         require(exact(row, ("path", "bytes", "sha256")) and isinstance(row["path"], str) and
@@ -260,6 +268,7 @@ def verify_archives(review, sha, paths, expected_pr=116):
     require(not cached.intersection(SPECTATOR_SHELL) or SPECTATOR_SHELL <= cached,
             "Incomplete spectator shell")
     require(not cached.intersection(ARENA_LAZY), "Arena payload must be lazy, not precached")
+    require(not cached.intersection(BROADCAST_V5_MEDIA), "Broadcast art must be lazy, not precached")
     lazy = ARENA_LAZY if ARENA_ADAPTER in cached else set()
     require(not lazy or SPECTATOR_SHELL <= cached, "Missing spectator shell for Arena")
     if lazy:
@@ -270,9 +279,10 @@ def verify_archives(review, sha, paths, expected_pr=116):
         require(marker is not None, "Missing viewer shell asset list")
         viewer_cache = set(re.findall(r"'([^']+)'", marker.group(1)))
         require((SPECTATOR_SHELL | {ARENA_ADAPTER}) <= viewer_cache
-                and not (ARENA_LAZY & viewer_cache), "Invalid Arena viewer cache")
+                and not ((ARENA_LAZY | BROADCAST_V5_MEDIA) & viewer_cache), "Invalid Arena viewer cache")
+        require(not packaged_broadcast or BROADCAST_V5_STYLE in viewer_cache, "Missing V5 viewer stylesheet")
     require(len(precache) == len(cached) and "" in cached and "index.html" in cached and
-            set(package) == (cached - {""}) | {"sw.js", ".nojekyll"} | online | lazy, "Static precache mismatch")
+            set(package) == (cached - {""}) | {"sw.js", ".nojekyll"} | online | lazy | packaged_broadcast, "Static precache mismatch")
     # UI artifact provenance and bounded structure only; never interpret screenshots.
     ui = inspect_zip(raw["teachapp-ui-smoke"], total_limit=MAX_ZIP, entry_limit=1000,
                      file_limit=MAX_FILE, read_contents=account)
