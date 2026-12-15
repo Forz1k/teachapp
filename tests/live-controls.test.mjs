@@ -1,5 +1,6 @@
+import {makeRehearsal} from '../tools/volley-lab/fixtures.mjs';
 import test from 'node:test';import assert from 'node:assert/strict';
-import {makeRehearsal} from '../js/volleyball.js';
+
 import {detailEvent,replayDetailed,previewRallyCorrection,legalLiberoActions,legalSubstitutions,liveMatchOverview} from '../js/match-protocol.js';
 const base=()=>makeRehearsal({short:true,id:'controls',now:new Date('2026-11-27T12:00:00Z')});
 const rally=(side='ours',kind='point',player=null,assist)=>({type:'rally',side,kind,player,...(assist?{assist}:{})});

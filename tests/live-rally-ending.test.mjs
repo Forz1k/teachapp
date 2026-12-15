@@ -1,6 +1,7 @@
+import {makeRehearsal} from '../tools/volley-lab/fixtures.mjs';
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import {makeRehearsal,replay,appendEvent,undoEvent} from '../js/volleyball.js';
+import {replay,appendEvent,undoEvent} from '../js/volleyball.js';
 const fixture=()=>makeRehearsal({short:true,id:'ending',now:new Date('2026-11-27T12:00:00Z')});
 const ace={type:'rally',side:'ours',kind:'ace',player:'test-a-1'};
 test('clean ace and reception error are different endings of one point',()=>{

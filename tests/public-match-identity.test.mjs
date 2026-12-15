@@ -1,6 +1,7 @@
+import {makeRehearsal} from '../tools/volley-lab/fixtures.mjs';
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import {makeRehearsal} from '../js/volleyball.js';
+
 import {detailEvent} from '../js/match-protocol.js';
 import {projectMatch} from '../js/public-portal.js';
 import {COURT_PUBLIC} from '../js/public-court-data.js';

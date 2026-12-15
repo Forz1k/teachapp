@@ -28,7 +28,7 @@ import {catalog} from '../health.js';
 import {todayIso,fmtFull} from '../model.js';
 import * as ui from '../ui.js';
 import {openMatchCenter} from './volleyball.js';
-import {openRehearsal} from './match-protocol.js';
+import {openRehearsal,canOpenRehearsal} from './match-protocol.js';
 import {openPublicResult} from './public-portal.js';
 import {competitionCard} from './competition-center.js';
 import {historyPanel} from './match-history.js';
@@ -622,7 +622,7 @@ export async function renderCoach(root,ctx={}){
       const currentDraft=team&&!team.archived?drafts.find(d=>d.team.id===team.id)?.draft:null;
       const draftRows=drafts.filter(d=>d.draft!==currentDraft).map(({draft,team:owner})=>btn('Восстановить LIVE · '+owner.name+' · '+draft.opponent+' · '+draft.date,()=>openMatchCenter(owner,refresh,{draftId:draft.id}),'wide'));
       const recovery=()=>{if(draftRows.length)body.append(disclosure('Сохранённые LIVE-матчи',draftRows.length+' в списке',draftRows));};
-      const practice=()=>btn('Тестовый LIVE-матч',openRehearsal);
+      const practice=()=>canOpenRehearsal()?btn('Тестовый LIVE-матч',openRehearsal):null;
       const tournaments=()=>btn('Организация соревнований',openTournaments);
       body.studioAction=id=>id==='tournaments'?openTournaments():toast('Сначала выбери команду');
       header.querySelector('.cs-resume')?.remove();

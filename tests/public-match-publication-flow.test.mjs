@@ -1,8 +1,9 @@
+import {makeRehearsal} from '../tools/volley-lab/fixtures.mjs';
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import * as coach from '../js/public-publisher.js';
 import {primaryPortal} from '../js/public-portal.js';
-import {makeRehearsal} from '../js/volleyball.js';
+
 import {detailEvent} from '../js/match-protocol.js';
 import {readMatchIdentityView,playerPublicationOrigin} from '../js/player-publication-client.js';
 import {createPlayerPublicationService} from '../server/player-publication-service.mjs';

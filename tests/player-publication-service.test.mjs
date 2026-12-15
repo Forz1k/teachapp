@@ -1,3 +1,4 @@
+import {makeRehearsal} from '../tools/volley-lab/fixtures.mjs';
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import {createPlayerPublicationService} from '../server/player-publication-service.mjs';
@@ -5,7 +6,7 @@ import {createPrimaryCoachAuthorizer} from '../server/player-publication-worker.
 import gateway from '../server/public-domain-gateway.mjs';
 import {createCoachPublicationBinding,publicRosterRows} from '../js/player-publication-client.js';
 import {privateMatchIdentityFrame} from '../js/public-match-identity.js';
-import {makeRehearsal} from '../js/volleyball.js';
+
 import {detailEvent} from '../js/match-protocol.js';
 import {COURT_PUBLIC} from '../js/public-court-data.js';
 import {projectMatch,primaryPortal} from '../js/public-portal.js';

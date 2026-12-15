@@ -448,7 +448,7 @@ async function boot() {
   if(resume){
    const restore=async()=>{if(document.body.classList.contains('privacy-covered'))return;window.removeEventListener('teachapp:privacy-visibility',restore);try{
     if(readLiveResume()?.token!==resume.token||ui.isSheetOpen())return;
-    if(resume.rehearsal){const test=rehearsalStore(),draft=test.read();if(!draft||draft.id!==resume.id){clearLiveResume(resume);return;}const M=await import('./screens/match-protocol.js');if(document.body.classList.contains('privacy-covered'))return;M.openDetailedMatch(draft,M.openRehearsal,()=>{},test);}
+    if(resume.rehearsal){const test=rehearsalStore(),draft=test.read();if(!draft||draft.id!==resume.id){clearLiveResume(resume);return;}const M=await import('./screens/match-protocol.js');if(document.body.classList.contains('privacy-covered')||!M.canOpenRehearsal())return;M.openDetailedMatch(draft,M.openRehearsal,()=>{},test);}
     else{const draft=await C.readLiveMatch(resume.id);if(!draft||draft.teamId!==resume.teamId||draft.mode!=='dual'){clearLiveResume(resume);return;}const {data}=await C.loadCoachForView(resume.teamId,{archived:true}),team=data.coachTeams.find(t=>t.id===resume.teamId);if(!team){clearLiveResume(resume);return;}const M=await import('./screens/match-protocol.js'),V=await import('./screens/volleyball.js');if(document.body.classList.contains('privacy-covered')||ui.isSheetOpen())return;setCoachSection('matches');M.openDetailedMatch(draft,()=>V.openMatchCenter(team,render),render);}
     ui.toast('LIVE восстановлен из сохранённого черновика. Проверьте фактический счёт.');
    }catch(e){clearLiveResume(resume);ui.toast('Автовосстановление не выполнено: '+e.message+'. Откройте сохранённые матчи.');}};

@@ -1,3 +1,4 @@
+import {withRehearsal} from './volley-lab/harness.mjs';
 /* One unchanged, synthetic LIVE feed for a responsive first-screen comparison. */
 import assert from 'node:assert/strict';
 import {createServer} from 'node:http';
@@ -11,7 +12,7 @@ const server=createServer(async(req,res)=>{
   const path=new URL(req.url,'http://127.0.0.1').pathname;
   const file=resolve(root,'.'+decodeURIComponent(path.endsWith('/')?path+'index.html':path));
   if(!file.startsWith(root+sep))throw Error('Path');
-  const bytes=await readFile(file);res.writeHead(200,{'Content-Type':mime[extname(file)]||'application/octet-stream','Cache-Control':'no-store'});res.end(bytes);
+  const bytes=await readFile(file);res.writeHead(200,{'Content-Type':mime[extname(file)]||'application/octet-stream','Cache-Control':'no-store'});res.end(withRehearsal(file,bytes));
  }catch{res.writeHead(404);res.end();}
 });
 await new Promise((ok,fail)=>{server.once('error',fail);server.listen(0,'127.0.0.1',ok);});
@@ -317,7 +318,8 @@ try{
     try{
      await writer.goto(origin+'/live/');
      const deviceHref=await writer.evaluate(async({now,base})=>{
-      const {makeRehearsal,rehearsalKey}=await import('/js/volleyball.js');
+      const {rehearsalKey}=await import('/js/volleyball.js');
+      const {makeRehearsal}=globalThis.__teachappRehearsal;
       const {localRehearsalLink}=await import('/js/public-portal.js');
       const match=makeRehearsal({now:new Date(now),id:'device-browser',liveTiming:true});
       localStorage.setItem(rehearsalKey,JSON.stringify(match));

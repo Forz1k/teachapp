@@ -1,6 +1,7 @@
+import {makeRehearsal,installRehearsal} from '../tools/volley-lab/fixtures.mjs';
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import {makeRehearsal,rehearsalKey} from '../js/volleyball.js';
+import {rehearsalKey} from '../js/volleyball.js';
 import {COURT_CANDIDATE} from '../js/public-court-data.js';
 import {primaryPortal,rehearsalLink,localRehearsalLink,localRehearsalSnapshot,rehearsalSlug,rehearsalProjection,readRehearsalPortal,viewerTarget} from '../js/public-portal.js';
 import {writeRehearsalSnapshot,syncPortalMatch,setRehearsalPublicEnabled,rehearsalPublicEnabled} from '../js/public-publisher.js';
@@ -55,8 +56,8 @@ test('opt-in is scoped to one draft',()=>{
 test('test viewer reuses public sections with isolated samples and clears on delete',async()=>{
  const {JSDOM}=await import('jsdom');
  const {detailEvent}=await import('../js/match-protocol.js');
- const dom=new JSDOM('<a class="brand"><strong id="brand-team"></strong></a><header id="connection"></header><nav id="portal-nav"></nav><button id="fan-notices"></button><button id="fan-open-news"></button><main id="portal"></main>',{url:rehearsalLink('https://example.com/teachapp/',d.id)});
- const w=dom.window;Object.assign(globalThis,{document:w.document,window:w,location:w.location});let stream;
+ const dom=new JSDOM('<a class="brand"><strong id="brand-team"></strong></a><header id="connection"></header><nav id="portal-nav"></nav><button id="fan-notices"></button><button id="fan-open-news"></button><main id="portal"></main>',{url:rehearsalLink('http://127.0.0.1/teachapp/',d.id)});
+ const w=dom.window;Object.assign(globalThis,{document:w.document,window:w,location:w.location});installRehearsal();let stream;
  globalThis.EventSource=class{constructor(url){this.url=url;this.listeners={};stream=this;}addEventListener(type,fn){this.listeners[type]=fn;}close(){}emit(data){this.listeners.put({type:'put',data:JSON.stringify({path:'/',data})});}};
  try{
   await import('../js/public-view.js?rehearsal-test=1');stream.onopen();
@@ -97,17 +98,17 @@ test('test viewer reuses public sections with isolated samples and clears on del
   assert.equal(document.querySelector('#portal-nav').hidden,false);assert.match(document.querySelector('.live-court-tag').textContent,/LIVE/);assert.equal(document.querySelector('.hero'),null);
   const next=detailEvent(d,{type:'rally',side:'ours',kind:'ace',player:'test-a-1'});stream.emit(rehearsalProjection(next));
   assert.match(document.querySelector('.fan-commentary').textContent,/Эйс/);assert.equal(document.querySelector('.team-score').textContent,'1');assert.equal(document.querySelector('.prediction-card'),null);
-  assert.equal(document.querySelector('#fan-notices').hidden,false);assert.equal(document.querySelector('.brand').href,'https://example.com/teachapp/live/');
+  assert.equal(document.querySelector('#fan-notices').hidden,false);assert.equal(document.querySelector('.brand').href,'http://127.0.0.1/teachapp/live/');
   stream.emit(null);assert.match(document.querySelector('#portal').textContent,/ТЕСТ · Эфир не опубликован/);assert.equal(document.querySelector('.team-score'),null);
- }finally{w.dispatchEvent(new w.Event('pagehide'));w.close();}
+ }finally{delete globalThis.__teachappRehearsal;w.dispatchEvent(new w.Event('pagehide'));w.close();}
 });
 
 test('device test viewer retains actual side and substitution changes without the server stream',async()=>{
  const {JSDOM}=await import('jsdom');
  const {detailEvent}=await import('../js/match-protocol.js');
  const w=new JSDOM('<a class="brand"><strong id="brand-team"></strong></a><header id="connection"></header><nav id="portal-nav"></nav><main id="portal"></main>',
-  {url:localRehearsalLink('https://example.com/teachapp/',d.id)}).window;
- Object.assign(globalThis,{document:w.document,window:w,location:w.location});
+  {url:localRehearsalLink('http://127.0.0.1/teachapp/',d.id)}).window;
+ Object.assign(globalThis,{document:w.document,window:w,location:w.location});installRehearsal();
  const previousEventSource=globalThis.EventSource,previousFetch=globalThis.fetch;
  let external=0;
  globalThis.EventSource=class{constructor(){external++;throw Error('Network is forbidden in device test');}};
@@ -133,6 +134,21 @@ test('device test viewer retains actual side and substitution changes without th
   assert.equal(external,0);
  }finally{
   globalThis.EventSource=previousEventSource;globalThis.fetch=previousFetch;
-  w.dispatchEvent(new w.Event('pagehide'));w.close();
+  delete globalThis.__teachappRehearsal;w.dispatchEvent(new w.Event('pagehide'));w.close();
  }
+});
+
+test('hosted viewer refuses rehearsal URLs before starting a feed, even with an injected provider',async()=>{
+ const {JSDOM}=await import('jsdom');
+ const w=new JSDOM('<a class="brand"></a><header id="connection"></header><nav id="portal-nav"></nav><main id="portal"></main>',
+  {url:rehearsalLink('https://live.myteachapp.ru/',d.id)}).window;
+ Object.assign(globalThis,{document:w.document,window:w,location:w.location});
+ const old=globalThis.EventSource;let calls=0;
+ globalThis.EventSource=class{constructor(){calls++;}};
+ globalThis.__teachappRehearsal={makeRehearsal,examples:()=>null,media:()=>null,exampleCourt:()=>null};
+ try{
+  await import('../js/public-view.js?production-rehearsal-fence');
+  assert.match(w.document.querySelector('main').textContent,/доступен на закрытом стенде/);
+  assert.equal(calls,0);
+ }finally{delete globalThis.__teachappRehearsal;globalThis.EventSource=old;w.close();}
 });

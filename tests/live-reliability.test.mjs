@@ -1,7 +1,8 @@
+import {makeRehearsal} from '../tools/volley-lab/fixtures.mjs';
 import 'fake-indexeddb/auto';
 import test from 'node:test';import assert from 'node:assert/strict';
 import * as C from '../js/coach.js';import * as db from '../js/db.js';import {todayIso} from '../js/model.js';
-import {makeRehearsal,rememberLive,readLiveResume,clearLiveResume} from '../js/volleyball.js';
+import {rememberLive,readLiveResume,clearLiveResume} from '../js/volleyball.js';
 test('tab resume is a pointer only, invalid values and stale close cannot erase new navigation',()=>{
  const data=new Map(),storage={getItem:k=>data.get(k)??null,setItem:(k,v)=>data.set(k,v),removeItem:k=>data.delete(k)};
  const d=makeRehearsal(),a=rememberLive(d,true,storage),b=rememberLive(d,true,storage);

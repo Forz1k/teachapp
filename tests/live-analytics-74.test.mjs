@@ -1,5 +1,6 @@
+import {makeRehearsal} from '../tools/volley-lab/fixtures.mjs';
 import test from 'node:test';import assert from 'node:assert/strict';
-import {makeRehearsal} from '../js/volleyball.js';import {detailEvent,replayDetailed} from '../js/match-protocol.js';
+import {detailEvent,replayDetailed} from '../js/match-protocol.js';
 import {setterAnalysis,orderedLineups,rallyStreaks,opponentComparison} from '../js/match-tactics.js';
 import {matchComparison,ranked} from '../js/coach-season.js';
 const base=()=>makeRehearsal({short:true,id:'analytics',now:new Date('2026-11-27T12:00:00Z')});

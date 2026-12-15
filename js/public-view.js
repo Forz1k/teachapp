@@ -14,9 +14,9 @@ import {homeEdition, dressHomeHero, editionNews, homeMoment} from './public-matc
 import {mediaTarget,fetchPublicMedia,mediaProjection,newsTypes} from './public-media.js';
 import {resolveArchiveRoute,routedArchivePage,routedArchiveRecord,resultLink,fixtureCalendar,teamCalendar,archiveSeasons,archiveSeason,archiveSeasonBounds,filterArchiveSeason,searchArchive,mergeLoadedArchive,publicResultCard,archiveMatchSummary,opponentHistory,seasonRecords,seasonRecordMinMatches} from './public-archive.js';
 import {animateOnce,scoreChanges,enterGroup,normalizeMotion,motionModes,motionAllowed} from './motion.js';
-import {viewerTarget,viewerPageLink,fixtureLink,fixtureState,localDay,scheduleSections,readPortal,portalState,countdown,preparationTiming,fanResults,resultOutcome,resultSummary,publicMatchMoments,viewerFreshness,publicStatMetrics,publicStatRows,liveCommentary,liveFeedback,createLiveFeedbackGate,rallyHighlight,readRehearsalPortal,rehearsalExamples,localRehearsalSnapshot,publicTimeoutRemaining} from './public-portal.js';
+import {viewerTarget,viewerPageLink,fixtureLink,fixtureState,localDay,scheduleSections,readPortal,portalState,countdown,preparationTiming,fanResults,resultOutcome,resultSummary,publicMatchMoments,viewerFreshness,publicStatMetrics,publicStatRows,liveCommentary,liveFeedback,createLiveFeedbackGate,rallyHighlight,readRehearsalPortal,localRehearsalSnapshot,publicTimeoutRemaining} from './public-portal.js';
 import {rallyCommentaryVariant,timeoutCommentary} from './live-commentary-lines.js';
-import {reasons,boardPalette,rehearsalStorageKey} from './match-protocol.js';
+import {reasons,boardPalette,rehearsalStorageKey,rehearsalLab} from './match-protocol.js';
 import {playoffOutlook,tournamentView,clubTournamentGroups,tournamentCrossTable,tournamentScenarioSource,tournamentScenario,tournamentPointAwards,filterNews,fanReactions,isSweepWin,reactionMatch,publishedMvpCandidates,readFanChoice,saveFanChoice,fixturePoster,fanPollConfig,requestFanPoll,fanNoticeEvents,fanNoticeReminder,fanNewsNotices,rememberFanNotice} from './public-fan.js';
 import {predictionHost,publicPredictionPanel} from './public-prediction.js';
 import {createLocalFanCard,localFanCardPanel} from './public-fan-card.js';
@@ -34,6 +34,7 @@ import {publicMomentum,publicMomentumPanel,publicBeginnerPanel,createPublicLiveV
 import {readPublicCourt} from './public-court-data.js';
 import {createMatchScoreboard} from './public-match-scoreboard.js';
 import {readViewerSummary,writeViewerSummary,clearViewerSummary,summaryLifetime,viewerSummaryKey,viewerNoticeKinds,readViewerNotices,writeViewerNotices,noticeKind,mountViewerInstall} from './public-viewer-pwa.js';
+const lab=rehearsalLab();
 const root=document.getElementById('portal'),connection=document.getElementById('connection'),nav=document.getElementById('portal-nav');
 const el=(tag,cls,text,...children)=>{const n=document.createElement(tag);if(cls)n.className=cls;if(text!=null)n.textContent=String(text);n.append(...children.filter(Boolean));return n;};
 const scoreboard=createMatchScoreboard({document,window});
@@ -108,7 +109,7 @@ function clearIdentityDisplay(){
  clearTimeout(identityTimer);identityTimer=null;
 }
 function identityWanted(match,fresh){
- return Boolean(primaryPage&&!testId&&location.origin===siteIdentity.origin&&fresh&&!document.hidden&&
+ return Boolean(primaryPage&&!testId&&clubViewerOrigin()&&fresh&&!document.hidden&&
   tab==='overview'&&/^match_\d{10,16}$/.test(match?.id??'')&&(match.court||match.spotlight?.kind==='mvp'));
 }
 function updateMatchIdentity(match,fresh){
@@ -119,7 +120,7 @@ function updateMatchIdentity(match,fresh){
  if(!identityClient){
   if(!identityLoad)identityLoad=import('./player-publication-client.js').then(module=>{
    identityClient=module;
-   identityLease=module.createMatchIdentityLease({read:m=>module.readMatchIdentityView(m,{primary:true,fresh:true}),onChange:next=>{identityView=next;}});
+   identityLease=module.createMatchIdentityLease({read:m=>module.readMatchIdentityView(m,{primary:true,fresh:true,origin:lab?.club===true?audienceOrigin:location.origin}),onChange:next=>{identityView=next;}});
    if(identityTarget)tickMatchIdentity();
   }).catch(()=>{});
   return;
@@ -324,13 +325,13 @@ async function loadTournamentLinks(rows){
 }
 async function loadMoreArchive(refresh=false){if(archiveBusy||!data)return;
  if(testId){
-  archiveRowsExtra=filterArchiveSeason([rehearsalExamples(testId,data.match.startedAt).extended],archiveScope);
+  archiveRowsExtra=filterArchiveSeason([lab.examples(testId,data.match.startedAt).extended],archiveScope);
   archiveLoaded=true;archiveCursor=null;archiveMessage='Загружен вымышленный архив теста.';draw();return;
  }forgetTournamentLinks();const epoch=archivePageEpoch,scope=archiveScope;archiveBusy=true;archiveMessage='Загрузка…';draw();try{const route=await resolveArchiveRoute(archiveAddress,{previous:archiveRoute});if(epoch!==archivePageEpoch||!data)return;const changed=archiveRoute?.key!==route.key;if(changed){archiveRowsExtra=[];archiveCursor=null;archiveLoaded=false;}archiveRoute=route;const page=await routedArchivePage(route,{cursor:refresh||changed?null:archiveCursor,season:scope});if(epoch!==archivePageEpoch||!data)return;archiveRowsExtra=[...new Map([...(refresh||changed?[]:archiveRowsExtra),...page.rows].map(r=>[r.archiveKey,r])).values()];archiveCursor=page.cursor;archiveLoaded=true;archiveMessage=archiveCursor?'':scope==='all'?'Весь доступный архив загружен':'Все доступные записи выбранного сезона загружены';}catch(e){if(epoch===archivePageEpoch){archiveMessage=e.message;if(e.status===401||e.status===403){archiveRowsExtra=[];archiveCursor=null;archiveLoaded=false;}}}finally{if(epoch===archivePageEpoch){archiveBusy=false;draw();}}}
  function selectArchiveSeason(value){archiveSeasonBounds(value);seasonFilter=value;resultLimit=40;if(value!==archiveScope){archivePageEpoch++;archiveScope=value;archiveRowsExtra=[];archiveCursor=null;archiveLoaded=false;archiveBusy=false;archiveMessage='';}void loadMoreArchive(true);}
 function resetArchive(){forgetTournamentLinks();archiveTournamentSupported=null;tournamentCheck=null;scheduleFilter='all';tournamentStatus='all';tournamentTeam='';tournamentGroup='all';newsType='all';newsQuery='';playerSelections.clear();spectatorPlayer=null;seenPublicNews.clear();mediaEpoch++;mediaLastRead=0;media=null;mediaBusy=false;mediaError='';archiveEpoch++;archivePageEpoch++;archiveScope='all';seasonFilter='all';archiveRowsExtra=[];archiveCursor=null;archiveLoaded=false;archiveBusy=false;archiveMessage='';archiveRoute=null;directResult=null;directBusy=false;directError='';opponentFilter='';resultQuery='';resultLimit=40;}
 async function loadDirectArchive(){
- if(testId){if(!data)return;const older=rehearsalExamples(testId,data.match.startedAt).extended;
+ if(testId){if(!data)return;const older=lab.examples(testId,data.match.startedAt).extended;
   if(new URL(shareLink).searchParams.get('match')===older.id){directResult=older;draw();}return;
  }
  const params=new URL(shareLink).searchParams,k=params.get('archive'),id=params.get('match');if((!k&&!id)||!data||directBusy)return;if(!k&&(data.match?.id===id||fanResults(data).some(x=>x.id===id)))return;const epoch=archiveEpoch;directBusy=true;directError='';draw();try{const route=await resolveArchiveRoute(archiveAddress,{previous:archiveRoute});if(epoch!==archiveEpoch||!data)return;const row=await routedArchiveRecord(route,{archiveKey:k,matchId:id});if(epoch===archiveEpoch&&data){archiveRoute=route;directResult=row;}}catch(e){if(epoch===archiveEpoch){directResult=null;directError=e.status===401||e.status===403?'Постоянный архив недоступен.':'Не удалось прочитать архивную запись.';}}finally{if(epoch===archiveEpoch){directBusy=false;draw();}}}
@@ -349,16 +350,8 @@ function updateHomeNews(){
  slot.hidden=!item;
  if(item)slot.replaceChildren(item);else slot.replaceChildren();
 }
-function rehearsalMedia(match){
- const {next}=rehearsalExamples(testId,match.startedAt);
- const date=new Date(next.startAt).toISOString().slice(0,10),ours=teamName(),theirs=match.opponent;
- return mediaProjection({news:[{publicId:testId+'-demo-news',type:'announcement',title:'ТЕСТ · Анонс кубка',body:'Вымышленная публикация для проверки медиацентра.',date}],
-  tournament:{name:'ТЕСТ · Кубок',format:'volleyball',system:'groups',
-   rows:[{name:'ТЕСТ · Другая группа',place:1,group:1,played:0,won:0,draw:0,lost:0,points:0},{name:ours,own:true,place:1,group:2,played:1,won:1,draw:0,lost:0,points:3},{name:theirs,place:2,group:2,played:1,won:0,draw:0,lost:1,points:0},{name:next.opponent,place:3,group:2,played:0,won:0,draw:0,lost:0,points:0}],
-   games:[{a:ours,b:theirs,round:1,group:2,status:'finished',score:'2:0',date:'',time:'',venue:''},{a:ours,b:next.opponent,round:2,group:2,status:'scheduled',date,time:'13:00',venue:'ТЕСТ · Зал'}]}});
-}
 async function loadMedia(){if(mediaBusy||!data)return;
- if(testId){media??=rehearsalMedia(data.match);mediaLastRead=Date.now();if(mediaVisible())draw();else updateHomeNews();return;}
+ if(testId){media??=mediaProjection(lab.media(testId,teamName(),data.match));mediaLastRead=Date.now();if(mediaVisible())draw();else updateHomeNews();return;}
  const epoch=mediaEpoch,previousTournament=media?.tournament;mediaLastRead=Date.now();mediaBusy=true;mediaError='';if(mediaVisible())draw();try{const next=await fetchPublicMedia(mediaAddress);if(epoch===mediaEpoch&&data){if(media?.tournament&&next.tournament&&JSON.stringify(media.tournament)===JSON.stringify(next.tournament))next.tournament=media.tournament;const fresh=viewerFreshness(data,{connected,awaitingSnapshot}),newsEvents=fanNewsNotices(media,next,seenPublicNews);if(!testId&&!document.hidden&&fresh.fresh&&!fresh.clockMismatch)showFanNotices(newsEvents);media=next;}}catch(e){if(epoch===mediaEpoch){media=null;mediaError=e.status===401||e.status===403?'Публикации пока недоступны: нет разрешения сервера.':'Не удалось загрузить публикации. Попробуйте обновить.';}}finally{if(epoch===mediaEpoch){mediaBusy=false;if(mediaVisible()||tab==='teams'||tab==='overview'&&previousTournament!==media?.tournament&&root.querySelector('.sport-dashboard'))draw();else updateHomeNews();}}}
 const scenarioPanels=new WeakMap();
 function tournamentSimulator(t){
@@ -600,7 +593,7 @@ function choicePanel(kind,id,options,title,description){
  paint();return card(head(title),p(description),el('div','fan-choice-row',null,...buttons.map(([,b])=>b)),status);
 }
 let reactionDisplay=null;
-function cloudAudience(){return primaryPage&&!testId&&audienceOrigin&&location.origin===audienceOrigin?createAudienceClient({origin:audienceOrigin,storage:viewerStorage}):null;}
+function cloudAudience(){return primaryPage&&!testId&&audienceOrigin&&clubViewerOrigin()?createAudienceClient({origin:audienceOrigin,storage:viewerStorage}):null;}
 function publicReactionPanel(match,client){
  const labels=Object.entries(fanReactions),status=p('Подключаем счётчики…','fan-choice-status'),nodes=new Map();
  let selected=null,inFlight=false,nextRead=0,model=null,usable=false;
@@ -668,7 +661,7 @@ function reactionPanel(match){
 }
 const predictionPanels=new Map();
 function commonPrediction(fixture){const key=fixture.id+':'+fixture.opponent;let panel=predictionPanels.get(key);if(!panel){panel=publicPredictionPanel(fixture.id,[['ours',teamName()],['theirs',fixture.opponent]]);predictionPanels.set(key,panel);if(predictionPanels.size>4)predictionPanels.delete(predictionPanels.keys().next().value);}queueMicrotask(()=>{if(panel.isConnected)panel.refreshPrediction();});return panel;}
-function predictionPanel(fixture){if(primaryPage&&location.origin===predictionHost)return commonPrediction(fixture);if(primaryPage){const a=el('a','archive-link','Проголосовать на основном сайте');a.href=predictionHost+'/?fixture='+encodeURIComponent(fixture.id);return card(head('Кто победит?'),a);}return choicePanel('prediction',fixture.id,[['ours',teamName()],['theirs',fixture.opponent]],'Ваш прогноз','Кто победит? Выбор сохраняется только в этом браузере; общих результатов голосования нет.');}
+function predictionPanel(fixture){if(primaryPage&&clubViewerOrigin())return commonPrediction(fixture);if(primaryPage){const a=el('a','archive-link','Проголосовать на основном сайте');a.href=predictionHost+'/?fixture='+encodeURIComponent(fixture.id);return card(head('Кто победит?'),a);}return choicePanel('prediction',fixture.id,[['ours',teamName()],['theirs',fixture.opponent]],'Ваш прогноз','Кто победит? Выбор сохраняется только в этом браузере; общих результатов голосования нет.');}
 function mvpPanel(m){const candidates=publishedMvpCandidates(m);return candidates.length?choicePanel('mvp',m.id,candidates.map(n=>[n,'№'+n]),'Игрок матча','Ваш выбор из опубликованных номеров с результативными действиями. Локальная отметка, не официальный MVP и не общий рейтинг.'):null;}
 function matchCover(title,detail){
  const copy=el('div','cover-copy',null,p(data||primaryPage?'Волейбол · '+teamName():'Волейбол','cover-kicker'),el('h1','',title),detail?p(detail,'cover-detail'):null);
@@ -774,7 +767,7 @@ function liveHomeHero(state,latest,fresh,pinned,edition,presentation){
  const node=matchHero(state,latest,fresh,pinned);
  if(!pinned){
   dressHomeHero(node,presentation);
-  if(primaryPage&&!testId&&location.origin===siteIdentity.origin)compactClubHeroActions(node);
+  if(primaryPage&&!testId&&clubViewerOrigin())compactClubHeroActions(node);
   if(primaryPage&&!testId&&['club','matchday'].includes(edition)&&!state.preMatch){
    node.classList.add('club-poster');
    const mark=el('img','day-club-mark');
@@ -1063,7 +1056,7 @@ function liveLeaders(match){
 }
 const mobileMatchMedia=window.matchMedia?.('(max-width: 700px)');
 function compactClubMatch(match){
- return Boolean(primaryPage&&!testId&&location.origin===siteIdentity.origin&&match?.court&&mobileMatchMedia?.matches);
+ return Boolean(primaryPage&&!testId&&clubViewerOrigin()&&match?.court&&mobileMatchMedia?.matches);
 }
 mobileMatchMedia?.addEventListener?.('change',()=>{
  if(data&&root.isConnected&&root.querySelector('.live-detail-tabs'))draw();
@@ -1104,7 +1097,7 @@ function liveMatchSections(match,fresh){
  const hasStats=!!match.stats?.length||hasEvents||hasMomentum;
  const compact=compactClubMatch(match);
  const hasCourt=match.status==='live'&&fresh&&!!readPublicCourt(match.court);
- const demoCourt=Boolean(testId&&match.status==='live'&&fresh&&!hasCourt);
+ const demoCourt=Boolean(lab&&testId&&match.status==='live'&&fresh&&!hasCourt);
  const entries=['overview',...(hasCourt||demoCourt?['lineup']:[]),...(hasStats?['stats']:[]),...(hasEvents&&!compact?['timeline']:[])];
  const saved=liveMatchChoice?.binding===binding&&liveMatchChoice.id===match.id?liveMatchChoice.section:null;
  const selected=entries.includes(saved)?saved:compact&&saved==='timeline'&&hasStats?'stats':'overview';
@@ -1139,15 +1132,14 @@ function liveMatchSections(match,fresh){
  if(selected==='overview'&&!compact)panel.append(publicBeginnerPanel(document));
  if(selected==='stats'){
   const stats=['ours','theirs'].map(side=>statTable(match.stats||[],side,side==='ours'?teamName():match.opponent,match.id)).filter(Boolean);
-  const analytics=matchAnalytics(match,{fresh,compact:true,rehearsal:Boolean(testId),broadcast:primaryPage&&!testId&&location.origin===siteIdentity.origin});
+  const analytics=matchAnalytics(match,{fresh,compact:true,rehearsal:Boolean(testId),broadcast:primaryPage&&!testId&&clubViewerOrigin()});
   for(const node of [analytics,liveLeaders(match),hasMomentum?publicMomentumPanel(document,match,teamName(),{fresh}):null,stats.length?el('div','details-grid',null,...stats):null].filter(Boolean))panel.append(node);
  }
  if(selected==='lineup'){
   const court=el('div','fan-court-panel');
   if(demoCourt)panel.append(p('Пример на вымышленных номерах. Текущая расстановка этого матча не опубликована.'));
   panel.append(court);
-  const projected=demoCourt?{id:match.id+'-example-court',status:'live',serve:'ours',
-   court:{version:1,left:'ours',ours:[1,2,3,4,5,6],theirs:[7,8,9,10,11,12]}}:match;
+  const projected=demoCourt?lab.exampleCourt(match):match;
   if(mountPublicMatchCourt)mountPublicMatchCourt(court,{match:projected,team:teamName(),opponent:match.opponent,fresh});
   else loadMatchCourt();
   if(compact&&!demoCourt){const roster=compactLineupRoster(match);if(roster)panel.append(roster);}
@@ -1307,7 +1299,7 @@ function draw({celebrate=null,spotlightKey=null}={}){
   const selection=liveMatchChoice?.binding===viewerPageLink(shareLink)&&liveMatchChoice.id===game.id?liveMatchChoice.section:null;
   liveCourt.setVisible(!document.hidden&&!(compactClubMatch(game)&&['lineup','stats','timeline'].includes(selection)));
   return liveCourt.update({match:game,team:teamName(),fresh,deviceTest,test:Boolean(testId),
-   clubIdentity:primaryPage||Boolean(testId&&location.origin===siteIdentity.origin),logos:{...game.logos,...(primaryPage&&!testId?{ours:clubCrest}:{})},
+   clubIdentity:primaryPage||Boolean(testId&&clubViewerOrigin()),logos:{...game.logos,...(primaryPage&&!testId?{ours:clubCrest}:{})},
    competition:data?.schedule?.find(f=>f.id===game.scheduledId)?.competition,commentary:liveCommentary(game,teamName()),timeoutActive:fresh&&publicTimeoutRemaining(game,now)!==null});
  };
  const courtPrimary=game=>['live','break'].includes(game?.status);
@@ -1374,11 +1366,11 @@ function draw({celebrate=null,spotlightKey=null}={}){
  }
  if(tab==='teams'||tab==='players'){
   const profile=tab==='teams'?spectatorTeam(el,hub):[];
-  if(primaryPage&&!testId&&location.origin===audienceOrigin&&!rosterUnavailable){
+  if(primaryPage&&!testId&&clubViewerOrigin()&&!rosterUnavailable){
    if(profile.length)parts.push(profile.shift(),profile.shift());
    if(rosterModule){
     const fallback=[...(m?.court?.ours??[]),...publicStatRows(m?.stats||[],'ours').map(row=>row.number)];
-    if(!livePublishedRoster?.isConnected)livePublishedRoster=rosterModule.mountPublishedRoster(el,{fallback});
+    if(!livePublishedRoster?.isConnected)livePublishedRoster=rosterModule.mountPublishedRoster(el,{fallback,origin:lab?.club===true?audienceOrigin:location.origin});
     parts.push(livePublishedRoster);
    }else{
     loadPublishedSquad();
@@ -1426,13 +1418,13 @@ function draw({celebrate=null,spotlightKey=null}={}){
  if(!latest&&m){const comment=commentaryPanel(m,fresh);if(comment)parts.push(comment);}
  if(fresh&&!latest&&reactionMatch(m))parts.push(reactionPanel(m));
  if(fresh&&state.mode==='upcoming'&&state.next)parts.push(predictionPanel(state.next));
-  else if(fresh&&primaryPage&&location.origin===predictionHost&&m?.scheduledId)parts.push(commonPrediction({id:m.scheduledId,opponent:m.opponent}));
+  else if(fresh&&primaryPage&&clubViewerOrigin()&&m?.scheduledId)parts.push(commonPrediction({id:m.scheduledId,opponent:m.opponent}));
  if(m?.id===celebrate||latest?.id===celebrate)appendFinalCelebration(parts,current);
  if(fresh&&!latest&&m?.status==='finished'){const poll=mvpPanel(m);if(poll)parts.push(poll);}
  const liveSections=!latest&&m&&['live','break'].includes(m.status);
  if(testId&&m?.status==='live'&&fresh&&!m.court)parts.push(el('div','notice',null,p('Расстановка ещё не опубликована. Тестовый счёт доступен без схемы площадки.')));
  if(!latest&&m)parts.push(...(liveSections?liveMatchSections(m,fresh):matchDetails(m,fresh)));
- if(liveSections&&!pinned&&primaryPage&&!testId&&location.origin===siteIdentity.origin&&
+ if(liveSections&&!pinned&&primaryPage&&!testId&&clubViewerOrigin()&&
     (upcoming.length||past.length||hub.tournament?.some(group=>group.rows?.some(row=>row.own)))){
   const clubhouse=spectatorOverview(el,hub);clubhouse.classList.add('v7-live-club-summary');parts.push(clubhouse);
  }
@@ -1444,7 +1436,7 @@ function draw({celebrate=null,spotlightKey=null}={}){
  }
  if(!liveSections&&!latest&&m?.stats.length)parts.push(el('div','details-grid',null,...[statTable(m.stats,'ours',teamName(),m.id),statTable(m.stats,'theirs',m.opponent,m.id)].filter(Boolean)));
  if(!liveSections&&!pinned&&past.length&&
-    !(primaryPage&&!testId&&location.origin===siteIdentity.origin&&parts.some(section=>section?.querySelector('.sport-results-mini'))))parts.push(resultsPanel(past));
+    !(primaryPage&&!testId&&clubViewerOrigin()&&parts.some(section=>section?.querySelector('.sport-results-mini'))))parts.push(resultsPanel(past));
  mount(parts);
  animatePublishedScore(m,changes,tabChanged);
 }
@@ -1471,9 +1463,10 @@ const arenaVisibility=()=>document.documentElement.toggleAttribute('data-arena-s
 arenaVisibility();document.addEventListener('visibilitychange',arenaVisibility);
 // The club's domain always belongs to the club, even on a deep-linked
 // match or an explicitly addressed feed. Match labels still use teamName().
+const clubViewerOrigin=()=>lab?.club===true||location.origin===siteIdentity.origin;
 const siteIdentity=Object.freeze({origin:'https://live.myteachapp.ru',name:'Гимназия №26',context:'Волейбол · Челябинск'});
 function updateBrand(){
- const club=location.origin===siteIdentity.origin||primaryPage&&!testId;
+ const club=clubViewerOrigin()||primaryPage&&!testId;
  const name=club?siteIdentity.name:teamName();
  document.body.dataset.identity=club?'volley26':'guest';
  const contextLabel=club?siteIdentity.context:'Волейбольный матч-центр';
@@ -1501,7 +1494,9 @@ if(theme)theme.onclick=()=>setTheme(document.documentElement.dataset.theme==='li
 const share=document.getElementById('share');
 if(share)share.onclick=async()=>{if(invalidLink)return;try{if(window.navigator.share){await window.navigator.share({title:teamName()+' — матчи и результаты',url:shareLink});return;}await window.navigator.clipboard.writeText(shareLink);share.dataset.copied='true';share.setAttribute('aria-label','Ссылка скопирована');setTimeout(()=>{delete share.dataset.copied;share.setAttribute('aria-label','Поделиться ссылкой');},1500);}catch(e){if(e.name==='AbortError')return;let input=document.querySelector('.share-fallback');if(!input){input=el('input','share-fallback');input.readOnly=true;input.setAttribute('aria-label','Ссылка для копирования');root.before(input);}input.value=shareLink;input.focus();input.select();}};
 try{
- const target=viewerTarget(location.href);primaryPage=target.primary;testId=target.testId||null;deviceTest=target.deviceTest===true;shareLink=target.share;if(brand){const u=new URL(shareLink);if(testId)u.search='';brand.href=testId?u.href:viewerPageLink(shareLink);}if(testId)document.body.dataset.rehearsal='true';updateBrand();
+ const target=viewerTarget(location.href);
+ if(target.testId&&!lab){const notice=el('div','notice',null,el('h2','','Тестовый матч доступен на закрытом стенде'));root.replaceChildren(notice);throw Error('rehearsal-disabled');}
+ primaryPage=target.primary;testId=target.testId||null;deviceTest=target.deviceTest===true;shareLink=target.share;if(brand){const u=new URL(shareLink);if(testId)u.search='';brand.href=testId?u.href:viewerPageLink(shareLink);}if(testId)document.body.dataset.rehearsal='true';updateBrand();
  if(shareLink!==location.href){try{window.history.replaceState(window.history.state,'',shareLink);}catch{}}
  archiveAddress=target.address;mediaAddress=testId?'':mediaTarget(target.address);
  summaryAllowed=target.primary&&!testId;
@@ -1515,7 +1510,7 @@ try{
  if(summaryAllowed){
   summary=readViewerSummary(viewerStorage);
   const scope=new URL('./',location.href);
-  if(location.origin==='https://live.myteachapp.ru'||scope.pathname.endsWith('/live/')){
+  if(clubViewerOrigin()||scope.pathname.endsWith('/live/')){
    const manifest=el('link');manifest.rel='manifest';manifest.href=new URL('fan-viewer.webmanifest',scope).href;document.head.append(manifest);
    mountViewerInstall(window,document);
   }
@@ -1563,9 +1558,9 @@ try{
     }
     let next=testId?readRehearsalPortal(current,testId):readPortal(current);if(current!==null&&!next)throw Error('Invalid public snapshot');
     if(testId&&next){
-     const samples=rehearsalExamples(testId,next.match.startedAt);
+     const samples=lab.examples(testId,next.match.startedAt);
      next={...next,schedule:[samples.next],archive:samples.archive};
-     media??=rehearsalMedia(next.match);
+     media??=mediaProjection(lab.media(testId,teamName(),next.match));
     }
     const previous=data,wasFresh=viewerFreshness(previous,{connected,awaitingSnapshot});const same=JSON.stringify(data&&{...data,updatedAt:0})===JSON.stringify(next&&{...next,updatedAt:0}),wasConnected=connected&&!awaitingSnapshot,hadData=!!data;data=next;summary=null;if(wasConnected&&previous&&next&&JSON.stringify(fanResults(previous))!==JSON.stringify(fanResults(next)))forgetTournamentLinks();if(summaryAllowed)writeViewerSummary(viewerStorage,next);if(!next)resetArchive();received=true;connected=true;awaitingSnapshot=false;
     const noticeFresh=viewerFreshness(next,{connected,awaitingSnapshot});if(!next)hideFanNotice();else if(wasConnected&&wasFresh.fresh&&!wasFresh.clockMismatch&&noticeFresh.fresh&&!noticeFresh.clockMismatch)showFanNotices(fanNoticeEvents(previous,next));checkFanReminder();
@@ -1621,4 +1616,4 @@ try{
  const visible=()=>{if(document.hidden){const hadAward=!!identityView?.mvp;clearIdentityDisplay();liveCourt?.setVisible(false);if(hadAward)draw();liveVoice.stop();clearRallyBanner();return;}if(!connected||awaitingSnapshot)startStream();else draw();};document.addEventListener('visibilitychange',visible);
  window.addEventListener('pagehide',()=>{closed=true;clearIdentityDisplay();liveCourt?.suspend();liveVoice.stop();clearRallyBanner();clearRetry();stream?.close();clearInterval(clock);if(fanAudio)void fanAudio.close().catch(()=>{});if(fanVibration&&vibrationSupported())try{window.navigator.vibrate(0);}catch{}window.removeEventListener('storage',onSummaryChange);window.removeEventListener('offline',offline);window.removeEventListener('online',startStream);document.removeEventListener('visibilitychange',visible);},{once:true});window.addEventListener('pageshow',e=>{if(e.persisted)location.reload();});
  const clock=setInterval(()=>{if(!data){if(summary&&Date.now()-summary.savedAt>=summaryLifetime)draw();return;}if(!document.hidden&&connected&&!awaitingSnapshot&&!mediaBusy&&Date.now()-mediaLastRead>=60000&&(mediaVisible()||!testId&&noticePrefs.includes('news')||root.querySelector('.matchday-home:is([data-edition="club"],[data-edition="final"])')))void loadMedia();if(!document.hidden)root.querySelector('.prediction-card')?.refreshPrediction?.();checkFanReminder();const state=selectedState(data),f=viewerFreshness(data,{connected,awaitingSnapshot}),stale=f.stale;if(localDay(Date.now())!==paintedDay||state.mode!==lastMode||stale!==lastStale){draw();return;}tickFanTimeout(data.match,f.fresh);void reactionDisplay?.refresh?.();const age=root.querySelector('.portal-age');if(age)age.textContent=ageText(f);if(tab==='overview'&&(state.mode==='upcoming'||state.preMatch)){const remaining=state.preMatch?preparationTiming(data,state.preMatch)?.remaining:state.remaining;const row=root.querySelector('.hero .countdown-row');if(row&&state.preMatch)row.hidden=!(remaining>0);if(row&&remaining>0)row.querySelectorAll('.clock strong').forEach((n,i)=>{const value=String(countdown(remaining)[i]).padStart(2,'0');if(n.textContent===value)return;n.textContent=value;if(i<3&&!document.hidden)animateOnce(n,'score',{duration:200});});}},1000);
-}catch{received=true;invalidLink=!archiveAddress;problem=invalidLink?'Откройте постоянную ссылку, которую отправил тренер.':'Не удалось подключиться. Проверьте интернет или обновите страницу.';if(invalidLink&&share)share.disabled=true;draw();}
+}catch(error){if(error.message!=='rehearsal-disabled'){received=true;invalidLink=!archiveAddress;problem=invalidLink?'Откройте постоянную ссылку, которую отправил тренер.':'Не удалось подключиться. Проверьте интернет или обновите страницу.';if(invalidLink&&share)share.disabled=true;draw();}}

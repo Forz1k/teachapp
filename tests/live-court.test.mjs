@@ -1,7 +1,8 @@
+import {makeRehearsal} from '../tools/volley-lab/fixtures.mjs';
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import {JSDOM} from 'jsdom';
-import {makeRehearsal} from '../js/volleyball.js';
+
 import {detailEvent,visibleCourtLineup,replayDetailed} from '../js/match-protocol.js';
 import {COURT_CANDIDATE,COURT_MOTION,readPublicCourtMotion} from '../js/public-court-data.js';
 import {readRehearsalPortal,rehearsalProjection} from '../js/public-portal.js';
