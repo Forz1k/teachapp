@@ -320,13 +320,14 @@ try{
  await wait(()=>evalJs('Boolean(navigator.serviceWorker.controller)'),'application service worker controls the page');
  originUnavailable=true;
  await send('Network.emulateNetworkConditions',{offline:true,latency:0,downloadThroughput:0,uploadThroughput:0});
+ const priorNavigation=await evalJs('performance.timeOrigin');
  await send('Page.reload',{ignoreCache:false});
- await ready('.cs-team-full-name');
+ await wait(()=>evalJs('performance.timeOrigin!=='+priorNavigation+'&&document.querySelector(".cs-team-full-name")?.textContent==='+JSON.stringify(qaLongTeam)),'new offline document restored from PWA cache');
  // Cached documents can be restored with navigator.onLine still true in Chromium's
  // CDP emulation; check actual reachability of a resource outside the PWA allowlist.
  const networkUnavailable=await evalJs('(async()=>{try{return !(await fetch("/tools/coach-studio-playground/playground.css?offlineProbe=1",{cache:"no-store"})).ok;}catch{return true;}})()');
  assert.equal(networkUnavailable,true,'an uncached online resource cannot be fetched');
- assert.equal(await evalJs('document.querySelector(".cs-team-full-name").textContent'),qaLongTeam);
+ await wait(()=>evalJs('document.querySelector(".cs-team-full-name")?.textContent==='+JSON.stringify(qaLongTeam)),'team name after offline initialization');
  assert.equal(await evalJs('!![...document.styleSheets].find(s=>s.href?.endsWith("coach-studio-v5-core.css")&&s.cssRules.length>0)'),true);
  await capture('320-coach-offline-reload');
  originUnavailable=false;
