@@ -12,6 +12,7 @@ const PRECACHE = [
   './css/public-match-analytics.css','./css/public-match-court.css','./css/public-match-scoreboard.css',
   './js/public-match-analytics.js','./js/public-live-insight.js','./js/public-court-data.js','./js/public-match-court.js','./js/public-audience.js','./js/public-match-scoreboard.js',
   './manifest.webmanifest',
+  './css/coach-studio-v5-core.css','./css/coach-studio-v5-roster.css','./css/coach-studio-v5-training.css','./css/coach-studio-v5-workspaces.css','./css/coach-studio-v5-analysis.css',
   './css/app.css',
   './css/design.css','./css/next.css','./css/coach-cabinet.css','./css/coach-live.css','./js/motion.js',
   './js/design.js','./js/assistant.js','./js/screens/assistant.js',

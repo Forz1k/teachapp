@@ -1,3 +1,4 @@
+import {studioIcon,studioTeamCrest} from '../coach-studio-design.js';
 import {compareTeachMatches,scoutTeachOpponent} from '../teach-ai-scout.js';
 import {analyzeMatch,aiTopics,aiAnswer,aiReportText} from '../teach-ai.js';
 import {teachAiCloudConfig} from '../teach-ai-cloud-config.js';
@@ -13,6 +14,23 @@ const measure=(n,total)=>total?n+'/'+total+' ('+Math.round(100*n/total)+'%)':'�
 const label=(players,id)=>{const p=players.find(x=>x.id===id);return p?(p.number!=null?'№'+p.number+' ':'')+p.name:'Игрок из истории';};
 const rows=(items,empty)=>items.length?items.map(r=>el('div',{class:'teach-ai-finding'},[el('strong',{text:r.title}),p(r.evidence)])):[p(empty)];
 const details=(title,children)=>el('details',{class:'teach-ai-details'},[el('summary',{text:title}),...children]);
+const aiHead=title=>el('header',{class:'cs-v5-workspace-head cs-v5-ai-head'},[studioIcon('spark'),el('h2',{text:title}),el('span',{class:'cs-v5-ai-local',text:'Локальный анализ'})]);
+const aiSection=(kind,title,children)=>el('section',{class:'teach-ai-finding cs-v5-ai-section','data-kind':kind},[el('h3',{text:title}),...children]);
+function aiScore(match,view,report){
+ const team=view.team?.name||match.detail?.teamName||'Наша команда',opponent=match.opponent||'Соперник';
+ const shield=name=>{const crest=studioTeamCrest(name);return el('div',{class:'cs-v5-ai-team'},[crest?el('img',{src:crest,alt:'',width:36,height:36}):studioIcon('crest'),el('strong',{text:name})]);};
+ const score=report.score;
+ return el('section',{class:'cs-v5-ai-result','aria-label':'Спортивный результат'},[
+  el('div',{class:'cs-v5-ai-result-meta'},[el('small',{text:'Итог'+(report.set?' выбранной партии':' матча')}),el('small',{text:[match.date,match.competition,report.sourceLabel].filter(Boolean).join(' · ')})]),
+  el('div',{class:'cs-v5-ai-scoreline'},[shield(team),el('div',{class:'cs-v5-ai-score-value'},[
+   el('strong',{class:'teach-ai-score','aria-label':'Счёт по партиям',text:score.setsOurs+':'+score.setsTheirs}),el('small',{text:'Мячи '+score.ours+':'+score.theirs})]),shield(opponent)])]);
+}
+function aiEvidence(report){
+ const coverage=report.coverage,attack=report.ownPositive.find(x=>x.kind==='kill');
+ return el('div',{class:'cs-v5-ai-evidence'},[
+  el('div',{},[el('small',{text:'Известные причины:'}),el('strong',{text:(coverage.total?' '+coverage.known+'/'+coverage.total:' —')})]),
+  el('div',{},[el('strong',{text:attack?String(attack.count):'—'}),el('small',{text:'Отмеченные результативные атаки'})])]);
+}
 export function openTeachAI(match,view,back=closeSheet){
  const players=view.players||[],names=Object.fromEntries(players.map(x=>[x.id,label(players,x.id)])),part=select([[0,'Весь матч'],...match.sets.map((_,i)=>[i+1,'Партия '+(i+1)])],0),min=select([[5,'5 наблюдений'],[10,'10 наблюдений'],[20,'20 наблюдений']],10);
  const player=select([['','Вся команда'],...(match.roster||[]).map(id=>[id,label(players,id)])],'');
@@ -30,14 +48,15 @@ export function openTeachAI(match,view,back=closeSheet){
    const playerList=r.players.map(x=>el('article',{class:'teach-ai-finding'},[el('strong',{text:label(players,x.id)}),p(x.pointsLabel+': '+(x.points??'—')+' · '+x.errorsLabel.toLocaleLowerCase('ru')+': '+(x.errors??'—')+' · ассисты: '+(x.assists??'—')),x.positive.length?p('Результативные действия: '+x.positive.map(r=>r.label+' '+r.count).join(' · ')):null,x.losses.length?p('Отмеченные потери: '+x.losses.map(r=>r.label+' '+r.count).join(' · ')):null,x.onCourt!==null?p('На площадке: '+x.onCourt+' розыгрышей · выиграно '+measure(x.onCourtWon,x.onCourt)+'. Не индивидуальный вклад.'):null,Object.keys(x.stats).length?details('Внесённая статистика всего матча',Object.entries(x.stats).map(([k,v])=>p(({serves:'Подачи',serveErrors:'Ошибки подачи',aces:'Эйсы',receptions:'Приёмы',receptionGood:'Положительные приёмы',attacks:'Атаки',attackKills:'Результативные атаки',blocks:'Блоки',points:'Очки'})[k]+' · '+v))):null]));
    const subList=r.subs.map(s=>el('article',{class:'teach-ai-finding'},[el('strong',{text:'Партия '+s.set+' · '+s.score}),p(label(players,s.out)+' → '+label(players,s.in)),p('До '+measure(s.before.won,s.before.total)+' · после '+measure(s.after.won,s.after.total)),p(s.delta===null?'Неполное окно: сравнение не рассчитано.':(s.delta>0?'+':'')+s.delta+' п.п. · 5 розыгрышей до и после. Не причинный эффект.')]));
    const phases=r.phase?card('Игровые фазы',[p('На своей подаче: '+measure(r.phase.serve.won,r.phase.serve.total)),p('На приёме: '+measure(r.phase.receive.won,r.phase.receive.total)),...Object.entries(r.capture).map(([k,v])=>p(({attackEfficiency:'Эффективность атаки',serveEfficiency:'Эффективность подачи',positiveReceive:'Положительный приём',perfectReceive:'Идеальный приём',defenseConversion:'Конверсия защиты'})[k]+': '+(v.eligible?Math.round(v.value*10)/10+'% · '+v.n+'/'+v.total:'— · выборка '+v.total)))]):null;
-   body.replaceChildren(card('Итог',[el('div',{class:'teach-ai-score','aria-label':'Счёт по партиям',text:r.score.setsOurs+':'+r.score.setsTheirs}),p('Мячи '+r.score.ours+':'+r.score.theirs+' · '+r.sourceLabel),...rows(r.facts.slice(1),'Выбранная партия'),el('progress',{max:Math.max(1,r.coverage.total),value:r.coverage.known,'aria-label':'Доля известных причин'}),p('Известные причины: '+r.coverage.known+'/'+r.coverage.total)]),
-    card('Что получилось',rows(r.strengths,'Недостаточно данных для уверенного вывода.')),
-    card('Что проверить',rows(r.weaknesses,'Недостаточно данных для адресного вывода.')),
+   body.replaceChildren(aiScore(match,view,r),aiEvidence(r),
+    ...(r.facts.length>1?[aiSection('evidence','Сравнение партий',rows(r.facts.slice(1),'Выбранная партия'))]:[]),
+    aiSection('finding','Что получилось',rows(r.strengths,'Недостаточно данных для уверенного вывода.')),
+    aiSection('limit','Что проверить',rows(r.weaknesses,'Недостаточно данных для адресного вывода.')),
     card('Переломные моменты',[...r.turning.map(x=>p((x.side==='ours'?'Наши: ':'Соперник: ')+x.text)),!r.turning.length?p('Нет доступных серий из трёх очков.'):null,r.close?.total?p('Близкие концовки: '+measure(r.close.won,r.close.total)+' выигранных розыгрышей.'):null,p('Серия счёта не доказывает причину результата.')]),phases,
     details('Отмеченные причины очков и потерь',[...r.ownPositive.map(x=>p(x.label+' · '+x.count)),...r.ownErrors.map(x=>p(x.label+' · '+x.count)),...r.opponentPoints.map(x=>p('Соперник: '+x.label+' · '+x.count)),p('Без знаменателя попыток эти количества не являются эффективностью.')]),
     details('Игроки · '+r.players.length,[...playerList,!playerList.length?p('Нет доступной личной статистики.'):null,p('— означает, что показатель не зарегистрирован; не оценка спортсмена.')]),
     details('Замены · '+r.subs.length,[...subList,!subList.length?p('Нет зарегистрированных замен нашей команды в этом отрезке.'):null]),
-    card('Следующая тренировка',[...r.recommendations.map(x=>el('div',{class:'teach-ai-finding'},[el('strong',{text:x.title}),p(x.action),p('Основание: '+x.evidence)])),!setOnly()&&!view.archived&&(match.detail||match.imported)?btn('Подобрать упражнения / конспект',()=>openTrainingDraft(match,()=>openTeachAI(match,view,back),{teachAiMin:r.min}),'primary'):null]),
+    aiSection('recommendation','Следующая тренировка',[...(!r.recommendations.length?[p('При следующем матче фиксируйте причины розыгрышей и число попыток: пока данных для адресной рекомендации недостаточно.')]:[]),...r.recommendations.map(x=>el('div',{class:'teach-ai-finding'},[el('strong',{text:x.title}),p(x.action),p('Основание: '+x.evidence)])),!setOnly()&&!view.archived&&(match.detail||match.imported)?btn('Подобрать упражнения / конспект',()=>openTrainingDraft(match,()=>openTeachAI(match,view,back),{teachAiMin:r.min}),'primary'):null]),
     details('Качество и ограничения данных',[...r.limitations.map(p),!r.limitations.length?p('Последовательность проверена. Выводы относятся только к выбранному матчу.'):null]),
     card('Отчёт тренера',[p('Файл сохраняется на устройстве. Имена игроков по умолчанию не включаются.'),btn('Скачать отчёт TXT',()=>exportReport()),btn('Скачать внутренний отчёт с игроками',()=>exportReport(true))]));
    question.disabled=false;reply(lastQuestion);
@@ -45,7 +64,7 @@ export function openTeachAI(match,view,back=closeSheet){
  }
  function setOnly(){return Number(part.value)!==0;}
  part.onchange=min.onchange=draw;player.onchange=()=>reply('players');draw();
- openCoachWorkspace('ai',stack([el('h2',{text:'TeachAI · '+match.opponent}),p(match.date+' · Локальный анализ по правилам; данные не отправляются в сеть.'),field('Партия',part),details('Настройки достаточности данных',[field('Минимальная выборка',min),p('Порог влияет на выводы, но не меняет исходные данные.')]),body,card('Вопрос по матчу',[el('div',{class:'teach-ai-topics'},Object.entries(aiTopics).map(([k,v])=>btn(v,()=>reply(k)))),field('Игрок для индивидуального вопроса',player),field('Задайте вопрос',q),question,answer,p('Ответы формируются из проверенных показателей и поддерживаемых тем. Это не свободный чат с языковой моделью.')]),teachAiCloudConfig?details('Тестовый контур языковой модели',[p('Передаются только агрегированные числовые показатели и фиксированная тема: без имён, номера игроков, дат, идентификаторов и текста вопросов. Сводка всё равно может быть сопоставлена с известной игрой. Модель выбирает только разделы, а факты отображаются локально. Общий предел: 20 запросов в сутки и 200 в месяц (UTC).'),field('Ключ тестовой модели',token),field('Разрешаю отправить сводку выбранного отрезка',consent),modelButton,cloudOut]):null,btn('Назад',back)]),{fullHeight:true});
+ openCoachWorkspace('ai',stack([aiHead('Разбор матча'),field('Партия',part),details('Настройки достаточности данных',[field('Минимальная выборка',min),p('Порог влияет на выводы, но не меняет исходные данные.')]),body,card('Вопрос по матчу',[el('div',{class:'teach-ai-topics'},Object.entries(aiTopics).map(([k,v])=>btn(v,()=>reply(k)))),field('Игрок для индивидуального вопроса',player),field('Задайте вопрос',q),question,answer,p('Ответы формируются из проверенных показателей и поддерживаемых тем. Это не свободный чат с языковой моделью.')]),teachAiCloudConfig?details('Тестовый контур языковой модели',[p('Передаются только агрегированные числовые показатели и фиксированная тема: без имён, номера игроков, дат, идентификаторов и текста вопросов. Сводка всё равно может быть сопоставлена с известной игрой. Модель выбирает только разделы, а факты отображаются локально. Общий предел: 20 запросов в сутки и 200 в месяц (UTC).'),field('Ключ тестовой модели',token),field('Разрешаю отправить сводку выбранного отрезка',consent),modelButton,cloudOut]):null,btn('Назад',back)]),{fullHeight:true});
 }
 export function openTeachAIHub(view,back=closeSheet){
  const query=el('input',{type:'search',placeholder:'Соперник или дата','aria-label':'Поиск матча TeachAI'}),source=select([['all','Все источники'],['live','TeachApp LIVE'],['volleypoint','VolleyPoint PDF'],['manual','Ручной результат']],'all'),out=el('div',{class:'coach-stack'});let limit=30;
@@ -64,20 +83,16 @@ export function openTeachAIHub(view,back=closeSheet){
  query.oninput=source.onchange=()=>{limit=30;draw();};draw();
  let summary=null;
  if(recent)try{summary=analyzeMatch(recent,{set:0,min:10});}catch{/* Keep the protocol selector usable. */}
- const headline=summary?card('Разбор последнего матча',[
-  el('div',{class:'cs-ai-hero-score'},[el('div',{},[el('strong',{text:recent.opponent}),p(recent.date+' · '+summary.sourceLabel)]),
-   el('strong',{text:summary.score.setsOurs+' : '+summary.score.setsTheirs})]),
-  ...rows(summary.strengths.slice(0,2),'Для уверенных наблюдений нужен подробный протокол.'),
-  ...summary.recommendations.slice(0,2).map(item=>el('div',{class:'teach-ai-finding'},[el('strong',{text:item.title}),p(item.action),p('Основание: '+item.evidence)])),
+ const headline=summary?el('div',{class:'coach-stack'},[
+  aiScore(recent,view,summary),aiEvidence(summary),
+  aiSection('finding','Ключевое наблюдение',rows(summary.strengths.slice(0,1),'Для уверенных наблюдений нужен подробный протокол.')),
+  aiSection('recommendation','Следующая тренировка',summary.recommendations.length?summary.recommendations.slice(0,2).map(item=>el('div',{class:'teach-ai-finding'},[el('strong',{text:item.title}),p(item.action),p('Основание: '+item.evidence)])):[p('Недостаточно данных для адресной рекомендации. При следующем матче отмечайте причины розыгрышей и число попыток.')]),
   btn('Открыть разбор',()=>open(recent),'primary')
- ]):card('Начни с протокола',[p(recent?'Не удалось построить сводку. Выбери другой сохранённый матч.':'Здесь появится разбор, когда будет сохранён результат матча.')]);
- const hub=stack([el('header',{class:'cs-stage-banner cs-ai-banner'},[
-  el('small',{text:'TEACHAPP / АНАЛИТИКА'}),el('h2',{text:'TeachAI · Анализ матчей'}),p('Локальные разборы на основе сохранённых протоколов.')
- ]),el('div',{class:'cs-ai-workspace'},[
-  el('div',{class:'coach-stack'},[headline,
-   card('Подготовка к матчу',[btn('Сравнение матчей',()=>openTeachAIComparison(view,()=>openTeachAIHub(view,back))),btn('Тактическая разведка',()=>openTeachAIScout(view,()=>openTeachAIHub(view,back)))])]),
-  card('Протоколы',[field('Источник',source),field('Поиск',query),out])
- ]),btn('Назад',back)]);
+ ]):aiSection('limit','Начни с протокола',[p(recent?'Не удалось построить сводку. Выбери другой сохранённый матч.':'Здесь появится разбор, когда будет сохранён результат матча.')]);
+ const history=details('Протоколы · '+matches.length,[field('Источник',source),field('Поиск',query),out]);
+ history.classList.add('cs-v5-ai-history');history.open=globalThis.matchMedia?.('(min-width: 861px)').matches??false;
+ const hub=stack([aiHead('TeachAI · Анализ матчей'),el('div',{class:'cs-ai-workspace'},[
+  el('div',{class:'coach-stack'},[headline,aiSection('action','Подготовка к матчу',[btn('Сравнение матчей',()=>openTeachAIComparison(view,()=>openTeachAIHub(view,back))),btn('Тактическая разведка',()=>openTeachAIScout(view,()=>openTeachAIHub(view,back)))])]),history]),btn('Назад',back)]);
  hub.classList.add('cs-ai-hub');openCoachWorkspace('ai',hub,{fullHeight:true});
 }
 

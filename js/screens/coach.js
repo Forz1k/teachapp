@@ -1,6 +1,6 @@
 import {goalProgress,goalStatuses} from '../coach-goals.js';
 import {studioIcon,studioTeamCrest} from '../coach-studio-design.js';
-import {preference,directory,playerPortraitFallback,profilePages,bindLocalProfilePortrait,schedule,results,quickLinks,performanceOverview} from './coach-studio.js';
+import {preference,directory,playerPortraitFallback,profilePages,bindLocalProfilePortrait,schedule,results,quickLinks,performanceOverview,exerciseColor} from './coach-studio.js';
 import {moveExercise,studioSeasonSummary} from '../coach-studio.js';
 import {competitionOverview} from '../competition-center.js';
 import {replayDetailed} from '../match-protocol.js';
@@ -79,13 +79,15 @@ const sectionIntro=(title,description,glyph,action=null)=>el('section',{class:'c
   workspaceIcon(glyph),el('div',{class:'coach-desk-intro-copy'},[el('h2',{text:title}),p(description)]),action
 ]);
 let selectedTeam=preference('team')||null,selectedSection='home',showArchived=false;
-function form(title,children,save,refresh,{className='',fullHeight=false,workspace=null}={}){
+function form(title,children,save,refresh,{className='',fullHeight=false,workspace=null,topActions=false}={}){
   const content=el('div',{class:'coach-form '+className},[el('h2',{text:title}),...children]);
   const submit=btn('Сохранить',async()=>{
     submit.disabled=true;
     try{await save();closeSheet();toast('Сохранено');await refresh();}catch(e){toast(e.message);}finally{submit.disabled=false;}
   },'primary wide');
-  content.append(submit,btn('Отмена',closeSheet,'wide'));
+  const cancel=btn('Отмена',closeSheet,'wide');
+  if(topActions)content.firstElementChild.replaceWith(el('div',{class:'cs-training-form-head'},[el('h2',{text:title}),el('div',{class:'cs-training-form-actions'},[cancel,submit])]));
+  else content.append(submit,cancel);
   if(workspace)ui.openCoachWorkspace(workspace,content,{fullHeight});else openSheet(content,{fullHeight});
 }
 async function confirm(title,text,action,refresh){
@@ -183,6 +185,26 @@ function playerCard(team,player,view,refresh,{publication:showPermission=false}=
   const content=el('div',{class:'coach-stack'});
   const goalsBlock=el('div',{class:'cs-profile-goals',role:'status'},[p('Получаем цели…')]);
   const pages=profilePages(content);
+  let profileMeasure='points';
+  const measures={points:'Личные очки',attackKills:'Результативные атаки',blocks:'Блоки'};
+  const measure=el('select',{'aria-label':'Показатель динамики'},Object.entries(measures).map(([value,text])=>el('option',{value,text})));
+  measure.onchange=()=>{profileMeasure=measure.value;drawTrend();};
+  let trendMatches=[];
+  const trendLatest=el('small',{});
+  const trendPlot=el('div',{});
+  const profileTrend=el('div',{class:'cs-v5-profile-chart'},[
+    el('div',{class:'cs-v5-trend-toolbar'},[trendLatest,measure]),trendPlot
+  ]);
+  function drawTrend(){
+    const history=trendMatches.filter(m=>Number.isFinite(m.stats[player.id]?.[profileMeasure]))
+      .map(m=>({date:m.date.slice(5).split('-').reverse().join('.'),opponent:m.opponent,value:m.stats[player.id][profileMeasure]})).slice(-20);
+    const latest=history.at(-1),title=measures[profileMeasure];
+    trendLatest.textContent=latest?'Последняя запись · '+latest.date+' · '+latest.value:'';
+    trendPlot.replaceChildren(
+      history.length?trendChart(history,{unit:profileMeasure==='points'?' очк.':'',label:title+' по матчам',area:true}):
+        p('За этот период нет записей по выбранному показателю.')
+    );
+  }
   const panel=(page,title,children)=>{
     const node=card(title,children);node.dataset.page=page;return node;
   };
@@ -195,7 +217,8 @@ function playerCard(team,player,view,refresh,{publication:showPermission=false}=
     const s=C.playerSeasonStats(view.matches,player.id,range);
     const n=s.errors,t=s.playingTime,c=s.capture;
     const percent=m=>m.value==null?'—':m.value.toFixed(1)+'% · '+m.n+'/'+m.total;
-    const history=s.chosen.filter(m=>Number.isFinite(m.stats[player.id]?.points)).map(m=>({date:m.date,value:m.stats[player.id].points})).sort((a,b)=>a.date.localeCompare(b.date)).slice(-20);
+    trendMatches=[...s.chosen].sort((a,b)=>a.date.localeCompare(b.date));
+    drawTrend();
     const indicators=[
       ['Матчи в заявке',s.rosterMatches],['Личные очки',s.summary.sums.points],
       ['Эфф. атаки',c.attackEfficiency.value==null?null:Math.round(c.attackEfficiency.value)+'%',c.attackEfficiency.total],
@@ -205,7 +228,7 @@ function playerCard(team,player,view,refresh,{publication:showPermission=false}=
     content.replaceChildren(
       el('div',{class:'cs-profile-metrics'},indicators.map(([name,value,n])=>el('div',{class:'cs-player-metric'},[el('small',{text:name}),el('strong',{text:format(value)}),Number.isInteger(n)?el('small',{text:n?'Попыток: '+n+(n<10?' · малая выборка':''):'Нет попыток'}):null]))),
       el('div',{class:'cs-profile-overview'},[
-        card('Динамика результативности',[history.length?trendChart(history,{unit:'очки',label:'Личные очки в матчах'}):p('Нет личных очков, записанных по матчам за этот период.')]),
+        card('Динамика результативности',[profileTrend]),
         card('Индивидуальные цели',[goalsBlock,btn('Открыть цели',()=>openPlayerGoals(team,player,()=>playerCard(team,player,view,refresh)),'wide')]),
         playerInsightCard(view,player.id,range)
       ]),
@@ -241,8 +264,14 @@ function playerCard(team,player,view,refresh,{publication:showPermission=false}=
   const note=publication.querySelector('summary small');
   const permission=coachPublicationPermissionCard(team,player,{drafts:publicationBinding(team,player,view),onState:state=>{note.textContent=state;}});
   publication.querySelector('.coach-desk-disclosure-content').append(permission);
-  const sheet=el('div',{class:'coach-form player-profile'},[
-    el('header',{class:'cs-profile-hero'},[portrait,el('div',{class:'cs-profile-intro'},[
+  const role=C.positions[player.position]||'Амплуа не указано';
+  const sheet=el('div',{class:'coach-form player-profile cs-v5-profile'},[
+    el('header',{class:'cs-profile-hero'},[el('aside',{class:'cs-v5-profile-aside','aria-label':'Амплуа и действия'},[
+      portrait,el('div',{class:'cs-v5-player-aside-copy'},[
+        el('small',{text:player.archived?'Архив команды':'Игровой профиль'}),
+        el('strong',{text:role}),editor
+      ])
+    ]),el('div',{class:'cs-profile-intro'},[
       el('small',{class:'profile-kicker',text:team.name+' · профиль спортсменки'}),
       el('h2',{text:player.name}),p((player.number==null?'':'№'+player.number+' · ')+(C.positions[player.position]||'Амплуа не указано')+(player.archived?' · Архив':'')),
       publication
@@ -256,7 +285,7 @@ function playerCard(team,player,view,refresh,{publication:showPermission=false}=
     content,disclosure('Карточка и ограничения','Только для тренера',[
       p('Ограничений внесено: '+player.restrictions.length),
       ...player.restrictions.map(r=>p(activityName(r.activityId)+' · '+(r.type==='avoid'?'не выполнять':'адаптировать')+' · '+r.dateFrom+' — '+(r.dateTo||'бессрочно'))),
-      editor,btn(player.archived?'Вернуть в состав':'В архив',()=>confirm('Изменить состав?','История тренировок и матчей сохранится.',()=>C.savePlayer({...player,archived:!player.archived}),refresh),'wide')
+      btn(player.archived?'Вернуть в состав':'В архив',()=>confirm('Изменить состав?','История тренировок и матчей сохранится.',()=>C.savePlayer({...player,archived:!player.archived}),refresh),'wide')
     ])
   ]);
   if(ui.openCoachWorkspace('profile',sheet,{fullHeight:true})){
@@ -291,54 +320,68 @@ function trainingForm(team,view,t,refresh,template=null){
     for(const m of matches)warnings.append(p(label(m.player)+': '+m.exercises.map(e=>e.name).join(', ')+' · '+(m.potential?'возможное ограничение — уточнить упражнение':m.restriction.type==='avoid'?'не выполнять':'проверить адаптацию')));
     if(!exercises.length)warnings.append(p('В плане нет размеченных упражнений — сопоставление ограничений неполное.'));
   }
-  const track=el('div',{'aria-live':'polite'});
-  const localized=el('output',{class:'cs-training-local-date'});
-  const showDate=()=>{
-    const day=date.value?date.value.split('-').reverse().join('.'):'Дата не выбрана';
-    localized.textContent=day+(time.value?' · '+time.value.slice(0,5):'');
+  const track=el('div'),selection=el('p',{class:'cs-training-selection',role:'status'}),cards=el('ol',{class:'cs-training-cards'}),editor=el('div',{class:'cs-training-editor'}),library=el('div',{class:'cs-training-library'});
+  const localizedField=(legend,control,format,change)=>{
+    const shown=el('span',{class:'cs-training-date-value','aria-hidden':'true'});
+    const update=()=>{shown.textContent=control.value?format(control.value):'—';change?.();};
+    control.setAttribute('lang','ru-RU');control.oninput=control.onchange=update;update();
+    return field(legend,el('span',{class:'cs-training-date-control'},[shown,control]));
   };
+  const presets=['Разминка','Подача','Приём','Атака','Блок','Защита','Игра 6×6'];
+  const add=(name='')=>{exercises.push({name,activityId:'volley',minutes:10});activeExercise=exercises.length-1;drawPlan();editor.querySelector('input')?.focus();};
   let activeExercise=-1;
-  function openExercise(i){
-    activeExercise=i;
-    [...plan.querySelectorAll('.cs-exercise-card')].forEach((card,j)=>{card.open=j===i;});
-    for(const segment of track.querySelectorAll('[data-exercise-index]'))segment.setAttribute('aria-pressed',String(Number(segment.dataset.exerciseIndex)===i));
-    plan.children[i+1]?.querySelector('input')?.focus();
+  const category={warm:'Разминка',serve:'Подача',receive:'Приём',attack:'Атака',block:'Блок',defense:'Защита',game:'Игровое'};
+  function openExercise(i,source='card'){
+    activeExercise=i;repaint();drawCards();drawEditor();
+    if(source==='timeline')track.querySelector('[aria-pressed=true]')?.focus();else editor.querySelector('input')?.focus();
   }
-  const repaint=()=>track.replaceChildren(schedule(exercises,number(minutes),openExercise,activeExercise));
-  function drawPlan(){
-    plan.replaceChildren(track);repaint();
+  const repaint=()=>{
+    track.replaceChildren(schedule(exercises,number(minutes),i=>openExercise(i,'timeline'),activeExercise));
+    const x=exercises[activeExercise];
+    selection.textContent=x?(x.name||'Упражнение '+(activeExercise+1))+' · '+(x.minutes==null?'время не указано':x.minutes+' мин'):'Выбери отрезок шкалы или карточку упражнения.';
+  };
+  const move=(i,step)=>{
+    if(moveExercise(exercises,i,step)){activeExercise=i+step;drawPlan();editor.querySelector('input')?.focus();}
+  };
+  function drawCards(){
+    cards.replaceChildren();
     exercises.forEach((x,i)=>{
-      const name=input(x.name),activity=select(activityOptions,x.activityId),duration=input(x.minutes??'','number',{min:1,max:600,step:1});
-      const caption=el('strong'),meta=el('small');
-      const refreshCaption=()=>{caption.textContent=(i+1)+'. '+(x.name||'Упражнение');meta.textContent=activityName(x.activityId)+' · '+(x.minutes==null?'время не указано':x.minutes+' мин');};
-      refreshCaption();
-      name.oninput=()=>{x.name=name.value;refreshCaption();repaint();warn();};
-      activity.onchange=()=>{x.activityId=activity.value;refreshCaption();warn();};
-      duration.oninput=()=>{x.minutes=number(duration);refreshCaption();repaint();};
-      const move=step=>{
-        if(moveExercise(exercises,i,step)){
-          activeExercise=i+step;drawPlan();openExercise(activeExercise);
-        }
-      };
-      const bump=step=>{
-        duration.value=String(Math.max(1,Math.min(600,(number(duration)??0)+step)));
-        duration.oninput();
-      };
-      const remove=async()=>{
-        if(!await ui.confirmDialog({title:'Убрать упражнение из плана?',text:x.name||'Упражнение без названия',ok:'Убрать'}))return;
-        const index=exercises.indexOf(x);if(index<0)return;exercises.splice(index,1);activeExercise=-1;drawPlan();
-      };
-      const block=el('details',{class:'cs-exercise-card',open:i===activeExercise},[
-        el('summary',{},[caption,meta]),
-        el('div',{class:'cs-training-exercise-fields'},[field('Название',name),field('Вид нагрузки',activity),field('Минуты',duration)]),
-        el('div',{class:'cs-tactic-controls'},[i?btn('Выше',()=>move(-1)):null,
-          i+1<exercises.length?btn('Ниже',()=>move(1)):null,btn('−1 мин',()=>bump(-1)),btn('+1 мин',()=>bump(1)),
-          btn('Дублировать',()=>{exercises.splice(i+1,0,{...x});activeExercise=i+1;drawPlan();openExercise(activeExercise);}),
-          btn('Убрать',remove)])
-      ]);
-      plan.append(block);
-    });warn();
+      const label=x.name||'Упражнение';
+      const choose=btn(label,()=>openExercise(i),'cs-training-plan-item');
+      choose.setAttribute('aria-pressed',String(i===activeExercise));
+      const tone=exerciseColor(x);
+      const card=el('li',{'data-exercise-tone':tone},[el('b',{class:'cs-training-order',text:String(i+1)}),choose,el('small',{text:(category[tone]??activityName(x.activityId))+' · '+(x.minutes==null?'без времени':x.minutes+' мин')})]);
+      cards.append(card);
+    });
   }
+  function drawEditor(){
+    editor.replaceChildren();
+    const i=activeExercise,x=exercises[i];
+    if(!x){editor.append(el('p',{class:'cs-training-editor-hint',text:'Здесь появятся настройки выбранного упражнения.'}));return;}
+    const name=input(x.name),activity=select(activityOptions,x.activityId),duration=input(x.minutes??'','number',{min:1,max:600,step:1});
+    name.oninput=()=>{x.name=name.value;drawCards();repaint();warn();};
+    activity.onchange=()=>{x.activityId=activity.value;drawCards();warn();};
+    duration.oninput=()=>{x.minutes=number(duration);drawCards();repaint();};
+    const bump=step=>{duration.value=String(Math.max(1,Math.min(600,(number(duration)??0)+step)));duration.oninput();};
+    const remove=async()=>{
+      if(!await ui.confirmDialog({title:'Убрать упражнение из плана?',text:x.name||'Упражнение без названия',ok:'Убрать'}))return;
+      const index=exercises.indexOf(x);if(index<0)return;exercises.splice(index,1);activeExercise=-1;drawPlan();
+    };
+    editor.append(el('section',{class:'cs-exercise-card cs-training-edit-panel',open:''},[
+      el('h4',{text:'Упражнение '+(i+1)}),
+      el('div',{class:'cs-training-exercise-fields'},[field('Название',name),field('Вид нагрузки',activity),field('Минуты',duration)]),
+      el('div',{class:'cs-tactic-controls'},[i?btn('Выше',()=>move(i,-1)):null,
+        i+1<exercises.length?btn('Ниже',()=>move(i,1)):null,btn('−1 мин',()=>bump(-1)),btn('+1 мин',()=>bump(1)),
+        btn('Дублировать',()=>{exercises.splice(i+1,0,{...x});activeExercise=i+1;drawPlan();editor.querySelector('input')?.focus();}),
+        btn('Убрать',remove)])
+    ]));
+  }
+  function drawPlan(){repaint();drawCards();drawEditor();warn();}
+  for(const name of presets){
+    const option=btn(name,()=>add(name),'cs-training-library-item');option.dataset.exerciseTone=exerciseColor({name});library.append(option);
+  }
+  library.append(btn('+ Упражнение',()=>add(),'cs-training-library-item'));
+  plan.append(track,selection,el('section',{class:'cs-training-library-panel'},[el('h4',{text:'Библиотека упражнений'}),library]),el('div',{class:'cs-training-plan-grid'},[el('section',{class:'cs-training-plan-list'},[el('h4',{text:'Последовательность'}),cards]),editor]));
   function drawRoster(){
     roster.replaceChildren();
     for(const player of players){
@@ -359,14 +402,15 @@ function trainingForm(team,view,t,refresh,template=null){
       roster.append(item);
     }
   }
-  held.onchange=drawRoster;date.oninput=()=>{showDate();warn();};time.oninput=showDate;minutes.oninput=repaint;showDate();drawPlan();drawRoster();
+  held.onchange=drawRoster;minutes.oninput=minutes.onchange=repaint;
+  const dateField=localizedField('Дата',date,value=>value.split('-').reverse().join('.'),warn);
+  const timeField=localizedField('Время',time,value=>value.slice(0,5));
+  drawPlan();drawRoster();
   form(t?'Тренировка':'Конструктор тренировки',[
-    localized,el('div',{class:'cs-training-meta'},[field('Название',title),field('Дата',date),field('Время',time),field('Продолжительность, мин',minutes)]),
-    el('div',{class:'cs-training-builder'},[
-      el('h3',{text:'План занятия'}),plan,btn('+ Упражнение',()=>{exercises.push({name:'',activityId:'volley',minutes:10});activeExercise=exercises.length-1;drawPlan();openExercise(activeExercise);},'wide')
-    ]),
+    el('div',{class:'cs-training-meta'},[field('Название',title),dateField,timeField,field('Продолжительность, мин',minutes)]),
+    el('div',{class:'cs-training-builder'},[plan]),
     field('Тренировка проведена',held),disclosure('Состав и посещаемость','Заявка на занятие и фактическая нагрузка',[roster]),warnings],
-    ()=>C.saveTraining({...t,teamId:team.id,title:title.value,date:date.value,time:time.value,minutes:number(minutes),exercises,roster:[...selected],held:held.checked,attendance:held.checked?attendance:{},effort:held.checked?effort:{}}),refresh,{className:'cs-training-form',fullHeight:true,workspace:'training'});
+    ()=>C.saveTraining({...t,teamId:team.id,title:title.value,date:date.value,time:time.value,minutes:number(minutes),exercises,roster:[...selected],held:held.checked,attendance:held.checked?attendance:{},effort:held.checked?effort:{}}),refresh,{className:'cs-training-form',fullHeight:true,workspace:'training',topActions:true});
 }
 function matchForm(team,view,m,refresh){
   const date=input(m?.date||todayIso(),'date'),opponent=input(m?.opponent||''),competition=input(m?.competition||'');
@@ -460,14 +504,13 @@ export async function renderCoach(root,ctx={}){
         team?btn(team.archived?'Восстановить команду':'Архивировать команду',()=>confirm('Изменить статус команды?','Данные сохранятся.',()=>C.saveTeam({...team,archived:!team.archived}),refresh)):null
       ]);
       management.open=!teams.length&&showArchived;
-      if(ctx.shellContext){
-        const summary=management.querySelector('summary');
-        summary.replaceChildren(studioIcon('settings'));
-        summary.setAttribute('aria-label','Управление командами');summary.title='Управление командами';
-      }
-      const teamTools=el('div',{class:'coach-desk-context'+(ctx.shellContext?' cs-shell-team':'' )},[
-        teams.length?el('label',{class:'coach-desk-picker'},[studioIcon('users'),picker]):el('span',{text:'Нет команды'}),management
-      ]);
+      const crest=ctx.shellContext&&team?studioTeamCrest(team.name):null;
+      const selection=teams.length?el('label',{class:'coach-desk-picker'},ctx.shellContext?[
+        el('span',{class:'cs-team-emblem','aria-hidden':'true'},[crest?el('img',{src:crest,alt:'',width:34,height:34}):studioIcon('crest')]),
+        el('span',{class:'cs-team-full-name','aria-hidden':'true',text:team?.name||'Выбрать команду'}),
+        el('span',{class:'cs-team-expand','aria-hidden':'true'},[ui.icon('chevron')]),picker
+      ]:[studioIcon('users'),picker]):el('span',{text:'Нет команды'});
+      const teamTools=el('div',{class:'coach-desk-context'+(ctx.shellContext?' cs-shell-team':'' )},[selection,ctx.shellContext?null:management]);
       header.querySelector('.coach-desk-context')?.remove();
       if(ctx.shellContext)ctx.shellContext.replaceChildren(teamTools);
       else if(section==='home'&&team)header.querySelector('.topbar-row').prepend(teamTools);
@@ -486,6 +529,7 @@ export async function renderCoach(root,ctx={}){
       header.querySelector('.cs-resume')?.remove();
       if(ctx.shellActions){
         const menu=disclosure('Меню кабинета',null,[
+          ...(ctx.shellUtilities||[]),management,
           btn('Аккаунт',()=>{menu.open=false;openAccount();},'wide'),
           ctx.onSettings?btn('Настройки',()=>{menu.open=false;ctx.onSettings();},'wide'):null,
           ctx.onBack?btn('Школьный кабинет',()=>{menu.open=false;ctx.onBack();},'wide'):null
@@ -494,6 +538,7 @@ export async function renderCoach(root,ctx={}){
         menu.querySelector('summary').setAttribute('aria-label','Меню кабинета');
         menu.querySelector('summary').title='Меню кабинета';
         ctx.shellActions.replaceChildren(menu);
+        ctx.onShellReady?.();
       }
       header.classList.toggle('cs-heading-only',Boolean(ctx.shellContext));
       if(!team){
@@ -507,7 +552,7 @@ export async function renderCoach(root,ctx={}){
       const actions={
         tournaments:['Турниры','trophy',openTournaments],
         tactics:['Тактика','journal',()=>openTacticBoards(team)],
-        ai:['TeachAI','quick',()=>openTeachAIHub({...view,archived:team.archived})],
+        ai:['TeachAI','quick',()=>openTeachAIHub({...view,team,archived:team.archived})],
         media:['Медиацентр','calendar',()=>team.archived?toast('Команда в архиве'):openMediaCenter(team,closeSheet)]
       };
       body.studioAction=id=>{
@@ -526,18 +571,22 @@ export async function renderCoach(root,ctx={}){
         const upcoming=view.trainings.filter(t=>!t.held&&t.date>=today).sort(dateSort),next=upcoming[0];
         const fixture=team.archived?null:competitionOverview(team.id,data.coachLive,portalInfo(team.id)).next;
         const fixtureTime=fixture?new Intl.DateTimeFormat('ru-RU',{dateStyle:'medium',timeStyle:'short'}).format(fixture.startAt):'';
-        let live='',liveScore=null;
+        let live='',liveScore=null,liveSets=null;
         if(currentDraft?.mode==='dual'){
           try{
             const state=replayDetailed(currentDraft);
-            liveScore=state.score.ours+' : '+state.score.theirs;live='Партия '+(state.sets.length+(state.setEnded?0:1));
+            liveScore=state.score.ours+' : '+state.score.theirs;
+            live='Партия '+(state.sets.length+(state.setEnded?0:1));
+            const won=state.sets.reduce((sum,set)=>{if(set.ours!==set.theirs)sum[set.ours>set.theirs?0:1]++;return sum;},[0,0]);
+            liveSets=won.join(' : ');
           }catch{live=' · проверь протокол';}
         }
         const latest=view.matches.slice().sort((a,b)=>dateSort(b,a))[0];
         const opponent=currentDraft?.opponent||fixture?.opponent||(!next&&latest?.opponent);
-        const nextHeading=team.archived?'Архивная команда':currentDraft?'LIVE · сохранено на устройстве':fixture?'Ближайший матч':next?'Ближайшая тренировка':latest?'Последний матч':'Волейбол';
+        const nextHeading=team.archived?'Архивная команда':currentDraft?'LIVE':fixture?'Ближайший матч':next?'Ближайшая тренировка':latest?'Последний матч':'Волейбол';
         body.append(el('section',{class:'cs-hub-banner'},[
           el('div',{class:'coach-desk-hero-court','aria-hidden':'true'}),
+          el('div',{class:'cs-v5-hub-net','aria-hidden':'true'}),
           studioTeamCrest(team.name)?el('img',{class:'cs-hub-crest',src:studioTeamCrest(team.name),alt:''}):null,
           el('h2',{text:'Добрый день, тренер!'}),
           p((team.archived?'Архивная команда · ':'')+team.name+' · Сезон '+summary.current)
@@ -553,11 +602,16 @@ export async function renderCoach(root,ctx={}){
         const matchScoreLabel=liveScore||(recentScore?recentScore.ours+' : '+recentScore.theirs:null);
         const hero=el('section',{class:'coach-desk-hero'+(opponent?' cs-versus':''),'data-fixture-state':currentDraft?'live':fixture?'scheduled':recentScore?'final':'idle'},[
           el('div',{class:'coach-desk-hero-content'},[
-            el('span',{class:'coach-desk-kicker',text:nextHeading}),
+            el('div',{class:'cs-v5-match-heading'},[
+              el('span',{class:'coach-desk-kicker',text:nextHeading}),
+              currentDraft&&live?el('span',{class:'cs-v5-match-set',text:live}):fixture?el('small',{text:fixtureTime}):null
+            ]),
             opponent?el('h2',{class:'cs-fixture-pair'},[fixtureTeam(team.name,'ours'),el('span',{class:'cs-fixture-vs'+(matchScoreLabel?' cs-fixture-score':''),text:matchScoreLabel||'VS','aria-label':matchScoreLabel?'Счёт '+matchScoreLabel:'против'}),fixtureTeam(opponent,'theirs')]):
               el('h2',{text:next?.title||latest?.opponent||'Нет запланированных матчей'}),
-            currentDraft?el('small',{class:'cs-fixture-storage',text:'Черновик на устройстве'}):null,
-            p(currentDraft?(live||'Черновик матча'):fixture?fixtureTime:next?fmtFull(next.date)+' · '+next.time+' · '+next.minutes+' мин':latest?fmtFull(latest.date)+' · '+latest.sets.map(s=>s.ours+':'+s.theirs).join(' / '):'Добавь игроков или запланируй тренировку'),
+            currentDraft?el('div',{class:'cs-v5-match-meta'},[
+              liveSets?el('span',{class:'cs-v5-sets-tally',text:'По партиям · '+liveSets}):null,
+              el('small',{class:'cs-fixture-storage',text:'Черновик на устройстве'})
+            ]):fixture?null:p(next?fmtFull(next.date)+' · '+next.time+' · '+next.minutes+' мин':latest?fmtFull(latest.date)+' · '+latest.sets.map(s=>s.ours+':'+s.theirs).join(' / '):'Добавь игроков или запланируй тренировку'),
             team.archived?null:el('div',{class:'cs-actions'},[
               btn(currentDraft?'Продолжить матч':fixture?'Подготовить матч':next?'Открыть тренировку':latest?'Разбор матча':'Запланировать',
                 currentDraft||fixture?enterMatch:next?()=>trainingForm(team,view,next,refresh):latest?()=>openResult(latest):()=>trainingForm(team,view,null,refresh),'coach-desk-live'),
@@ -566,18 +620,23 @@ export async function renderCoach(root,ctx={}){
           ])
         ]);
         const seasonMetrics=[
-          ['Победы',summary.matches?summary.wins+' / '+summary.matches:'—','cup','С начала сезона','analytics'],
-          ['Матчи',summary.matches,'match','В этом сезоне','matches'],
-          ['Посещаемость',summary.attendance==null?'—':summary.attendance+'%','calendar',summary.marked?summary.marked+' отметок':'Нет отметок','trainings'],
-          ['Игроки',active.length,'users','Активный состав','roster']
+          ['Победы',summary.matches?summary.wins+' / '+summary.matches:'—','cup','С начала сезона','analytics',summary.matches?summary.wins/summary.matches:null],
+          ['Матчи',summary.matches,'match',summary.current,'matches',null],
+          ['Посещаемость',summary.attendance==null?'—':summary.attendance+'%','calendar',summary.marked?summary.marked+' отметок':'Нет отметок','trainings',summary.attendance==null?null:summary.attendance/100],
+          ['Игроки',active.length,'users','Активный состав','roster',null]
         ];
         body.append(hero,el('section',{class:'card-block cs-hub-metrics'},[
           el('h2',{text:'Показатели сезона'}),
-          el('div',{class:'dashboard-metrics coach-desk-stats'},seasonMetrics.map(([label,value,glyph,detail,dest])=>{
-            const link=btn('',()=>go(dest),'cs-stat');const tile=metric(label,value,glyph,detail);tile.querySelector('.metric-icon').replaceChildren(studioIcon(glyph));link.append(tile);return link;
+          el('div',{class:'dashboard-metrics coach-desk-stats'},seasonMetrics.map(([label,value,glyph,detail,dest,share])=>{
+            const link=btn('',()=>go(dest),'cs-stat cs-v5-season-card');link.dataset.metric=dest;
+            const tile=metric(label,value,glyph,detail);tile.querySelector('.metric-icon').replaceChildren(studioIcon(glyph));
+            if(Number.isFinite(share))tile.append(el('span',{class:'cs-v5-stat-track','aria-hidden':'true'},[
+              el('span',{style:'--cs-v5-stat-share:'+Math.round(share*100)+'%'})
+            ]));
+            link.append(tile);return link;
           }))
         ]));
-        const trend=el('section',{class:'card-block cs-hub-trend'},[el('h2',{text:'Динамика результатов'}),p('Сезон '+summary.current+' · до 8 последних завершённых матчей. Доля = выигранные партии ÷ сыгранные.'),
+        const trend=el('section',{class:'card-block cs-hub-trend'},[el('h2',{text:'Динамика результатов'}),p('Доля выигранных партий · до 8 завершённых матчей сезона'),
           trendChart(summary.trend,{min:0,max:100,unit:'%',label:'Доля выигранных партий по матчам',area:true})]);
         body.append(trend);
         const history=results(view.matches,openResult);
@@ -670,11 +729,11 @@ export async function renderCoach(root,ctx={}){
         ]),disclosure('Соревнования и публикация','Турниры и зрительская страница',[
           !team.archived?competitionCard(team,data,refresh):null,tournaments()
         ]),disclosure('Разбор матчей','TeachAI и карточки соперников',[
-          btn('TeachAI · Анализ матчей',()=>openTeachAIHub({...view,archived:team.archived})),btn('Соперники',()=>openOpponents(team,view))
+          btn('TeachAI · Анализ матчей',()=>openTeachAIHub({...view,team,archived:team.archived})),btn('Соперники',()=>openOpponents(team,view))
         ]));
         body.append(historyPanel(view.matches,(m,s)=>{
           return card(m.opponent+' · '+s.setsWon+':'+s.setsLost,[p(fmtFull(m.date)+(m.competition?' · '+m.competition:'')),p(m.sets.map(x=>x.ours+':'+x.theirs).join(' / ')),p('Игроков в составе: '+m.roster.length),
-            m.imported?btn('Импортированный протокол VolleyPoint',()=>openImportedReport(m,view,()=>openVolleyImport(team,view,refresh,{matchId:m.id})),'primary wide'):m.detail?btn('Протокол матча · PDF / печать',()=>openMatchReport(m,ui.closeSheet),'primary wide'):btn('Состав, партии и статистика',()=>matchForm(team,view,m,refresh),'wide'),disclosure('Разбор и действия',null,[btn('TeachAI · Разбор матча',()=>openTeachAI(m,{...view,archived:team.archived}),'wide'),m.detail?btn('Выводы и план работы',()=>openMatchDebrief(m),'wide'):null,m.detail?btn('Тактический разбор',()=>openMatchTactics(m),'wide'):null,m.detail||m.imported?btn('Видеоразбор',()=>openVideoReview(m,{players:view.players}),'wide'):null,team.archived?null:btn('Результат на зрительский сайт',()=>openPublicResult(team,m),'wide'),btn('Удалить матч',()=>confirm('Удалить матч?','Локальный результат и статистика будут удалены. Если он опубликован, уберите его отдельно в настройках зрительской страницы.',()=>C.removeEvent('coachMatches',m.id),refresh),'danger')])]);
+            m.imported?btn('Импортированный протокол VolleyPoint',()=>openImportedReport(m,view,()=>openVolleyImport(team,view,refresh,{matchId:m.id})),'primary wide'):m.detail?btn('Протокол матча · PDF / печать',()=>openMatchReport(m,ui.closeSheet),'primary wide'):btn('Состав, партии и статистика',()=>matchForm(team,view,m,refresh),'wide'),disclosure('Разбор и действия',null,[btn('TeachAI · Разбор матча',()=>openTeachAI(m,{...view,team,archived:team.archived}),'wide'),m.detail?btn('Выводы и план работы',()=>openMatchDebrief(m),'wide'):null,m.detail?btn('Тактический разбор',()=>openMatchTactics(m),'wide'):null,m.detail||m.imported?btn('Видеоразбор',()=>openVideoReview(m,{players:view.players}),'wide'):null,team.archived?null:btn('Результат на зрительский сайт',()=>openPublicResult(team,m),'wide'),btn('Удалить матч',()=>confirm('Удалить матч?','Локальный результат и статистика будут удалены. Если он опубликован, уберите его отдельно в настройках зрительской страницы.',()=>C.removeEvent('coachMatches',m.id),refresh),'danger')])]);
         }));
       }else{
         body.append(sectionIntro('Аналитика',coachSections.analytics[1],'chart',btn('Сезонная аналитика',()=>openSeasonAnalytics(view),'primary')));
@@ -683,12 +742,12 @@ export async function renderCoach(root,ctx={}){
           ['Игроки','users',()=>body.querySelector('[aria-label="Игрок для статистики"]')?.focus()],
           ['Сочетания','grid',()=>openLineupAnalysis(view)],
           ['Расстановки','tactic',()=>openTeamTactics(view)],
-          ['Разбор матчей','spark',()=>openTeachAIHub({...view,archived:team.archived})]
+          ['Разбор матчей','spark',()=>openTeachAIHub({...view,team,archived:team.archived})]
         ]));
         body.append(performanceOverview(view.matches,()=>openTeamTactics(view)));
         body.append(quickLinks([actions.ai,actions.tactics,['Сочетания','classes',()=>openLineupAnalysis(view)],['Динамика','chart',()=>openTrainingDynamics(view)]]));
         body.append(disclosure('Расширенные отчёты','Тактика, игровые составы, цели и динамика',[
-          btn('TeachAI · Анализ матчей',()=>openTeachAIHub({...view,archived:team.archived})),
+          btn('TeachAI · Анализ матчей',()=>openTeachAIHub({...view,team,archived:team.archived})),
           btn('Развитие команды и цели',()=>openTeamGoals(team)),btn('Тактическая аналитика матчей',()=>openTeamTactics(view)),
           btn('Аналитика игровых составов',()=>openLineupAnalysis(view)),btn('Недельная динамика подготовки',()=>openTrainingDynamics(view))
         ]));

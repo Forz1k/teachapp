@@ -19,10 +19,10 @@ export function preference(key,value){
   }catch{return null;}
 }
 
-export function playerPortraitFallback(team,player){
+export function playerPortraitFallback(team,player,{showNumber=true}={}){
   const crest=studioTeamCrest(team.name);
   return el('span',{class:'cs-portrait-fallback','aria-hidden':'true'},[
-    el('span',{class:'cs-portrait-jersey'},[crest?el('img',{src:crest,alt:'',width:26,height:26}):null,el('b',{text:player.number??'—'})])
+    el('span',{class:'cs-portrait-jersey'},[crest?el('img',{src:crest,alt:'',width:26,height:26}):null,showNumber?el('b',{text:player.number??'—'}):null])
   ]);
 }
 
@@ -41,36 +41,60 @@ export function directory(team,view,positions,open,edit=null){
     select.onchange=()=>{state[key]=select.value;draw();};
     return select;
   }
-  const seasons=[...new Set(view.trainings.map(t=>season(t.date)))].sort().reverse();
+  const seasons=[...new Set([...view.trainings,...view.matches].map(t=>season(t.date)))].sort().reverse();
   const picks={role:picker('Амплуа','role',[['','Все амплуа'],...Object.entries(positions)]),
     order:picker('Сортировка','order',[['','По составу'],['name','По фамилии'],['number','По номеру']]),
-    season:picker('Сезон посещаемости','season',[['','Все сезоны'],...seasons.map(x=>[x,x])])};
+    season:picker('Сезон статистики','season',[['','Все сезоны'],...seasons.map(x=>[x,x])])};
   const reset=action('Сбросить',()=>{for(const key of Object.keys(picks))picks[key].value=state[key]='';search.value=state.query='';draw();},'btn');
   const filters=el('details',{class:'cs-roster-filters'},[el('summary',{},[studioIcon('settings'),filterLabel]),
     el('div',{class:'cs-roster-filter-fields'},[...Object.values(picks),reset])]);
   const modes=[['grid','Галерея'],['list','Таблица']].map(([glyph,title],i)=>el('button',{type:'button',class:'btn',title,
     'aria-label':title,onclick:()=>{const next=Boolean(i);if(compact===next)return;compact=next;preference('layout',compact?'rows':'cards');draw();}},[studioIcon(glyph)]));
   const controls=el('div',{class:'cs-roster-tools'},[search,filters,el('div',{class:'cs-roster-layout',role:'group','aria-label':'Вид списка'},modes)]);
-  let lastSeason,records,disposePortraits;
+  let lastSeason,records,matchRecords,disposePortraits;
   function draw(){
     if(lastSeason!==state.season){
       lastSeason=state.season;
       records=indexPlayerRecords(view.trainings.filter(t=>!lastSeason||season(t.date)===lastSeason));
+      matchRecords=new Map();
+      for(const match of view.matches){
+        if(lastSeason&&season(match.date)!==lastSeason)continue;
+        for(const id of new Set(match.roster||[])){
+          const relevant=matchRecords.get(id)||{matches:0,points:0,recorded:0};
+          relevant.matches++;
+          const points=match.stats?.[id]?.points;
+          if(Number.isFinite(points)){relevant.points+=points;relevant.recorded++;}
+          matchRecords.set(id,relevant);
+        }
+      }
     }
     const rows=filterPlayers(players,state.query,state.role,state.order);
     const enabled=Object.keys(picks).filter(key=>state[key]).length;
     filterLabel.textContent='Фильтры'+(enabled?' · '+enabled:'');
     reset.disabled=!enabled&&!state.query;
-    count.textContent='Активный состав · '+rows.length+' из '+players.length+' · посещаемость по отметкам';
+    count.textContent='Активный состав · '+rows.length+' из '+players.length;
     disposePortraits?.();
     list.classList.toggle('cs-compact',compact);
     modes.forEach((b,i)=>b.setAttribute('aria-pressed',String(Boolean(i)===compact)));
     list.replaceChildren(...rows.map(p=>{
       const a=playerAttendance(p.id,records.get(p.id)||[]);
-      const card=el('button',{class:'cs-player player-directory-row',type:'button',onclick:()=>open(p)},[
-        playerPortraitFallback(team,p),el('b',{class:'cs-card-jersey',text:p.number==null?'—':'№'+p.number}),
-        strong(p.name),small(positions[p.position]||'Амплуа не указано'),
-        small(a.pct==null?'Явка · —':'Явка · '+a.pct+'%')]);
+      const match=matchRecords.get(p.id);
+      const data=[
+        ['Явка',a.pct==null?null:a.pct+'%'],
+        ['В заявке',match?.matches],
+        ['Очки',match?.recorded?match.points:null]
+      ].filter(([,value])=>value!=null);
+      const metrics=el('span',{class:'cs-v5-player-stats'},data.length?data.map(([label,value])=>
+        el('span',{class:'cs-v5-player-stat'},[el('span',{text:label}),el('span',{text:String(value)})])
+      ):[el('span',{class:'cs-v5-player-stat-empty',text:'Нет записанной статистики'})]);
+      const number=el('b',{class:'cs-card-jersey',text:p.number==null?'—':'№'+p.number});
+      const name=strong(p.name),role=small(positions[p.position]||'Амплуа не указано');
+      const card=el('button',{class:'cs-player player-directory-row cs-v5-player',type:'button',onclick:()=>open(p)},compact?
+        [number,name,role,metrics]:[
+          el('span',{class:'cs-v5-player-identity'},[number,name,role]),
+          el('span',{class:'cs-v5-player-visual','aria-hidden':'true'},[playerPortraitFallback(team,p,{showNumber:false})]),
+          metrics
+        ]);
       if(!edit)return el('div',{class:'cs-player-tile'},[card]);
       const menu=el('details',{class:'cs-player-menu'},[
         el('summary',{title:'Действия игрока', 'aria-label':'Действия: '+p.name},[studioIcon('list')]),
@@ -80,7 +104,7 @@ export function directory(team,view,positions,open,edit=null){
           action('Разрешение на публикацию',()=>{menu.open=false;open(p,{publication:true});},'btn')
         ])
       ]);
-      return el('div',{class:'cs-player-tile'},[card,menu]);
+      return el('div',{class:'cs-player-tile cs-v5-player-tile'},[card,menu]);
     }));
     if(!rows.length)list.append(small(players.length?'Нет совпадений. Измени фильтры.':'Нет действующих игроков'));
     if(!compact&&rows.length)disposePortraits=bindGalleryPortraits(list,team,rows);
@@ -126,7 +150,9 @@ export function bindGalleryPortraits(list,team,rows){
       if(!photo||pending.get(card)!==request||generation!==revision||!permitted()||!visible.has(card))return;
       const url=URL.createObjectURL(photo.blob);
       urls.set(card,url);
-      card.prepend(el('img',{class:'cs-card-photo',src:url,alt:'',decoding:'async'}));
+      const frame=card.querySelector('.cs-v5-player-visual')||card;
+      const image=el('img',{class:'cs-card-photo',src:url,alt:'',decoding:'async',onerror:()=>{if(urls.get(card)===url)clear(card);}});
+      frame.prepend(image);
     }catch{/* Fall back to the original initials. */}
     finally{if(pending.get(card)===request)pending.delete(card);}
   }
@@ -186,7 +212,8 @@ export function bindLocalProfilePortrait(sheet,frame,team,player){
       const variant=saved?.variants.find(x=>x.width===512)??saved?.variants.find(x=>x.width===256);
       if(!variant||generation!==revision||!permitted())return;
       url=URL.createObjectURL(variant.blob);
-      frame.prepend(el('img',{src:url,alt:''}));
+      const imageUrl=url;
+      frame.prepend(el('img',{src:url,alt:'',decoding:'async',onerror:()=>{if(url===imageUrl)clear();}}));
     }catch{/* The number remains visible without a local portrait. */}
   }
   function stop(){
@@ -204,13 +231,14 @@ export function bindLocalProfilePortrait(sheet,frame,team,player){
   requestAnimationFrame(refresh);
 }
 
-function exerciseColor(exercise){
+export function exerciseColor(exercise){
   const n=String(exercise.name||'').toLocaleLowerCase('ru');
   if(/размин|разогрев/.test(n))return 'warm';
   if(/подач/.test(n))return 'serve';
   if(/при[её]м/.test(n))return 'receive';
   if(/атак|напада/.test(n))return 'attack';
   if(/блок/.test(n))return 'block';
+  if(/защит/.test(n))return 'defense';
   if(/игра|розыгрыш/.test(n))return 'game';
   return 'neutral';
 }
@@ -221,24 +249,26 @@ export function schedule(exercises,planned=null,onSelect=null,selected=-1){
   const scale=known?Math.max(planned,total):null;
   const remaining=known?Math.max(0,planned-total):0;
   const description=(total===null?'Не все минуты указаны':total+' мин в плане')+
-    (planned>0?' · занятие '+planned+' мин':'')+(known&&total>planned?' · превышение '+(total-planned)+' мин':'');
+    (planned>0?' · занятие '+planned+' мин':'')+(known&&total>planned?' · превышение '+(total-planned)+' мин':remaining?' · свободно '+remaining+' мин':'');
   const blocksList=blocks.map(({start,end},i)=>{
     const label=exercises[i].name||'Упражнение '+(i+1),duration=end===null?'Время не указано':(end-start)+' мин';
     const layout=known?'--cs-segment:'+String((end-start)/scale*100)+'%':null;
-    const labelLine=[strong(label),small(duration)];
-    return el('li',{style:layout,'data-exercise-tone':exerciseColor(exercises[i])},[onSelect?el('button',{type:'button',class:'cs-segment-button',
+    const tone=exerciseColor(exercises[i]);
+    const short=({warm:'Р',serve:'П',receive:'Пр',attack:'А',block:'Б',defense:'З',game:'И'})[tone]??String(i+1);
+    const labelLine=[el('b',{class:'cs-segment-short','aria-hidden':'true',text:short}),strong(label),small(duration)];
+    return el('li',{style:layout,'data-exercise-tone':tone},[onSelect?el('button',{type:'button',class:'cs-segment-button',
       'aria-pressed':String(selected===i),'data-exercise-index':String(i),'aria-label':label+' · '+duration,onclick:()=>onSelect(i)},labelLine):el('span',{class:'cs-segment-description'},labelLine)]);
   });
-  const units=known?[0,...new Set([.25,.5,.75,1].map(n=>Math.round(scale*n)).filter(n=>n>0))]:[];
+  const units=known?[0,...new Set([1/6,2/6,3/6,4/6,5/6,1].map(n=>Math.round(scale*n)).filter(n=>n>0))]:[];
   const tick=n=>Math.floor(n/60)+':'+String(n%60).padStart(2,'0');
   return el('div',{class:'cs-timeline'},[
     el('div',{class:'cs-timeline-head'},[strong('Хронометраж'),small(description)]),
-    known?el('div',{class:'cs-timeline-ticks','aria-hidden':'true'},units.map(n=>small(tick(n)))):null,
+    known?el('div',{class:'cs-timeline-ticks','aria-hidden':'true'},units.map(n=>el('small',{text:tick(n),style:'--cs-tick:'+n/scale*100+'%'}))):null,
     blocks.length?el('ol',{
       class:'cs-timeline-blocks'+(known?' cs-timeline-proportional':''),
       'aria-label':'Последовательность упражнений'
     },[...blocksList,remaining?el('li',{class:'cs-unallocated',style:'--cs-segment:'+(remaining/scale*100)+'%'},[
-      el('span',{class:'cs-segment-description'},[strong('Свободное время'),small(remaining+' мин')])
+      el('span',{class:'cs-segment-description',title:'Свободное время · '+remaining+' мин'},[el('b',{class:'cs-segment-short','aria-hidden':'true',text:'·'}),strong('Свободное время'),small(remaining+' мин')])
     ]):null]):small('Добавь упражнение, чтобы увидеть план.')
   ]);
 }
@@ -263,40 +293,43 @@ export function quickLinks(items){
     el('button',{type:'button',class:'btn',onclick},[icon(glyph),label])));
 }
 
-function performanceRadar(indicators){
-  const axes=[[210,27],[292,74],[292,168],[210,215],[128,168],[128,74]];
+function performanceRadar(indicators,activate){
+  const axes=[[180,28],[266,78],[266,178],[180,228],[94,178],[94,78]],short=['Атака','Приём','Блок','Подача','Защита','Передача'];
   const ns='http://www.w3.org/2000/svg';
   const node=(name,attrs={})=>{
     const n=document.createElementNS(ns,name);
     for(const [k,v] of Object.entries(attrs))n.setAttribute(k,v);
     return n;
   };
-  const svg=node('svg',{viewBox:'0 0 420 250',class:'cs-team-radar',role:'img',
-    'aria-label':'Радар показателей; от минус 100% в центре до плюс 100% по краю. '+indicators.map(([label,value])=>label+': '+(value.value==null?'нет данных':Math.round(value.value)+'%')).join('; ')});
-  const project=(i,k)=>[210+(axes[i][0]-210)*k,121+(axes[i][1]-121)*k];
-  for(const k of [.25,.5,.75,1])svg.append(node('polygon',{points:axes.map((_,i)=>project(i,k).join(',')).join(' '),fill:'none',stroke:'#69707c','stroke-opacity':k===.5?'1':'.45'}));
-  axes.forEach(([x2,y2])=>svg.append(node('line',{x1:210,y1:121,x2,y2,stroke:'#69707c','stroke-opacity':'.55'})));
+  const svg=node('svg',{viewBox:'0 0 360 256',class:'cs-team-radar cs-v5-radar',role:'img',
+    'aria-label':'Радар показателей: шкала от −100% до +100%. '+indicators.map(([label,value])=>label+': '+(value.value==null?'нет данных':Math.round(value.value)+'%')).join('; ')});
+  const project=(i,k)=>[180+(axes[i][0]-180)*k,128+(axes[i][1]-128)*k];
+  for(const k of [.25,.5,.75,1])svg.append(node('polygon',{points:axes.map((_,i)=>project(i,k).join(',')).join(' '),class:k===.5?'cs-v5-radar-zero':'cs-v5-radar-grid'}));
+  axes.forEach(([x2,y2])=>svg.append(node('line',{x1:180,y1:128,x2,y2,class:'cs-v5-radar-grid'})));
   const points=indicators.map(([,value],i)=>Number.isFinite(value.value)?project(i,(100+value.value)/200):null);
-  if(points.every(Boolean))svg.append(node('polygon',{points:points.map(p=>p.join(',')).join(' '),fill:'#a32b4e55',stroke:'#d55a80','stroke-width':2}));
+  if(points.every(Boolean))svg.append(node('polygon',{points:points.map(p=>p.join(',')).join(' '),class:'cs-v5-radar-shape'}));
+  else points.forEach((point,i)=>{
+    const after=points[(i+1)%points.length];
+    if(point&&after)svg.append(node('line',{x1:point[0],y1:point[1],x2:after[0],y2:after[1],class:'cs-v5-radar-segment'}));
+  });
   points.forEach((point,i)=>{
-    const [x,y]=project(i,1.15);
-    const label=node('text',{x,y:y+4,'text-anchor':i===1||i===2?'start':i===4||i===5?'end':'middle',fill:'currentColor'});
-    label.textContent=['Атака','Приём','Блок','Подача','Защита','Передача'][i];
-    svg.append(label);
+    const [x,y]=project(i,1.14);
+    const label=node('text',{x,y:y+4,'text-anchor':i===1||i===2?'start':i===4||i===5?'end':'middle',class:'cs-v5-radar-label'});
+    label.textContent=short[i];svg.append(label);
     if(point){
-      const metric=indicators[i][1],dot=node('circle',{cx:point[0],cy:point[1],r:4,fill:'#f4a1ba'});
+      const metric=indicators[i][1],dot=node('circle',{cx:point[0],cy:point[1],r:6,class:'cs-v5-radar-dot','data-radar-axis':i});
       const hint=node('title');hint.textContent=indicators[i][0]+': '+Math.round(metric.value)+'% · действий '+metric.total;
-      dot.append(hint);svg.append(dot);
+      dot.append(hint);dot.addEventListener('click',()=>activate(i));svg.append(dot);
     }
   });
   return svg;
 }
 
 export function performanceOverview(matches,openDetails){
-  const limit=12,timelines=[];
+  const limit=12,timelines=[],checkedDates=[];
   const selected=matches.filter(m=>m.detail).slice().sort((a,b)=>b.date.localeCompare(a.date)).slice(0,limit);
   for(const match of selected){
-    try{timelines.push(replayDetailed(match.detail).timeline);}
+    try{timelines.push(replayDetailed(match.detail).timeline);if(match.date)checkedDates.push(match.date);}
     catch{/* Invalid old protocols cannot be used as evidence. */}
   }
   const {summary,zones}=seasonCapture(timelines,{action:'attack'});
@@ -304,19 +337,37 @@ export function performanceOverview(matches,openDetails){
   const indicators=[
     ['Атака',summary.attackEfficiency],['Положительный приём',summary.positiveReceive],
     ['Блок',{total:block.total,value:block.total&&block.resultKnown===block.total?100*(block.point-block.error)/block.total:null}],
-    ['Подача',summary.serveEfficiency],['Очки после защиты',summary.defenseConversion],
+    ['Подача',summary.serveEfficiency],['Очки после защиты',{...summary.defenseConversion,unit:'розыгрышей с защитой'}],
     ['Положительная передача',{total:setting?.total??0,value:setting?.total&&setting.qualityKnown===setting.total?100*setting.positive/setting.total:null}]
   ];
-  const stats=el('section',{class:'card-block cs-performance-card'},[
-    el('h2',{text:'Профиль команды'}),
-    el('p',{text:'Полные розыгрыши: '+summary.complete+' из '+summary.rallies+' · протоколов: '+timelines.length+' (до '+limit+' последних)'}),
-    indicators.some(([,v])=>Number.isFinite(v.value))?performanceRadar(indicators):null,
+  const dates=checkedDates.sort();
+  const localDate=s=>s.split('-').reverse().join('.');
+  const period=dates.length?(dates[0]===dates.at(-1)?localDate(dates[0]):localDate(dates[0])+' — '+localDate(dates.at(-1))):'Период пока не определён';
+  const activeMetric=el('p',{class:'cs-v5-analysis-selection',role:'status',text:'Выбери показатель, чтобы увидеть его значение и размер выборки.'});
+  const valueLabel=value=>Number.isFinite(value)?Math.round(value)+'%':'—';
+  const metricRows=indicators.map(([label,value],i)=>el('button',{class:'cs-v5-analysis-metric',type:'button',
+    'aria-pressed':'false',onclick:()=>activate(i)},[small(label),strong(valueLabel(value.value)),small(value.total?(value.unit?'Розыгрышей: ':'Действий: ')+value.total:'Нет данных')]));
+  function activate(i){
+    const [label,value]=indicators[i];
+    metricRows.forEach((row,n)=>row.setAttribute('aria-pressed',String(i===n)));
+    radar?.querySelectorAll('[data-radar-axis]').forEach(dot=>dot.classList.toggle('is-selected',Number(dot.dataset.radarAxis)===i));
+    activeMetric.textContent=label+' · '+(Number.isFinite(value.value)?valueLabel(value.value)+' · учтено '+(value.unit??'действий')+': '+value.total:
+      value.total?'недостаточно сведений для расчёта · действий: '+value.total:'нет зафиксированных действий');
+  }
+  const radar=indicators.some(([,v])=>Number.isFinite(v.value))?performanceRadar(indicators,activate):null;
+  const stats=el('section',{class:'card-block cs-performance-card cs-v5-analysis-profile'},[
+    el('div',{class:'cs-v5-analysis-head'},[small('КОМАНДНЫЙ ПРОФИЛЬ'),el('h2',{text:'Показатели команды'}),
+      el('p',{text:'Полные розыгрыши: '+summary.complete+' из '+summary.rallies+' · протоколов: '+timelines.length+' (до '+limit+' последних)'}),
+      small(period)]),
+    el('div',{class:'cs-v5-analysis-profile-body'},[
+      radar?el('figure',{class:'cs-v5-analysis-radar'},[radar,el('figcaption',{text:'Шкала −100% → +100%. Пунктир: 0%. Пропуски не заменяются нулём.'})]):
+      el('p',{class:'cs-performance-empty',text:'Недостаточно данных для радара.'}),
+      el('div',{class:'cs-performance-stats'},metricRows)
+    ]),
+    activeMetric,
     el('details',{class:'cs-metric-definitions'},[el('summary',{text:'Как рассчитаны показатели'}),
       el('p',{text:'Атака, подача и блок: (очки − ошибки) ÷ попытки. Положительные приём и передача: положительные и идеальные действия ÷ оценённые попытки, если оценены все. Защита: выигранные розыгрыши после защиты ÷ розыгрыши с защитой.'}),
-      el('p',{text:'Сравнивай с учётом количества действий; небольшая выборка не характеризует всю команду.'})]),
-    el('div',{class:'cs-performance-stats'},indicators.map(([label,value])=>el('div',{},[
-      small(label),strong(value.value==null?'—':Math.round(value.value)+'%'),small(value.total?'Действий: '+value.total:'Нет данных')
-    ])))
+      el('p',{text:'Сравнивай с учётом количества действий; небольшая выборка не характеризует всю команду.'})])
   ]);
   let metric='count',selectedZone=null;
   const labels={count:'атак',point:'очков',error:'ошибок'};
@@ -341,18 +392,22 @@ export function performanceOverview(matches,openDetails){
       zoneStatus.textContent='Зона '+selectedZone+' · '+row.count+' атак ('+share+'% с известной зоной) · очков: '+row.point+' · ошибок: '+row.error;
     }
   }
-  const heat=el('section',{class:'card-block cs-performance-card'},[
-    el('h2',{text:'Зоны завершения атак'}),
-    el('p',{text:'Зональные данные: '+zones.known+' из '+zones.total+'. Точных координат нет.'}),
-    zones.known?el('div',{class:'cs-heat-modes',role:'group','aria-label':'Метрика карты атак'},controls):null,
-    zones.known?el('div',{class:'cs-attack-map cs-zone-grid','aria-label':'Зональная карта атак'},courtDisplayZones(1).map(z=>{
+  const layout=zones.known?el('div',{class:'cs-v5-attack-court','aria-label':'Площадка: своя сторона слева, зоны направления атак справа'},[
+    el('div',{class:'cs-v5-attack-origin','aria-hidden':'true'},[small('Своя сторона')]),
+    el('div',{class:'cs-attack-map cs-zone-grid cs-v5-attack-destination',role:'group','aria-label':'Зоны назначения'},courtDisplayZones(1).map(z=>{
       const button=el('button',{class:'cs-attack-cell',type:'button',onclick:()=>{selectedZone=z;drawZone();}},[small('Зона '+z),strong('0')]);
       zoneNodes.push([z,button]);return button;
-    })):el('p',{class:'cs-performance-empty',text:'Нет атак с указанной зоной.'}),
+    }))
+  ]):null;
+  const heat=el('section',{class:'card-block cs-performance-card cs-v5-analysis-heat'},[
+    el('div',{class:'cs-v5-analysis-head'},[small('КАРТА НАПРАВЛЕНИЙ'),el('h2',{text:'Зоны завершения атак'}),
+      el('p',{text:'Зональные данные: '+zones.known+' из '+zones.total+'. Без точных координат.'})]),
+    zones.known?el('div',{class:'cs-heat-modes',role:'group','aria-label':'Метрика карты атак'},controls):null,
+    layout??el('p',{class:'cs-performance-empty',text:'Нет атак с указанной зоной.'}),
     zones.known?el('div',{class:'cs-heat-legend'},[small('0'),el('span',{'aria-hidden':'true'}),legendMax]):null,
     zones.known?zoneStatus:null,
     action('Подробная карта и фильтры',openDetails,'btn wide')
   ]);
   if(zones.known)drawZone();
-  return el('div',{class:'cs-performance-grid'},[stats,heat]);
+  return el('div',{class:'cs-performance-grid cs-v5-analysis'},[stats,heat]);
 }

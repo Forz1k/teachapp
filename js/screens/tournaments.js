@@ -51,8 +51,59 @@ function editManualResults(t,back){
  group.onchange=chooseGroup;a.onchange=chooseB;b.onchange=show;chooseGroup();
  openSheet(stack([el('h2',{text:'Счёт встреч'}),p('Вводится итог по партиям первой и второй команды. Места и турнирные очки не меняются. Для сайта опубликуй обновлённый турнир в медиацентре.'),field('Группа',group),field('Первая команда',a),field('Вторая команда',b),field('Партии первой команды',as),field('Партии второй команды',bs),status,save,clear,btn('Назад',()=>showTournament(t,back))]));
 }
+const displayGroup=g=>g===2?'Б':'А';
+const groupsFirstB=t=>T.groupStandings(t).slice().sort((a,b)=>b.group-a.group);
+function tournamentHead(title,label,detail,action=null){
+ return el('header',{class:'cs-v5-tournament-head'},[
+  el('div',{},[el('small',{text:label}),el('h2',{text:title}),el('p',{text:detail})]),action
+ ]);
+}
+function tournamentTable(rows,{title='Турнирная таблица',manual=false}={}){
+ const headings=manual?['Место','Команда','Очки']:['Место','Команда','И','В','Н','П','Очки','Счёт'];
+ const header=el('thead',{},[el('tr',{},headings.map(text=>el('th',{scope:'col',text})))]);
+ const body=el('tbody',{},rows.map(r=>{
+  const team=el('th',{scope:'row',class:'cs-v5-table-team'},[el('span',{text:r.name}),r.own?el('small',{text:'Наша команда'}):null]);
+  const rank=el('td',{class:'cs-v5-table-rank',text:r.place?String(r.place):'Вне зачёта'});
+  const numeric=manual?[]:[r.played,r.won,r.draw,r.lost].map(v=>el('td',{text:String(v)}));
+  return el('tr',{class:r.own?'is-own':''},[rank,team,...numeric,el('td',{class:'standing-points',text:String(r.points)}),
+   !manual?el('td',{text:r.for+':'+r.against}):null]);
+ }));
+ return rows.length?el('div',{class:'tournament-table-wrap cs-v5-tournament-table-wrap',role:'region',tabindex:'0','aria-label':title},[
+  el('table',{class:'tournament-table cs-v5-tournament-table'+(manual?' is-manual':'')},[header,body])
+ ]):p('В группе пока нет команд.');
+}
+function tournamentGroup(g,{manual=false,tools=[]}={}){
+ const name='Группа '+displayGroup(g.group);
+ return el('section',{class:'card-block cs-v5-tournament-group','data-tournament-group':String(g.group)},[
+  el('div',{class:'cs-v5-tournament-group-head'},[el('h3',{text:name}),el('span',{class:'status-pill',text:manual?'Ручной зачёт':g.complete?'Завершена':'Групповой этап'})]),
+  tournamentTable(g.rows,{title:name,manual}),...tools
+ ]);
+}
 function showManualTournament(t,back){
- const rows=T.groupStandings(t).map(g=>card('Группа '+(g.group===1?'А':'Б'),g.rows.map(r=>{const n=inp(r.points,'number',{min:0,max:1000,step:1,'aria-label':'Очки '+r.name});const save=async points=>{try{await showTournament(await T.saveManualPoints(t.id,t.revision,r.id,points),back);}catch(e){toast(e.message);}};return el('div',{class:'card-block coach-stack'},[el('strong',{text:teamTitle(r)+' · '+r.points+' оч.'}),el('div',{class:'coach-columns'},[btn('+1',()=>save(r.points+1)),btn('+2',()=>save(r.points+2)),btn('+3',()=>save(r.points+3))]),field('Текущие очки',n),btn('Сохранить очки',()=>save(value(n)))]);})));openSheet(stack([el('h2',{text:t.name}),p('Ручная таблица · очки обновляются вручную. Равные очки означают равное место.'),btn('Счёт встреч · '+(t.manualResults?.length??0),()=>editManualResults(t,back)),...rows,btn('Наша команда и зачёт',()=>teamRoles(t,back)),btn('Редактировать названия',()=>editNames(t,next=>showTournament(next,back))),btn('Редактировать группы',()=>editManualGroups(t,back)),btn('Экспорт таблиц CSV',()=>exportCsv(t,'standings')),btn('Назад',back)]));
+ const rows=groupsFirstB(t).map(g=>{
+  const edits=g.rows.map(r=>{
+   const n=inp(r.points,'number',{min:0,max:1000,step:1,'aria-label':'Очки '+r.name});
+   const save=async points=>{try{await showTournament(await T.saveManualPoints(t.id,t.revision,r.id,points),back);}catch(e){toast(e.message);}};
+   return el('div',{class:'cs-v5-tournament-editor'},[el('strong',{text:teamTitle(r)}),
+    field('Текущие очки',n),btn('Сохранить',()=>save(value(n))),...([1,2,3].map(step=>btn('+'+step,()=>save(r.points+step))))]);
+  });
+  return tournamentGroup(g,{manual:true,tools:edits.length?[el('details',{class:'cs-v5-tournament-settings'},[el('summary',{text:'Изменить очки'}),...edits])]:[]});
+ });
+ const recent=(t.manualResults??[]).slice().sort((x,y)=>(label(t,x.aId)+label(t,x.bId)).localeCompare(label(t,y.aId)+label(t,y.bId),'ru'));
+ const resultBoard=el('section',{class:'card-block cs-v5-tournament-group'},[
+  el('div',{class:'cs-v5-tournament-group-head'},[el('h3',{text:'Счёт встреч'}),el('span',{class:'status-pill',text:'Записано: '+recent.length})]),
+  recent.length?el('ul',{class:'cs-v5-tournament-scores'},recent.map(r=>el('li',{},[
+   el('span',{text:label(t,r.aId)}),el('strong',{text:r.a+' : '+r.b}),el('span',{text:label(t,r.bId)})
+  ]))):p('Сохранённых результатов нет.'),
+  btn('Счёт встреч · '+recent.length,()=>editManualResults(t,back),'primary')
+ ]);
+ openCoachWorkspace('tournaments',el('div',{class:'coach-form cs-v5-tournament'},[
+  tournamentHead(t.name,'ТУРНИРНЫЙ ЦЕНТР','Ручная таблица · очки обновляются вручную. Равные очки означают равное место.'),
+  ...rows,resultBoard,el('details',{class:'cs-v5-tournament-settings'},[el('summary',{text:'Управление турниром'}),
+   btn('Наша команда и зачёт',()=>teamRoles(t,back)),btn('Редактировать названия',()=>editNames(t,next=>showTournament(next,back))),
+   btn('Редактировать группы',()=>editManualGroups(t,back)),btn('Экспорт таблиц CSV',()=>exportCsv(t,'standings'))]),
+  btn('Назад',back)
+ ]),{onBack:back});
 }
 async function newTournament(back){
  const name=inp(''),system=select(Object.entries(T.systems),'league'),format=select(Object.entries(T.formats),'volleyball'),best=select([['1','До одной победы'],['3','До двух побед'],['5','До трёх побед']],'3'),target=inp(25,'number',{min:2,max:99}),decider=inp(15,'number',{min:2,max:99}),names=el('textarea',{rows:8,placeholder:'Команда 1\nКоманда 2'});
@@ -87,17 +138,43 @@ async function showTournament(t,back){
  if(t.manual)return showManualTournament(t,back);
  const games=T.gamesOf(t),rounds=[...new Set(games.map(g=>g.round))],choose=select([['all','Все раунды'],...rounds.map(r=>[String(r),'Раунд '+r])],String(rounds.find(r=>games.some(g=>g.round===r&&!g.bye&&!g.result))||rounds[0])),pending=el('input',{type:'checkbox'}),body=el('div',{class:'coach-stack'});
  const champ=T.tournamentChampion(t),standing=T.standings(t);
- const standingsTable=el('div',{class:'tournament-table-wrap'},[el('table',{class:'tournament-table'},[el('thead',{},[el('tr',{},['Место','Команда','И','В','Н','П','Очки','Счёт'].map(x=>el('th',{text:x})))]),el('tbody',{},standing.map(r=>el('tr',{},[r.place||'Вне зачёта',r.name+(r.own?' ★':''),r.played,r.won,r.draw,r.lost,r.points,r.for+':'+r.against].map((x,i)=>el('td',{class:i===6?'standing-points':'',text:String(x)})))))])]);
+ const standingsTable=tournamentTable(standing);
  function draw(){body.replaceChildren();const conflicts=T.tournamentScheduleConflicts(t);if(conflicts.length)body.append(card('Совпадения времени · проверить',[p('Проверены только одинаковые времена начала, не длительность игр.'),...conflicts.map(c=>{const a=games.find(g=>g.id===c.a),b=games.find(g=>g.id===c.b);return p(fmtFull(c.date)+' '+c.time+' · '+c.reasons.join(', ')+' · '+label(t,a.a)+' — '+label(t,a.b)+' / '+label(t,b.a)+' — '+label(t,b.b));})]));let round=0;for(const g of games){if(choose.value!=='all'&&String(g.round)!==choose.value||pending.checked&&(g.bye||g.result))continue;if(round!==g.round){round=g.round;body.append(el('h3',{text:'Раунд '+round}));}
   const name=g.bye?(label(t,g.winner)+' · проходит автоматически'):label(t,g.a)+' — '+label(t,g.b);
   body.append(el('article',{class:'card-block tournament-game'},[el('div',{class:'tournament-game-head'},[el('strong',{text:name}),el('span',{class:'status-pill',text:g.result?'Сыгран':g.bye?'Пропуск':'Ожидает'})]),g.group?p('Группа '+g.group):g.playoff?p(g.id==='final'?'Финал':g.id.startsWith('quarter')?'Четвертьфинал':'Полуфинал'):null,p(g.result?g.result.a+':'+g.result.b+(g.result.sets.length?' · '+g.result.sets.map(s=>s.a+':'+s.b).join(' / '):''):g.bye?'Пропуск раунда':g.ready?'Ожидает игры':'Ожидает участников'),p([g.date?fmtFull(g.date):'Дата не задана',g.time,g.venue,g.referee?'Судья: '+g.referee:''].filter(Boolean).join(' · ')),!g.bye?btn('Расписание / результат',()=>gameForm(t,g,next=>showTournament(next,back))):null]));
  }if(!body.children.length)body.append(p('Нет игр по фильтру.'));}
  choose.onchange=pending.onchange=draw;draw();
- const groupCards=t.system==='groups'?T.groupStandings(t).map(g=>{const rows=g.rows.map(r=>p(teamTitle(r)+' · '+r.points+' оч. · '+r.for+':'+r.against));const controls=[];if(g.complete&&g.tied){const choices=i=>g.rows.filter(r=>r.place===g.rows[i].place).map(r=>[r.id,r.name]);const picks=Array.from({length:T.qualificationCount(t)},(_,i)=>select(choices(i),g.seeds?.[i]??g.rows[i].id));controls.push(p('При равенстве показателей подтвердите места по регламенту. Автоматический алфавитный посев запрещён.'),...picks.map((n,i)=>field((i+1)+'-е место',n)),btn('Подтвердить места',async()=>{if(!await confirmDialog({title:'Подтвердить места группы?',text:'Выбранные участники определят плей-офф. Убедитесь, что дополнительный критерий регламента проверен.',ok:'Подтвердить'}))return;try{await showTournament(await T.saveGroupSeeds(t.id,t.revision,g.group,picks.map(n=>n.value)),back);}catch(e){toast(e.message);}}));}return card('Группа '+g.group,[...rows,p(g.seeds?'В плей-офф: '+g.seeds.map(id=>label(t,id)).join(', '):g.complete?'Требуется подтверждение мест':'Групповой этап не завершён'),...controls]);}):[];
+ const groupCards=t.system==='groups'?groupsFirstB(t).map(g=>{const controls=[];if(g.complete&&g.tied){const choices=i=>g.rows.filter(r=>r.place===g.rows[i].place).map(r=>[r.id,r.name]);const picks=Array.from({length:T.qualificationCount(t)},(_,i)=>select(choices(i),g.seeds?.[i]??g.rows[i].id));controls.push(p('При равенстве показателей подтвердите места по регламенту. Автоматический алфавитный посев запрещён.'),...picks.map((n,i)=>field((i+1)+'-е место',n)),btn('Подтвердить места',async()=>{if(!await confirmDialog({title:'Подтвердить места группы?',text:'Выбранные участники определят плей-офф. Убедитесь, что дополнительный критерий регламента проверен.',ok:'Подтвердить'}))return;try{await showTournament(await T.saveGroupSeeds(t.id,t.revision,g.group,picks.map(n=>n.value)),back);}catch(e){toast(e.message);}}));}return tournamentGroup(g,{tools:[p(g.seeds?'В плей-офф: '+g.seeds.map(id=>label(t,id)).join(', '):g.complete?'Требуется подтверждение мест':'Групповой этап не завершён'),...controls]});}):[];
  const summary=t.system==='groups'?stack([...groupCards,card('Плей-офф',[p(champ?'Победитель: '+champ.name:(T.qualificationCount(t)===4?'Четвертьфиналы: 1–4 и 2–3 между группами.':'Полуфиналы: 1–2 между группами.')+' Участники определяются после окончания групп.'),btn('Экспорт таблиц CSV',()=>exportCsv(t,'standings'))])]):t.system==='league'?card('Турнирная таблица',[p('3 очка за победу, 1 за ничью; в волейболе победа в решающей партии — 2/1. При равенстве: '+T.tieBreakModes[t.tieBreak??'standard']+'.'),standingsTable,btn('Экспорт таблицы CSV',()=>exportCsv(t,'standings'))]):card('Сетка на выбывание',[p(champ?'Победитель: '+champ.name:'Победители автоматически переходят в следующий раунд. Изменение уже сыгранной зависимой игры требует сначала очистить её результат.')]);
- openSheet(stack([el('h2',{text:t.name}),p(T.systems[t.system]+' · '+T.formats[t.format]+' · '+t.teams.length+' команд'),el('div',{class:'dashboard-metrics'},[metric('Команд',t.teams.length,'classes'),metric('Сыграно',games.filter(g=>g.result).length+' / '+games.filter(g=>!g.bye).length,'trophy')]),p('Турнирные результаты не меняют личную статистику спортсменок.'),btn('Наша команда и зачёт',()=>teamRoles(t,back)),btn('Редактировать названия',()=>editNames(t,next=>showTournament(next,back))),summary,field('Раунд',choose),field('Только незавершённые',pending),body,btn('Экспорт участников CSV',()=>exportCsv(t,'entries')),btn('Экспорт игр CSV',()=>exportCsv(t,'games')),btn('Назад',back)]));
+ openCoachWorkspace('tournaments',el('div',{class:'coach-form cs-v5-tournament'},[tournamentHead(t.name,'ТУРНИРНЫЙ ЦЕНТР',T.systems[t.system]+' · '+T.formats[t.format]+' · '+t.teams.length+' команд'),el('div',{class:'dashboard-metrics'},[metric('Команд',t.teams.length,'classes'),metric('Сыграно',games.filter(g=>g.result).length+' / '+games.filter(g=>!g.bye).length,'trophy')]),p('Турнирные результаты не меняют личную статистику спортсменок.'),btn('Наша команда и зачёт',()=>teamRoles(t,back)),btn('Редактировать названия',()=>editNames(t,next=>showTournament(next,back))),summary,field('Раунд',choose),field('Только незавершённые',pending),body,btn('Экспорт участников CSV',()=>exportCsv(t,'entries')),btn('Экспорт игр CSV',()=>exportCsv(t,'games')),btn('Назад',back)]),{onBack:back});
 }
 export async function openTournaments(){
- async function draw(){try{const list=await W.listWork('tournament');openCoachWorkspace('tournaments',stack([el('h2',{text:'Соревнования'}),p('Круговые турниры, сетки на выбывание и две группы с плей-офф, расписание игр и результаты. Назначенные игры видны в рабочем календаре.'),btn('+ Создать соревнование',()=>newTournament(draw),'primary'),...list.map(t=>card(t.name,[p(T.systems[t.system]+' · '+t.teams.length+' команд'),btn('Открыть',()=>showTournament(t,draw)),btn('Удалить турнир',async()=>{if(!await confirmDialog({title:'Удалить турнир?',text:'Все игры и результаты этого турнира будут удалены.',ok:'Удалить',danger:true}))return;try{await W.deleteWork(t.id,'tournament');await draw();}catch(e){toast(e.message);}})])),!list.length?p('Турниров пока нет.'):null,btn('Закрыть',closeSheet)]));}catch(e){toast(e.message);}}
+ async function draw(){
+  try{
+   const list=await W.listWork('tournament');
+   const add=btn('+ Создать соревнование',()=>newTournament(draw),'primary');
+   const cards=list.map(t=>{
+    const games=t.manual?(t.manualResults??[]):T.gamesOf(t).filter(g=>!g.bye);
+    const played=t.manual?games.length:games.filter(g=>g.result).length;
+    const complete=!t.manual&&games.length>0&&games.every(g=>g.result);
+    return el('article',{class:'card-block cs-v5-tournament-league'},[
+     el('div',{class:'cs-v5-tournament-group-head'},[el('h3',{text:t.name}),el('span',{class:'status-pill',text:t.manual?'Ручной зачёт':complete?'Завершён':played?'В игре':'Запланирован'})]),
+     p(T.systems[t.system]+' · '+t.teams.length+' команд'),
+     el('div',{class:'cs-v5-tournament-league-stat'},[el('strong',{text:String(played)}),el('small',{text:'записано результатов'})]),
+     btn('Открыть',()=>showTournament(t,draw)),
+     el('details',{class:'cs-v5-tournament-settings'},[el('summary',{text:'Управление'}),btn('Удалить турнир',async()=>{
+      if(!await confirmDialog({title:'Удалить турнир?',text:'Все игры и результаты этого турнира будут удалены.',ok:'Удалить',danger:true}))return;
+      try{await W.deleteWork(t.id,'tournament');await draw();}catch(e){toast(e.message);}
+     })])
+    ]);
+   });
+   openCoachWorkspace('tournaments',el('div',{class:'coach-form cs-v5-tournament'},[
+    tournamentHead('Соревнования','ТУРНИРНЫЙ ЦЕНТР','Группы, расписание и результаты команды.',add),
+    cards.length?el('div',{class:'cs-v5-tournament-grid'},cards):el('section',{class:'cs-v5-tournament-empty'},[
+     el('h3',{text:'Турниров пока нет.'}),p('Создай новое соревнование или добавь уже начавшийся турнир с текущими очками.')
+    ]),btn('Закрыть',closeSheet)
+   ]));
+  }catch(e){toast(e.message);}
+ }
  await draw();
 }

@@ -169,7 +169,7 @@ await viewport(390,844);await theme('light');await nav('Матчи');await expan
  // Media center: real local editor; public actions are disabled until a server version is available.
  await evalJs('(async()=>{const C=await import("./js/coach.js"),M=await import("./js/screens/public-media.js");await M.openMediaCenter((await C.loadCoach()).coachTeams[0],()=>{});return true})()');
  await wait(()=>evalJs('document.querySelector(":is(.sheet.show,.cs-workspace-page.show:not(body:has(.sheet.show) *))")?.textContent.includes("Медиацентр команды")'),'media center');assert.equal(await evalJs('Array.from(document.querySelector(":is(.sheet.show,.cs-workspace-page.show:not(body:has(.sheet.show) *)) .vb-stack").childNodes).some(n=>n.nodeType===3&&n.textContent==="null")'),false);
- await clickText(':is(.sheet.show,.cs-workspace-page.show:not(body:has(.sheet.show) *)) button','+ Новость');await ready('[aria-label="Заголовок новости"]');
+ await clickText(':is(.sheet.show,.cs-workspace-page.show:not(body:has(.sheet.show) *)) button','+ Новая публикация');await ready('[aria-label="Заголовок новости"]');
  await evalJs(`(()=>{document.querySelector('[aria-label="Заголовок новости"]').value='Демо-новость';document.querySelector('[aria-label="Текст новости"]').value='Публичный тестовый текст';return true})()`);
  await clickText(':is(.sheet.show,.cs-workspace-page.show:not(body:has(.sheet.show) *)) button','Сохранить локально');await wait(()=>evalJs('document.querySelector(":is(.sheet.show,.cs-workspace-page.show:not(body:has(.sheet.show) *))")?.textContent.includes("Демо-новость")'),'saved media draft');
  assert.equal(await evalJs('Array.from(document.querySelectorAll(":is(.sheet.show,.cs-workspace-page.show:not(body:has(.sheet.show) *)) button")).find(b=>b.textContent==="Предпросмотр и публикация").disabled'),true);
@@ -261,7 +261,9 @@ await viewport(390,844);await theme('light');await nav('Матчи');await expan
  assert.deepEqual(proposed,['p:test-a-3','p:test-b-3']);
  await evalJs(`(()=>{const n=document.querySelector('.vp-mvp-review select');n.value='p:test-a-2';n.dispatchEvent(new Event('change'));return true})()`);
  await capture('390-live-mvp-review');
- await clickText('.vp-mvp-review button','Подтвердить MVP и сохранить матч');await ready('.vp-report');
+ await clickText('.vp-mvp-review button','Подтвердить MVP и сохранить матч');await ready('.cs-result-saved');
+ assert.match(await evalJs('document.querySelector(".cs-result-saved").textContent'),/MVP обеих команд.*№2.*№3/s);
+ await clickText('.cs-result-saved button','Просмотреть протокол');await ready('.vp-report');
  assert.match(await evalJs('document.querySelector(".vp-report").textContent'),/MVP обеих команд.*№2.*№3/s);
  assert.equal(await evalJs('(async()=>{const C=await import("./js/coach.js");return JSON.stringify(await C.loadCoach())})()'),coachBefore);
  console.log('LIVE MVP PASS: suggested for both teams, coach override, report, rehearsal isolation.');

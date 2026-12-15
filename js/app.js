@@ -96,6 +96,7 @@ function updateSyncIndicator(){
  const node=appRoot.querySelector('.personal-sync-action');if(!node)return;
  const native=accountRuntime().nativeSyncEnabled,report=native?tidSyncStatus():autoSyncStatus(),problem=report.phase==='interrupted'||report.areas.some(x=>!['synced','setup'].includes(x.status)),setup=report.areas.some(x=>x.status==='setup');
  const label=native?tidSyncLabel(report):navigator.onLine===false?'Нет сети · данные сохранены локально':syncHint||(report.areas.some(x=>x.reason==='remote-unconfirmed')?'Обмен остановлен · сравните ревизии перед повторной записью':report.areas.some(x=>x.reason==='migration-binding')?'Незавершённый перенос · откройте настройки':report.areas.some(x=>x.reason==='packet-too-large')?'Пакет превышает лимит сервера · откройте настройки':report.areas.some(x=>x.reason==='newer-backup-format')?'Обновите TeachApp на всех устройствах · данные сохранены':problem?'Требуется проверка синхронизации':setup?'Нужно подтвердить первое подключение':report.at?'Последняя проверка: '+new Date(report.at).toLocaleTimeString('ru-RU',{hour:'2-digit',minute:'2-digit'}):'Синхронизировать сейчас');
+ if(node.classList.contains('cs-shell-utility')){const caption=node.querySelector('span');if(caption)caption.textContent=label;}
  node.title=label;node.setAttribute('aria-label','Синхронизировать сейчас. '+label);node.dataset.status=navigator.onLine===false?'offline':problem?'review':report.at&&!setup?'ok':'idle';
 }
 function safeAutoRoute(){
@@ -174,7 +175,17 @@ function render() {
   ]);
   const coachContext=workspace==='coach'?el('div',{class:'cs-shell-context'},[el('span',{text:'Coach Studio'})]):null;
   const coachActions=workspace==='coach'?el('div',{class:'cs-shell-actions'}):null;
-  const shell=el('header',{class:'app-shell'+(coachContext?' cs-app-shell':'')},[coachContext||el('div',{class:'app-brand'},[el('img',{class:'brand-mark',src:'./icons/brand.svg',alt:'',width:32,height:32}),el('span',{text:'TeachApp'})]),switcher,coachActions,(accountRuntime().nativeSyncEnabled||readSyncIdentity())?el('button',{class:'icon-btn plain personal-sync-action',type:'button','aria-label':'Синхронизировать сейчас',onclick:()=>void maybeAutoSync(false,true)},[icon('refresh')]):null,el('button',{class:'icon-btn plain search-action',type:'button','aria-label':'Поиск',title:'Поиск',onclick:()=>openSearch(workspace)},[icon('search')]),el('button',{class:'icon-btn plain privacy-action',type:'button','aria-label':isEncryptedStorage()?'Заблокировать защищённый сеанс':'Скрыть данные',title:isEncryptedStorage()?'Заблокировать защищённый сеанс':'Скрыть данные',onclick:()=>ui.coverPrivacy()},[icon('shield')])]);
+  const syncAction=(accountRuntime().nativeSyncEnabled||readSyncIdentity())?el('button',{class:'icon-btn plain personal-sync-action',type:'button','aria-label':'Синхронизировать сейчас',onclick:()=>void maybeAutoSync(false,true)},[icon('refresh')]):null;
+  const searchAction=el('button',{class:'icon-btn plain search-action',type:'button','aria-label':'Поиск',title:'Поиск',onclick:()=>openSearch(workspace)},[icon('search')]);
+  const privacyLabel=isEncryptedStorage()?'Заблокировать защищённый сеанс':'Скрыть данные';
+  const privacyAction=el('button',{class:'icon-btn plain privacy-action',type:'button','aria-label':privacyLabel,title:privacyLabel,onclick:()=>ui.coverPrivacy()},[icon('shield')]);
+  const coachUtilities=coachContext?[searchAction,syncAction,privacyAction].filter(Boolean).map(action=>{
+    const label=el('span',{text:action.getAttribute('aria-label')});
+    action.append(label);action.classList.add('cs-shell-utility');
+    action.addEventListener('click',()=>{const menu=action.closest('details');if(menu)menu.open=false;});
+    return action;
+  }):[];
+  const shell=el('header',{class:'app-shell'+(coachContext?' cs-app-shell':'')},[coachContext||el('div',{class:'app-brand'},[el('img',{class:'brand-mark',src:'./icons/brand.svg',alt:'',width:32,height:32}),el('span',{text:'TeachApp'})]),switcher,coachActions,...(coachContext?[]:[syncAction,searchAction,privacyAction])]);
   appRoot.append(shell,screen);
 
   if(activeCoachPage)appRoot.querySelector(':scope > .app-shell')?.after(activeCoachPage);
@@ -198,7 +209,7 @@ function render() {
   } else if (tab === 'analytics') {
     renderAnalytics(screen,{onBack:()=>setTab('settings')});
   } else if (tab === 'coach') {
-    renderCoach(screen,{shellContext:coachContext,shellActions:coachActions,onNavigate:setCoachSection,section:navigation.coach,onSettings:()=>setTab('settings'),onBack:()=>switchWorkspace('school'),onSection:id=>{navigation=saveNavigation({...navigation,coach:id});renderTabbar();}});
+    renderCoach(screen,{shellContext:coachContext,shellActions:coachActions,shellUtilities:coachUtilities,onShellReady:updateSyncIndicator,onNavigate:setCoachSection,section:navigation.coach,onSettings:()=>setTab('settings'),onBack:()=>switchWorkspace('school'),onSection:id=>{navigation=saveNavigation({...navigation,coach:id});renderTabbar();}});
   } else if (tab === 'settings') {
     renderSettings(screen, { onChanged: render,onCoach:()=>setTab('coach'),onAnalytics:()=>setTab('analytics') });
   }
