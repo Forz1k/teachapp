@@ -48,10 +48,10 @@ test('TID client LAB lost ACK persists exact ciphertext through restart and pres
  await assert.rejects(f.client(a,transport)({initialize:true}),/network lost/);
  const staged=await a.read();assert.equal(staged.pending.acked,false);assert.equal(f.run({method:'GET',path:'head'}).body.revision,1);
  a.close();a=await f.open('pc');await a.edit(d=>d.classes.push(cls('offline')));
- const x=f.client(a,transport);assert.equal((await x()).revision,1);
+ const x=f.client(a,transport);const ack=await x();assert.equal(ack.revision,1);assert.equal(ack.pendingLocal,true);
  assert.deepEqual(f.pc.sent[0],f.pc.sent[1]);assert.equal((await a.read()).pending,null);
  assert.deepEqual((await a.read()).local.classes.map(r=>r.id),['base','offline']);
- assert.equal((await x()).revision,2);assert.equal(f.pc.sent.length,3);
+ const sent=await x();assert.equal(sent.revision,2);assert.equal(sent.pendingLocal,false);assert.equal(f.pc.sent.length,3);
  const b=await f.open('phone');await f.client(b,f.phone)();assert.deepEqual((await b.read()).local,(await a.read()).local);
 });
 test('TID client LAB concurrent server CAS failure keeps local edits and retries after rebase',async t=>{
@@ -118,4 +118,17 @@ test('TID client capacity denial clears only a provably rejected outbox, unknown
  assert.deepEqual(local.local.classes.map(r=>r.id),['base','later','local']);
  assert.equal((await f.client(a,f.pc)()).revision,2);
  assert.equal((await a.read()).pending,null);
+});
+
+test('TID v2 changes signal follows visible records, not ACK or checkpoint activity',async t=>{
+ const f=await setup(t),seed=blank();seed.classes.push(cls('initial'));
+ const a=await f.open('pc',seed),b=await f.open('phone'),x=f.client(a,f.pc),y=f.client(b,f.phone);
+ assert.equal((await x({initialize:true})).changed,false);
+ assert.equal((await y()).changed,true);
+ assert.equal((await y()).changed,false);
+ await a.edit(d=>d.classes[0].name='local');
+ assert.equal((await x()).changed,false);
+ assert.equal((await y()).changed,true);
+ assert.equal((await b.read()).local.classes[0].name,'local');
+ assert.equal((await y()).changed,false);
 });

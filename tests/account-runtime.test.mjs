@@ -88,3 +88,27 @@ test('Rejected API bearer clears connected state without replay or sign-in; 503 
  assert.equal(runtime.status(),null);assert.equal(link.isActive(),false);assert.equal(runtime.remembered(),false);assert.equal(issued,1);assert.equal(calls,2);assert.equal(changes,2);
  await assert.rejects(runtime.request('devices'));assert.equal(calls,2);
 });
+
+test('Revoke-all requires a server receipt, stops borrowed sessions and forgets this device only after success',async()=>{
+ const config={...cfg,workspace:'all-devices'};
+ let ack=null,calls=0;
+ const fetcher=async(url,opts)=>{
+  if(url.startsWith('https://identitytoolkit.googleapis.com/'))return reply({localId:'owner-uid',idToken,refreshToken:'test-refresh',expiresIn:'3600'});
+  const path=new URL(url).pathname.split('/').slice(4).join('/');
+  if(path==='identity/device')return reply({workspaceId:config.workspace,token:token1,device:{id:'pc'}},201);
+  if(path==='me')return reply({workspaceId:config.workspace,member,deviceId:'pc',deviceExpiresAt:Date.now()+600000});
+  if(path==='devices/revoke-all'){calls++;assert.equal(opts.method,'POST');assert.equal(opts.body,'{}');return ack?reply(ack):reply({error:'route'},404);}
+  throw Error('Unexpected request '+path);
+ };
+ const runtime=createAccountRuntime({config,location,storage,fetcher,permitted:()=>true,encrypted:()=>false,locks:{request:async(_,fn)=>fn()}});
+ await runtime.signIn({email:'synthetic@example.invalid',password:'synthetic-password',deviceName:'PC',rememberLogin:true});
+ const linked=await runtime.borrowFirebase(cfg.firebase.apiKey,'owner-uid');
+ await assert.rejects(runtime.logoutEverywhere(),e=>e.status===404);
+ ack={revoked:true,revokedCount:0};
+ await assert.rejects(runtime.logoutEverywhere(),/не подтвердил/);
+ assert.equal(runtime.remembered(),true);assert.ok(linked.isActive());
+ ack={revoked:true,revokedCount:2};
+ assert.deepEqual(await runtime.logoutEverywhere(),{revokedCount:2,forgotten:true});
+ assert.equal(runtime.status(),null);assert.equal(runtime.remembered(),false);assert.equal(linked.isActive(),false);
+ assert.equal(await firebaseDeviceVault(config,config.workspace,{location}).load(),null);assert.equal(calls,3);
+});

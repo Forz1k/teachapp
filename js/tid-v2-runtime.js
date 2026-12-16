@@ -34,8 +34,8 @@ export async function runProtectedTidV2({runtime,access=db,permitted=()=>true,op
  const result=await run(options);
  // Receipt resolution is not the rollback itself: require a new explicit
  // review against the current v1 snapshot after the pending packet is settled.
- if(rolledBack&&(result.status==='synced'||result.status==='retry'&&result.reason==='remote-changed'))return {status:'review',reason:'v2-rollback-review',changed:result.status==='synced'};
- if(!rolledBack&&result.status==='synced'&&!options.review&&!options.resolution&&options.maintenance!==false){
+ if(rolledBack&&(result.status==='synced'||result.status==='retry'&&result.reason==='remote-changed'))return {status:'review',reason:'v2-rollback-review',changed:result.changed===true};
+ if(!rolledBack&&result.status==='synced'&&!result.pendingLocal&&!options.review&&!options.resolution&&options.maintenance!==false){
   // Backup failures never turn a confirmed sync into a failed sync. A bounded
   // foreground throttle avoids fetching the archive index every minute.
   try{const maintenance=await automaticMaintenance({runtime,access,permitted:allowed,enabled});if(maintenance)return {...result,maintenance};}

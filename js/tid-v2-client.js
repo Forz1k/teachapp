@@ -99,7 +99,7 @@ export function createTidClientLab({store,transport,binding,key,permitted=()=>tr
   const fp=await fingerprint(row,cp,'ack');
   const merged=reviewTidV2Merge({base:source,local:checkedTidProjection(row.local),remote:data,resolution,review,fp,previousApproval:true,postAck:true});
   if(merged.stop)return merged.stop;
-  return await save(row,{...row,local:merged.next,checkpoint:cp,pending:null})?result('synced',{revision:cp.revision,pushed:true}):stale();
+  return await save(row,{...row,local:merged.next,checkpoint:cp,pending:null})?result('synced',{revision:cp.revision,pushed:true,changed:!same(row.local,merged.next),pendingLocal:!same(merged.next,data)}):stale();
  }
  return async function run({initialize=false,review=false,resolution=null}={}){
   if(busy)return result('busy');
@@ -122,8 +122,8 @@ export function createTidClientLab({store,transport,binding,key,permitted=()=>tr
    const next=merged.next;
    if(same(next,cloud)){
     const cp=remote.revision?remote:null;
-    if(same(row.local,next)&&same(row.checkpoint,cp))return result('synced',{revision:remote.revision,pushed:false});
-    return await save(row,{...row,local:next,checkpoint:cp})?result('synced',{revision:remote.revision,pushed:false}):stale();
+    if(same(row.local,next)&&same(row.checkpoint,cp))return result('synced',{revision:remote.revision,pushed:false,changed:false});
+    return await save(row,{...row,local:next,checkpoint:cp})?result('synced',{revision:remote.revision,pushed:false,changed:!same(row.local,next)}):stale();
    }
    if(remote.revision>=TID_LEDGER_LIMITS.receipts)return result('capacity',{reason:'receipt-limit'});
    if(tidEpochBoundary(remote.revision))return result('capacity',{reason:'epoch-rotation-required'});

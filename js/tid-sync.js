@@ -175,7 +175,7 @@ async function configuredEngine(options){
   guard();let marker=await db.get('meta','sync-checkpoint-tid-v2');guard();
   const active=async(changed=false)=>{
    const {runProtectedTidV2}=await import('./tid-v2-runtime.js');
-   try{const r=await runProtectedTidV2({runtime,permitted:allowed,enabled:true,options});return result(r.status,{...r,changed:changed||(r.changed??(r.status==='synced')),successfulAt:r.status==='synced'?new Date().toISOString():undefined});}
+   try{const r=await runProtectedTidV2({runtime,permitted:allowed,enabled:true,options});return result(r.status,{...r,changed:changed||r.changed===true,successfulAt:r.status==='synced'?new Date().toISOString():undefined});}
    catch(error){if(!changed)throw error;return result('retry',{reason:'check',changed:true});}
   };
   if(marker?.phase==='joining'){
@@ -228,6 +228,7 @@ export function tidSyncLabel(status=tidSyncStatus()){
  if(status.phase==='offline')return 'Нет сети · данные сохранены';
  const row=status.areas[0];
  if(!row)return 'Синхронизация через TID';
+ if(row.pendingLocal===true)return 'Есть изменения на устройстве · ждут отправки';
  if(row.status==='synced')return 'Синхронизировано · '+new Date(row.successfulAt).toLocaleTimeString('ru-RU',{hour:'2-digit',minute:'2-digit'});
  if(row.status==='conflict')return 'Данные на устройствах различаются · конфликтов: '+row.conflicts+'. Ничего не заменено.';
  const labels={'protected-storage':'Для облачных данных требуется открытое защищённое хранилище.','v2-join-review':'Подготовьте устройство и проверьте объединение данных TID 8.2.','v2-rollback-review':'Подтвердите сверку при возврате на 8.1.','pending-ack':'Сначала выполните синхронизацию для проверки ожидающего подтверждения.','outbox-pending':'Подтверждение ожидает проверки. Локальные данные сохранены.','v2-pending':'Подготовлен переход на TID 8.2. Старый обмен остановлен.','first-sync':'Подтвердите первое объединение данных.','sign-in':'Войдите в TID.','different-account':'Устройство связано с другим аккаунтом. Данные сохранены.','legacy-migration':'Сначала завершите прежний экспериментальный перенос.','active-match':'Обмен после завершения активного матча.','deletion':'Есть удаления, требующие отдельного согласования.','changed':'Данные изменились после проверки. Проверьте ещё раз.','ledger-full':'Журнал заполнен. Правки сохранены локально. Создайте независимую копию и сократите журнал в TeachApp ID.','epoch-rotation-required':'Требуется смена ключа журнала. Правки сохранены. Создайте независимую копию и сократите журнал в TeachApp ID.','receipt-limit':'Достигнут общий предел квитанций. Правки сохранены. Нужен согласованный возврат на 8.1.','packet-too-large':'Данные превышают лимит сервера.','disabled':'Облачная синхронизация TID пока не активирована.','revision':'Другое устройство изменило данные. Повторим сверку.','check':'Не удалось завершить обмен. Данные сохранены.'};

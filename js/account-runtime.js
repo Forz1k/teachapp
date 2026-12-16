@@ -56,6 +56,19 @@ export function createAccountRuntime({config=teachappIdConfig,location=globalThi
   try{if(signal?.aborted)throw signal.reason;const value=await s.api.request(path,method,body,{signal});guard(e);return value;}
   catch(error){if(error.status===401&&e===epoch&&state===s)clear();throw error;}
  }
+ async function forgetLocalDevice(current,e){
+  let forgotten=false;
+  try{
+   if(remembered()||current?.remembered){
+    const vault=firebaseDeviceVault(cfg,workspace,{location}),row=await vault.load();
+    if(e!==epoch)return false;
+    if(row&&(!current||row.value.deviceId===current.deviceId&&row.generation===current.generation))forgotten=await vault.forget(row.generation);
+    else forgotten=!row;
+   }else forgotten=true;
+  }catch{}
+  if(e===epoch){try{if(forgotten)remember(false);}catch{forgotten=false;}clear();}
+  return forgotten;
+ }
  return {
   configured:!!cfg,
   nativeSyncEnabled:cfg?.tidSync===true,
@@ -97,6 +110,15 @@ export function createAccountRuntime({config=teachappIdConfig,location=globalThi
    try{const s=await ensure(e);await s.api.request('session/revoke','POST',{});revoked=true;}catch{}
    try{if(remembered()||current?.remembered){const vault=firebaseDeviceVault(cfg,workspace,{location}),row=await vault.load();if(row&&(!current||row.value.deviceId===current.deviceId))forgotten=await vault.forget(row.generation);else forgotten=!row;}else forgotten=true;}catch{}
    try{remember(false);}catch{}clear();return {revoked,forgotten};});},
+  async logoutEverywhere(){
+   const e=epoch;
+   return serial(async()=>{
+    guard(e);const current=await ensure(e);
+    const ack=await checkedRequest(current,e,'devices/revoke-all','POST',{});
+    if(ack?.revoked!==true||!Number.isSafeInteger(ack.revokedCount)||ack.revokedCount<1)throw Error('Сервер не подтвердил отзыв сессий');
+    return {revokedCount:ack.revokedCount,forgotten:await forgetLocalDevice(current,e)};
+   });
+  },
   close:clear
  };
 }

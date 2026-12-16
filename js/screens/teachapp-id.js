@@ -64,7 +64,15 @@ export function openTeachAppId(back=closeSheet,{firstReview=false}={}){
   }
   let peers=[];const devices=el('div',{class:'coach-stack'}),requests=el('div',{class:'coach-stack'}),pair=el('div',{class:'coach-stack'});
   async function refreshDevices(){
-   const {devices:list}=await request('devices');guard();peers=list.filter(d=>!d.current);devices.replaceChildren(...list.map(d=>el('div',{class:'card-block'},[el('strong',{text:d.name+(d.current?' · это устройство':'')}),p(d.expiresAt>Date.now()?'Сессия активна':'Вход сохранён'),d.current?null:btn('Отключить устройство',run(async()=>{if(!await confirmDialog({title:'Отключить '+d.name+'?',text:'Сессия TeachApp ID будет отозвана. Старые ключи relay и уже скачанные данные не удаляются; доступ relay отзывается отдельно.',ok:'Отключить',danger:true}))return;await request('devices/revoke','POST',{deviceId:d.id});await refreshDevices();}))])));
+   const {devices:list,canRevokeAll}=await request('devices');guard();peers=list.filter(d=>!d.current);devices.replaceChildren(...list.map(d=>el('div',{class:'card-block'},[el('strong',{text:d.name+(d.current?' · это устройство':'')}),p(d.expiresAt>Date.now()?'Сессия активна':'Вход сохранён'),d.current?null:btn('Отключить устройство',run(async()=>{if(!await confirmDialog({title:'Отключить '+d.name+'?',text:'Сессия TeachApp ID будет отозвана. Старые ключи relay и уже скачанные данные не удаляются; доступ relay отзывается отдельно.',ok:'Отключить',danger:true}))return;await request('devices/revoke','POST',{deviceId:d.id});await refreshDevices();}))])));
+   if(canRevokeAll===true)devices.append(btn('Выйти на всех устройствах TeachID',run(async()=>{
+    if(!await confirmDialog({title:'Выйти на всех устройствах TeachID?',text:'Сессии этого рабочего пространства будут отозваны, в том числе текущая. Если устройство управляет матчем через TeachID, оно потеряет управление. Локальные данные, вход Firebase и прежние подключения не удаляются.',ok:'Выйти на всех устройствах',danger:true}))return;
+    guard();
+    const result=await runtime.logoutEverywhere();local=null;received=null;
+    notice.textContent=result.forgotten?'Все сессии TeachID этого пространства отозваны.':'Сессии TeachID отозваны. Этот браузер не подтвердил удаление сохранённого входа.';
+    await draw();
+   })));
+
   }
   async function refreshRequests(){
    const {requests:list}=await request('sync-pairing');guard();
