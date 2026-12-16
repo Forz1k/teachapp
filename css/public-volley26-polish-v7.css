@@ -75,3 +75,22 @@
  .spectator-v2 .live-court-ground .live-court-comment[data-broadcast] .v4-event-portrait{animation:none}
 }
 @media(max-width:700px){.spectator-v2 .v7-live-club-summary{display:none}}
+
+/* A single section for the club and its roster. Keep desktop flow and
+   distribute the four mobile actions evenly, including in LIVE. */
+.spectator-v2 .portal-nav [hidden]{display:none!important}
+@media (max-width:760px){
+ .spectator-v2 .portal-nav[data-club-compact]:not([hidden]){grid-template-columns:repeat(4,minmax(0,1fr))}
+}
+.spectator-v2:is([data-broadcast-layout]) .portal-nav[data-club-compact]:not([hidden]){
+ grid-template-columns:repeat(4,minmax(0,1fr));
+}
+.fan-optional-tools>summary{cursor:pointer;min-height:44px;align-content:center}
+.fan-optional-tools>.fan-local-card{margin-block-start:.5rem}
+@media (hover:hover) and (pointer:fine){
+ .spectator-v2 .v6-club-actions:not([open]) summary:hover,
+ .spectator-v2 .fan-optional-tools>summary:hover{
+  background:var(--surface);color:var(--ink);
+ }
+}
+.spectator-v2 .fixture-name{display:block;color:var(--ink);overflow-wrap:anywhere}

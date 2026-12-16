@@ -25,10 +25,12 @@ try{
  await page.getByRole('heading',{name:'Спортсменка стенда',exact:true}).waitFor();
  console.log('LAB roster and profile PASS');
  await page.goto(origin+'/live/?lab-view=upcoming');
- await page.locator('a[href*=lab_fixture]').first().waitFor();
+ await page.getByRole('button',{name:'Поделиться встречей',exact:true}).waitFor();
+ await page.goto(origin+'/live/?lab-view=upcoming&fixture=lab_fixture');
+ await page.getByText('Следующий матч',{exact:true}).first().waitFor();
  assert.equal(await page.locator('.brand img').evaluate(img=>img.complete&&img.naturalWidth>0),true);
- await page.goto(origin+'/live/?lab-view=final');
- await page.locator('.matchday-home[data-edition=final], .day-stage[data-mode=final]').first().waitFor();
+ await page.goto(origin+'/live/?lab-view=final&match=match_1899999999999');
+ await page.getByRole('heading',{name:'MVP матча',exact:true}).waitFor();
  console.log('LAB upcoming and final PASS');
  await page.goto(origin+'/');
  await page.locator('.workspace-nav').waitFor();

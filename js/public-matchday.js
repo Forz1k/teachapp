@@ -1,15 +1,15 @@
 import {liveDrama, localDay} from './public-portal.js';
 import {archiveSeason, opponentHistory, resultLink} from './public-archive.js';
 
-export function homeEdition(state, now) {
+export function homeEdition(state, now, dayOf=localDay) {
  const game = state.result || state.match;
  if (state.preMatch) return 'matchday';
  if (game && ['live', 'break'].includes(game.status)) return 'live';
  if (game) {
-  const day = game.id.startsWith('result_') ? new Date(game.startedAt).toISOString().slice(0, 10) : localDay(game.startedAt);
-  return day === localDay(now) ? 'final' : 'club';
+  const day = game.id.startsWith('result_') ? new Date(game.startedAt).toISOString().slice(0, 10) : dayOf(game.startedAt);
+  return day === dayOf(now) ? 'final' : 'club';
  }
- return state.next && localDay(state.next.startAt) === localDay(now) ? 'matchday' : 'club';
+ return state.next && dayOf(state.next.startAt) === dayOf(now) ? 'matchday' : 'club';
 }
 
 function action(el, text, href) {
@@ -18,7 +18,7 @@ function action(el, text, href) {
  return link;
 }
 
-export function dressHomeHero(hero, {el, state, edition, team, past, href, fixtureHref, connectionLabel, now, rehearsal=false}) {
+export function dressHomeHero(hero, {el, state, edition, team, past, href, fixtureHref, connectionLabel, now, rehearsal=false, compact=false}) {
  const cover = hero.querySelector('.match-cover');
  const board = hero.querySelector('.board-body');
  const lineup = hero.querySelector('.teams');
@@ -42,8 +42,8 @@ export function dressHomeHero(hero, {el, state, edition, team, past, href, fixtu
   const matchLink=action(el,edition==='final'?'Протокол матча':'В матч-центр',resultLink(href,game));
   if(edition==='live')hero.querySelector('.board-actions')?.prepend(matchLink);else copy.append(matchLink);
  }
- else if (state.next) copy.append(action(el, 'Карточка встречи', fixtureHref(state.next.id)));
- else if (state.preMatch?.scheduledId) copy.append(action(el, 'Карточка встречи', fixtureHref(state.preMatch.scheduledId)));
+ else if (state.next && !compact) copy.append(action(el, 'Карточка встречи', fixtureHref(state.next.id)));
+ else if (state.preMatch?.scheduledId && !compact) copy.append(action(el, 'Карточка встречи', fixtureHref(state.preMatch.scheduledId)));
  else if (!rehearsal && game) copy.append(action(el, 'Последний результат · '+game.opponent+' '+game.setsWon.ours+':'+game.setsWon.theirs, resultLink(href, game)));
 
  const stage = el('div', 'day-stage');
@@ -87,8 +87,8 @@ export function dressHomeHero(hero, {el, state, edition, team, past, href, fixtu
    history.append(el('span', '', 'Победы ' + series.win + ' · Поражения ' + series.loss + (series.draw ? ' · Ничьи ' + series.draw : '')));
    const last = series.rows[0];
    history.append(action(el, 'Последняя игра ' + last.setsWon.ours + ':' + last.setsWon.theirs, resultLink(href, last)));
-  } else history.append(el('span', '', 'В опубликованном архиве встреч пока нет.'));
-  hero.append(history);
+  } else if(!compact)history.append(el('span', '', 'В опубликованном архиве встреч пока нет.'));
+  if(series||!compact)hero.append(history);
  }
  return hero;
 }
