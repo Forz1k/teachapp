@@ -75,3 +75,78 @@
  .spectator-v2 .live-court-ground .live-court-comment[data-broadcast] .v4-event-portrait{animation:none}
 }
 @media(max-width:700px){.spectator-v2 .v7-live-club-summary{display:none}}
+
+/* A single section for the club and its roster. Keep desktop flow and
+   distribute the four mobile actions evenly, including in LIVE. */
+.spectator-v2 .portal-nav [hidden]{display:none!important}
+@media (max-width:760px){
+ .spectator-v2 .portal-nav[data-club-compact]:not([hidden]){grid-template-columns:repeat(4,minmax(0,1fr))}
+}
+.spectator-v2:is([data-broadcast-layout]) .portal-nav[data-club-compact]:not([hidden]){
+ grid-template-columns:repeat(4,minmax(0,1fr));
+}
+.fan-optional-tools>summary{cursor:pointer;min-height:44px;align-content:center}
+.fan-optional-tools>.fan-local-card{margin-block-start:.5rem}
+@media (hover:hover) and (pointer:fine){
+ .spectator-v2 .v6-club-actions:not([open]) summary:hover,
+ .spectator-v2 .fan-optional-tools>summary:hover{
+  background:var(--surface);color:var(--ink);
+ }
+}
+.spectator-v2 .fixture-name{display:block;color:var(--ink);overflow-wrap:anywhere}
+
+/* Back is a button, not a forward link. Keep only the explicit back arrow. */
+.spectator-v2 .volley-public-profile>.sport-link::after{content:none}
+.spectator-v2 .v5-home-award>a.sport-link{min-height:44px}
+.spectator-v2 .matchday-home .day-copy{min-width:0}
+.spectator-v2 .matchday-home .day-action{max-width:100%;white-space:normal;overflow-wrap:anywhere}
+@media (max-width:760px){
+ .spectator-v2 .portal-nav[data-club-compact]:not([hidden]),
+ .spectator-v2[data-broadcast-layout] .portal-nav[data-club-compact]:not([hidden]){
+  grid-template-columns:repeat(auto-fit,minmax(min(100%,4.15rem),1fr));
+ }
+ .spectator-v2 .portal-nav[data-club-compact] button{
+  white-space:normal;overflow-wrap:anywhere;line-height:1.15;
+ }
+ .spectator-v2 .club-poster .volley-club-lockup{display:flex;flex-wrap:wrap}
+ .spectator-v2 .club-poster .volley-club-lockup>div{flex:1 1 7em;min-width:0}
+ .spectator-v2 .club-poster .volley-club-lockup .day-label{overflow-wrap:anywhere}
+}
+@media (max-width:375px){
+ .spectator-v2 .top-actions{min-width:0;max-width:min(28vw,6.2rem);grid-template-columns:1fr}
+ .spectator-v2 .top .brand strong{white-space:normal;text-overflow:clip}
+ .spectator-v2 .top .brand-mark{max-width:15vw}
+}
+
+/* Input feedback without changing box sizes or depending on animation. */
+@media (hover:hover) and (pointer:fine){
+ .spectator-v2 :is(.sport-segment,.fixture-calendar-action,.live-detail-tabs button):hover:not(:disabled){
+  background-color:#8f4a7540;box-shadow:inset 0 0 0 1px #e9afca70;
+ }
+}
+.spectator-v2 :is(.portal-nav button,.sport-segment,.archive-link,.squad-expand,.sport-link,.live-detail-tabs button):active:not(:disabled){
+ filter:brightness(.83);
+ outline:2px solid #e9afca;
+ outline-offset:-2px;
+}
+@media (max-width:760px){
+ .spectator-v2 .match-flow-mode button.archive-link{
+  white-space:normal;overflow-wrap:anywhere;min-width:0;max-width:100%;
+ }
+}
+@media (max-width:375px){
+ .spectator-v2[data-identity=volley26] .top{
+  display:flex;flex-wrap:wrap;align-items:center;
+ }
+ .spectator-v2[data-identity=volley26] .top .brand{flex:1 1 9rem;min-width:0}
+ .spectator-v2[data-identity=volley26] .top .top-actions{
+  display:flex;flex:0 0 auto;align-items:center;max-width:100%;
+ }
+ .spectator-v2[data-identity=volley26] .top #connection{max-width:100%;overflow-wrap:normal}
+ .spectator-v2[data-identity=volley26] .top .portal-nav:not([hidden]){
+  order:3;flex:0 0 100%;grid-template-columns:repeat(auto-fit,minmax(min(100%,4rem),1fr));
+ }
+}
+@media (max-width:375px){
+ .spectator-v2 .club-poster .volley-club-lockup h1{font-size:clamp(1.4rem,8vw,3rem)}
+}

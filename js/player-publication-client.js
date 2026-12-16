@@ -4,6 +4,7 @@ export const playerPublicationOrigin='https://live.myteachapp.ru';
 const jersey=v=>Number.isInteger(v)&&v>=0&&v<=99;
 const metrics={points:'Очки',attackKills:'Атаки',aces:'Эйсы',blocks:'Блоки',assists:'Ассисты'};
 const positions={setter:'Связующая',outside:'Доигровщица',opposite:'Диагональная',middle:'Центральная блокирующая',libero:'Либеро',universal:'Универсальная'};
+const rosterLeaseMs=15000;
 const requestOptions=()=>({cache:'no-store',credentials:'omit',redirect:'error',signal:AbortSignal.timeout(4500)});
 const photoPath=/^\/api\/player-publication\/[\w-]{16,80}\/[\w-]{16,80}\/portrait\/[1-9][0-9]{0,15}\/[\w-]{16,80}$/;
 const profileKey=value=>typeof value==='string'&&/^[\w-]{16,80}$/.test(value);
@@ -266,10 +267,9 @@ function profilePanel(el,row,back){
    readout);
  };
  const sections=[
-  ['Обзор',()=>[el('h2','','Последние встречи'),...(row.history.length?[el('div','v6-profile-recent',null,...row.history.slice(0,3).map(gameCard))]:[none('Публичной истории матчей пока нет.')])]],
-  ['Статистика',()=>[el('h2','','Статистика игрока'),chart()]],
-  ['Матчи',()=>[el('h2','','История матчей'),...(row.history.length?row.history.map(gameCard):[none('История не опубликована.')])]],
-  ['Достижения',()=>[el('h2','','Награды MVP'),...(mvp.length?mvp.map(gameCard):[none('Подтверждённых наград в опубликованной истории пока нет.')])]],
+  ['Матчи',()=>[el('h2','','История матчей'),...(row.history.length?row.history.map(gameCard):[none('Публичной истории матчей пока нет.')])]],
+  ...(row.history.filter(g=>Number.isSafeInteger(g.stats.points)).length>=2?[['Статистика',()=>[el('h2','','Статистика игрока'),chart()]]]:[]),
+  ...(mvp.length?[['Достижения',()=>[el('h2','','Награды MVP'),...mvp.map(gameCard)]]]:[]),
  ];
  const nav=el('div','sport-subnav v3-profile-tabs'),content=el('section','volley-profile-games');
  nav.setAttribute('role','tablist');nav.setAttribute('aria-label','Разделы профиля');
@@ -288,6 +288,10 @@ function profilePanel(el,row,back){
   content.setAttribute('aria-labelledby',buttons[i].id);content.replaceChildren(...sections[i][1]());
  }
  select(0);
+ if(sections.length===1){
+  content.removeAttribute('role');content.removeAttribute('aria-labelledby');content.removeAttribute('tabindex');
+  return [go,hero,content];
+ }
  return [go,hero,nav,content];
 }
 export function renderPublicRoster(el,rows,{openProfile=null}={}){
@@ -311,12 +315,14 @@ export function renderPublicRoster(el,rows,{openProfile=null}={}){
   if(row.name||row.position||row.photo||row.stats){
    const toggle=el('button','squad-expand','↗');
    toggle.type='button';
-   toggle.setAttribute('aria-label','Профиль · '+[jersey,row.name].filter(Boolean).join(' · '));
-   toggle.setAttribute('aria-expanded','false');
+   const opensProfile=Boolean(row.profile&&openProfile);
+   toggle.setAttribute('aria-label',(opensProfile?'Профиль':'Данные игрока')+' · '+[jersey,row.name].filter(Boolean).join(' · '));
+   if(opensProfile)toggle.dataset.profileKey=row.profile;
+   else toggle.setAttribute('aria-expanded','false');
    toggle.onclick=()=>{
-    if(row.profile&&openProfile){openProfile(row.profile);return;}
+    if(opensProfile){openProfile(row.profile);return;}
     const expand=toggle.getAttribute('aria-expanded')!=='true';
-    for(const button of grid.querySelectorAll('.squad-expand')){
+    for(const button of grid.querySelectorAll('.squad-expand[aria-expanded]')){
      const open=button===toggle&&expand;
      button.setAttribute('aria-expanded',String(open));
      button.textContent=open?'×':'↗';
@@ -336,19 +342,23 @@ export function renderPublicRoster(el,rows,{openProfile=null}={}){
 export function mountPublishedRoster(el,{fallback=[],origin=location.origin,doc=document,fetcher=globalThis.fetch}={}){
  const panel=el('section','card sport-player-list');panel.id='volley-published-roster';
  const win=doc.defaultView;
- let numbers=[...new Set(fallback.filter(jersey))],interval=null,expiry=null,generation=0,pending=false,observer;
+ let numbers=[...new Set(fallback.filter(jersey))],interval=null,expiry=null,generation=0,pending=false,leaseUntil=0,observer;
  let previous=null,selected=null,renderedProfile=null,latestRows=[];
  const gridArea=el('div','volley-public-squad'),detailArea=el('div','volley-public-profile');
  detailArea.hidden=true;detailArea.tabIndex=-1;
  panel.append(gridArea,detailArea);
+ const rosterHeading=()=>gridArea.querySelector('h2');
+ const profileLauncher=id=>[...gridArea.querySelectorAll('.squad-expand[data-profile-key]')].find(button=>button.dataset.profileKey===id);
  function closeProfile(focus=false){
-  selected=null;renderedProfile=null;detailArea.hidden=true;detailArea.replaceChildren();gridArea.hidden=false;
-  if(focus)gridArea.querySelector('.squad-expand')?.focus({preventScroll:true});
+  const id=selected;selected=null;renderedProfile=null;detailArea.hidden=true;detailArea.replaceChildren();gridArea.hidden=false;
+  if(focus)(profileLauncher(id)||rosterHeading())?.focus({preventScroll:true});
  }
  function displayProfile(row){
+  const restoreFocus=gridArea.contains(doc.activeElement)||detailArea.contains(doc.activeElement)&&doc.activeElement!==detailArea;
   const key=JSON.stringify(row);
   if(key!==renderedProfile){detailArea.replaceChildren(...profilePanel(el,row,()=>closeProfile(true)));renderedProfile=key;}
   gridArea.hidden=true;detailArea.hidden=false;
+  if(restoreFocus&&!detailArea.contains(doc.activeElement))detailArea.focus({preventScroll:true});
  }
  async function open(id){
   if(!latestRows.some(row=>row.profile===id)||doc.hidden||win.navigator.onLine===false)return;
@@ -362,10 +372,18 @@ export function mountPublishedRoster(el,{fallback=[],origin=location.origin,doc=
   const key=JSON.stringify(rows);
   if(key===previous&&gridArea.querySelectorAll('img').length===rows.filter(r=>r.photo).length)return;
   previous=key;
+  const focus=gridArea.contains(doc.activeElement),keyToRestore=focus?doc.activeElement.dataset.profileKey:null;
   const heading=el('div','sport-section-heading',null,el('h2','','Игроки'),el('span','muted','Состав · '+rows.length));
+  heading.querySelector('h2').tabIndex=-1;
   gridArea.replaceChildren(heading,rows.length?renderPublicRoster(el,rows,{openProfile:open}):el('p','muted','Состав пока не опубликован.'));
+  if(focus)(profileLauncher(keyToRestore)||heading.querySelector('h2'))?.focus({preventScroll:true});
  };
- const anonymize=()=>{closeProfile();render(numbers.map(number=>({number})));};
+ const anonymize=({retainSelection=false}={})=>{
+  const id=selected,focus=panel.isConnected&&panel.contains(doc.activeElement);
+  leaseUntil=0;closeProfile();render(numbers.map(number=>({number})));
+  if(focus)rosterHeading()?.focus({preventScroll:true});
+  if(retainSelection)selected=id;
+ };
  const clear=()=>{generation++;pending=false;win.clearTimeout(expiry);anonymize();};
  async function refresh(){
   if(!panel.isConnected||doc.hidden||win.navigator.onLine===false||pending)return;
@@ -378,20 +396,35 @@ export function mountPublishedRoster(el,{fallback=[],origin=location.origin,doc=
    if(!rows)throw Error('invalid profile');
    if(g!==generation||!panel.isConnected||doc.hidden)return;
    // No match-local jersey cross-link; profiles use scoped public identifiers.
-   if(rows.length||payload.authoritative===true){numbers=rows.map(row=>row.number);render(rows);}else{anonymize();return;}
-   win.clearTimeout(expiry);expiry=win.setTimeout(anonymize,15000);
+   if(rows.length||payload.authoritative===true){numbers=rows.map(row=>row.number);render(rows);}else{clear();return;}
+   // The existing 15 second maximum is a wall-clock deadline, even when
+   // the browser throttles background timers. Never renew while hidden.
+   leaseUntil=Date.now()+rosterLeaseMs;
+   win.clearTimeout(expiry);expiry=win.setTimeout(()=>anonymize({retainSelection:true}),rosterLeaseMs);
    const id=selected;
    if(id){
-    if(!rows.some(r=>r.profile===id)){closeProfile(true);return;}
+    if(!rows.some(r=>r.profile===id)){closeProfile(panel.contains(doc.activeElement));return;}
     const profile=await fetcher(origin+root+'profile/'+id,requestOptions());
     const row=profile.ok?parseProfile(await profile.json(),id):null;
     if(g!==generation||!panel.isConnected||doc.hidden||selected!==id)return;
-    if(row)displayProfile(row);else closeProfile(true);
+    if(row&&leaseUntil>Date.now()){displayProfile(row);return;}
+    if(row){anonymize({retainSelection:true});return;}
+    // The profile can be revoked after a successful roster read. Its
+    // denial overrides that stale row immediately; never refocus its link.
+    const focus=panel.contains(doc.activeElement);
+    render(latestRows.map(entry=>entry.profile===id?{number:entry.number}:entry));
+    closeProfile(focus);
    }
   }catch{if(g===generation)clear();}
   finally{if(g===generation)pending=false;}
  }
- function onVisibility(){if(doc.hidden)clear();else void refresh();}
+ function onVisibility(){
+  // Brief tab changes keep a still-valid public snapshot. Recheck on
+  // return without blanking it; expiry, offline and revocation fail closed.
+  if(doc.hidden)return;
+  if(leaseUntil&&leaseUntil<=Date.now()){win.clearTimeout(expiry);anonymize({retainSelection:true});}
+  void refresh();
+ }
  function stop(){
   clear();win.clearInterval(interval);observer?.disconnect();
   win.removeEventListener('pagehide',clear);win.removeEventListener('pageshow',refresh);win.removeEventListener('offline',clear);win.removeEventListener('online',refresh);doc.removeEventListener('visibilitychange',onVisibility);

@@ -125,10 +125,10 @@ export function fixtureState(data,id,now=Date.now(),{allowPreMatch=true}={}){
  if(preMatch?.scheduledId===id)return {mode:preMatch.state,preMatch};
  return next?{mode:next.startAt>now?'upcoming':'waiting',next,remaining:Math.max(0,next.startAt-now)}:{mode:'unavailable'};
 }
-export function scheduleSections(data,now=Date.now()){
+export function scheduleSections(data,now=Date.now(),dayOf=localDay){
  const items=(data?.schedule||[]).filter(x=>x.id!==data?.match?.scheduledId).slice().sort((a,b)=>a.startAt-b.startAt||a.id.localeCompare(b.id));
- const today=localDay(now);
- return {today:items.filter(x=>localDay(x.startAt)===today),future:items.filter(x=>localDay(x.startAt)!==today&&x.startAt>now),past:items.filter(x=>localDay(x.startAt)!==today&&x.startAt<=now).reverse()};
+ const today=dayOf(now);
+ return {today:items.filter(x=>dayOf(x.startAt)===today),future:items.filter(x=>dayOf(x.startAt)!==today&&x.startAt>now),past:items.filter(x=>dayOf(x.startAt)!==today&&x.startAt<=now).reverse()};
 }
 export function publicCompetitionName(value){
  if(typeof value!=='string')return '';
@@ -267,17 +267,17 @@ export function buildPortal(team,schedule,match,archive,now=Date.now(),{courtCap
  const prep=preMatchCapability===PREMATCH_CANDIDATE?availablePreMatch({preMatch,schedule:publicSchedule,match},now):null;
  return {...(logos?{logos}:{}),schema:PORTAL_SCHEMA,team:clean(team)||'Команда',updatedAt:now,schedule:publicSchedule,...(prep?{preMatch:prep}:{}),...(match?{match:scoreboard}:{}),archive:sortedArchive(archive)};
 }
-export function portalState(data,now=Date.now(),{allowPreMatch=true}={}){
+export function portalState(data,now=Date.now(),{allowPreMatch=true,dayOf=localDay}={}){
  if(!data)return {mode:'empty'};
  const m=data.match;
  if(m&&['live','break'].includes(m.status))return {mode:m.status,match:m};
  const preMatch=allowPreMatch?availablePreMatch(data,now):null;if(preMatch)return {mode:preMatch.state,preMatch};
  // A published result today wins over an obsolete waiting fixture. Manual
  // results encode a calendar date at UTC noon; detailed matches use local time.
- const today=localDay(now),results=fanResults(data);
- const result=results.find(x=>(x.id.startsWith('result_')?new Date(x.startedAt).toISOString().slice(0,10):localDay(x.startedAt))===today);
+ const today=dayOf(now),results=fanResults(data);
+ const result=results.find(x=>(x.id.startsWith('result_')?new Date(x.startedAt).toISOString().slice(0,10):dayOf(x.startedAt))===today);
  if(result)return m?.status==='finished'&&m.id===result.id?{mode:'finished',match:m}:{mode:'finished',result};
- const groups=scheduleSections(data,now);
+ const groups=scheduleSections(data,now,dayOf);
  const next=groups.today.find(x=>x.startAt>now)||groups.future[0]||groups.today.at(-1);
  if(next)return {mode:next.startAt>now?'upcoming':'waiting',next,remaining:Math.max(0,next.startAt-now),last:m?.status==='finished'?m:null};
  const last=results[0];

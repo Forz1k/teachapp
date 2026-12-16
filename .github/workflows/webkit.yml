@@ -40,6 +40,12 @@ jobs:
           node tools/build-static-release.mjs "$RUNNER_TEMP/teachapp-candidate"
           node tools/release-package-integrity.mjs --create "$RUNNER_TEMP/teachapp-candidate" "$(git rev-parse HEAD)" "$RUNNER_TEMP/teachapp-candidate-manifest.json"
           node tools/release-package-integrity.mjs --verify "$RUNNER_TEMP/teachapp-candidate" "$(git rev-parse HEAD)" "$RUNNER_TEMP/teachapp-candidate-manifest.json"
+      - name: Verify the club viewer controls and portrait lifecycle
+        timeout-minutes: 3
+        run: |
+          VOLLEY_LAB_BROWSER=webkit node tools/volley-viewer-qa-smoke.mjs "$RUNNER_TEMP/teachapp-candidate"
+          node tools/volley-viewer-qa-smoke.mjs "$RUNNER_TEMP/teachapp-candidate"
+          VOLLEY_LAB_BROWSER=webkit node tools/volley-lab-smoke.mjs "$RUNNER_TEMP/teachapp-candidate"
       - name: Verify the viewer LIVE scoreboard fits on the first screen
         timeout-minutes: 2
         run: node tools/viewer-live-fold-smoke.mjs "$RUNNER_TEMP/teachapp-candidate"

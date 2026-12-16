@@ -76,3 +76,17 @@ test('Regulation and complete recorded rallies produce candidate spotlights; pro
  d=detailEvent(d,null);
  assert.equal(projectMatch(d,opt).spotlight,undefined);
 });
+
+test('Club day and scheduled hour ignore the viewer time zone', async()=>{
+ const {portalState,scheduleSections}=await import('../js/public-portal.js');
+ const format=new Intl.DateTimeFormat('sv-SE',{timeZone:'Asia/Yekaterinburg',year:'numeric',month:'2-digit',day:'2-digit'});
+ const dayOf=t=>format.format(t),night=Date.parse('2026-12-19T20:00:00Z');
+ const passed={id:'dec19',startAt:Date.parse('2026-12-19T19:00:00Z')};
+ const today={id:'dec20',startAt:Date.parse('2026-12-19T22:00:00Z')};
+ const p={schedule:[passed,today],archive:[]};
+ assert.deepEqual(scheduleSections(p,night,dayOf),{today:[passed,today],future:[],past:[]});
+ assert.equal(portalState(p,night,{dayOf}).next.id,'dec20');
+ assert.equal(homeEdition({next:today},night,dayOf),'matchday');
+ const yesterday={...game,id:'match_yesterday',startedAt:Date.parse('2026-12-19T18:00:00Z'),status:'finished'};
+ assert.equal(homeEdition({match:yesterday},night,dayOf),'club');
+});

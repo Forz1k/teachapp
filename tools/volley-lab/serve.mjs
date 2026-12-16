@@ -33,7 +33,7 @@ function snapshot(scenario){
  let d=makeRehearsal({short:true,id:'demo',now:new Date(now-300000),ourSide:'left',bestOf:3});
  for(const type of ['ace','kill','block'])d=detailEvent(d,{type:'rally',side:'ours',kind:type,player:type==='block'?'test-a-2':'test-a-1'});
  const live={...rehearsalProjection(d,now,{courtCapability:COURT_CANDIDATE}).match,id,opponent:'Команда стенда'};
- const final={...live,id:'match_1899999999999',status:'finished',sets:[{ours:25,theirs:18},{ours:25,theirs:21},{ours:25,theirs:16}],setsWon:{ours:3,theirs:0},score:{ours:25,theirs:16},serve:null,spotlight:{kind:'mvp',side:'ours',number:1}};
+ const final={...live,id:'match_1899999999999',status:'finished',set:3,sets:[{ours:25,theirs:18},{ours:25,theirs:21},{ours:25,theirs:16}],setsWon:{ours:3,theirs:0},score:{ours:25,theirs:16},spotlight:{kind:'mvp',ours:1}};
  const fixture={id:'lab_fixture',opponent:'Команда стенда',startAt:now+3600000,competition:'Закрытый тест'};
  return {schema:1,team:'Гимназия №26',updatedAt:now,schedule:[fixture],archive:scenario==='upcoming'?[]:[final],
    match:scenario==='live'?live:scenario==='final'?final:null};
