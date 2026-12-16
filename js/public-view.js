@@ -1202,13 +1202,17 @@ function showOfflineSummary(){
  const {data:cached,savedAt}=summary;
  if(nav)nav.hidden=true;
  const announcer=document.getElementById('score-announcement');if(announcer)announcer.textContent='';
- const status=el('div','notice',null,el('strong','','Сохранённые данные · не LIVE'),p('Снимок от '+date(savedAt)+'. Текущий счёт и изменения расписания недоступны.'),reconnectButton());
+ const hadFocus=root.contains(document.activeElement);
+ const status=el('div','notice viewer-offline-summary',null,el('strong','','Сохранённые данные · не LIVE'),p('Снимок от '+date(savedAt)+'. Текущий счёт и изменения расписания недоступны.'),reconnectButton());
  const score=cached.match&&card(head('Последний сохранённый счёт'),el('span','status-pill','ПОСЛЕДНИЙ СЧЁТ'),p(teamName()+' — '+cached.match.opponent),el('strong','',cached.match.score.ours+':'+cached.match.score.theirs),p('Партия '+cached.match.set+' · не обновляется'),scoreboard.button({team:teamName(),match:cached.match,fresh:false}));
  const fixtures=cached.schedule.filter(x=>x.startAt>Date.now()&&x.id!==cached.match?.scheduledId);
  const schedule=card(head('Сохранённое расписание'),...(fixtures.length?fixtures.map(x=>p(x.opponent+' · '+date(x.startAt))):[p('Предстоящих встреч в снимке нет.')]));
  const results=card(head('Сохранённые результаты'),...(cached.archive.length?cached.archive.slice(0,8).map(x=>p(x.opponent+' · '+x.setsWon.ours+':'+x.setsWon.theirs+' · '+date(x.startedAt))):[p('Сохранённых результатов нет.')]));
  if(connection.textContent!=='Нет актуальной связи')connection.textContent='Нет актуальной связи';connection.dataset.state='offline';
- root.replaceChildren(...[status,score,schedule,results].filter(Boolean));scoreboard.sync(root);watchFlames();
+ status.tabIndex=-1;
+ root.replaceChildren(...[status,score,schedule,results].filter(Boolean));
+ if(hadFocus)status.focus({preventScroll:true});
+ scoreboard.sync(root);watchFlames();
 }
 let awardStage=null;
 function draw({celebrate=null,spotlightKey=null}={}){
@@ -1259,6 +1263,7 @@ function draw({celebrate=null,spotlightKey=null}={}){
     if(index>=0)queueMicrotask(()=>after.querySelectorAll('summary,button,a,input,select')[index]?.focus({preventScroll:true}));
    }
   }
+  const offlineFocus=document.activeElement?.closest?.('.viewer-offline-summary');
   const keep=new Set(ordered);
   if(awardStage?.node&&!ordered.some(node=>node===awardStage.node||node.contains(awardStage.node)))awardStage=null;
   if(liveCourt&&!keep.has(liveCourt.node))liveCourt.suspend();
@@ -1267,6 +1272,7 @@ function draw({celebrate=null,spotlightKey=null}={}){
    if(focusedSelect)[...root.querySelectorAll('select')].find(n=>n.getAttribute('aria-label')===focusedSelect)?.focus({preventScroll:true});
   if(matchTabFocused)([...root.querySelectorAll('[data-live-match-tab]')].find(n=>n.dataset.liveMatchTab===matchTabFocused)||root.querySelector('[data-live-match-tab][aria-selected=true]'))?.focus({preventScroll:true});
   scoreboard.sync(root);watchFlames();
+  if(offlineFocus)root.focus({preventScroll:true});
   if(matchControl)[...root.querySelectorAll('[data-match-control]')].find(n=>n.getAttribute('data-match-control')===matchControl)?.focus({preventScroll:true});
   else if(rallyFocused)root.querySelector('.rally-slider')?.focus({preventScroll:true});
   if(effectFocused)root.querySelector('[data-effect="'+effectFocused+'"]')?.focus({preventScroll:true});

@@ -347,14 +347,18 @@ export function mountPublishedRoster(el,{fallback=[],origin=location.origin,doc=
  const gridArea=el('div','volley-public-squad'),detailArea=el('div','volley-public-profile');
  detailArea.hidden=true;detailArea.tabIndex=-1;
  panel.append(gridArea,detailArea);
+ const rosterHeading=()=>gridArea.querySelector('h2');
+ const profileLauncher=id=>[...gridArea.querySelectorAll('.squad-expand[data-profile-key]')].find(button=>button.dataset.profileKey===id);
  function closeProfile(focus=false){
   const id=selected;selected=null;renderedProfile=null;detailArea.hidden=true;detailArea.replaceChildren();gridArea.hidden=false;
-  if(focus)([...gridArea.querySelectorAll('.squad-expand')].find(button=>button.dataset.profileKey===id)||gridArea.querySelector('.squad-expand')||gridArea.querySelector('h2'))?.focus({preventScroll:true});
+  if(focus)(profileLauncher(id)||rosterHeading())?.focus({preventScroll:true});
  }
  function displayProfile(row){
+  const restoreFocus=gridArea.contains(doc.activeElement)||detailArea.contains(doc.activeElement)&&doc.activeElement!==detailArea;
   const key=JSON.stringify(row);
   if(key!==renderedProfile){detailArea.replaceChildren(...profilePanel(el,row,()=>closeProfile(true)));renderedProfile=key;}
   gridArea.hidden=true;detailArea.hidden=false;
+  if(restoreFocus&&!detailArea.contains(doc.activeElement))detailArea.focus({preventScroll:true});
  }
  async function open(id){
   if(!latestRows.some(row=>row.profile===id)||doc.hidden||win.navigator.onLine===false)return;
@@ -368,12 +372,16 @@ export function mountPublishedRoster(el,{fallback=[],origin=location.origin,doc=
   const key=JSON.stringify(rows);
   if(key===previous&&gridArea.querySelectorAll('img').length===rows.filter(r=>r.photo).length)return;
   previous=key;
+  const focus=gridArea.contains(doc.activeElement),keyToRestore=focus?doc.activeElement.dataset.profileKey:null;
   const heading=el('div','sport-section-heading',null,el('h2','','Игроки'),el('span','muted','Состав · '+rows.length));
   heading.querySelector('h2').tabIndex=-1;
   gridArea.replaceChildren(heading,rows.length?renderPublicRoster(el,rows,{openProfile:open}):el('p','muted','Состав пока не опубликован.'));
+  if(focus)(profileLauncher(keyToRestore)||heading.querySelector('h2'))?.focus({preventScroll:true});
  };
  const anonymize=({retainSelection=false}={})=>{
-  const id=selected;leaseUntil=0;closeProfile();render(numbers.map(number=>({number})));
+  const id=selected,focus=panel.isConnected&&panel.contains(doc.activeElement);
+  leaseUntil=0;closeProfile();render(numbers.map(number=>({number})));
+  if(focus)rosterHeading()?.focus({preventScroll:true});
   if(retainSelection)selected=id;
  };
  const clear=()=>{generation++;pending=false;win.clearTimeout(expiry);anonymize();};
@@ -395,11 +403,17 @@ export function mountPublishedRoster(el,{fallback=[],origin=location.origin,doc=
    win.clearTimeout(expiry);expiry=win.setTimeout(()=>anonymize({retainSelection:true}),rosterLeaseMs);
    const id=selected;
    if(id){
-    if(!rows.some(r=>r.profile===id)){closeProfile(true);return;}
+    if(!rows.some(r=>r.profile===id)){closeProfile(panel.contains(doc.activeElement));return;}
     const profile=await fetcher(origin+root+'profile/'+id,requestOptions());
     const row=profile.ok?parseProfile(await profile.json(),id):null;
     if(g!==generation||!panel.isConnected||doc.hidden||selected!==id)return;
-    if(row&&leaseUntil>Date.now())displayProfile(row);else closeProfile(true);
+    if(row&&leaseUntil>Date.now()){displayProfile(row);return;}
+    if(row){anonymize({retainSelection:true});return;}
+    // The profile can be revoked after a successful roster read. Its
+    // denial overrides that stale row immediately; never refocus its link.
+    const focus=panel.contains(doc.activeElement);
+    render(latestRows.map(entry=>entry.profile===id?{number:entry.number}:entry));
+    closeProfile(focus);
    }
   }catch{if(g===generation)clear();}
   finally{if(g===generation)pending=false;}

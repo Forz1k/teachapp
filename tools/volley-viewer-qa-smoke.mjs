@@ -55,6 +55,20 @@ try{
   assert.equal(await prof.evaluate(n=>n===document.activeElement),true);
   assert.deepEqual(errors,[]);assert.deepEqual(remote,[]);
   console.log(`${web?'WebKit':'Chromium'} ${width}px: 4 navigation actions via keyboard + hover, schedule/results states, roster/profile navigation & focus, no horizontal overflow/JS errors/external requests`);
+  if(width===320){
+   await page.evaluate(()=>document.documentElement.style.fontSize='200%');
+   const layout=await page.evaluate(()=>{
+    const nav=document.querySelector('[data-club-compact]');
+    const labels=[...nav.querySelectorAll('button:not([hidden])')];
+    const inside=labels.every(button=>{const r=document.createRange();r.selectNodeContents(button);
+     const outer=button.getBoundingClientRect();
+     return [...r.getClientRects()].every(text=>text.left>=outer.left-1&&text.right<=outer.right+1);
+    });
+    return {inside,overflow:document.documentElement.scrollWidth>innerWidth+1};
+   });
+   assert.deepEqual(layout,{inside:true,overflow:false});
+   await page.evaluate(()=>document.documentElement.style.removeProperty('font-size'));
+  }
   if(width===1440)await portraits(page,origin);
   await context.close();
  }
@@ -66,7 +80,7 @@ async function portraits(page,origin){
  const id='qa_profile_of_sports',portrait= '/api/player-publication/qa_team_synthetic/'+id+'/portrait/1/qa_photo_synthetic';
  const row={number:2,name:'Игрок проверки',profile:id,photo:portrait,stats:{points:7}};
  const first={number:1,name:'Другой игрок',profile:'qa_other_profile_key'};
- let consent=true,stall=null,rosterCalls=0;
+ let consent=true,denyProfile=false,stall=null,rosterCalls=0;
  const endpoint=(url,path)=>url.pathname===path||url.searchParams.get('path')===path;
  const rosterPath='/api/player-publication/roster', profilePath='/api/player-publication/profile/'+id;
  const docState=(hidden)=>page.evaluate(value=>{window.qaHidden=value;document.dispatchEvent(new Event('visibilitychange'));},hidden);
@@ -76,7 +90,7 @@ async function portraits(page,origin){
   if(stall)await stall;
   await route.fulfill({json:{players:consent?[first,row]:[{number:1},{number:2}],authoritative:true}});
  });
- await page.route(url=>endpoint(url,profilePath),route=>consent?route.fulfill({json:{...row,history:[]}}):route.fulfill({status:404}));
+ await page.route(url=>endpoint(url,profilePath),route=>consent&&!denyProfile?route.fulfill({json:{...row,history:[]}}):route.fulfill({status:404}));
  await page.route('**'+portrait,route=>route.fulfill({
   contentType:'image/png',path:'icons/fan-pwa-192.png'
  }));
@@ -119,6 +133,26 @@ async function portraits(page,origin){
  assert.equal(await page.locator('img[src*="/portrait/"]').count(),0);
  release();stall=null;
  await afterExpiry;await profile.waitFor();
+ // Revoke between the successful roster request and the scoped profile
+ // request, while focus is still inside the profile.
+ denyProfile=true;
+ await page.getByRole('button',{name:'← К составу'}).focus();
+ await docState(true);await docState(false);
+ await profile.waitFor({state:'detached'});
+ assert.equal(await page.locator('img[src*="/portrait/"]').count(),0);
+ assert.equal(await button.count(),0);
+ assert.equal(await page.getByRole('button',{name:/Профиль.*Другой игрок/}).count(),1);
+ assert.equal(await page.evaluate(()=>document.activeElement?.textContent),'Игроки');
+ denyProfile=false;
+ await docState(true);await docState(false);
+ await button.press('Enter');await profile.waitFor();
+ await page.getByRole('button',{name:'← К составу'}).focus();
+ await page.evaluate(()=>window.dispatchEvent(new Event('offline')));
+ await profile.waitFor({state:'detached'});
+ assert.equal(await page.evaluate(()=>document.activeElement?.matches('.viewer-offline-summary')),true);
+ assert.equal(await page.locator('img[src*="/portrait/"]').count(),0);
+ await page.evaluate(()=>window.dispatchEvent(new Event('online')));
+ await button.press('Enter');await profile.waitFor();
  consent=false;
  await docState(true);await docState(false);
  await profile.waitFor({state:'detached'});
