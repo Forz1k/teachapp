@@ -220,6 +220,17 @@ export async function activateNativeEncryption({passwords,backupPassword,file,ch
   guard();const result=await upgrade(expected,pointer,rows,guard);markEncrypted();return result;
  });
 }
+// A payload-free foreground hint; the authenticated delta checkpoint is
+// still the sole source of truth for changes and is never mutated here.
+export const PROTECTED_TID_LOCAL_COMMIT='teachapp:protected-tid-local-commit';
+function notifyProtectedTidCommit(before,prepared,parts,next,selected){
+ if(!before.meta.some(r=>r.id==='sync-checkpoint-tid-v2'&&r.phase==='active')||prepared.coachLive.length)return;
+ const coachRows=({coachLive,...rest})=>rest;
+ const changed=selected.includes('school')||
+  selected.includes('coach')&&!samePart(coachRows(parts.coach),coachRows(next.coach))||
+  selected.includes('workspace')&&!samePart({records:parts.workspace.workRecords},{records:next.workspace.workRecords});
+ if(changed)globalThis.window?.dispatchEvent(new Event(PROTECTED_TID_LOCAL_COMMIT));
+}
 export async function openEncryptedStorage({passwords,stillAllowed=()=>true}){
  check(validPasswords(passwords),'Требуются три независимых пароля от 12 символов');noPersistentSyncCredentials();
  let closed=false,bundleId;const keys={};
@@ -242,6 +253,7 @@ export async function openEncryptedStorage({passwords,stillAllowed=()=>true}){
    const selected=scopes.filter(s=>!samePart(next[s],parts[s])),after={};
    for(const s of selected){guard();after[s]=await keys[s].seal(withMeta(s,bundleId,next[s]));}
    guard();await using(VERSION,db=>commitRotation(db,snapshot,after,selected,guard));guard();
+   if(!sync&&selected.length)notifyProtectedTidCommit(data,prepared.data,parts,next,selected);
   }
   return prepared.result;
  }

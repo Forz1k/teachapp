@@ -3,7 +3,7 @@ import assert from 'node:assert/strict';
 import {DatabaseSync} from 'node:sqlite';
 import {SCHEMA} from '../js/db.js';
 import {IDBFactory} from 'fake-indexeddb';
-import {prepareNativeEncryptionCopy,activateNativeEncryption,openEncryptedStorage,exportEncryptedRecoveryCopy} from '../js/encrypted-storage.js';
+import {prepareNativeEncryptionCopy,activateNativeEncryption,openEncryptedStorage,exportEncryptedRecoveryCopy,PROTECTED_TID_LOCAL_COMMIT} from '../js/encrypted-storage.js';
 import {prepareProtectedTidV2,migratePreparedTidV2,cancelPreparedTidV2,adoptProtectedTidV2,createProtectedTidV2Store,joinBlankProtectedTidV2,prepareJoinProtectedTidV2,finishJoinProtectedTidV2,finishProtectedTidV2Rollback,TID_V2_CHECKPOINT} from '../js/tid-v2-storage.js';
 import {runProtectedTidV2,tidV2RuntimeAllowed,protectedTidV2Maintenance,tidV2Capacity} from '../js/tid-v2-runtime.js';
 import {createTidSyncEngine,TID_CHECKPOINT} from '../js/tid-sync.js';
@@ -330,4 +330,29 @@ test('Protected TID v2 rotates epoch at a verified compact, keeps old receipts a
  assert.equal((await maintain({action:'backup'})).status,'verified');
  const latest=await a.access.dumpAll();assert.equal(marker(latest).checkpoint.revision,boundary+2);assert.ok(latest.classes.some(r=>r.id==='uncommitted'));
  assert.equal(tidV2Capacity({revision:TID_LEDGER_LIMITS.receipts,count:1,bytes:100},[]).receiptHardLimit,true);
+});
+
+test('Protected commit hint only fires for durable local changes in the active delta workspace',async t=>{
+ const prior=Object.getOwnPropertyDescriptor(globalThis,'window'),events=new EventTarget();
+ Object.defineProperty(globalThis,'window',{configurable:true,value:events});
+ t.after(()=>prior?Object.defineProperty(globalThis,'window',prior):delete globalThis.window);
+ const seen=[];events.addEventListener(PROTECTED_TID_LOCAL_COMMIT,e=>seen.push(e));
+ const a=await setup(t);
+ const saved={id:'hint',name:'Synthetic',gradeLevel:7};
+ await a.access.edit('classes',saved);assert.equal(seen.length,0);
+ // Preparation requires the exact independent copy. Use the actual, current vault.
+ const backupFile=await exportEncryptedRecoveryCopy({data:await a.access.dumpAll(),backupPassword});
+ await a.prepare({backupFile});await a.migrate();assert.equal(seen.length,0);
+ const current=(await a.access.dumpAll()).meta.find(r=>r.id==='settings');
+ await a.access.edit('meta',{...current,theme:'light'});assert.equal(seen.length,0);
+ await a.access.edit('classes',saved);assert.equal(seen.length,0);
+ await assert.rejects(a.access.edit('classes',{id:'invalid',name:'',gradeLevel:99}));
+ assert.equal(seen.length,0);
+ const after={...saved,name:'Durably saved'};
+ await a.access.edit('classes',after);
+ assert.equal(seen.length,1);assert.equal(seen[0].detail,undefined);
+ await a.access.reopen();assert.deepEqual((await a.access.dumpAll()).classes.find(r=>r.id==='hint'),after);
+ await a.sync({maintenance:false});assert.equal(seen.length,1);
+ await a.access.edit('meta',{...current,theme:'light',rules:{...current.rules,capAt3OnBad:true}});
+ assert.equal(seen.length,2);
 });

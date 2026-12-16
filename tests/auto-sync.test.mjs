@@ -216,3 +216,21 @@ test('legacy foreground cancellation unwinds a hung transport without entering a
  assert.equal(status.phase,'interrupted');assert.deepEqual(status.areas.map(x=>x.status),['paused','paused']);
  finish({revision:4});
 });
+
+test('Committed edits are batched, rate bounded and canceled across account changes or closed editing gates',async()=>{
+ const {createCommitSyncTrigger}=await import('../js/auto-sync.js');
+ let now=0,timer=null,scope='owner/a/pc',allowed=true,runs=0;
+ const trigger=createCommitSyncTrigger({run:()=>{runs++;},scope:()=>scope,allowed:()=>allowed,now:()=>now,
+  set(fn,delay){assert.equal(timer,null);timer={fn,at:now+delay};return timer;},
+  clear(id){assert.equal(timer,id);timer=null;}});
+ function tick(t){now=t;if(timer?.at<=now){const {fn}=timer;timer=null;fn();}}
+ trigger.note();tick(600);trigger.note();tick(1799);assert.equal(runs,0);
+ tick(1800);assert.equal(runs,1);assert.equal(trigger.isDirty(),true);
+ const previous=trigger.version();tick(1900);trigger.note();trigger.settle(previous);
+ assert.equal(timer.at,9800);assert.equal(trigger.isDirty(),true);
+ allowed=false;tick(9800);assert.equal(runs,1);assert.equal(timer,null);assert.equal(trigger.isDirty(),true);
+ allowed=true;trigger.settle(trigger.version());assert.equal(trigger.isDirty(),false);
+ trigger.note();scope='owner/b/other';tick(11200);assert.equal(runs,1);
+ trigger.reset();trigger.note();tick(12400);assert.equal(runs,2);
+ trigger.note();trigger.reset();tick(30000);assert.equal(runs,2);assert.equal(trigger.isDirty(),false);
+});

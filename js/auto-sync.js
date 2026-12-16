@@ -55,6 +55,27 @@ export function syncRetryDelay(report,attempt=0){
  if(report?.phase!=='finished'||!report.areas?.some(x=>x.status==='error'&&x.retryable===true)||!Number.isInteger(attempt)||attempt<0)return null;
  return [5000,15000][attempt]??null;
 }
+// Debounce a real local commit. One bounded timer; offline, hidden or busy
+// clients fall back to the existing reconnect/foreground interval.
+export function createCommitSyncTrigger({run,scope,allowed,now=()=>performance.now(),set=setTimeout,clear=clearTimeout}){
+ let timer=null,first=null,lastStarted=-Infinity,owner=null,generation=0,dirty=false;
+ function reset(){if(timer!==null)clear(timer);timer=null;first=null;lastStarted=-Infinity;owner=null;generation++;dirty=false;}
+ function note(){
+  const current=scope();if(!current)return;
+  if(current!==owner){reset();owner=current;}
+  dirty=true;const version=++generation,t=now();first??=t;
+  if(timer!==null)clear(timer);
+  timer=set(()=>{
+   if(version!==generation)return;
+   timer=null;first=null;
+   if(scope()!==current||!allowed())return;
+   lastStarted=now();
+   void (async()=>run())().catch(()=>{}); // The next foreground tick remains available.
+  },Math.max(0,lastStarted+8000-t,Math.min(1200,first+4000-t)));
+ }
+ return {note,reset,version:()=>generation,isDirty:()=>dirty,
+  settle(version){if(version!==generation)return;if(timer!==null)clear(timer);timer=null;first=null;dirty=false;}};
+}
 // All updated tabs hold shared session locks before loading the database.
 // To sync, temporarily release this tab's shared lock and acquire an exclusive lock.
 // Browsers without Web Locks retain explicit manual synchronization.
