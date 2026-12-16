@@ -382,7 +382,7 @@ button:disabled { opacity: .4; cursor: default; }
 .switch.on::after { transform: translateX(20px); }
 
 /* Поля ввода: 16px минимум, иначе Safari зумит. */
-input[type="text"], input[type="date"], input[type="number"], input[type="search"], textarea, select {
+input[type="text"], .teach-id-panel input[type="email"], input[type="date"], input[type="number"], input[type="search"], textarea, select {
   font-family: inherit;
   font-size: 16px;
   color: var(--text);

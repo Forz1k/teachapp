@@ -97,7 +97,17 @@ export function combineScope(current,snapshot,area){
  return out;
 }
 const byId=rows=>new Map(rows.map(r=>[r.id,r]));
-export function mergeScopes(base,local,remote,area,choices={}){
+// Only an explicitly assigned norms grade level is independent of the label.
+// With an inferred level, renaming a class can itself change grading semantics.
+function mergeClassLabelAndNormLevel(before,left,right){
+ if(!before||!left||!right||![before,left,right].every(row=>Number.isSafeInteger(row.gradeLevel)&&row.gradeLevel>=1&&row.gradeLevel<=11))return null;
+ const shape=row=>Object.fromEntries(Object.entries(row).filter(([k])=>k!=='name'&&k!=='gradeLevel'));
+ if(!same(shape(before),shape(left))||!same(shape(before),shape(right)))return null;
+ if(left.name!==before.name&&right.name===before.name&&left.gradeLevel===before.gradeLevel&&right.gradeLevel!==before.gradeLevel)return {...left,gradeLevel:right.gradeLevel};
+ if(right.name!==before.name&&left.name===before.name&&right.gradeLevel===before.gradeLevel&&left.gradeLevel!==before.gradeLevel)return {...right,gradeLevel:left.gradeLevel};
+ return null;
+}
+export function mergeScopes(base,local,remote,area,choices={}, {mergeIndependentClassFields=false}={}){
  for(const s of [base,local,remote])validateScope(s,area);
  if(area==='school'&&!same(local,remote)){
   const year=s=>s.meta[0].year,other=s=>Object.fromEntries(Object.entries(s).filter(([n])=>n!=='meta'));
@@ -118,7 +128,10 @@ export function mergeScopes(base,local,remote,area,choices={}){
     const key=JSON.stringify([store,id]),choice=Object.hasOwn(choices,key)?choices[key]:null;
     if(choice==='local')value=left;
     else if(choice==='remote')value=right;
-    else{conflicts.push({key,store,id,base:before,local:left,remote:right});continue;}
+    else{
+     value=mergeIndependentClassFields&&store==='classes'?mergeClassLabelAndNormLevel(before,left,right):null;
+     if(!value){conflicts.push({key,store,id,base:before,local:left,remote:right});continue;}
+    }
    }
    if(value!==null)rows.push(copy(value));
   }

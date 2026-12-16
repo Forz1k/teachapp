@@ -119,9 +119,11 @@ export async function protectedTidV2Maintenance(args,{action='history',copyId,se
  throw Error('Неизвестная операция TID');
 }
 async function automaticMaintenance(args){
- const now=Date.now(),actor=args.runtime.status(),id=JSON.stringify([actor.uid,actor.workspace,actor.deviceId]),prior=lastMaintenance.get(args.runtime);
+ // Abortable transports wrap the runtime on every attempt but retain its
+ // status function, so account-scoped maintenance throttling survives retries.
+ const scope=args.runtime.status,now=Date.now(),actor=scope(),id=JSON.stringify([actor.uid,actor.workspace,actor.deviceId]),prior=lastMaintenance.get(scope);
  if(prior?.id===id&&now>=prior.at&&now-prior.at<300000)return null;
- lastMaintenance.set(args.runtime,{id,at:now});
+ lastMaintenance.set(scope,{id,at:now});
  const r=await protectedTidV2Maintenance(args,{action:'backup',manual:false,now});
  return {status:r.status,reason:r.reason,capacity:r.capacity};
 }

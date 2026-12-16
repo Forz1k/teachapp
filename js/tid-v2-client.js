@@ -21,12 +21,13 @@ async function fingerprint(row,remote,phase){
 }
 export function reviewTidV2Merge({base,local,remote,resolution,review,fp,previousApproval=false,postAck=false}){
  if(resolution&&resolution.fingerprint!==fp)return {stop:result('review',{reason:'changed'})};
- const first=mergeTidData(base,local,remote);
+ const policy={mergeIndependentClassFields:true};
+ const first=mergeTidData(base,local,remote,{},policy);
  const choices=resolution?.choices??{};
  check(choices&&typeof choices==='object'&&!Array.isArray(choices)&&Object.values(choices).every(x=>x==='local'||x==='remote'),'invalid conflict choices');
  const keys=new Set(first.details?.map(x=>x.key)??[]);
  check(Object.keys(choices).every(k=>keys.has(k)),'unknown conflict choice');
- const merged=first.conflicts?mergeTidData(base,local,remote,choices):first;
+ const merged=first.conflicts?mergeTidData(base,local,remote,choices,policy):first;
  if(merged.conflicts)return {stop:result('conflict',{conflicts:merged.conflicts,...(review?{details:merged.details,fingerprint:fp}:{})})};
  const next=checkedTidProjection(merged.data);
  // Accepted cloud deletions can follow the checkpoint. New deletions of

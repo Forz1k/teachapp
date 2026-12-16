@@ -132,3 +132,28 @@ test('TID v2 changes signal follows visible records, not ACK or checkpoint activ
  assert.equal((await b.read()).local.classes[0].name,'local');
  assert.equal((await y()).changed,false);
 });
+
+test('TID v2 reconciles a class rename and unrelated explicit norms level across two offline devices',async t=>{
+ const f=await setup(t),seed=blank();seed.classes.push(cls('initial'));
+ const a=await f.open('pc',seed),b=await f.open('phone'),x=f.client(a,f.pc),y=f.client(b,f.phone);
+ await x({initialize:true});await y();
+ await a.edit(d=>d.classes[0].name='new label');
+ await b.edit(d=>d.classes[0].gradeLevel=8);
+ await x();const merged=await y();
+ assert.equal(merged.status,'synced');assert.equal(merged.revision,3);assert.equal(merged.changed,true);
+ await x();
+ const expected={id:'initial',name:'new label',gradeLevel:8};
+ assert.deepEqual((await a.read()).local.classes,[expected]);assert.deepEqual((await b.read()).local.classes,[expected]);
+});
+
+test('V2 class rename retains an explicit conflict if old grade level was inferred or a deletion raced',async t=>{
+ const f=await setup(t),seed=blank();seed.classes.push({id:'cls',name:'7A'});
+ const a=await f.open('pc',seed),b=await f.open('phone'),x=f.client(a,f.pc),y=f.client(b,f.phone);
+ await x({initialize:true});await y();await a.edit(d=>d.classes[0].name='8A');await b.edit(d=>d.classes[0].gradeLevel=6);
+ await x();const conflict=await y({review:true});
+ assert.equal(conflict.status,'conflict');assert.equal(conflict.details[0].base.gradeLevel,undefined);
+ assert.equal(conflict.details[0].local.gradeLevel,6);assert.equal(conflict.details[0].remote.name,'8A');
+ await b.edit(d=>d.classes=[]);const deletion=await y({review:true});
+ assert.equal(deletion.status,'conflict');assert.equal(deletion.details[0].local,null);assert.equal(deletion.details[0].remote.name,'8A');
+ assert.equal(f.phone.sent.length,0);assert.equal(f.run({method:'GET',path:'head'}).body.revision,2);
+});

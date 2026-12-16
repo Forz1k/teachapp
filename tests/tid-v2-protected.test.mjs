@@ -247,6 +247,11 @@ test('Protected TID v2 foreground backup, capacity, restore, prune and verified 
  const maintain=options=>protectedTidV2Maintenance(args,options);
  const synced=await a.sync();assert.equal(synced.status,'synced');
  assert.equal(synced.maintenance?.status,'verified');
+ const paths=[];
+ const wrapper={...a.runtime,request:(path,...args)=>{paths.push(path);return a.runtime.request(path,...args);}};
+ const idle=await runProtectedTidV2({runtime:wrapper,access:a.access,enabled:true});
+ assert.equal(idle.changed,false);assert.equal(idle.maintenance,undefined);
+ assert.ok(!paths.includes('account-sync/v2/backups'));
  let h=await maintain({action:'history'});assert.equal(h.copies.length,2);assert.equal(h.capacity.copies,2);
  const newest=h.copies[0],baseline=h.copies[1];assert.equal(baseline.revision,1);assert.equal(newest.revision,2);
  assert.equal((await maintain({action:'backup',manual:false,now:newest.createdAt+1000})).status,'not-due');

@@ -27,7 +27,7 @@ async function recipientReady(){
  }
 }
 export function openTeachAppId(back=closeSheet,{firstReview=false}={}){
- const runtime=accountRuntime(),root=el('div',{class:'coach-stack'}),content=el('div',{class:'coach-stack'}),notice=el('p',{role:'status'});let closed=false,busy=false,local=null,received=null;
+ const runtime=accountRuntime(),root=el('div',{class:'coach-stack teach-id-panel'}),content=el('div',{class:'coach-stack'}),notice=el('p',{role:'status'});let closed=false,busy=false,local=null,received=null;
  const allowed=()=>!closed&&root.isConnected&&document.visibilityState!=='hidden'&&!document.body.classList.contains('privacy-covered')&&encryptedStorageAllowed();
  const guard=()=>{if(!allowed())throw Error('Операция прервана');};
  async function report(error,hadSession){
@@ -44,9 +44,9 @@ export function openTeachAppId(back=closeSheet,{firstReview=false}={}){
   guard();const state=runtime.status();content.replaceChildren();
   if(!runtime.configured){content.append(p('Единый вход ещё не настроен для этого адреса. Старые подключения продолжают работать.'));return;}
   if(!state){
-   const email=el('input',{type:'email',autocomplete:'username','aria-label':'Почта TeachApp ID'}),password=el('input',{type:'password',autocomplete:'current-password','aria-label':'Пароль TeachApp ID'}),name=el('input',{value:'Моё устройство',maxlength:60,'aria-label':'Название устройства'}),remember=el('input',{type:'checkbox','aria-label':'Запомнить вход',checked:true});
+   const email=el('input',{type:'email',autocomplete:'username','aria-label':'Почта TeachApp ID'}),password=el('input',{type:'password',autocomplete:'current-password','aria-label':'Пароль TeachApp ID'}),name=el('input',{type:'text',value:'Моё устройство',maxlength:60,'aria-label':'Название устройства'}),remember=el('input',{type:'checkbox','aria-label':'Запомнить вход',checked:true});
    const setup=el('details',{class:'card-block'},[el('summary',{text:'Первичная настройка / восстановление владельца'}),p('Только для владельца настроенного пространства. Для первого запуска нужен отдельный код и сохранённый вне приложения код восстановления.')]);
-   const workspaceName=el('input',{value:'TeachApp',maxlength:100,'aria-label':'Название пространства'}),rootCode=el('input',{type:'password',autocomplete:'off','aria-label':'Код первичной настройки'}),recoveryCode=el('input',{type:'password',autocomplete:'off','aria-label':'Код восстановления'});
+   const workspaceName=el('input',{type:'text',value:'TeachApp',maxlength:100,'aria-label':'Название пространства'}),rootCode=el('input',{type:'password',autocomplete:'off','aria-label':'Код первичной настройки'}),recoveryCode=el('input',{type:'password',autocomplete:'off','aria-label':'Код восстановления'});
    setup.append(field('Название пространства',workspaceName),field('Код первичной настройки',rootCode),field('Код восстановления',recoveryCode),btn('Создать новый код восстановления',run(async()=>{
     const value=Array.from(crypto.getRandomValues(new Uint8Array(32)),b=>b.toString(16).padStart(2,'0')).join('');
     const saved=await promptDialog({title:'Сохраните код отдельно',text:'Скопируйте в защищённый менеджер паролей или на отдельный носитель. TeachApp не сохранит этот код.',value,multiline:true,ok:'Код сохранён'});if(saved!==value)return;guard();recoveryCode.value=value;

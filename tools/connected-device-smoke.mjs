@@ -53,7 +53,7 @@ try {
  compat=true;await a.getByRole('button',{name:'Обновить устройства',exact:true}).click();await action.waitFor({state:'hidden'});
  compat=false;await a.getByRole('button',{name:'Обновить устройства',exact:true}).click();await action.waitFor();
  await action.screenshot({path:out+'/01-before.png'});await action.hover();await action.screenshot({path:out+'/02-hover.png'});
- await action.click();await dialog.waitFor();await dialog.screenshot({path:out+'/03-confirm.png'});
+ await action.click();await dialog.waitFor();await a.waitForFunction(()=>getComputedStyle(document.querySelector('.dialog-backdrop')).opacity==='1');await dialog.screenshot({path:out+'/03-confirm.png',animations:'disabled'});
  await dialog.getByRole('button',{name:'Отмена',exact:true}).click();await dialog.waitFor({state:'hidden'});assert.equal(revocations,0);
  await action.click();await dialog.getByRole('button',{name:'Выйти на всех устройствах',exact:true}).click();
  await a.getByText('Все сессии TeachID этого пространства отозваны.',{exact:true}).waitFor();await a.screenshot({path:out+'/04-desktop-signed-out.png'});

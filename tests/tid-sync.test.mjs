@@ -132,3 +132,15 @@ test('Actual concurrent calendar change and school edits after enrollment still 
  left.meta[0].year.to='2027-06-30';right.classes.push(cls('7A'));
  assert.throws(()=>mergeTidData(projectTidData(base),projectTidData(left),projectTidData(right)),/Учебный год изменён/);
 });
+
+test('Protected delta fast follow-up is bounded, jittered and respects Retry-After',async()=>{
+ const {protectedTidRetryDelay,tidSyncLabel}=await import('../js/tid-sync.js');
+ const report=row=>({phase:'finished',areas:[row]});
+ const delay=(row,attempt=0)=>protectedTidRetryDelay(report(row),attempt,()=>.5);
+ assert.equal(delay({status:'synced',pendingLocal:true}),1250);
+ assert.equal(delay({status:'retry',reason:'local-changed'},1),3250);
+ assert.equal(delay({status:'error',retryable:true,retryAfter:17}),17250);
+ assert.equal(delay({status:'synced',pendingLocal:true},2),null);
+ for(const row of [{status:'conflict'},{status:'review',reason:'deletion'},{status:'synced'},{status:'error',reason:'sign-in'},{status:'capacity'}])assert.equal(delay(row),null);
+ assert.match(tidSyncLabel(report({status:'synced',pendingLocal:true})),/ждут отправки/);
+});

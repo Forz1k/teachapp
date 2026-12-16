@@ -21,6 +21,8 @@ Base: main `c41daf74602747812f62f9e6303e46f37a16d077` (12.9.2). This branch is a
 
 - Existing TeachID platform router and storage transaction now support `POST devices/revoke-all` (empty body) for an authenticated owner/coach device, scoped to that member's current workspace. The transaction removes all its device grants (including expired bearers that could still renew), cancels its pending device pairing, and fences its device-bound candidate LIVE leases. Match data, other members, Firebase Auth sessions and legacy relay credentials are unchanged. `GET devices` advertises `canRevokeAll` only for these device clients; older Workers omit it, so their UI doesn't show an unsupported action. The client does not report success without a valid explicit server receipt. Local data is not wiped.
 - TID v2 reports actual local record changes separately from network/cursor activity. A no-op poll or local-only acknowledged push no longer forces a workspace redraw. An ACK received while later edits remain local does not show all changes as synchronized.
+- Protected Delta foreground sync schedules up to two bounded quick follow-ups for known transient gateway failures, stale retries or local edits remaining after ACK. Jitter and Retry-After avoid immediate repeated calls; permission and review errors are not escalated to fast retry. Account transitions clear deferred work and stale status; ordinary periodic polling remains. Backup maintenance throttling now survives abortable transport wrappers.
+- TID v2 reconciles a class rename and independent edit to an already explicit norms grade level after an authenticated common revision. If the level is inferred, a deletion races, the same field changes differently, or another field changes, existing conflict review is preserved. No reclassification of critical grades, health, consent or LIVE conflicts and no v1 policy change.
 - LIVE candidate contract regression covers persisted ACK, generation fence after takeover and rejection of a stale offline write. It is not a claim that the Firebase production writer has a lease.
 
 ## Migration and rollback gates
@@ -41,7 +43,7 @@ Cost planning only, no plans changed. 10 active devices × 4 hours ÷ 3 s is 48,
 
 ## Verification on the isolated checkout
 
-- `npm test`: 1,223 passing. `npm run validate` and static package: 275 allowlisted files, no server or lab.
+- `npm test`: 1,226 passing. `npm run validate` and static package: 275 allowlisted files, no server or lab.
 - Chromium desktop 1250×850 and mobile viewport 390×844, distinct browser contexts. `node tools/connected-device-smoke.mjs` uses installed Playwright and optionally `CHROME_BIN` / `TID_SMOKE_OUTPUT`. It loads the real account screen, intercepts every network request and uses production dispatcher code with only synthetic sessions; no real Firebase, no remote Worker or real account. Captured button before/hover, the confirmation and the signed-out views. Dismissing made no revoke request; confirming revoked two devices and left the old backend's unsupported button hidden.
 - Not run: cross-browser account acceptance on Safari/physical Huawei, production account connectivity or real data migration; no claim that 13.0 passed.
 
