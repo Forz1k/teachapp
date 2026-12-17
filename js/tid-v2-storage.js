@@ -225,7 +225,7 @@ export function createProtectedTidV2Store({access=db,binding,permitted=()=>true}
  }
  return {
   async read(){guard();const data=await access.dumpAll();guard();const row=view(data);captured={row:structuredClone(row),marker:structuredClone(meta(data,TID_V2_CHECKPOINT))};return row;},
-  async captureGradeConflicts(generation,entries,allowed=()=>true,open=null){
+  async captureGradeConflicts(generation,entries,allowed=()=>true,open=null,refreshId=null){
    guard();const old=captured;
    if(!old||old.row.generation!==generation)return false;
    check(entries.length>0&&entries.length<=tidGradeConflictLimit,'Слишком много конфликтов для локального архива');
@@ -233,7 +233,13 @@ export function createProtectedTidV2Store({access=db,binding,permitted=()=>true}
     grade:gradeState(projection.marks.find(r=>r.studentId===studentId&&r.lessonId===lessonId)),
     history:projection.workRecords.find(r=>r.id===lessonHistoryKey(studentId,lessonId))??null
    });
-   check(old.row.checkpoint&&entries.every(entry=>entry.baseRevision===old.row.checkpoint.revision&&same(entry.base,from(old.row.checkpoint.data,entry))&&same(entry.local,from(old.row.local,entry))),'Основание конфликта изменилось');
+   const refreshed=refreshId===null?null:old.row.openGrade;
+   if(refreshId!==null)check(!open&&refreshed?.entryId===refreshId&&entries.length===1,'Открытый спор изменился');
+   check(old.row.checkpoint&&entries.every(entry=>{
+    const ancestor=refreshed?.entry;
+    return (ancestor?entry.studentId===ancestor.studentId&&entry.lessonId===ancestor.lessonId&&entry.baseRevision===ancestor.baseRevision&&same(entry.base,ancestor.base):
+     entry.baseRevision===old.row.checkpoint.revision&&same(entry.base,from(old.row.checkpoint.data,entry)))&&same(entry.local,from(old.row.local,entry));
+   }),'Основание конфликта изменилось');
    return access.syncTransaction(names,'readwrite',async stores=>{
     guard();check(allowed(),'Обмен прерван');const latest=await load(stores),row=view(latest);
     if(!same(row,old.row)||!same(meta(latest,TID_V2_CHECKPOINT),old.marker))return false;

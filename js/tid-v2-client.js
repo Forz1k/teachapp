@@ -270,11 +270,23 @@ export function createTidClientLab({store,transport,binding,key,permitted=()=>tr
    const remote=await recover(row.checkpoint);guard();
    const empty=blank(),cloud=remote.data??empty,open=row.openGrade;
    if(!row.checkpoint&&!same(local,empty)&&!same(local,cloud)&&!initialize)return result('setup',{reason:'first-sync'});
-   if(open){
-    if(!review&&!resolution&&(!partiallySyncGrades||!fenceGradeConflicts))return result('conflict',{conflicts:1,reason:'open-grade'});
-    if(!same(gradeBranch(local,open.entry),open.entry.local)||!same(gradeBranch(cloud,open.entry),open.entry.cloud))return result('review',{reason:'open-grade-changed'});
-   }
+   const drift=open&&(!same(gradeBranch(local,open.entry),open.entry.local)||!same(gradeBranch(cloud,open.entry),open.entry.cloud));
+   if(open&&!review&&!resolution&&(!partiallySyncGrades||!fenceGradeConflicts))return result('conflict',{conflicts:1,reason:'open-grade'});
+   if(drift&&(!fenceGradeConflicts||!captureGradeConflicts||!review&&!resolution))return result('review',{reason:'open-grade-changed'});
    const checkpointBase=row.checkpoint?.data??empty,base=open?openGradeBase(checkpointBase,open):checkpointBase;
+   let freshEvidence=null;
+   if(drift){
+    // Re-review only the same ordinary grade/history pair. Do not substitute
+    // either changed branch or let a new unrelated conflict escape review.
+    const current=mergeTidData(base,local,cloud,{},{mergeIndependentClassFields:true});
+    const details=current.details??[];
+    const entries=await gradeConflictEvidence({local,cloud,checkpoint:{data:base,revision:open.entry.baseRevision},cloudRevision:remote.revision,details,binding});
+    const fence=fenceFromDetails(details,entries),latest=entries[0];
+    const tailMatches=branch=>branch?.history&&same(branch.history.events.at(-1)?.after,branch.grade);
+    if(!fence||!same(fence.baseMark,open.baseMark)||latest.studentId!==open.entry.studentId||latest.lessonId!==open.entry.lessonId||
+     !same(latest.base,open.entry.base)||!tailMatches(latest.local)||!tailMatches(latest.cloud))return result('review',{reason:'open-grade-changed'});
+    freshEvidence=entries;
+   }
    if(open&&!review&&!resolution){
     const plan=await planTidPartialLessonGrade({base,local,cloud,binding,revision:remote.revision});
     if(!plan){
@@ -302,8 +314,16 @@ export function createTidClientLab({store,transport,binding,key,permitted=()=>tr
     }
    }
    if(merged.stop)return merged.stop;
+   if(freshEvidence){
+    check(resolution&&!review,'Требуется явная сверка изменившейся оценки');
+    guard();if(!await store.captureGradeConflicts(row.generation,freshEvidence,()=>permitted()&&online(),null,open.entryId))return stale();guard();
+   }
    const next=merged.next;
    if(same(next,cloud)){
+    if(freshEvidence){
+     const latest=await recover(remote);guard();
+     if(latest.revision!==remote.revision||latest.digest!==remote.digest)return result('review',{reason:'changed'});
+    }
     const cp=remote.revision?remote:null;
     if(!open&&same(row.local,next)&&same(row.checkpoint,cp))return result('synced',{revision:remote.revision,pushed:false,changed:false});
     return await save(row,{...row,local:next,checkpoint:cp,...(open?{closeOpenGrade:open.entryId}:{})})?result('synced',{revision:remote.revision,pushed:false,changed:!same(row.local,next)}):stale();
