@@ -2,7 +2,7 @@
 const kinds = new Set(['ace', 'block']);
 const sideOK = side => side === 'ours' || side === 'theirs';
 const finite = n => Number.isFinite(n) && n >= 0;
-const eventKey = e => JSON.stringify([e?.type, e?.at, e?.side, e?.kind, e?.ending]);
+const eventKey = e => JSON.stringify([e?.type, e?.at, e?.side, e?.kind, e?.ending, e?.eventId]);
 export const replayPolicy = Object.freeze({ preMs: 8000, postMs: 1000, maxAgeMs: 12000, cooldownMs: 10000 });
 
 // Accept committed raw match-protocol events only, not public recent[] (no at).
