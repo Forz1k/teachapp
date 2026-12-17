@@ -114,7 +114,7 @@ test('Revoke-all requires a server receipt, stops borrowed sessions and forgets 
 });
 
 test('Synthetic remembered watch needs an unchanged local grant and never holds the account lock during the wait',async()=>{
- const config={...cfg,origin:'https://platform-ui.example.invalid',apiOrigin:'https://platform-api.example.invalid',workspace:'remembered-watch',tidV2Lab:true,tidWatchSynthetic:true,tidRestoreSynthetic:true,tidConflictSynthetic:true,firebase:{...cfg.firebase,projectId:'teachapp-synthetic'}};
+ const config={...cfg,origin:'https://platform-ui.example.invalid',apiOrigin:'https://platform-api.example.invalid',workspace:'remembered-watch',tidV2Lab:true,tidWatchSynthetic:true,tidRestoreSynthetic:true,tidConflictSynthetic:true,tidGradeFenceSynthetic:true,tidGradePartialSynthetic:true,firebase:{...cfg.firebase,projectId:'teachapp-synthetic'}};
  const location=new URL(config.origin+config.appPath),markers=new Map();
  const storage={getItem:k=>markers.get(k)??null,setItem:(k,v)=>markers.set(k,v),removeItem:k=>markers.delete(k)};
  let row,held=0,watches=0;
@@ -137,9 +137,12 @@ test('Synthetic remembered watch needs an unchanged local grant and never holds 
  const locks={async request(_name,fn){assert.equal(++held,1);try{return await fn();}finally{held--;} }};
  const runtime=createAccountRuntime({config,location,storage,fetcher,permitted:()=>true,encrypted:()=>true,protectedStore,locks});
  assert.equal(runtime.canCaptureSyntheticGradeConflicts(),true);
+ assert.equal(runtime.canPartiallySyncSyntheticGrades(),true);
  assert.equal(createAccountRuntime({config,location,encrypted:()=>false,locks}).canCaptureSyntheticGradeConflicts(),false);
  const foreign={...config,origin:cfg.origin,apiOrigin:cfg.apiOrigin};
  assert.equal(createAccountRuntime({config:foreign,location:new URL(foreign.origin+foreign.appPath),encrypted:()=>true,locks}).canCaptureSyntheticGradeConflicts(),false);
+ assert.equal(createAccountRuntime({config:foreign,location:new URL(foreign.origin+foreign.appPath),encrypted:()=>true,locks}).canPartiallySyncSyntheticGrades(),false);
+ assert.equal(createAccountRuntime({config:{...config,tidGradeFenceSynthetic:false},location,encrypted:()=>true,locks}).canPartiallySyncSyntheticGrades(),false);
  await runtime.signIn({email:'synthetic@example.invalid',password:'synthetic-password',deviceName:'PC',rememberLogin:true});
  assert.equal(markers.size,0);
  const wait=runtime.waitForTidRevision(3),rejected=assert.rejects(wait,/Сохранённый вход изменился/);

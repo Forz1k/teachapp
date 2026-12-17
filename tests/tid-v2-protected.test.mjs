@@ -489,17 +489,34 @@ test('Two protected journals retain conflicting grade edits and reject a grade/h
  assert.equal(await planTidPartialLessonGrade({...options,local:unsafeRelation}),null);
  const unrelatedDeletion=structuredClone(options.local);unrelatedDeletion.classes=unrelatedDeletion.classes.filter(r=>r.id!=='offline');
  assert.equal(await planTidPartialLessonGrade({...options,local:unrelatedDeletion}),null);
- // Persist OPEN before advancing the checkpoint. The class-only partial
- // packet is applied by the harness, not by the product transport.
+ // Persist OPEN before staging an actual class-only packet. Drop its ACK
+ // after SQLite commits, then restart and settle the exact receipt.
  a.runtime.canFenceSyntheticGradeConflicts=()=>true;
  assert.equal((await a.sync({maintenance:false})).status,'conflict');
  await a.access.reopen();assert.equal(archiveOf(await a.access.dumpAll()).open.entryId,entry.id);
- await appendCloud(a.f,options.cloud,committed,options.revision,'c'.repeat(32));
- const ackedRevision=decoded.targetRevision;
- await a.access.syncTransaction('meta','readwrite',s=>s.meta.put({...marker(local),checkpoint:{binding:options.binding,revision:ackedRevision,data:committed,digest:decoded.targetHash}}));
- await a.access.reopen();a.runtime.canFenceSyntheticGradeConflicts=()=>false;
+ a.runtime.canPartiallySyncSyntheticGrades=()=>true;a.runtime.lose();
+ await assert.rejects(a.sync({maintenance:false}),/lost ACK/);
+ const waitingClass=await a.access.dumpAll(),pendingClass=marker(waitingClass).pending;
+ assert.equal(pendingClass.openGradeBatch,entry.id);assert.equal(pendingClass.acked,false);
+ assert.equal(archiveOf(waitingClass).open.entryId,entry.id);assert.equal(waitingClass.marks[0].value,'4');
+ const ackedRevision=a.f.run({path:'account-sync/v2/head'}).body.revision;
+ assert.equal(ackedRevision,decoded.targetRevision);
+ await a.access.reopen();
+ const member=a.f.state.members[0],grants=member.deviceSessions;
+ member.deviceSessions=grants.filter(g=>g.id!=='pc');
+ try{await assert.rejects(a.sync({maintenance:false}),e=>e.status===401);}
+ finally{member.deviceSessions=grants;}
+ assert.deepEqual(await a.access.dumpAll(),waitingClass);
+ const settledClass=await a.sync({maintenance:false});assert.equal(settledClass.reason,'open-grade');assert.equal(settledClass.revision,ackedRevision);
+ assert.equal((await a.sync({maintenance:false})).reason,'open-grade');
+ assert.equal(a.f.run({path:'account-sync/v2/head'}).body.revision,ackedRevision,'retry after ACK cannot upload the scoped-out grade');
+ await phoneSync();
+ const receivedClass=await use(away,()=>b.dumpAll());
+ assert.equal(receivedClass.marks[0].value,'5');assert.equal(receivedClass.workRecords.find(r=>r.id===historyKey).events.at(-1).after.value,'5');
+ assert.equal(receivedClass.classes.find(r=>r.id==='independent').name,'Independent pending class');
+ await a.access.reopen();a.runtime.canPartiallySyncSyntheticGrades=()=>false;a.runtime.canFenceSyntheticGradeConflicts=()=>false;
  const beforeReview=await a.access.dumpAll();
- assert.equal(beforeReview.marks[0].value,'4');assert.equal(marker(beforeReview).checkpoint.revision,ackedRevision);
+ assert.equal(beforeReview.marks[0].value,'4');assert.equal(marker(beforeReview).checkpoint.revision,ackedRevision);assert.equal(marker(beforeReview).pending,null);
  assert.deepEqual(await a.sync({maintenance:false}),{status:'conflict',conflicts:1,reason:'open-grade'});
  assert.equal(a.f.run({path:'account-sync/v2/head'}).body.revision,ackedRevision,'restart must not send the quarantined grade');
  await assert.rejects(protectedTidV2Maintenance({runtime:a.runtime,access:a.access,enabled:true},{action:'rollback',confirmed:true}),/сверку спорной оценки/);

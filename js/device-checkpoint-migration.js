@@ -21,7 +21,7 @@ function validTidV2(row){
  if(row.phase==='joining')return hash(row.binding)&&row.checkpoint===null&&row.pending===null&&row.generation===0;
  if(row.phase!=='active'||!hash(row.binding))return false;
  const c=row.checkpoint,p=row.pending;
- return exact(c,['binding','revision','data','digest'])&&c.binding===row.binding&&rev(c.revision)&&c.revision>=1&&hash(c.digest)&&projectionShape(c.data)&&(p===null||exact(p,['packet','source','base','targetDigest','acked',...(p&&Object.hasOwn(p,'openGradeResolution')?['openGradeResolution']:[])])&&(!Object.hasOwn(p,'openGradeResolution')||hash(p.openGradeResolution))&&!!normalizeTidLedgerPacket(p.packet,row.binding)&&p.packet.kind==='delta'&&p.packet.expectedRevision>=c.revision&&hash(p.targetDigest)&&typeof p.acked==='boolean'&&projectionShape(p.source)&&projectionShape(p.base));
+ return exact(c,['binding','revision','data','digest'])&&c.binding===row.binding&&rev(c.revision)&&c.revision>=1&&hash(c.digest)&&projectionShape(c.data)&&(p===null||exact(p,['packet','source','base','targetDigest','acked',...(p&&Object.hasOwn(p,'openGradeResolution')?['openGradeResolution']:[]),...(p&&Object.hasOwn(p,'openGradeBatch')?['openGradeBatch']:[])])&&(!Object.hasOwn(p,'openGradeResolution')||hash(p.openGradeResolution))&&(!Object.hasOwn(p,'openGradeBatch')||hash(p.openGradeBatch)&&!Object.hasOwn(p,'openGradeResolution'))&&!!normalizeTidLedgerPacket(p.packet,row.binding)&&p.packet.kind==='delta'&&p.packet.expectedRevision>=c.revision&&hash(p.targetDigest)&&typeof p.acked==='boolean'&&projectionShape(p.source)&&projectionShape(p.base));
 }
 export const TID_GRADE_CONFLICTS='sync-checkpoint-tid-grade-conflicts';
 export const tidGradeConflictLimit=16;
@@ -78,8 +78,8 @@ export function validateDeviceCheckpoints(rows){
  const v2=byId.get('sync-checkpoint-tid-v2'),v1=byId.get('sync-checkpoint-tid-v1');
  const conflicts=byId.get(TID_GRADE_CONFLICTS);
  if(v2&&conflicts)check(conflicts.binding===v2.binding,'Архив конфликтов привязан к другой базе');
- if(conflicts?.open)check(v2?.phase==='active'&&(!v2.pending||v2.pending.openGradeResolution===conflicts.open.entryId),'Открытый спор не соответствует очереди');
- if(v2?.pending?.openGradeResolution)check(v2.pending.openGradeResolution===conflicts?.open?.entryId,'Потеряна отметка открытого спора');
+ if(conflicts?.open)check(v2?.phase==='active'&&(!v2.pending||(v2.pending.openGradeResolution??v2.pending.openGradeBatch)===conflicts.open.entryId),'Открытый спор не соответствует очереди');
+ if(v2?.pending?.openGradeResolution||v2?.pending?.openGradeBatch)check((v2.pending.openGradeResolution??v2.pending.openGradeBatch)===conflicts?.open?.entryId,'Потеряна отметка открытого спора');
  if(v2)check(v2.source.kind==='new'?!v1:v1&&v1.binding===v2.source.binding&&v1.revision===v2.source.revision,'Не совпадает исходная точка TID');
  return structuredClone(rows);
 }

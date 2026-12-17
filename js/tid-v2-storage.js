@@ -259,7 +259,7 @@ export function createProtectedTidV2Store({access=db,binding,permitted=()=>true}
     const marker={...old.marker,generation:generation+1,checkpoint:structuredClone(next.checkpoint),pending:structuredClone(next.pending)};
     const closeGrade=next.closeOpenGrade??null;
     if(closeGrade!==null)check(row.openGrade?.entryId===closeGrade&&!next.pending&&(!row.pending||row.pending.acked&&row.pending.openGradeResolution===closeGrade),'Спор нельзя закрыть до проверки записи');
-    if(row.openGrade&&next.pending)check(next.pending.openGradeResolution===row.openGrade.entryId,'Очередь не привязана к спору');
+    if(row.openGrade&&next.pending)check((next.pending.openGradeResolution??next.pending.openGradeBatch)===row.openGrade.entryId,'Очередь не привязана к спору');
     const extras=latest.meta.filter(r=>!['settings',TID_V2_CHECKPOINT].includes(r.id)).map(r=>{
      if(!closeGrade||r.id!==TID_GRADE_CONFLICTS)return r;
      const {open,...archived}=r;return archived;

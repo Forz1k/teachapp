@@ -32,7 +32,7 @@ export async function runProtectedTidV2({runtime,access=db,permitted=()=>true,op
   catch(e){check(allowed(),'Сеанс закрыт');if(e.status===409&&e.code==='revision')return {status:409,body:{error:'revision'}};if(e.status===410)return {status:410,body:{error:'compacted'}};if(e.status===507&&['ledger-full','epoch-rotation-required','receipt-limit'].includes(e.code))return {status:507,body:{error:e.code}};throw e;}
  }
  const transport=rolledBack?{receipt:p=>request('rollback-receipt','POST',p)}:{head:()=>request('head'),entry:r=>request('entry/'+r),append:p=>request('append','PUT',p)};
- const run=createTidClientLab({store:createProtectedTidV2Store({access,binding:info.binding,permitted:allowed}),transport,binding:info.binding,key:info.key,permitted:allowed,online:()=>globalThis.navigator?.onLine!==false,receiptOnly:rolledBack,captureGradeConflicts:!rolledBack&&runtime.canCaptureSyntheticGradeConflicts?.()===true,fenceGradeConflicts:!rolledBack&&runtime.canFenceSyntheticGradeConflicts?.()===true});
+ const run=createTidClientLab({store:createProtectedTidV2Store({access,binding:info.binding,permitted:allowed}),transport,binding:info.binding,key:info.key,permitted:allowed,online:()=>globalThis.navigator?.onLine!==false,receiptOnly:rolledBack,captureGradeConflicts:!rolledBack&&runtime.canCaptureSyntheticGradeConflicts?.()===true,fenceGradeConflicts:!rolledBack&&runtime.canFenceSyntheticGradeConflicts?.()===true,partiallySyncGrades:!rolledBack&&runtime.canPartiallySyncSyntheticGrades?.()===true});
  const result=await run(options);
  // Receipt resolution is not the rollback itself: require a new explicit
  // review against the current v1 snapshot after the pending packet is settled.
