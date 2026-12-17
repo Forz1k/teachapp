@@ -40,7 +40,7 @@ export function createSignalState({ttlMs=600000}={}){
       }else{
         if(state.events.length>=500)return {status:409};
         const kind=body.kind;
-        state.events.push({type:'rally',at:new Date(now).toISOString(),side:kind==='other'?'theirs':'ours',kind:kind==='other'?'point':kind,...(kind==='kill'?{ending:'clean'}:{})});
+        state.events.push({eventId:state.revision+1,type:'rally',at:new Date(now).toISOString(),side:kind==='other'?'theirs':'ours',kind:kind==='other'?'point':kind,...(kind==='kill'?{ending:'clean'}:{})});
       }
       state.revision++;
       const ours=state.events.filter(e=>e.side==='ours').length;
