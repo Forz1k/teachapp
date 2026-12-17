@@ -217,10 +217,15 @@ export async function finishProtectedTidV2Rollback({runtime,access=db,permitted=
 }
 export function createProtectedTidV2Store({access=db,binding,permitted=()=>true}){
  check(hash(binding),'Некорректная привязка TID');const guard=protectedGuard(access,permitted);let captured=null;
- function view(d){eligible(d);const m=meta(d,TID_V2_CHECKPOINT);check(m?.phase==='active'&&m.binding===binding,'Устройство не подготовлено для TID v2');return {binding,generation:m.generation,local:projectTidData(d),checkpoint:structuredClone(m.checkpoint),pending:structuredClone(m.pending)};}
+ function view(d){
+  eligible(d);const m=meta(d,TID_V2_CHECKPOINT),archive=meta(d,TID_GRADE_CONFLICTS);
+  check(m?.phase==='active'&&m.binding===binding,'Устройство не подготовлено для TID v2');
+  const openGrade=archive?.open?{...archive.open,entry:archive.entries.find(r=>r.id===archive.open.entryId)}:null;
+  return {binding,generation:m.generation,local:projectTidData(d),checkpoint:structuredClone(m.checkpoint),pending:structuredClone(m.pending),...(openGrade?{openGrade:structuredClone(openGrade)}:{})};
+ }
  return {
   async read(){guard();const data=await access.dumpAll();guard();const row=view(data);captured={row:structuredClone(row),marker:structuredClone(meta(data,TID_V2_CHECKPOINT))};return row;},
-  async captureGradeConflicts(generation,entries,allowed=()=>true){
+  async captureGradeConflicts(generation,entries,allowed=()=>true,open=null){
    guard();const old=captured;
    if(!old||old.row.generation!==generation)return false;
    check(entries.length>0&&entries.length<=tidGradeConflictLimit,'Слишком много конфликтов для локального архива');
@@ -235,8 +240,11 @@ export function createProtectedTidV2Store({access=db,binding,permitted=()=>true}
     const previous=meta(latest,TID_GRADE_CONFLICTS);
     if(previous)check(previous.binding===binding,'Архив конфликтов привязан к другой базе');
     const seen=new Set(previous?.entries.map(x=>x.id)??[]),fresh=entries.filter(x=>!seen.has(x.id));
-    if(!fresh.length)return true;
-    const archive=validateTidGradeConflictArchive({id:TID_GRADE_CONFLICTS,binding,entries:[...(previous?.entries??[]),...fresh]});
+    if(open){
+     check(!row.pending&&!previous?.open&&entries.some(e=>e.id===open.entryId)&&same(row.checkpoint.data.marks.find(r=>r.id===open.baseMark.id),open.baseMark),'Нельзя открыть спор с изменённой базой');
+    }
+    if(!fresh.length&&!open)return true;
+    const archive=validateTidGradeConflictArchive({id:TID_GRADE_CONFLICTS,binding,entries:[...(previous?.entries??[]),...fresh],...(open?{open}:previous?.open?{open:previous.open}:{})});
     await stores.meta.put(archive);guard();check(allowed(),'Обмен прерван');return true;
    });
   },
@@ -249,7 +257,14 @@ export function createProtectedTidV2Store({access=db,binding,permitted=()=>true}
     if(!same(row,old.row)||!same(meta(latest,TID_V2_CHECKPOINT),old.marker))return false;
     const settings={...(meta(latest,'settings')??defaultSettings())};for(const k of fields)delete settings[k];Object.assign(settings,local.meta[0]);
     const marker={...old.marker,generation:generation+1,checkpoint:structuredClone(next.checkpoint),pending:structuredClone(next.pending)};
-    const final={...local,coachLive:latest.coachLive,meta:latest.meta.filter(r=>!['settings',TID_V2_CHECKPOINT].includes(r.id)).concat(settings,marker)};
+    const closeGrade=next.closeOpenGrade??null;
+    if(closeGrade!==null)check(row.openGrade?.entryId===closeGrade&&!next.pending&&(!row.pending||row.pending.acked&&row.pending.openGradeResolution===closeGrade),'Спор нельзя закрыть до проверки записи');
+    if(row.openGrade&&next.pending)check(next.pending.openGradeResolution===row.openGrade.entryId,'Очередь не привязана к спору');
+    const extras=latest.meta.filter(r=>!['settings',TID_V2_CHECKPOINT].includes(r.id)).map(r=>{
+     if(!closeGrade||r.id!==TID_GRADE_CONFLICTS)return r;
+     const {open,...archived}=r;return archived;
+    });
+    const final={...local,coachLive:latest.coachLive,meta:extras.concat(settings,marker)};
     validateBackup({app:'teachapp',version:BACKUP_VERSION,data:final});
     for(const n of names){const a=new Map(latest[n].map(r=>[r.id,r])),b=new Map(final[n].map(r=>[r.id,r]));for(const [id,r] of a)if(!b.has(id)||!same(r,b.get(id)))await stores[n].delete(id);for(const [id,r] of b)if(!a.has(id)||!same(r,a.get(id)))await stores[n].put(r);}
     guard();check(allowed(),'Обмен прерван');return true;

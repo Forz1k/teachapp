@@ -78,7 +78,7 @@ async function validateCheckpoint(cp,binding){
  check(exact(cp,['binding','revision','data','digest'])&&cp.binding===binding&&rev(cp.revision)&&cp.revision>0&&hash(cp.digest)&&await tidDataDigest(cp.data)===cp.digest,'invalid checkpoint');
 }
 async function pendingTarget(p,key,binding){
- check(exact(p,['packet','source','base','targetDigest','acked'])&&normalizeTidLedgerPacket(p.packet,binding)&&['anchor','delta'].includes(p.packet.kind)&&hash(p.targetDigest)&&typeof p.acked==='boolean','invalid outbox');
+ check(exact(p,['packet','source','base','targetDigest','acked',...(p&&Object.hasOwn(p,'openGradeResolution')?['openGradeResolution']:[])])&&(!Object.hasOwn(p,'openGradeResolution')||hash(p.openGradeResolution))&&normalizeTidLedgerPacket(p.packet,binding)&&['anchor','delta'].includes(p.packet.kind)&&hash(p.targetDigest)&&typeof p.acked==='boolean','invalid outbox');
  const source=checkedTidProjection(p.source),base=checkedTidProjection(p.base),packet=p.packet;
  const value=await openTidLedgerPacket(packet,key,binding);
  let data;
@@ -93,7 +93,27 @@ async function pendingTarget(p,key,binding){
  check(await tidDataDigest(data)===p.targetDigest,'outbox digest mismatch');
  return {source,data};
 }
-export function createTidClientLab({store,transport,binding,key,permitted=()=>true,online=()=>true,requestId=randomId,receiptOnly=false,captureGradeConflicts=false}){
+function gradeBranch(data,{studentId,lessonId}){
+ return {grade:gradeState(data.marks.find(r=>r.studentId===studentId&&r.lessonId===lessonId)),
+  history:data.workRecords.find(r=>r.id===lessonHistoryKey(studentId,lessonId))??null};
+}
+function openGradeBase(base,{baseMark,entry}){
+ const historyId=lessonHistoryKey(entry.studentId,entry.lessonId);
+ const marks=base.marks.filter(r=>r.id!==baseMark.id);marks.push(baseMark);
+ const workRecords=base.workRecords.filter(r=>r.id!==historyId);
+ if(entry.base.history)workRecords.push(entry.base.history);
+ return checkedTidProjection({...base,marks,workRecords});
+}
+function fenceFromDetails(details,entries){
+ if(details?.length!==2||entries.length!==1)return null;
+ const mark=details.find(r=>r.store==='marks'),history=details.find(r=>r.store==='workRecords');
+ const entry=entries[0],baseMark=mark?.base;
+ if(!baseMark||history?.id!==lessonHistoryKey(entry.studentId,entry.lessonId)||
+   [mark.base,mark.local,mark.remote].some(r=>!r||r.id!==mark.id||r.flag||r.source&&r.source!=='manual'||
+    Object.keys(r).some(k=>!['id','studentId','lessonId','value','flag','weight','extraGrades','uniform','source'].includes(k))))return null;
+ return {entryId:entry.id,baseMark};
+}
+export function createTidClientLab({store,transport,binding,key,permitted=()=>true,online=()=>true,requestId=randomId,receiptOnly=false,captureGradeConflicts=false,fenceGradeConflicts=false}){
  check(hash(binding)&&hash(key),'invalid client context');
  let busy=false;
  const guard=()=>check(permitted()&&online(),'sync interrupted');
@@ -101,7 +121,9 @@ export function createTidClientLab({store,transport,binding,key,permitted=()=>tr
  const stale=()=>result('retry',{reason:'local-changed'});
  const recover=checkpoint=>recoverTidLedger({binding,key,checkpoint,incremental:true,getHead:async()=>{guard();const r=await transport.head();guard();check(r?.status===200,'head denied');return r.body;},getEntry:async r=>{guard();const x=await transport.entry(r);guard();return x;}});
  async function finishPending(row,{review,resolution}){
-  const p=row.pending,{source,data}=await pendingTarget(p,key,binding);
+  const p=row.pending,openId=row.openGrade?.entryId??null;
+  check((p.openGradeResolution??null)===openId,'Очередь не привязана к спору');
+  const {source,data}=await pendingTarget(p,key,binding);
   const cp={binding,revision:p.packet.expectedRevision+1,digest:p.targetDigest,data};
   check(!row.checkpoint||cp.revision>row.checkpoint.revision,'outbox stale');
   if(row.checkpoint&&row.checkpoint.revision===p.packet.expectedRevision)check(await tidDataDigest(p.base)===row.checkpoint.digest,'outbox base mismatch');
@@ -135,7 +157,7 @@ export function createTidClientLab({store,transport,binding,key,permitted=()=>tr
   const fp=await fingerprint(row,cp,'ack');
   const merged=reviewTidV2Merge({base:source,local:checkedTidProjection(row.local),remote:data,resolution,review,fp,previousApproval:true,postAck:true});
   if(merged.stop)return merged.stop;
-  return await save(row,{...row,local:merged.next,checkpoint:cp,pending:null})?result('synced',{revision:cp.revision,pushed:true,changed:!same(row.local,merged.next),pendingLocal:!same(merged.next,data)}):stale();
+  return await save(row,{...row,local:merged.next,checkpoint:cp,pending:null,...(openId?{closeOpenGrade:openId}:{})})?result('synced',{revision:cp.revision,pushed:true,changed:!same(row.local,merged.next),pendingLocal:!same(merged.next,data)}):stale();
  }
  return async function run({initialize=false,review=false,resolution=null}={}){
   if(busy)return result('busy');
@@ -150,28 +172,36 @@ export function createTidClientLab({store,transport,binding,key,permitted=()=>tr
    if(row.pending)return await finishPending(row,{review,resolution});
    if(receiptOnly)return stale(); // Never recover or create a packet after rollback.
    const remote=await recover(row.checkpoint);guard();
-   const empty=blank(),cloud=remote.data??empty,base=row.checkpoint?.data??empty;
+   const empty=blank(),cloud=remote.data??empty,open=row.openGrade;
    if(!row.checkpoint&&!same(local,empty)&&!same(local,cloud)&&!initialize)return result('setup',{reason:'first-sync'});
-   const fp=await fingerprint(row,remote,'merge');
-   const capture=captureGradeConflicts&&!review&&!!row.checkpoint;
+   if(open){
+    if(!review&&!resolution)return result('conflict',{conflicts:1,reason:'open-grade'});
+    if(!same(gradeBranch(local,open.entry),open.entry.local)||!same(gradeBranch(cloud,open.entry),open.entry.cloud))return result('review',{reason:'open-grade-changed'});
+   }
+   const checkpointBase=row.checkpoint?.data??empty,base=open?openGradeBase(checkpointBase,open):checkpointBase;
+   const fp=await fingerprint(row,remote,open?'open-grade:'+open.entryId:'merge');
+   const capture=captureGradeConflicts&&!open&&!review&&!!row.checkpoint;
    const merged=reviewTidV2Merge({base,local,remote:cloud,resolution,review,fp,previousApproval:!!row.checkpoint,capture});
    if(capture&&merged.captureDetails?.length&&(!merged.stop||merged.stop.status==='conflict')){
     const entries=await gradeConflictEvidence({local,cloud,checkpoint:row.checkpoint,cloudRevision:remote.revision,details:merged.captureDetails,binding});
-    if(entries.length){guard();if(!await store.captureGradeConflicts(row.generation,entries,()=>permitted()&&online()))return stale();guard();}
+    if(entries.length){
+     const newOpen=fenceGradeConflicts&&!resolution&&merged.stop?fenceFromDetails(merged.captureDetails,entries):null;
+     guard();if(!await store.captureGradeConflicts(row.generation,entries,()=>permitted()&&online(),newOpen))return stale();guard();
+    }
    }
    if(merged.stop)return merged.stop;
    const next=merged.next;
    if(same(next,cloud)){
     const cp=remote.revision?remote:null;
-    if(same(row.local,next)&&same(row.checkpoint,cp))return result('synced',{revision:remote.revision,pushed:false,changed:false});
-    return await save(row,{...row,local:next,checkpoint:cp})?result('synced',{revision:remote.revision,pushed:false,changed:!same(row.local,next)}):stale();
+    if(!open&&same(row.local,next)&&same(row.checkpoint,cp))return result('synced',{revision:remote.revision,pushed:false,changed:false});
+    return await save(row,{...row,local:next,checkpoint:cp,...(open?{closeOpenGrade:open.entryId}:{})})?result('synced',{revision:remote.revision,pushed:false,changed:!same(row.local,next)}):stale();
    }
    if(remote.revision>=TID_LEDGER_LIMITS.receipts)return result('capacity',{reason:'receipt-limit'});
    if(tidEpochBoundary(remote.revision))return result('capacity',{reason:'epoch-rotation-required'});
    const kind=remote.revision?'delta':'anchor',revision=remote.revision+1;
    const value=remote.revision?await buildTidDelta(cloud,next,{binding,baseRevision:remote.revision}):await makeTidAnchor(next,{binding,revision});
    const packet=await sealTidLedgerPacket(value,key,{binding,requestId:requestId(),kind,expectedRevision:remote.revision});
-   const pending={packet,source:local,base:cloud,targetDigest:await tidDataDigest(next),acked:false};
+   const pending={packet,source:local,base:cloud,targetDigest:await tidDataDigest(next),acked:false,...(open?{openGradeResolution:open.entryId}:{})};
    if(!await save(row,{...row,pending}))return stale();
    const staged=await store.read();guard();
    if(!same(staged?.pending?.packet,packet))return stale();

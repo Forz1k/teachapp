@@ -7,6 +7,7 @@ import {recoverTidLedger} from './tid-v2-recovery.js';
 import {TID_LEDGER_LIMITS as ledgerLimits,TID_KEY_EPOCH_SIZE,TID_KEY_EPOCHS,tidEpochBoundary} from './tid-v2-wire.js';
 import {TID_BACKUP_LIMITS as backupLimits} from './tid-v2-backup-wire.js';
 import {verifyCurrentEncryptedRecoveryCopy} from './encrypted-storage.js';
+import {TID_GRADE_CONFLICTS} from './device-checkpoint-migration.js';
 import {tidV2PilotClientAllowed,tidV2ProductionClientAllowed} from './rollout-policy.js';
 const check=(ok,msg)=>{if(!ok)throw Error(msg);};
 const hash=x=>typeof x==='string'&&/^[a-f0-9]{64}$/.test(x);
@@ -20,6 +21,7 @@ export async function runProtectedTidV2({runtime,access=db,permitted=()=>true,op
  const state=await runtime.request('account-sync/v2/status');check(allowed(),'Сеанс закрыт');
  const rolledBack=state.mode==='rolled-back';
  if(rolledBack){
+  if(data.meta.find(r=>r.id===TID_GRADE_CONFLICTS)?.open)return {status:'review',reason:'open-grade-rollback'};
   check(state.sourceBinding===marker.source.binding&&state.revision>=marker.checkpoint.revision,'Серверный откат не подтверждён');
   if(!marker.pending)return finishProtectedTidV2Rollback({runtime,access,permitted:allowed,review:options.review,resolution:options.resolution});
  }
@@ -30,7 +32,7 @@ export async function runProtectedTidV2({runtime,access=db,permitted=()=>true,op
   catch(e){check(allowed(),'Сеанс закрыт');if(e.status===409&&e.code==='revision')return {status:409,body:{error:'revision'}};if(e.status===410)return {status:410,body:{error:'compacted'}};if(e.status===507&&['ledger-full','epoch-rotation-required','receipt-limit'].includes(e.code))return {status:507,body:{error:e.code}};throw e;}
  }
  const transport=rolledBack?{receipt:p=>request('rollback-receipt','POST',p)}:{head:()=>request('head'),entry:r=>request('entry/'+r),append:p=>request('append','PUT',p)};
- const run=createTidClientLab({store:createProtectedTidV2Store({access,binding:info.binding,permitted:allowed}),transport,binding:info.binding,key:info.key,permitted:allowed,online:()=>globalThis.navigator?.onLine!==false,receiptOnly:rolledBack,captureGradeConflicts:!rolledBack&&runtime.canCaptureSyntheticGradeConflicts?.()===true});
+ const run=createTidClientLab({store:createProtectedTidV2Store({access,binding:info.binding,permitted:allowed}),transport,binding:info.binding,key:info.key,permitted:allowed,online:()=>globalThis.navigator?.onLine!==false,receiptOnly:rolledBack,captureGradeConflicts:!rolledBack&&runtime.canCaptureSyntheticGradeConflicts?.()===true,fenceGradeConflicts:!rolledBack&&runtime.canFenceSyntheticGradeConflicts?.()===true});
  const result=await run(options);
  // Receipt resolution is not the rollback itself: require a new explicit
  // review against the current v1 snapshot after the pending packet is settled.
@@ -77,6 +79,7 @@ async function maintenanceContext({runtime,access=db,permitted=()=>true,enabled=
 }
 export async function protectedTidV2Maintenance(args,{action='history',copyId,selection,confirm,backupFile,backupPassword,confirmed=false,manual=true,now=Date.now()}={}){
  const c=await maintenanceContext(args);const {binding,key,guard,allowed,transport,ledger,request,store}=c;
+ if(['restore','compact','rollback'].includes(action))check(!c.current.meta.find(r=>r.id===TID_GRADE_CONFLICTS)?.open,'Сначала завершите сверку спорной оценки');
  const history=async()=>{const head=await ledger.getHead(),r=await transport.list();guard();check(r.status===200&&r.body.binding===binding,'История недоступна');return {head,copies:r.body.copies,capacity:tidV2Capacity(head,r.body.copies)};};
  if(action==='history')return history();
  if(action==='backup'){

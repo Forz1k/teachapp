@@ -489,15 +489,44 @@ test('Two protected journals retain conflicting grade edits and reject a grade/h
  assert.equal(await planTidPartialLessonGrade({...options,local:unsafeRelation}),null);
  const unrelatedDeletion=structuredClone(options.local);unrelatedDeletion.classes=unrelatedDeletion.classes.filter(r=>r.id!=='offline');
  assert.equal(await planTidPartialLessonGrade({...options,local:unrelatedDeletion}),null);
+ // Persist OPEN before advancing the checkpoint. The class-only partial
+ // packet is applied by the harness, not by the product transport.
+ a.runtime.canFenceSyntheticGradeConflicts=()=>true;
+ assert.equal((await a.sync({maintenance:false})).status,'conflict');
+ await a.access.reopen();assert.equal(archiveOf(await a.access.dumpAll()).open.entryId,entry.id);
+ await appendCloud(a.f,options.cloud,committed,options.revision,'c'.repeat(32));
+ const ackedRevision=decoded.targetRevision;
+ await a.access.syncTransaction('meta','readwrite',s=>s.meta.put({...marker(local),checkpoint:{binding:options.binding,revision:ackedRevision,data:committed,digest:decoded.targetHash}}));
+ await a.access.reopen();a.runtime.canFenceSyntheticGradeConflicts=()=>false;
+ const beforeReview=await a.access.dumpAll();
+ assert.equal(beforeReview.marks[0].value,'4');assert.equal(marker(beforeReview).checkpoint.revision,ackedRevision);
+ assert.deepEqual(await a.sync({maintenance:false}),{status:'conflict',conflicts:1,reason:'open-grade'});
+ assert.equal(a.f.run({path:'account-sync/v2/head'}).body.revision,ackedRevision,'restart must not send the quarantined grade');
+ await assert.rejects(protectedTidV2Maintenance({runtime:a.runtime,access:a.access,enabled:true},{action:'rollback',confirmed:true}),/сверку спорной оценки/);
+ await a.access.edit('marks',{...beforeReview.marks[0],value:'2'});
+ assert.equal((await a.sync({review:true})).reason,'open-grade-changed','a changed branch cannot be silently closed');
+ await a.access.edit('marks',beforeReview.marks[0]);
  const preview=await a.sync({review:true}),grade=preview.details.find(x=>x.store==='marks'),history=preview.details.find(x=>x.id===historyKey);
  assert.deepEqual([grade.base.value,grade.local.value,grade.remote.value],['3','4','5']);assert.ok(history);
  await assert.rejects(a.sync({resolution:{fingerprint:preview.fingerprint,choices:{[grade.key]:'local',[history.key]:'remote'}}}),/одну версию/);
- assert.deepEqual(await a.access.dumpAll(),local);
- assert.equal(a.f.run({path:'account-sync/v2/head'}).body.revision,remote.revision);
+ assert.deepEqual(await a.access.dumpAll(),beforeReview);
+ assert.equal(a.f.run({path:'account-sync/v2/head'}).body.revision,ackedRevision);
  await a.access.edit('classes',{id:'independent',name:'Independent edit after review',gradeLevel:7});
  assert.equal((await a.sync({resolution:{fingerprint:preview.fingerprint,choices:{[grade.key]:'remote',[history.key]:'remote'}}})).reason,'changed');
  const renewed=await a.sync({review:true});
- assert.equal((await a.sync({resolution:{fingerprint:renewed.fingerprint,choices:{[grade.key]:'remote',[history.key]:'remote'}}})).status,'synced');
+ a.runtime.lose();
+ await assert.rejects(a.sync({resolution:{fingerprint:renewed.fingerprint,choices:{[grade.key]:'remote',[history.key]:'remote'}}}),/lost ACK/);
+ const waiting=await a.access.dumpAll();
+ assert.equal(archiveOf(waiting).open.entryId,entry.id);
+ assert.equal(marker(waiting).pending.openGradeResolution,entry.id);
+ const alreadyCommitted=a.f.run({path:'account-sync/v2/head'}).body.revision;
+ await a.access.reopen();
+ a.runtime.setActive(false);
+ await assert.rejects(a.sync({maintenance:false}),/владелец/);
+ assert.equal(archiveOf(await a.access.dumpAll()).open.entryId,entry.id);
+ a.runtime.setActive(true);
+ assert.equal((await a.sync({maintenance:false})).status,'synced');
+ assert.equal(a.f.run({path:'account-sync/v2/head'}).body.revision,alreadyCommitted,'receipt replay does not add another revision');
  await phoneSync();
  const final=await use(away,()=>b.dumpAll());
  assert.equal(final.marks[0].value,'5');assert.equal(final.workRecords.find(r=>r.id===historyKey).events.at(-1).after.value,'5');
@@ -519,4 +548,9 @@ test('Two protected journals retain conflicting grade edits and reject a grade/h
   const device=await openVaultAccess(t),data=await device.dumpAll();
   assert.equal(data.marks[0].value,'5');assert.deepEqual(archiveOf(data),archive);
  });
+ // A newly entered score may happen to equal the old losing branch. The
+ // closed evidence must not quarantine that legitimate, independent edit.
+ await edit(a.access,'4');assert.equal((await a.sync({maintenance:false})).status,'synced');
+ await phoneSync();assert.equal((await use(away,()=>b.dumpAll())).marks[0].value,'4');
+ assert.deepEqual(archiveOf(await a.access.dumpAll()),archive);
 });

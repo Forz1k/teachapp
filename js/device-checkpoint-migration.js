@@ -1,8 +1,8 @@
 /* Read-only validation and separation of device-local sync state for the
  * explicit encrypted migration rehearsal. Not a sync client or portable backup. */
-import {lessonHistoryKey,validLessonGradeHistoryState,validateGradeHistory} from './grade-history.js';
+import {gradeState,lessonHistoryKey,validLessonGradeHistoryState,validateGradeHistory} from './grade-history.js';
 import {normalizeTidLedgerPacket} from './tid-v2-wire.js';
-import {normalizeEndpoint,isSyncCheckpoint} from './sync.js';
+import {normalizeEndpoint,isSyncCheckpoint,syncValuesEqual as same} from './sync.js';
 const areas=['school','coach'],check=(v,m)=>{if(!v)throw Error(m);};
 const exact=(v,keys)=>v&&typeof v==='object'&&!Array.isArray(v)&&Object.keys(v).length===keys.length&&keys.every(k=>Object.hasOwn(v,k));
 const uuid=/^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
@@ -21,12 +21,12 @@ function validTidV2(row){
  if(row.phase==='joining')return hash(row.binding)&&row.checkpoint===null&&row.pending===null&&row.generation===0;
  if(row.phase!=='active'||!hash(row.binding))return false;
  const c=row.checkpoint,p=row.pending;
- return exact(c,['binding','revision','data','digest'])&&c.binding===row.binding&&rev(c.revision)&&c.revision>=1&&hash(c.digest)&&projectionShape(c.data)&&(p===null||exact(p,['packet','source','base','targetDigest','acked'])&&!!normalizeTidLedgerPacket(p.packet,row.binding)&&p.packet.kind==='delta'&&p.packet.expectedRevision>=c.revision&&hash(p.targetDigest)&&typeof p.acked==='boolean'&&projectionShape(p.source)&&projectionShape(p.base));
+ return exact(c,['binding','revision','data','digest'])&&c.binding===row.binding&&rev(c.revision)&&c.revision>=1&&hash(c.digest)&&projectionShape(c.data)&&(p===null||exact(p,['packet','source','base','targetDigest','acked',...(p&&Object.hasOwn(p,'openGradeResolution')?['openGradeResolution']:[])])&&(!Object.hasOwn(p,'openGradeResolution')||hash(p.openGradeResolution))&&!!normalizeTidLedgerPacket(p.packet,row.binding)&&p.packet.kind==='delta'&&p.packet.expectedRevision>=c.revision&&hash(p.targetDigest)&&typeof p.acked==='boolean'&&projectionShape(p.source)&&projectionShape(p.base));
 }
 export const TID_GRADE_CONFLICTS='sync-checkpoint-tid-grade-conflicts';
 export const tidGradeConflictLimit=16;
 export function validateTidGradeConflictArchive(row){
- check(exact(row,['id','binding','entries'])&&row.id===TID_GRADE_CONFLICTS&&hash(row.binding)&&Array.isArray(row.entries)&&row.entries.length>0&&row.entries.length<=tidGradeConflictLimit,'Некорректный архив конфликтов оценок');
+ check(exact(row,['id','binding','entries',...(row&&Object.hasOwn(row,'open')?['open']:[])])&&row.id===TID_GRADE_CONFLICTS&&hash(row.binding)&&Array.isArray(row.entries)&&row.entries.length>0&&row.entries.length<=tidGradeConflictLimit,'Некорректный архив конфликтов оценок');
  const ids=new Set(),identifier=x=>typeof x==='string'&&x.length>0&&x.length<=200;
  for(const entry of row.entries){
   check(exact(entry,['id','studentId','lessonId','baseRevision','cloudRevision','base','local','cloud'])&&hash(entry.id)&&!ids.has(entry.id)&&identifier(entry.studentId)&&identifier(entry.lessonId)&&rev(entry.baseRevision)&&entry.baseRevision>=1&&rev(entry.cloudRevision)&&entry.cloudRevision>=entry.baseRevision,'Некорректная запись конфликта');
@@ -39,6 +39,12 @@ export function validateTidGradeConflictArchive(row){
    }
   }
   check(entry.local.grade.value!==entry.cloud.grade.value,'Архив не содержит разных оценок');
+ }
+ if(Object.hasOwn(row,'open')){
+  const open=row.open,entry=row.entries.find(x=>x.id===open?.entryId),mark=open?.baseMark;
+  check(exact(open,['entryId','baseMark'])&&entry&&mark&&identifier(mark.id)&&mark.studentId===entry.studentId&&mark.lessonId===entry.lessonId&&
+    Object.keys(mark).every(k=>['id','studentId','lessonId','value','flag','weight','extraGrades','uniform','source'].includes(k))&&
+    !mark.flag&&(!mark.source||mark.source==='manual')&&same(gradeState(mark),entry.base.grade),'Некорректная отметка открытого спора');
  }
  check(new TextEncoder().encode(JSON.stringify(row)).byteLength<=256*1024,'Архив конфликтов заполнен');
  return row;
@@ -72,6 +78,8 @@ export function validateDeviceCheckpoints(rows){
  const v2=byId.get('sync-checkpoint-tid-v2'),v1=byId.get('sync-checkpoint-tid-v1');
  const conflicts=byId.get(TID_GRADE_CONFLICTS);
  if(v2&&conflicts)check(conflicts.binding===v2.binding,'Архив конфликтов привязан к другой базе');
+ if(conflicts?.open)check(v2?.phase==='active'&&(!v2.pending||v2.pending.openGradeResolution===conflicts.open.entryId),'Открытый спор не соответствует очереди');
+ if(v2?.pending?.openGradeResolution)check(v2.pending.openGradeResolution===conflicts?.open?.entryId,'Потеряна отметка открытого спора');
  if(v2)check(v2.source.kind==='new'?!v1:v1&&v1.binding===v2.source.binding&&v1.revision===v2.source.revision,'Не совпадает исходная точка TID');
  return structuredClone(rows);
 }
