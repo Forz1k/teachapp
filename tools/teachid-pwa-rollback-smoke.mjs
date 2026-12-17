@@ -6,8 +6,8 @@ import {readFile} from 'node:fs/promises';
 import {resolve,extname} from 'node:path';
 import {chromium} from 'playwright';
 const args=process.argv.slice(2);
-assert.equal(args.length,3,'Usage: node tools/teachid-pwa-rollback-smoke.mjs OLD UNSTAMPED CANDIDATE');
-const [base,exact,stamped]=args.map(p=>resolve(p));
+assert.ok([3,4].includes(args.length),'Usage: node tools/teachid-pwa-rollback-smoke.mjs OLD UNSTAMPED CANDIDATE [COMPATIBLE]');
+const [base,exact,stamped,compatible]=args.map(p=>resolve(p));
 assert.deepEqual(await readFile(base+'/sw.js'),await readFile(exact+'/sw.js'));
 const cacheVersion=async folder=>{
  const version=(await readFile(folder+'/sw.js','utf8')).match(/^const VERSION = '(v[\d.]+(?:-rc\.\d+)?)';$/m)?.[1];
@@ -16,6 +16,13 @@ const cacheVersion=async folder=>{
 };
 const previousVersion=await cacheVersion(base),candidateVersion=await cacheVersion(stamped);
 assert.notEqual(previousVersion,candidateVersion,'Candidate must not share the previous active cache');
+const recoveryVersion=compatible?await cacheVersion(compatible):null;
+if(compatible){
+ assert.notEqual(recoveryVersion,candidateVersion);
+ assert.notEqual(recoveryVersion,previousVersion);
+ assert.deepEqual(await readFile(stamped+'/js/encrypted-storage.js'),await readFile(compatible+'/js/encrypted-storage.js'));
+ assert.match(await readFile(compatible+'/js/teachapp-id-config.js','utf8'),/^export const teachappIdConfig = null;\s*$/);
+}
 
 const hash=code=>createHash('sha256').update(code).digest('hex');
 const fingerprint=async folder=>hash(await readFile(folder+'/js/encrypted-storage.js'));
@@ -43,6 +50,10 @@ try{
  const context=await browser.newContext({locale:'ru-RU',serviceWorkers:'allow'});
  await context.route('**/*',r=>new URL(r.request().url()).origin===origin?r.continue():r.abort());
  const page=await context.newPage();page.setDefaultTimeout(20000);
+ const observedWorker=()=>page.evaluate(async()=>{
+  const keys=(await caches.keys()).filter(k=>k.startsWith('teachapp:'));
+  return keys.length===1?keys[0].split(':').at(-1):null;
+ });
  const pageErrors=[];page.on('pageerror',e=>pageErrors.push(e.message));
  const unlock=async()=>{
   await page.getByRole('heading',{name:'Защищённый TeachApp'}).waitFor();
@@ -81,6 +92,49 @@ try{
  console.log('EXACT UPDATE BLOCKER: identical sw.js leaves previous asset live after update() and reload.');
  await switchTo(stamped,newHash);
  await unlock();await ready();assert.deepEqual(await dump(),baseline);
+ if(compatible){
+  const retained=await page.evaluate(async binding=>{
+   const D=await import('/js/db.js'),G=await import('/js/grade-history.js'),T=await import('/js/tid-sync.js'),V=await import('/js/tid-v2-delta.js'),W=await import('/js/tid-v2-wire.js');
+   const generation=await D.protectedAccountStorage().remember(binding,'synthetic-slot-only');
+   const snapshot=await D.dumpAll(),cloud=T.projectTidData(snapshot),tag='a'.repeat(64),entryId='c'.repeat(64),key='b'.repeat(64);
+   const student={id:'pupil',classId:'one',fullName:'Synthetic Pupil'},lesson={id:'lesson',classId:'one',date:'2026-09-10'},baseMark={id:'mark',studentId:student.id,lessonId:lesson.id,value:'3',source:'manual'};
+   cloud.students=[student];cloud.lessons=[lesson];cloud.marks=[{...baseMark,value:'5'}];
+   const digest=await V.tidDataDigest(cloud),target=structuredClone(cloud);
+   target.classes.push({id:'separate',name:'Unacknowledged separate class',gradeLevel:7});
+   const patch=await V.buildTidDelta(cloud,target,{binding:tag,baseRevision:2});
+   const sealed=await W.sealTidLedgerPacket(patch,key,{binding:tag,requestId:'f'.repeat(32),kind:'delta',expectedRevision:2});
+   const pending={packet:sealed,source:target,base:cloud,targetDigest:patch.targetHash,acked:false,openGradeBatch:entryId};
+   const row={id:'sync-checkpoint-tid-v2',phase:'active',binding:tag,generation:1,source:{kind:'new',binding:tag,revision:1,digest},checkpoint:{binding:tag,revision:2,data:cloud,digest},pending};
+   const branch=value=>({grade:G.gradeState({...baseMark,value}),history:null});
+   const conflict={id:'sync-checkpoint-tid-grade-conflicts',binding:tag,entries:[{id:entryId,studentId:student.id,lessonId:lesson.id,baseRevision:1,cloudRevision:2,base:branch('3'),local:branch('4'),cloud:branch('5')}],open:{entryId,baseMark}};
+   await D.syncTransaction(['meta','students','lessons','marks','classes'],'readwrite',async stores=>{
+    await stores.students.put(student);await stores.lessons.put(lesson);await stores.marks.put({...baseMark,value:'4'});
+    await stores.classes.put(target.classes.find(c=>c.id==='separate'));
+    await stores.meta.put(row);await stores.meta.put(conflict);
+   });
+   return {generation,archived:conflict,pending};
+  },binding);
+  assert.ok(retained.generation);
+  const expected=await dump();
+  assert.deepEqual(expected.meta.find(x=>x.id===retained.archived.id),retained.archived);
+  assert.deepEqual(expected.meta.find(x=>x.id==='sync-checkpoint-tid-v2')?.pending,retained.pending);
+  assert.equal(expected.marks[0].value,'4');
+  await page.reload();await page.getByRole('heading',{name:'Защищённый TeachApp'}).waitFor();
+  assert.equal(await page.locator('.workspace-nav').count(),0);
+  // No password, direct activation message or storage modification is
+  // needed on the locked screen: use the same visible update control.
+  await switchTo(compatible,newHash);
+  await page.waitForFunction(v=>(navigator.serviceWorker.controller?.state==='activated')&&caches.keys().then(keys=>keys.some(k=>k.startsWith('teachapp:')&&k.endsWith(':'+v))),recoveryVersion);
+  assert.equal(await observedWorker(),recoveryVersion);
+  await unlock();await ready();assert.deepEqual(await dump(),expected);
+  const grant=await page.evaluate(async binding=>(await import('/js/db.js')).protectedAccountStorage().load(binding),binding);
+  assert.deepEqual(grant,{generation:retained.generation,refreshToken:'synthetic-slot-only'});
+  assert.equal(await page.evaluate(async()=>(await import('/js/account-runtime.js')).accountRuntime().configured),false);
+  await context.setOffline(true);
+  await page.reload();await unlock();await ready();assert.equal(await observedWorker(),recoveryVersion);assert.deepEqual(await dump(),expected);
+  assert.deepEqual(pageErrors,[]);
+  console.log('COMPATIBLE RECOVERY PASS: user updated from a locked screen; archive, outstanding exact packet, offline mark and sealed login retained without any cloud connection. Subsequent offline reload passed.');
+ }else{
  const generation=await page.evaluate(async binding=>{
   const D=await import('/js/db.js'),store=D.protectedAccountStorage();
   const gen=await store.remember(binding,'synthetic-slot-only');
@@ -118,6 +172,7 @@ try{
  await context.setOffline(true);await page.reload();await unlock();await ready();assert.equal(await observed(),oldHash);assert.deepEqual(await dump(),expected);
  assert.deepEqual(pageErrors,[]);
  console.log('REAL PWA UPDATE/ROLLBACK PASS: active versions verified by SW-cached module fingerprint; UI unlock and verified cleanup preserve all logical tables including unsynced edit on real IndexedDB, also when reopening offline. Server revocation tested separately in the isolated Worker suite.');
+ }
 }finally{
  await browser?.close();
  server.closeAllConnections();
