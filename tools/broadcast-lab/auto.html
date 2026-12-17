@@ -4,10 +4,10 @@
 <meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'self'; style-src 'self'; media-src 'self' blob:; connect-src https:; base-uri 'none'; form-action 'none'">
 <title>Volley26 | Закрытый эфир</title><link rel="stylesheet" href="./camera.css"><link rel="stylesheet" href="./peer.css"><script type="module" src="./auto-screen.mjs"></script></head>
 <body><main><header><p class="eyebrow">VOLLEY26 / PRIVATE LAB</p><h1>Закрытый тест эфира</h1><p>Автоматический обмен параметрами WebRTC. Один оператор и один зритель. Синтетическая сцена, без участников матча.</p></header>
-<section class="monitor"><video id="video" muted playsinline autoplay controls></video><div class="monitor-label"><span id="status" role="status" aria-live="polite">Отключено</span></div></section>
+<section class="monitor"><video id="video" muted playsinline autoplay controls></video><video id="replay" class="replay-overlay" muted playsinline hidden></video><div class="monitor-label"><span id="replayBadge" hidden>ПОВТОР</span> <span id="status" role="status" aria-live="polite">Отключено</span></div></section>
 <section class="controls"><label class="consent"><input type="checkbox" id="consent" autocomplete="off"><span>Подтверждаю закрытый тест с разрешённым объектом и доверенным HTTPS-сервером.</span></label>
 <label for="endpoint">Адрес закрытого сервера сигнализации</label><input id="endpoint" type="url" autocomplete="off" placeholder="https://…/signal">
 <label for="token">Ключ своей роли</label><input id="token" type="password" autocomplete="off" maxlength="43" spellcheck="false">
 <div class="buttons"><button id="camera" disabled>Начать эфир</button><button id="viewer" disabled>Смотреть эфир</button><button id="stop" disabled>Отключить</button></div>
-<p id="info" role="status">Ключ не сохраняется. Тестовый сервер должен быть отдельно настроен администратором. Видео не проходит через сервер сигнализации.</p></section>
+<section class="synthetic" aria-label="Синтетический счёт"><p>Тестовый счёт: <strong id="score">0 : 0</strong></p><div id="events" class="buttons" hidden><button id="ace">Эйс</button><button id="block">Блок</button><button id="kill">Атака</button><button id="other">Очко соперника</button><button id="undo">Отмена</button></div><p id="replayState">Повторы ожидают видео.</p></section><p id="info" role="status">Ключ не сохраняется. Тестовый сервер должен быть отдельно настроен администратором. Видео не проходит через сервер сигнализации.</p></section>
 </main></body></html>
