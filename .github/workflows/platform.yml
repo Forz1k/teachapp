@@ -47,3 +47,6 @@ jobs:
       - run: node tools/platform-candidate-smoke.mjs "$RUNNER_TEMP/platform-candidate-build"
         env:
           TEACHAPP_GRADE_REVIEW_QA: '1'
+      - run: node tools/platform-candidate-smoke.mjs "$RUNNER_TEMP/platform-candidate-build"
+        env:
+          TEACHAPP_PROTECTED_ROLLBACK_QA: '1'

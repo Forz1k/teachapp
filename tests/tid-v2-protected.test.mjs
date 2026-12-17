@@ -192,7 +192,9 @@ test('Protected TID v2 forward rollback retains server and local offline changes
  await a.access.edit('classes',{id:'later',name:'Later edit',gradeLevel:7});
  assert.equal((await a.sync({resolution:{fingerprint:review.fingerprint,choices:{}}})).reason,'changed');
  const fresh=await a.sync({review:true});
- assert.equal((await a.sync({resolution:{fingerprint:fresh.fingerprint,choices:{}}})).status,'synced');
+ const returned=await a.sync({resolution:{fingerprint:fresh.fingerprint,choices:{}}});
+ assert.equal(returned.status,'synced');assert.equal(returned.pendingLocal,true);
+ assert.equal(a.f.run().body.revision,2,'returning the device must not claim or perform a cloud write');
  const final=await a.access.dumpAll();assert.equal(marker(final),undefined);assert.equal(cp(final).revision,2);
  assert.deepEqual(final.classes.map(r=>r.id).sort(),['later','local','offline','one','server']);
  const v1=createTidSyncEngine({access:a.access});assert.equal((await v1({runtime:a.runtime})).status,'synced');

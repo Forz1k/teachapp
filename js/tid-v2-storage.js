@@ -213,7 +213,9 @@ export async function finishProtectedTidV2Rollback({runtime,access=db,permitted=
  if(!resolution)return {status:'review',reason:'v2-rollback-review'};
  const v1={id:TID_CHECKPOINT,binding:info.binding,revision:remote.revision,envelope:remote.envelope,successfulAt:new Date().toISOString()};
  await replaceProtected(access,current,merged.next,guard,{v1,removeV2:true});
- return {status:'synced',revision:remote.revision,changed:true};
+ // Returning the local profile does not send its unconfirmed changes.
+ // Keep the indicator pending until v1 acknowledges the merged snapshot.
+ return {status:'synced',revision:remote.revision,changed:true,pendingLocal:!same(merged.next,cloud)};
 }
 export function createProtectedTidV2Store({access=db,binding,permitted=()=>true}){
  check(hash(binding),'Некорректная привязка TID');const guard=protectedGuard(access,permitted);let captured=null;

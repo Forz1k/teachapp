@@ -24,7 +24,8 @@ import {FIREBASE_JWKS} from '../server/platform-firebase-identity.mjs';
 import {TID82_PILOT as pilot,TID82_PRODUCTION as production} from '../server/tid-migration-lab.mjs';
 const soakMs=Number(process.env.TEACHAPP_PROTECTED_SOAK_MS??0);
 const gradeReviewQa=process.env.TEACHAPP_GRADE_REVIEW_QA==='1';
-assert.ok(!gradeReviewQa||!soakMs,'Run the grade review and the soak separately');
+const rollbackQa=process.env.TEACHAPP_PROTECTED_ROLLBACK_QA==='1';
+assert.ok(Number(gradeReviewQa)+Number(rollbackQa)+Number(soakMs>0)<=1,'Run grade review, rollback and soak separately');
 assert.ok(Number.isInteger(soakMs)&&(soakMs===0||soakMs===30000||soakMs===3600000),'Use the quick 30 s rehearsal or the full 60 min synthetic soak');
 const [bundle]=process.argv.slice(2),entries=(await readdir(bundle)).filter(n=>/\.(m?js)$/.test(n));assert.equal(entries.length,1);
 const script=await readFile(resolve(bundle,entries[0]),'utf8'),dir=await mkdtemp(join(tmpdir(),'teachapp-platform-candidate-'));
@@ -276,7 +277,7 @@ try{
    assert.equal((await mainCall('v2/migrate','POST',{...confirm,expectedDigest:await tidDataDigest(mainData)})).status,201);
    const main=await browser.newContext({viewport:{width:390,height:844},locale:'ru-RU',serviceWorkers:'block'});
    const peer=await browser.newContext({viewport:{width:1250,height:850},locale:'ru-RU',serviceWorkers:'block'});
-   const pendingRoutes=new Set();let closingProtected=false;
+   const pendingRoutes=new Set();let closingProtected=false,dropRollbackAck=false,lostRollbackRevision=null;
    try{
     const mainErrors=[],recentSessionStatus=[],mainWatchReceipts=[],recentBrowserRequests=new Map(),counters={requests:0,bytes:0,renews:0,refreshes:0,passwords:0,mainRequests:0},config={origin,apiOrigin,appPath:'/',workspace:'tid-main',tidSync:true,tidV2Lab:true,tidWatchSynthetic:true,tidRestoreSynthetic:true,...(gradeReviewQa?{tidConflictSynthetic:true,tidGradeFenceSynthetic:true,tidGradePartialSynthetic:true}:{}),firebase:{projectId:firebaseProject,apiKey:'synthetic_public_key'}};
     const mime={'.html':'text/html; charset=utf-8','.js':'text/javascript; charset=utf-8','.mjs':'text/javascript; charset=utf-8','.css':'text/css; charset=utf-8','.svg':'image/svg+xml','.json':'application/json','.webmanifest':'application/manifest+json','.png':'image/png'};
@@ -312,6 +313,13 @@ try{
       const routed=(async()=>{
        const res=await mf.dispatchFetch(req.url(),{method:req.method(),headers:Object.fromEntries(h.entries()),...(req.postData()===null?{}:{body:req.postData()})});
        const body=Buffer.from(await res.arrayBuffer());counters.bytes+=body.length;
+       if(dropRollbackAck&&ip==='192.0.2.32'&&u.pathname.endsWith('/account-sync/v2/append')&&req.method()==='PUT'&&res.status===201){
+        dropRollbackAck=false;
+        await peer.setOffline(true);
+        await route.abort('failed');
+        lostRollbackRevision=(await mainCall('v2/head')).revision;
+        return;
+       }
        if(u.pathname.endsWith('/session/revoke')||u.pathname.endsWith('/identity/device-renew')){
         recentSessionStatus.push({operation:u.pathname.split('/').slice(-2).join('/'),status:res.status,retryAfter:res.headers.get('Retry-After'),browserRequests60s:recent.length});
         if(recentSessionStatus.length>10)recentSessionStatus.shift();
@@ -517,7 +525,87 @@ try{
    const revoked=await call('tid-main','devices/revoke',mainDevice.token,'POST',{deviceId:observer.device.id});
    assert.equal(revoked.status,200);
    assert.deepEqual(await waiting,{status:401,error:'unauthorized'},'a removed device cannot receive a pending revision hint');
-   if(!soakMs){
+   if(rollbackQa){
+    const putClass=(p,row)=>p.evaluate(async row=>(await import('/js/db.js')).put('classes',row),row);
+    const markerOn=p=>p.evaluate(async()=>{
+     const D=await import('/js/db.js');
+     const v1=await D.get('meta','sync-checkpoint-tid-v1'),v2=await D.get('meta','sync-checkpoint-tid-v2');
+     return {v1:v1?.revision??null,v2:v2?.checkpoint?.revision??null,pending:Boolean(v2?.pending)};
+    });
+    const classIds=p=>p.evaluate(async()=>((await (await import('/js/db.js')).dumpAll()).classes.map(x=>x.id).sort()).join(','));
+    const acknowledged={...changedClass,id:'rollback-ack',name:'Synthetic committed point of recovery'};
+    const queued={...changedClass,id:'rollback-local',name:'Synthetic unsent edit before rollback'};
+    await otherPage.bringToFront();
+    dropRollbackAck=true;
+    await putClass(otherPage,acknowledged);
+    await eventually(()=>lostRollbackRevision,4,25000,'worker must commit the update before discarding its response');
+    assert.deepEqual(await markerOn(otherPage),{v1:null,v2:3,pending:true});
+    await putClass(otherPage,queued);
+    assert.equal(await classIds(otherPage),'one,rollback-ack,rollback-local');
+    await page.bringToFront();
+    await eventually(()=>revisionOn(page),4,25000,'operator must receive the latest confirmed journal');
+    const attempt=p=>p.evaluate(async()=>{
+     const D=await import('/js/db.js'),E=await import('/js/encrypted-storage.js');
+     const {protectedTidV2Maintenance}=await import('/js/tid-v2-runtime.js');
+     const {accountRuntime}=await import('/js/account-runtime.js'),{withSyncSession}=await import('/js/auto-sync.js');
+     const current=await D.dumpAll(),older=structuredClone(current),backupPassword='synthetic-rollback-independent';
+     older.classes.find(r=>r.id==='one').name='Synthetic earlier revision';
+     const run=async data=>{
+      const backupFile=await E.exportEncryptedRecoveryCopy({data,backupPassword});
+      return withSyncSession(()=>protectedTidV2Maintenance({runtime:accountRuntime(),enabled:true},{action:'rollback',backupFile,backupPassword,confirmed:true}));
+     };
+     let staleFailed=false;
+     try{await run(older);}catch(e){if(!/устарела/.test(e.message))throw e;staleFailed=true;}
+     if(!staleFailed)throw Error('Earlier local copy was not rejected');
+     return run(current);
+    });
+    // v1 and v2 have independent revision sequences. The fence retains
+    // v2 revision 4 while the v1 source advances from revision 1 to 2.
+    assert.deepEqual(await attempt(page),{status:'rolled-back',revision:2});
+    const fence=await mainCall('v2/status');
+    assert.equal(fence.revision,4);assert.equal(fence.rollbackRevision,2);
+    const rolled=await mainCall('snapshot');assert.equal(rolled.revision,2);
+    const committed=await decryptBackup(rolled.envelope,mainKey.key);
+    assert.deepEqual(committed.data.classes.map(x=>x.id).sort(),['one','rollback-ack']);
+    assert.deepEqual(await markerOn(page),{v1:null,v2:4,pending:false},'server rollback cannot switch the local profile automatically');
+    await peer.setOffline(false);
+    await otherPage.bringToFront();
+    await eventually(async()=>(await markerOn(otherPage)).pending,false,25000,'settle the exact receipt without writing the operation again');
+    assert.deepEqual(await markerOn(otherPage),{v1:null,v2:4,pending:false});
+    assert.equal(await classIds(otherPage),'one,rollback-ack,rollback-local');
+    const returnUi=async (p,pending=false)=>{
+     await p.bringToFront();await p.locator('.foreground-sync-notice').waitFor({state:'hidden'});
+     await p.evaluate(async()=>{(await import('/js/screens/teachapp-id.js')).openTeachAppId();});
+     await p.getByRole('button',{name:'Проверить возврат',exact:true}).click();
+     await p.getByRole('button',{name:'Проверить и применить',exact:true}).click();
+     await p.getByRole('alertdialog').getByRole('button',{name:'Применить',exact:true}).click();
+     await eventually(async()=>(await markerOn(p)).v2,null,20000,'explicit device reconciliation must remove the v2 marker');
+     if(pending){
+      await p.locator('.sheet.show').getByText('Есть изменения на устройстве · ждут отправки',{exact:true}).waitFor();
+      assert.equal((await mainCall('snapshot')).revision,2,'local confirmation must not claim a cloud write');
+     }
+     await closeAccount(p);
+    };
+    await returnUi(page);
+    await returnUi(otherPage,true);
+    const reconnect=async (ctx,p)=>{
+     await ctx.setOffline(true);await p.waitForFunction(()=>navigator.onLine===false);
+     await ctx.setOffline(false);await p.waitForFunction(()=>navigator.onLine===true);
+    };
+    await otherPage.bringToFront();
+    await reconnect(peer,otherPage);
+    await eventually(async()=>{
+     const row=await mainCall('snapshot');
+     if(row.revision!==3)return null;
+     return (await decryptBackup(row.envelope,mainKey.key)).data.classes.map(x=>x.id).sort().join(',');
+    },'one,rollback-ack,rollback-local',30000,'pending local data must reach v1 only after explicit reconciliation');
+    await page.bringToFront();
+    await reconnect(main,page);
+    await eventually(()=>classIds(page),'one,rollback-ack,rollback-local',30000,'operator must load the reconciled v1 revision');
+    assert.deepEqual(await markerOn(otherPage),{v1:3,v2:null,pending:false});
+    assert.deepEqual(await markerOn(page),{v1:3,v2:null,pending:false});
+    console.log('PROTECTED TID V2 ROLLBACK PASS: stale local copy refused, committed lost ACK recovered, unsent local record retained, both protected profiles explicitly returned to v1.');
+   }else if(!soakMs){
     await page.bringToFront();await page.locator('.foreground-sync-notice').waitFor({state:'hidden'});
     const runtimeStatus=p=>p.evaluate(async()=>(await import('/js/account-runtime.js')).accountRuntime().status()?.deviceId??null);
     const logout=p=>p.evaluate(async()=>(await import('/js/account-runtime.js')).accountRuntime().logout());
