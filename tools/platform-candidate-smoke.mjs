@@ -22,6 +22,8 @@ import {digestToken} from '../server/cloudflare-protocol.mjs';
 import {createPairingRequest,approvePairing,receivePairing} from '../js/account-pairing.js';
 import {FIREBASE_JWKS} from '../server/platform-firebase-identity.mjs';
 import {TID82_PILOT as pilot,TID82_PRODUCTION as production} from '../server/tid-migration-lab.mjs';
+const soakMs=Number(process.env.TEACHAPP_PROTECTED_SOAK_MS??0);
+assert.ok(Number.isInteger(soakMs)&&(soakMs===0||soakMs===30000||soakMs===3600000),'Use the quick 30 s rehearsal or the full 60 min synthetic soak');
 const [bundle]=process.argv.slice(2),entries=(await readdir(bundle)).filter(n=>/\.(m?js)$/.test(n));assert.equal(entries.length,1);
 const script=await readFile(resolve(bundle,entries[0]),'utf8'),dir=await mkdtemp(join(tmpdir(),'teachapp-platform-candidate-'));
 const apiOrigin='https://platform-api.example.invalid',origin='https://platform-ui.example.invalid',issuer='https://identity.example.invalid/',audience='teachapp-candidate',clientId='candidate-test';
@@ -259,7 +261,7 @@ try{
    await a.context.close();await b.context.close();
    bindings.TEACHAPP_TID_WATCH_SYNTHETIC='true';await mf.dispose();mf=createRuntime();
    const mainOwner=await call('tid-main','identity/setup',await firebaseToken('firebase-owner'),'POST',{credential:root,name:'Main protected UI',recoveryHash:await digestToken(random())});assert.equal(mainOwner.status,201);
-   const mainDevice=await call('tid-main','identity/device',await firebaseToken('firebase-owner'),'POST',{name:'Synthetic source'});assert.equal(mainDevice.status,201);
+   let mainDevice=await call('tid-main','identity/device',await firebaseToken('firebase-owner'),'POST',{name:'Synthetic source'});assert.equal(mainDevice.status,201);
    const mainCall=(path,method='GET',body)=>call('tid-main','account-sync/'+path,mainDevice.token,method,body);
    const mainKey=await mainCall('key'),mainEnvelope=await encryptBackup({app:'teachapp-tid-sync',version:1,backupVersion:BACKUP_VERSION,binding:mainKey.binding,revision:1,data},mainKey.key);
    assert.equal((await mainCall('snapshot','PUT',{expectedRevision:0,envelope:mainEnvelope})).revision,1);
@@ -268,7 +270,7 @@ try{
    const peer=await browser.newContext({viewport:{width:1250,height:850},locale:'ru-RU',serviceWorkers:'block'});
    const pendingRoutes=new Set();let closingProtected=false;
    try{
-    const mainErrors=[],config={origin,apiOrigin,appPath:'/',workspace:'tid-main',tidSync:true,tidV2Lab:true,tidWatchSynthetic:true,firebase:{projectId:firebaseProject,apiKey:'synthetic_public_key'}};
+    const mainErrors=[],counters={requests:0,bytes:0,renews:0,refreshes:0},config={origin,apiOrigin,appPath:'/',workspace:'tid-main',tidSync:true,tidV2Lab:true,tidWatchSynthetic:true,firebase:{projectId:firebaseProject,apiKey:'synthetic_public_key'}};
     const mime={'.html':'text/html; charset=utf-8','.js':'text/javascript; charset=utf-8','.mjs':'text/javascript; charset=utf-8','.css':'text/css; charset=utf-8','.svg':'image/svg+xml','.json':'application/json','.webmanifest':'application/manifest+json','.png':'image/png'};
     const routeProtected=(context,ip)=>context.route('**/*',async route=>{
      const req=route.request(),u=new URL(req.url()),headers={'Access-Control-Allow-Origin':origin,'Access-Control-Allow-Methods':'GET, POST, PUT, OPTIONS','Access-Control-Allow-Headers':'Authorization, Content-Type','Content-Type':'application/json'};
@@ -284,11 +286,22 @@ try{
       if(u.pathname==='/v1/accounts:signInWithPassword')return route.fulfill({status:200,headers,body:JSON.stringify({localId:'firebase-owner',idToken:await firebaseToken('firebase-owner'),refreshToken:'synthetic-refresh',expiresIn:'3600'})});
       return route.abort();
      }
+     if(soakMs&&u.origin==='https://securetoken.googleapis.com'&&u.pathname==='/v1/token'){
+      if(req.method()==='OPTIONS')return route.fulfill({status:204,headers});
+      assert.equal(req.method(),'POST');
+      const body=new URLSearchParams(req.postData());
+      assert.equal(body.get('grant_type'),'refresh_token');assert.equal(body.get('refresh_token'),'synthetic-refresh');
+      counters.refreshes++;
+      return route.fulfill({status:200,headers,body:JSON.stringify({user_id:'firebase-owner',id_token:await firebaseToken('firebase-owner'),refresh_token:'synthetic-refresh',expires_in:'3600'})});
+     }
      if(u.origin===apiOrigin&&u.pathname.startsWith('/v1/workspaces/tid-main/')){
+      counters.requests++;
+      if(u.pathname.endsWith('/identity/device-renew')&&req.method()==='POST')counters.renews++;
+      counters.bytes+=Buffer.byteLength(req.postData()??'');
       const h=new Headers(await req.allHeaders());h.set('Origin',origin);h.set('CF-Connecting-IP',ip);h.delete('content-length');h.delete('host');
       const routed=(async()=>{
        const res=await mf.dispatchFetch(req.url(),{method:req.method(),headers:Object.fromEntries(h.entries()),...(req.postData()===null?{}:{body:req.postData()})});
-       const body=Buffer.from(await res.arrayBuffer());
+       const body=Buffer.from(await res.arrayBuffer());counters.bytes+=body.length;
        if(!closingProtected)await route.fulfill({status:res.status,headers:Object.fromEntries(res.headers.entries()),body});
       })();
       pendingRoutes.add(routed);
@@ -406,9 +419,49 @@ try{
    await classOn(page,offlineClass.name,15000);
    assert.equal(await revisionOn(page),3);
    console.log('Protected desktop reconnect to phone automatic load ms:',Math.round(performance.now()-recovered));
+   if(soakMs){
+    const begun=performance.now(),cadence=soakMs===30000?15000:120000;
+    const before={...counters},latencies=[];let rounds=0,sourceRenewed=begun;
+    const cdp=await Promise.all([page,otherPage].map(p=>p.context().newCDPSession(p)));
+    const heaps=async()=>Promise.all(cdp.map(async s=>(await s.send('Runtime.getHeapUsage')).usedSize));
+    const baselineHeap=await heaps(),maxHeap=[...baselineHeap];
+    while(performance.now()-begun<soakMs){
+     const due=begun+rounds*cadence;
+     if(performance.now()<due)await sleep(Math.ceil(due-performance.now()));
+     if(performance.now()-begun>=soakMs)break;
+     if(performance.now()-sourceRenewed>480000){
+      const renewal=await call('tid-main','identity/device-renew',await firebaseToken('firebase-owner'),'POST',{credential:mainDevice.token});
+      assert.equal(renewal.status,200);mainDevice=renewal;sourceRenewed=performance.now();
+     }
+     const [from,to,ctx]=rounds%2?[otherPage,page,peer]:[page,otherPage,main];
+     await from.bringToFront();
+     const offline=rounds%3===0,expected=4+rounds;
+     if(offline){await ctx.setOffline(true);await from.waitForFunction(()=>navigator.onLine===false);}
+     const record={...changedClass,name:'Synthetic soak '+expected};
+     const sentAt=performance.now();
+     await from.evaluate(async row=>(await import('/js/db.js')).put('classes',row),record);
+     if(offline){
+      assert.equal(await valueOn(from),record.name);
+      assert.equal((await mainCall('v2/head')).revision,expected-1);
+      await ctx.setOffline(false);await from.waitForFunction(()=>navigator.onLine===true);
+     }
+     await eventually(()=>revisionOn(from),expected,30000,'queued write must be acknowledged exactly once');
+     assert.equal((await mainCall('v2/head')).revision,expected);
+     await to.bringToFront();await classOn(to,record.name,30000);
+     assert.equal(await revisionOn(to),expected);
+     latencies.push(Math.round(performance.now()-sentAt));rounds++;
+     (await heaps()).forEach((value,i)=>{maxHeap[i]=Math.max(maxHeap[i],value);});
+     assert.deepEqual(mainErrors,[]);
+     console.log('PROTECTED SOAK CHECKPOINT',JSON.stringify({rounds,revision:expected,elapsedMs:Math.round(performance.now()-begun),offline,latencyMs:latencies.at(-1),requests:counters.requests-before.requests,payloadBytes:counters.bytes-before.bytes,maxHeap}));
+    }
+    const final=await recoverTidLedger({binding,key,getHead:async()=>{const {status,...head}=await mainCall('v2/head');assert.equal(status,200);return head;},getEntry:async r=>{const {status,...body}=await mainCall('v2/entry/'+r);return {status,body};}});
+    assert.equal(final.revision,3+rounds);assert.deepEqual(final.data.classes,[{...changedClass,name:'Synthetic soak '+final.revision}]);
+    if(soakMs===3600000){assert.ok(rounds>=25);assert.ok(counters.renews-before.renews>=2,'both active sessions must renew within the observation window');}
+    console.log('PROTECTED SOAK PASS',JSON.stringify({durationMs:Math.round(performance.now()-begun),rounds,revision:final.revision,latencies,requests:counters.requests-before.requests,payloadBytes:counters.bytes-before.bytes,deviceRenewals:counters.renews-before.renews,providerRefreshes:counters.refreshes-before.refreshes,baselineHeap,maxHeap,finalHeap:await heaps()}));
+   }
    const observer=await call('tid-main','identity/device',await firebaseToken('firebase-owner'),'POST',{name:'Revocation watch fixture'});
    assert.equal(observer.status,201);
-   const waiting=call('tid-main','account-sync/v2/watch/3',observer.token);
+   const waiting=call('tid-main','account-sync/v2/watch/'+(await mainCall('v2/head')).revision,observer.token);
    await sleep(350);
    const revoked=await call('tid-main','devices/revoke',mainDevice.token,'POST',{deviceId:observer.device.id});
    assert.equal(revoked.status,200);
@@ -425,6 +478,7 @@ try{
  }finally{await browser.close();}
 
 
+ if(!soakMs){
  const pcMe=await call('firebase-w','me',pc.token),phoneMe=await call('firebase-w','me',phone.token);
  assert.equal(pcMe.member.id,phoneMe.member.id);assert.notEqual(pcMe.deviceId,phoneMe.deviceId);assert.equal((await call('firebase-w','members',phone.token)).members.length,1);
  assert.equal((await call('firebase-w','devices',pc.token)).devices.length,2);
@@ -510,7 +564,6 @@ try{
  assert.equal((await prodCall()).error,'tid-v2-disabled');
  console.log('TID 8.2 PRODUCTION GATE PASS: explicit digest, exact workspace/origin, preview and default-disabled isolation; synthetic Worker only.');
 
-
-
+ }
 
 }finally{await mf.dispose();await rm(dir,{recursive:true,force:true});}
