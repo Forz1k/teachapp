@@ -50,3 +50,55 @@ test('LIVE lost ACK survives restart and takeover without rebasing stale queued 
   assert.equal(read().lease.holderId,b.member.id);
   assert.equal(read().revision,2);
 });
+
+test('two durable coachLive histories remain separate across handoff and when an offline correction rewrites the prefix',async()=>{
+ const {makeRehearsal}=await import('../tools/volley-lab/fixtures.mjs');
+ const {IDBFactory}=await import('fake-indexeddb');
+ const {reviewLiveBranches}=await import('../tools/connected-live-branch-lab.mjs');
+ const {detailEvent}=await import('../js/match-protocol.js');
+ const draft=makeRehearsal({id:'handoff'});
+ function branch(d,event){
+  const next=detailEvent(d,event);
+  return {...next,revision:d.revision+1};
+ }
+ const first=branch(draft,{type:'rally',side:'ours',kind:'kill',player:draft.lineup[0]});
+ const {createCoachSession}=await import('../js/coach.js');
+ const requestValue=req=>new Promise((resolve,reject)=>{
+  req.onsuccess=()=>resolve(req.result);req.onerror=()=>reject(req.error);
+ });
+ const devices=await Promise.all([new IDBFactory(),new IDBFactory()].map(async factory=>{
+  const req=factory.open('synthetic-live-review',1);
+  req.onupgradeneeded=()=>req.result.createObjectStore('coachLive',{keyPath:'id'});
+  const database=await requestValue(req);
+  const transaction=(names,mode,apply)=>new Promise((resolve,reject)=>{
+   const tx=database.transaction(names,mode),table=tx.objectStore('coachLive');
+   let result;
+   tx.oncomplete=()=>resolve(result);tx.onabort=()=>reject(tx.error??Error('Device transaction aborted'));
+   Promise.resolve(apply({coachLive:{get:id=>requestValue(table.get(id)),put:row=>requestValue(table.put(row))}})).then(v=>{result=v;},e=>{reject(e);try{tx.abort();}catch{}});
+  });
+  const session=()=>createCoachSession({transaction,close(){},readSnapshot(){assert.fail('Must use ordinary coachLive transaction');},del(){assert.fail('Must not delete histories');}});
+  await transaction(['coachLive'],'readwrite',s=>s.coachLive.put(first));
+  return {database,session};
+ }));
+ try{
+ const left=devices[0].session(),right=devices[1].session();
+ const local=await left.changeLiveMatch(draft.id,first.revision,{type:'rally',side:'ours',kind:'kill',player:draft.lineup[1]});
+ const active=await right.changeLiveMatch(draft.id,first.revision,{type:'rally',side:'theirs',kind:'kill',player:draft.awayLineup[0]});
+ left.close();right.close();
+ const reopened=devices.map(({session})=>session());
+ const read=i=>reopened[i].readLiveMatch(draft.id);
+ const branches={confirmed:first,local:await read(0),active:await read(1),localGeneration:1,activeGeneration:3};
+ assert.equal(branches.local.revision,branches.active.revision);
+ const review=reviewLiveBranches(branches);
+ assert.equal(review.status,'review-required');assert.equal(review.reason,'controller-changed');
+ assert.deepEqual(review.left.score,{ours:2,theirs:0});assert.deepEqual(review.right.score,{ours:1,theirs:1});
+ assert.deepEqual(await read(0),local);assert.deepEqual(await read(1),active);
+ const undone=await reopened[0].changeLiveMatch(draft.id,local.revision,null);
+ const removedPrefix=await reopened[0].changeLiveMatch(draft.id,undone.revision,null);
+ const corrected=await reopened[0].changeLiveMatch(draft.id,removedPrefix.revision,{type:'rally',side:'theirs',kind:'kill',player:draft.awayLineup[0]});
+ assert.equal(reviewLiveBranches({...branches,local:await read(0)}).reason,'corrected-confirmed-history');
+ assert.deepEqual(await read(0),corrected);assert.deepEqual(await read(1),active);
+ assert.throws(()=>reviewLiveBranches({...branches,active:{...active,id:'other'}}),/разных матчей/);
+ assert.equal(reviewLiveBranches({...branches,local:first,active:first}).status,'identical');
+ }finally{for(const {database} of devices)database.close();}
+});

@@ -278,7 +278,7 @@ try{
    const peer=await browser.newContext({viewport:{width:1250,height:850},locale:'ru-RU',serviceWorkers:'block'});
    const pendingRoutes=new Set();let closingProtected=false;
    try{
-    const mainErrors=[],counters={requests:0,bytes:0,renews:0,refreshes:0,passwords:0,mainRequests:0},config={origin,apiOrigin,appPath:'/',workspace:'tid-main',tidSync:true,tidV2Lab:true,tidWatchSynthetic:true,tidRestoreSynthetic:true,...(gradeReviewQa?{tidConflictSynthetic:true,tidGradeFenceSynthetic:true,tidGradePartialSynthetic:true}:{}),firebase:{projectId:firebaseProject,apiKey:'synthetic_public_key'}};
+    const mainErrors=[],recentSessionStatus=[],counters={requests:0,bytes:0,renews:0,refreshes:0,passwords:0,mainRequests:0},config={origin,apiOrigin,appPath:'/',workspace:'tid-main',tidSync:true,tidV2Lab:true,tidWatchSynthetic:true,tidRestoreSynthetic:true,...(gradeReviewQa?{tidConflictSynthetic:true,tidGradeFenceSynthetic:true,tidGradePartialSynthetic:true}:{}),firebase:{projectId:firebaseProject,apiKey:'synthetic_public_key'}};
     const mime={'.html':'text/html; charset=utf-8','.js':'text/javascript; charset=utf-8','.mjs':'text/javascript; charset=utf-8','.css':'text/css; charset=utf-8','.svg':'image/svg+xml','.json':'application/json','.webmanifest':'application/manifest+json','.png':'image/png'};
     const routeProtected=(context,ip)=>context.route('**/*',async route=>{
      const req=route.request(),u=new URL(req.url()),headers={'Access-Control-Allow-Origin':origin,'Access-Control-Allow-Methods':'GET, POST, PUT, OPTIONS','Access-Control-Allow-Headers':'Authorization, Content-Type','Content-Type':'application/json'};
@@ -310,6 +310,11 @@ try{
       const routed=(async()=>{
        const res=await mf.dispatchFetch(req.url(),{method:req.method(),headers:Object.fromEntries(h.entries()),...(req.postData()===null?{}:{body:req.postData()})});
        const body=Buffer.from(await res.arrayBuffer());counters.bytes+=body.length;
+       if(u.pathname.endsWith('/session/revoke')||u.pathname.endsWith('/identity/device-renew')){
+        recentSessionStatus.push({operation:u.pathname.split('/').slice(-2).join('/'),status:res.status,retryAfter:res.headers.get('Retry-After')});
+        if(recentSessionStatus.length>10)recentSessionStatus.shift();
+       }
+
        if(!closingProtected)await route.fulfill({status:res.status,headers:Object.fromEntries(res.headers.entries()),body});
       })();
       pendingRoutes.add(routed);
@@ -574,7 +579,12 @@ try{
      await closeAccount(page);
      console.log('PROTECTED TEACHID GRADE UI PASS: paired choice, no default, stale review refusal, refreshed confirmation and no extra revision.');
     }
-    assert.deepEqual(await logout(page),{revoked:true,forgotten:true});
+    await page.bringToFront();
+    assert.equal(await page.evaluate(()=>document.visibilityState),'visible');
+    assert.equal(await runtimeStatus(page),device,'account must still be connected after closing the review');
+    const logoutAfterReview=await logout(page);
+    assert.deepEqual(logoutAfterReview,{revoked:true,forgotten:true},
+      'Connected logout must revoke the server session: '+JSON.stringify(recentSessionStatus));
     await page.reload();await unlock();assert.equal(await runtimeStatus(page),null);
     assert.equal(counters.passwords,passwordBaseline);
     console.log('PROTECTED TEACHID RESUME PASS: opt-in, no TeachID calls before unlock, offline journal opens, same grant after reconnect without password, logout clears grant.');
