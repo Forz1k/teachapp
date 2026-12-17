@@ -17,10 +17,13 @@ function scenarios(createReplayCoordinator, test, assert) {
   });
   test('correction or lease loss invalidates pending and ready requests',()=>{
     const f=fixture();assert(f.c.submit(f.req,8000));f.current(false);assert(f.c.poll(8100).reason==='invalidated');assert(!f.c.canPresent(f.req));
-    f.current(true);const next={...f.req,eventIndex:2};assert(f.c.submit(next,8200));f.media({clips:[1]});const ready=f.c.poll(9000);assert(f.c.canPresent(ready.request));f.current(false);assert(!f.c.canPresent(ready.request));
+    f.current(true);const next={...f.req,eventIndex:2};assert(f.c.submit(next,8200));f.media({clips:[1]});const ready=f.c.poll(9000);assert(f.c.canPresent(ready.request));f.current(false);assert(!f.c.canPresent(ready.request));f.current(true);assert(!f.c.canPresent(ready.request));
   });
   test('newer event supersedes pending, old events cannot return',()=>{
     const f=fixture();assert(f.c.submit(f.req,8000));const next={...f.req,eventIndex:2};assert(f.c.submit(next,8100));assert(!f.c.submit(f.req,8200));assert(!f.c.canPresent(f.req));f.media({clips:[1]});assert(f.c.poll(9000).request.eventIndex===2);
+  });
+  test('only emitted request can be presented; cancellation is irreversible',()=>{
+    const f=fixture();assert(f.c.submit(f.req,8000));assert(!f.c.canPresent(f.req));f.media({clips:[1]});const ready=f.c.poll(9000);assert(!f.c.canPresent({...ready.request}));assert(f.c.canPresent(ready.request));f.c.cancel();assert(!f.c.canPresent(ready.request));
   });
   test('session switch clears queued media and rejects previous lease',()=>{
     const f=fixture();assert(f.c.submit(f.req,8000));f.c.reset('lease-2');assert(f.c.poll(8100).status==='idle');assert(!f.c.submit(f.req,8200));assert(!f.c.canPresent(f.req));assert(f.c.submit({...f.req,session:'lease-2'},8300));
