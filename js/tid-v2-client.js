@@ -3,7 +3,7 @@
  */
 import {SCHEMA} from './db.js';
 import {defaultSettings} from './model.js';
-import {lessonHistoryKey} from './grade-history.js';
+import {gradeState,lessonHistoryKey} from './grade-history.js';
 import {projectTidData,mergeTidData} from './tid-sync.js';
 import {syncValuesEqual as same} from './sync.js';
 import {checkedTidProjection,tidDataDigest,buildTidDelta,applyTidDelta} from './tid-v2-delta.js';
@@ -36,7 +36,7 @@ function verifyLinkedGradeChoices(details,choices){
   }
  }
 }
-export function reviewTidV2Merge({base,local,remote,resolution,review,fp,previousApproval=false,postAck=false}){
+export function reviewTidV2Merge({base,local,remote,resolution,review,fp,previousApproval=false,postAck=false,capture=false}){
  if(resolution&&resolution.fingerprint!==fp)return {stop:result('review',{reason:'changed'})};
  const policy={mergeIndependentClassFields:true};
  const first=mergeTidData(base,local,remote,{},policy);
@@ -46,7 +46,7 @@ export function reviewTidV2Merge({base,local,remote,resolution,review,fp,previou
  check(Object.keys(choices).every(k=>keys.has(k)),'unknown conflict choice');
  verifyLinkedGradeChoices(first.details??[],choices);
  const merged=first.conflicts?mergeTidData(base,local,remote,choices,policy):first;
- if(merged.conflicts)return {stop:result('conflict',{conflicts:merged.conflicts,...(review?{details:merged.details,fingerprint:fp}:{})})};
+ if(merged.conflicts)return {stop:result('conflict',{conflicts:merged.conflicts,...(review?{details:merged.details,fingerprint:fp}:{})}),...(capture?{captureDetails:merged.details}:{})};
  const next=checkedTidProjection(merged.data);
  // Accepted cloud deletions can follow the checkpoint. New deletions of
  // remote rows or a conflicting local row require explicit review.
@@ -54,7 +54,24 @@ export function reviewTidV2Merge({base,local,remote,resolution,review,fp,previou
  const newDelete=(!postAck&&removed(remote,next)>0)||removed(local,next)>0&&(!previousApproval||first.conflicts>0);
  if(review)return {stop:result('review-ready',{fingerprint:fp,deletes})};
  if(newDelete&&resolution?.allowDeletes!==true)return {stop:result('review',{reason:'deletion',deletes})};
- return {next};
+ return {next,...(capture?{captureDetails:first.details??[]}:{})};
+}
+async function gradeConflictEvidence({local,cloud,checkpoint,cloudRevision,details,binding}){
+ if(!checkpoint)return [];
+ const base=checkpoint.data;
+ const source=[base,local,cloud],histories=source.map(d=>new Map(d.workRecords.map(r=>[r.id,r])));
+ const entries=[];
+ for(const detail of details){
+  if(detail.store!=='marks')continue;
+  const rows=[detail.base,detail.local,detail.remote],mark=rows[0];
+  if(!mark||!rows.every(r=>r&&r.studentId===mark.studentId&&r.lessonId===mark.lessonId&&['1','2','3','4','5'].includes(r.value))||rows[1].value===rows[2].value)continue;
+  const {studentId,lessonId}=mark,historyKey=lessonHistoryKey(studentId,lessonId);
+  const versions=rows.map((r,i)=>({grade:gradeState(r),history:histories[i].get(historyKey)??null}));
+  // A later unrelated revision must not create another copy of this dispute.
+  const id=Array.from(new Uint8Array(await crypto.subtle.digest('SHA-256',new TextEncoder().encode(JSON.stringify([binding,studentId,lessonId,versions])))),b=>b.toString(16).padStart(2,'0')).join('');
+  entries.push({id,studentId,lessonId,baseRevision:checkpoint.revision,cloudRevision,base:versions[0],local:versions[1],cloud:versions[2]});
+ }
+ return entries;
 }
 async function validateCheckpoint(cp,binding){
  if(cp===null)return;
@@ -76,7 +93,7 @@ async function pendingTarget(p,key,binding){
  check(await tidDataDigest(data)===p.targetDigest,'outbox digest mismatch');
  return {source,data};
 }
-export function createTidClientLab({store,transport,binding,key,permitted=()=>true,online=()=>true,requestId=randomId,receiptOnly=false}){
+export function createTidClientLab({store,transport,binding,key,permitted=()=>true,online=()=>true,requestId=randomId,receiptOnly=false,captureGradeConflicts=false}){
  check(hash(binding)&&hash(key),'invalid client context');
  let busy=false;
  const guard=()=>check(permitted()&&online(),'sync interrupted');
@@ -136,7 +153,12 @@ export function createTidClientLab({store,transport,binding,key,permitted=()=>tr
    const empty=blank(),cloud=remote.data??empty,base=row.checkpoint?.data??empty;
    if(!row.checkpoint&&!same(local,empty)&&!same(local,cloud)&&!initialize)return result('setup',{reason:'first-sync'});
    const fp=await fingerprint(row,remote,'merge');
-   const merged=reviewTidV2Merge({base,local,remote:cloud,resolution,review,fp,previousApproval:!!row.checkpoint});
+   const capture=captureGradeConflicts&&!review&&!!row.checkpoint;
+   const merged=reviewTidV2Merge({base,local,remote:cloud,resolution,review,fp,previousApproval:!!row.checkpoint,capture});
+   if(capture&&merged.captureDetails?.length&&(!merged.stop||merged.stop.status==='conflict')){
+    const entries=await gradeConflictEvidence({local,cloud,checkpoint:row.checkpoint,cloudRevision:remote.revision,details:merged.captureDetails,binding});
+    if(entries.length){guard();if(!await store.captureGradeConflicts(row.generation,entries,()=>permitted()&&online()))return stale();guard();}
+   }
    if(merged.stop)return merged.stop;
    const next=merged.next;
    if(same(next,cloud)){

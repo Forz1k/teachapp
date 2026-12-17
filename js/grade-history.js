@@ -14,6 +14,7 @@ const same=(a,b)=>a.value===b.value&&a.weight===b.weight&&a.uniform===b.uniform&
 const validState=(s,scope)=>only(s,scope==='lesson'?['value','weight','extraGrades','uniform']:['value','weight'])&&(s.value===null||['1','2','3','4','5'].includes(s.value))&&(scope==='final'||s.value===null?s.weight===null:[1,2].includes(s.weight))&&
  (s.uniform===undefined||['warning','penalty'].includes(s.uniform))&&
  (s.extraGrades===undefined||(s.value!==null&&Array.isArray(s.extraGrades)&&s.extraGrades.length>0&&s.extraGrades.length<MAX_LESSON_GRADES&&s.extraGrades.every(v=>VALUES.includes(v))));
+export const validLessonGradeHistoryState=s=>validState(s,'lesson');
 export function validateGradeHistory(r){
  check(only(r,['id','kind','scope','studentId','lessonId','from','to','periodName','events'])&&r.kind==='gradeHistory'&&text(r.id)&&text(r.studentId)&&['lesson','final'].includes(r.scope),'Повреждена история оценки');
  if(r.scope==='lesson')check(text(r.lessonId)&&r.id===lessonHistoryKey(r.studentId,r.lessonId)&&r.from===undefined&&r.to===undefined&&r.periodName===undefined,'Некорректная ссылка истории урока');

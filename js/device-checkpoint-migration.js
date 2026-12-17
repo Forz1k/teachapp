@@ -1,5 +1,6 @@
 /* Read-only validation and separation of device-local sync state for the
  * explicit encrypted migration rehearsal. Not a sync client or portable backup. */
+import {lessonHistoryKey,validLessonGradeHistoryState,validateGradeHistory} from './grade-history.js';
 import {normalizeTidLedgerPacket} from './tid-v2-wire.js';
 import {normalizeEndpoint,isSyncCheckpoint} from './sync.js';
 const areas=['school','coach'],check=(v,m)=>{if(!v)throw Error(m);};
@@ -22,11 +23,32 @@ function validTidV2(row){
  const c=row.checkpoint,p=row.pending;
  return exact(c,['binding','revision','data','digest'])&&c.binding===row.binding&&rev(c.revision)&&c.revision>=1&&hash(c.digest)&&projectionShape(c.data)&&(p===null||exact(p,['packet','source','base','targetDigest','acked'])&&!!normalizeTidLedgerPacket(p.packet,row.binding)&&p.packet.kind==='delta'&&p.packet.expectedRevision>=c.revision&&hash(p.targetDigest)&&typeof p.acked==='boolean'&&projectionShape(p.source)&&projectionShape(p.base));
 }
+export const TID_GRADE_CONFLICTS='sync-checkpoint-tid-grade-conflicts';
+export const tidGradeConflictLimit=16;
+export function validateTidGradeConflictArchive(row){
+ check(exact(row,['id','binding','entries'])&&row.id===TID_GRADE_CONFLICTS&&hash(row.binding)&&Array.isArray(row.entries)&&row.entries.length>0&&row.entries.length<=tidGradeConflictLimit,'Некорректный архив конфликтов оценок');
+ const ids=new Set(),identifier=x=>typeof x==='string'&&x.length>0&&x.length<=200;
+ for(const entry of row.entries){
+  check(exact(entry,['id','studentId','lessonId','baseRevision','cloudRevision','base','local','cloud'])&&hash(entry.id)&&!ids.has(entry.id)&&identifier(entry.studentId)&&identifier(entry.lessonId)&&rev(entry.baseRevision)&&entry.baseRevision>=1&&rev(entry.cloudRevision)&&entry.cloudRevision>=entry.baseRevision,'Некорректная запись конфликта');
+  ids.add(entry.id);
+  for(const branch of [entry.base,entry.local,entry.cloud]){
+   check(exact(branch,['grade','history'])&&validLessonGradeHistoryState(branch.grade)&&branch.grade.value!==null,'Некорректное значение в архиве конфликтов');
+   if(branch.history!==null){
+    const history=validateGradeHistory(branch.history);
+    check(history.scope==='lesson'&&history.id===lessonHistoryKey(entry.studentId,entry.lessonId),'Другая история в архиве конфликтов');
+   }
+  }
+  check(entry.local.grade.value!==entry.cloud.grade.value,'Архив не содержит разных оценок');
+ }
+ check(new TextEncoder().encode(JSON.stringify(row)).byteLength<=256*1024,'Архив конфликтов заполнен');
+ return row;
+}
 export function validateDeviceCheckpoints(rows){
  check(Array.isArray(rows)&&rows.length<=8,'Неизвестные контрольные точки устройства');
  const byId=new Map();
  for(const row of rows){
   check(row&&typeof row.id==='string'&&!byId.has(row.id),'Повтор контрольной точки устройства');
+  if(row.id===TID_GRADE_CONFLICTS){validateTidGradeConflictArchive(row);byId.set(row.id,row);continue;}
   if(row.id==='sync-checkpoint-tid-v1'){check(exact(row,['id','binding','revision','envelope','successfulAt'])&&hash(row.binding)&&rev(row.revision)&&row.revision>0&&envelope(row.envelope)&&typeof row.successfulAt==='string'&&Number.isFinite(Date.parse(row.successfulAt)),'Некорректная точка TID v1');byId.set(row.id,row);continue;}
   if(row.id==='sync-checkpoint-tid-v2'){check(validTidV2(row),'Некорректная точка TID v2');byId.set(row.id,row);continue;}
   if(row.id.startsWith('sync-checkpoint-migration-')){
@@ -48,6 +70,8 @@ export function validateDeviceCheckpoints(rows){
   if(status)check(cp&&['endpoint','workspaceId','revision','protocol'].every(k=>cp[k]===status[k]),'Состояние синхронизации не совпадает с контрольной точкой');
  }
  const v2=byId.get('sync-checkpoint-tid-v2'),v1=byId.get('sync-checkpoint-tid-v1');
+ const conflicts=byId.get(TID_GRADE_CONFLICTS);
+ if(v2&&conflicts)check(conflicts.binding===v2.binding,'Архив конфликтов привязан к другой базе');
  if(v2)check(v2.source.kind==='new'?!v1:v1&&v1.binding===v2.source.binding&&v1.revision===v2.source.revision,'Не совпадает исходная точка TID');
  return structuredClone(rows);
 }

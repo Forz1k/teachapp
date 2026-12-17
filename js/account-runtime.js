@@ -78,6 +78,7 @@ export function createAccountRuntime({config=teachappIdConfig,location=globalThi
  return {
   configured:!!cfg,
   tidWatchEnabled:watchEnabled,
+  canCaptureSyntheticGradeConflicts:()=>protectedRestore()&&cfg.tidConflictSynthetic===true,
   async waitForTidRevision(revision,signal){
    const e=epoch,s=state;
    guard(e);if(!watchEnabled||!s||s.remembered&&!protectedRestore()||s.expiresAt<=Date.now()+25000||!Number.isSafeInteger(revision)||revision<0||revision>999999)throw Error('Наблюдение недоступно');

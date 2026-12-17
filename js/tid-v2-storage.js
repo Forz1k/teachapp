@@ -6,12 +6,14 @@ import {validateBackup,BACKUP_VERSION} from './backup.js';
 import {defaultSettings} from './model.js';
 import {projectTidData,TID_CHECKPOINT} from './tid-sync.js';
 import {checkedTidProjection,tidDataDigest} from './tid-v2-delta.js';
+import {gradeState,lessonHistoryKey} from './grade-history.js';
 import {syncValuesEqual as same} from './sync.js';
 import {verifyCurrentEncryptedRecoveryCopy} from './encrypted-storage.js';
 import {decryptBackup} from './privacy.js';
 import {verifyTidBackup} from './tid-v2-backup.js';
 import {recoverTidLedger} from './tid-v2-recovery.js';
 import {reviewTidV2Merge} from './tid-v2-client.js';
+import {TID_GRADE_CONFLICTS,tidGradeConflictLimit,validateTidGradeConflictArchive} from './device-checkpoint-migration.js';
 export const TID_V2_CHECKPOINT='sync-checkpoint-tid-v2';
 const names=Object.keys(db.SCHEMA),check=(ok,msg)=>{if(!ok)throw Error(msg);};
 const hash=x=>typeof x==='string'&&/^[a-f0-9]{64}$/.test(x);
@@ -218,6 +220,26 @@ export function createProtectedTidV2Store({access=db,binding,permitted=()=>true}
  function view(d){eligible(d);const m=meta(d,TID_V2_CHECKPOINT);check(m?.phase==='active'&&m.binding===binding,'Устройство не подготовлено для TID v2');return {binding,generation:m.generation,local:projectTidData(d),checkpoint:structuredClone(m.checkpoint),pending:structuredClone(m.pending)};}
  return {
   async read(){guard();const data=await access.dumpAll();guard();const row=view(data);captured={row:structuredClone(row),marker:structuredClone(meta(data,TID_V2_CHECKPOINT))};return row;},
+  async captureGradeConflicts(generation,entries,allowed=()=>true){
+   guard();const old=captured;
+   if(!old||old.row.generation!==generation)return false;
+   check(entries.length>0&&entries.length<=tidGradeConflictLimit,'Слишком много конфликтов для локального архива');
+   const from=(projection,{studentId,lessonId})=>({
+    grade:gradeState(projection.marks.find(r=>r.studentId===studentId&&r.lessonId===lessonId)),
+    history:projection.workRecords.find(r=>r.id===lessonHistoryKey(studentId,lessonId))??null
+   });
+   check(old.row.checkpoint&&entries.every(entry=>entry.baseRevision===old.row.checkpoint.revision&&same(entry.base,from(old.row.checkpoint.data,entry))&&same(entry.local,from(old.row.local,entry))),'Основание конфликта изменилось');
+   return access.syncTransaction(names,'readwrite',async stores=>{
+    guard();check(allowed(),'Обмен прерван');const latest=await load(stores),row=view(latest);
+    if(!same(row,old.row)||!same(meta(latest,TID_V2_CHECKPOINT),old.marker))return false;
+    const previous=meta(latest,TID_GRADE_CONFLICTS);
+    if(previous)check(previous.binding===binding,'Архив конфликтов привязан к другой базе');
+    const seen=new Set(previous?.entries.map(x=>x.id)??[]),fresh=entries.filter(x=>!seen.has(x.id));
+    if(!fresh.length)return true;
+    const archive=validateTidGradeConflictArchive({id:TID_GRADE_CONFLICTS,binding,entries:[...(previous?.entries??[]),...fresh]});
+    await stores.meta.put(archive);guard();check(allowed(),'Обмен прерван');return true;
+   });
+  },
   async compareAndSwap(generation,next,allowed=()=>true){
    guard();const old=captured;check(old&&next.binding===binding&&rev(generation)&&rev(generation+1),'Некорректная запись TID');
    if(old.row.generation!==generation)return false;

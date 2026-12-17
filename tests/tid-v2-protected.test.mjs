@@ -2,12 +2,12 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import {DatabaseSync} from 'node:sqlite';
 import {SCHEMA} from '../js/db.js';
-import {IDBFactory} from 'fake-indexeddb';
+import {IDBFactory,IDBObjectStore} from 'fake-indexeddb';
 import {prepareNativeEncryptionCopy,activateNativeEncryption,openEncryptedStorage,exportEncryptedRecoveryCopy,recoverIntoEmptyEncryptedStorage,PROTECTED_TID_LOCAL_COMMIT} from '../js/encrypted-storage.js';
 import {prepareProtectedTidV2,migratePreparedTidV2,cancelPreparedTidV2,adoptProtectedTidV2,createProtectedTidV2Store,joinBlankProtectedTidV2,prepareJoinProtectedTidV2,finishJoinProtectedTidV2,finishProtectedTidV2Rollback,TID_V2_CHECKPOINT} from '../js/tid-v2-storage.js';
 import {runProtectedTidV2,tidV2RuntimeAllowed,protectedTidV2Maintenance,tidV2Capacity} from '../js/tid-v2-runtime.js';
 import {createTidSyncEngine,TID_CHECKPOINT} from '../js/tid-sync.js';
-import {splitDeviceSnapshot,validateDeviceCheckpoints} from '../js/device-checkpoint-migration.js';
+import {splitDeviceSnapshot,TID_GRADE_CONFLICTS,validateDeviceCheckpoints} from '../js/device-checkpoint-migration.js';
 import {defaultSettings} from '../js/model.js';
 import {appendGradeHistory,gradeState,lessonHistoryKey} from '../js/grade-history.js';
 import {projectTidData} from '../js/tid-sync.js';
@@ -436,8 +436,26 @@ test('Two protected journals retain conflicting grade edits and reject a grade/h
  await edit(a.access,'4');await a.access.edit('classes',{id:'independent',name:'Independent pending class',gradeLevel:7});
  await use(away,()=>edit(b,'5'));const remote=await phoneSync();
  assert.equal(remote.status,'synced');assert.equal(remote.revision,base.revision+1);
+ const archiveOf=d=>d.meta.find(r=>r.id===TID_GRADE_CONFLICTS);
  const first=await a.sync({maintenance:false});assert.equal(first.status,'conflict');assert.equal(first.conflicts,2);assert.equal(first.details,undefined);
- await a.access.reopen();
+ const untouched=await a.access.dumpAll();
+ assert.equal(archiveOf(untouched),undefined,'capture is disabled by default');
+ a.runtime.canCaptureSyntheticGradeConflicts=()=>true;
+ const add=IDBObjectStore.prototype.add;
+ IDBObjectStore.prototype.add=function(...args){
+  if(this.transaction.mode==='readwrite'&&this.name==='workspace')throw new DOMException('Synthetic quota','QuotaExceededError');
+  return add.apply(this,args);
+ };
+ try{await assert.rejects(a.sync({maintenance:false}),{name:'QuotaExceededError'});}
+ finally{IDBObjectStore.prototype.add=add;}
+ assert.deepEqual(await a.access.dumpAll(),untouched,'failed encrypted capture is atomic');
+ await a.sync({maintenance:false});await a.access.reopen();
+ const archive=archiveOf(await a.access.dumpAll());assert.equal(archive.entries.length,1);
+ const [entry]=archive.entries;
+ assert.deepEqual([entry.base.grade.value,entry.local.grade.value,entry.cloud.grade.value],['3','4','5']);
+ assert.deepEqual([entry.local.history.events.at(-1).after.value,entry.cloud.history.events.at(-1).after.value],['4','5']);
+ assert.equal(entry.baseRevision,base.revision);assert.equal(entry.cloudRevision,remote.revision);
+ await a.sync({maintenance:false});assert.deepEqual(archiveOf(await a.access.dumpAll()),archive,'retry does not duplicate evidence');
  const local=await a.access.dumpAll(),otherBefore=await use(away,()=>b.dumpAll());
  assert.equal(local.marks[0].value,'4');assert.equal(otherBefore.marks[0].value,'5');
  assert.equal(local.workRecords.find(r=>r.id===historyKey).events.at(-1).after.value,'4');
@@ -457,4 +475,21 @@ test('Two protected journals retain conflicting grade edits and reject a grade/h
  const final=await use(away,()=>b.dumpAll());
  assert.equal(final.marks[0].value,'5');assert.equal(final.workRecords.find(r=>r.id===historyKey).events.at(-1).after.value,'5');
  assert.equal(final.classes.find(r=>r.id==='independent').name,'Independent edit after review');
+ assert.equal(archiveOf(final),undefined,'private conflict evidence must not enter the normal ledger or peer profile');
+ await a.access.reopen();const resolved=await a.access.dumpAll();
+ assert.deepEqual(archiveOf(resolved),archive,'both branches remain archived after choosing the active grade');
+ assert.equal(archiveOf(projectTidData(resolved)),undefined);
+ assert.equal(archiveOf(splitDeviceSnapshot(resolved).portable),undefined);
+ const deviceState=splitDeviceSnapshot(resolved).device;
+ assert.deepEqual(validateDeviceCheckpoints(deviceState).find(r=>r.id===TID_GRADE_CONFLICTS),archive);
+ const wrong={...archive,binding:'f'.repeat(64)};
+ assert.throws(()=>validateDeviceCheckpoints(deviceState.map(r=>r.id===TID_GRADE_CONFLICTS?wrong:r)),/другой базе/);
+ const protectedFile=await exportEncryptedRecoveryCopy({data:resolved,backupPassword});
+ assert.doesNotMatch(protectedFile,/synthetic-pupil|grade-conflicts/);
+ globals();const restored=environment();Object.assign(globalThis,home);
+ await use(restored,async()=>{
+  await recoverIntoEmptyEncryptedStorage({passwords,backupPassword,file:protectedFile,confirmed:true});
+  const device=await openVaultAccess(t),data=await device.dumpAll();
+  assert.equal(data.marks[0].value,'5');assert.deepEqual(archiveOf(data),archive);
+ });
 });
