@@ -1,0 +1,26 @@
+{
+  "name": "teachapp-broadcast-private-candidate",
+  "main": "tools/broadcast-lab/signal-worker.mjs",
+  "compatibility_date": "2026-11-01",
+  "workers_dev": false,
+  "preview_urls": false,
+  "observability": {
+    "enabled": false
+  },
+  "durable_objects": {
+    "bindings": [
+      {
+        "name": "SIGNAL_ROOM",
+        "class_name": "SignalRoom"
+      }
+    ]
+  },
+  "migrations": [
+    {
+      "tag": "v1",
+      "new_sqlite_classes": [
+        "SignalRoom"
+      ]
+    }
+  ]
+}

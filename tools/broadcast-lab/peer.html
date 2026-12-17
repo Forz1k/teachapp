@@ -1,0 +1,14 @@
+<!doctype html>
+<html lang="ru"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<meta name="robots" content="noindex,nofollow"><meta name="referrer" content="no-referrer">
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'self'; style-src 'self'; media-src 'self' blob:; connect-src 'none'; base-uri 'none'; form-action 'none'">
+<title>Volley26 | Тест видеосвязи</title><link rel="stylesheet" href="./camera.css"><link rel="stylesheet" href="./peer.css"><script type="module" src="./peer-screen.mjs"></script></head>
+<body><main><header><p class="eyebrow">VOLLEY26 / PRIVATE LAB</p><h1>Тест прямого эфира</h1><p>Одна камера и один зритель. Только синтетическая сцена, без участников матча. Закрытая проверка; не публичная трансляция.</p></header>
+<section class="monitor"><video id="video" muted playsinline autoplay controls></video><div class="monitor-label"><span id="status" role="status" aria-live="polite">Отключено</span></div></section>
+<section class="controls"><label class="consent"><input type="checkbox" id="consent" autocomplete="off"><span>Подтверждаю, что в кадре только разрешённый тестовый объект, а сигнальные данные передаю лично доверенному устройству.</span></label>
+<div class="buttons"><button id="offer" disabled>Камера: создать предложение</button><button id="answer" disabled>Зритель: создать ответ</button><button id="accept" disabled>Камера: принять ответ</button><button id="stop" disabled>Отключить</button></div>
+<label for="incoming">Полученный код соединения</label><textarea id="incoming" rows="5" spellcheck="false" autocomplete="off" maxlength="65536"></textarea>
+<label for="outgoing">Код для второго устройства</label><textarea id="outgoing" rows="5" spellcheck="false" readonly></textarea>
+<button id="copy" disabled>Копировать код</button>
+<p id="info" role="status">HTTPS или localhost. Передавай коды только по закрытому каналу. Не публикуй их. При отключении камеры соединение закрывается.</p></section>
+</main></body></html>

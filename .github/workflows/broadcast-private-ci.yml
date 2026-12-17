@@ -1,0 +1,35 @@
+name: Volley26 private broadcast checks
+on:
+  push:
+    branches: ['feature/volley26-video-broadcast']
+  pull_request:
+    paths:
+      - 'tools/broadcast-lab/**'
+      - 'tests/broadcast-*.test.mjs'
+      - 'wrangler.broadcast-private-candidate.jsonc'
+      - '.github/workflows/broadcast-private-ci.yml'
+permissions:
+  contents: read
+concurrency:
+  group: broadcast-private-${{ github.ref }}
+  cancel-in-progress: true
+jobs:
+  verify:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    env:
+      WRANGLER_SEND_METRICS: 'false'
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '24'
+      - name: Syntax
+        run: |
+          for f in tools/broadcast-lab/*.mjs; do node --check "$f"; done
+      - name: Isolated broadcast unit tests
+        run: node --test tests/broadcast-*.test.mjs
+      - name: Compile private signaling worker without deployment
+        run: npx --yes wrangler@4.161.0 deploy --dry-run --config wrangler.broadcast-private-candidate.jsonc --outdir "${RUNNER_TEMP}/broadcast-private-build"
+      - name: Real Chromium synthetic media transport
+        run: node tools/broadcast-lab/browser-smoke.mjs
