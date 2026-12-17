@@ -240,7 +240,7 @@ export function openTeachAppId(back=closeSheet,{firstReview=false}={}){
       if(!verified||verified.id!==copies.value||!records.value)throw Error('Сначала проверьте копию и выберите запись');
       const copyId=verified.id,selection=[JSON.parse(records.value)],r=await maintenance({action:'restore',copyId,selection});
       if(r.status!=='review')throw Error('Запись конфликтует с существующими данными');
-      if(!await confirmDialog({title:'Восстановить запись?',text:'Добавляемых записей: '+r.added.length+'. Существующие записи не заменяются. Связанные записи должны присутствовать.',ok:'Восстановить'}))return;
+      if(!await confirmDialog({title:'Восстановить запись?',text:'Добавляемых записей: '+r.added.length+'. '+(r.added.length>1?'Включены отсутствующие связанные записи. ':'')+'Существующие записи не заменяются.',ok:'Восстановить'}))return;
       const applied=await maintenance({action:'restore',copyId,selection,confirm:r.fingerprint});
       if(applied.status!=='restored')throw Error('Данные изменились. Проверьте снова.');await S.load();guard();notice.textContent='Восстановлено: '+applied.added+'. Выполните синхронизацию.';
      })),btn('Удалить старую копию',run(async()=>{

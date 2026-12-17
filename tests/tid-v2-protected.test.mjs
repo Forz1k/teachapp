@@ -350,6 +350,57 @@ test('Protected TID v2 foreground backup, capacity, restore, prune and verified 
  assert.equal(marker(await a.access.dumpAll()),undefined);
  a.runtime.setActive(false);await assert.rejects(maintain({action:'history'}),/владелец/);
 });
+test('Protected restore confirms full missing lesson grade context without overwriting existing pupil or grade',async t=>{
+ const group={id:'restore-school-group',name:'Synthetic 7R',gradeLevel:7};
+ const pupil={id:'restore-school-pupil',classId:group.id,fullName:'Synthetic pupil'};
+ const lesson={id:'restore-school-lesson',classId:group.id,date:'2026-09-10'};
+ const mark={id:'restore-school-grade',studentId:pupil.id,lessonId:lesson.id,value:'4',source:'manual',flag:null};
+ const historyKey=lessonHistoryKey(pupil.id,lesson.id);
+ const a=await setup(t,d=>{d.classes.push(group);d.students.push(pupil);d.lessons.push(lesson);d.marks.push(mark);});
+ await a.prepare();await a.migrate();
+ await a.access.syncTransaction('workRecords','readwrite',s=>appendGradeHistory(s.workRecords,{scope:'lesson',studentId:pupil.id,lessonId:lesson.id},gradeState(null),gradeState(mark)));
+ await a.sync({maintenance:false});
+ const policy={runtime:a.runtime,access:a.access,enabled:true};
+ const maintain=options=>protectedTidV2Maintenance(policy,options);
+ const saved=await maintain({action:'backup'});assert.equal(saved.status,'verified');
+ const verify=await maintain({action:'verify',copyId:saved.id});
+ const history=verify.data.workRecords.find(r=>r.id===historyKey);assert.equal(history.events.at(-1).after.value,'4');
+ await a.access.syncTransaction(['marks','lessons','students','classes','workRecords'],'readwrite',async tx=>{
+  for(const [table,id] of [['marks',mark.id],['workRecords',history.id],['lessons',lesson.id],['students',pupil.id],['classes',group.id]])await tx[table].delete(id);
+ });
+ const deletionReview=await a.sync({review:true});
+ assert.equal(deletionReview.status,'review-ready');assert.equal(deletionReview.deletes,5);
+ assert.equal((await a.sync({resolution:{fingerprint:deletionReview.fingerprint,choices:{},allowDeletes:true},maintenance:false})).status,'synced');
+ const opts={action:'restore',copyId:saved.id,selection:[{store:'marks',id:mark.id}]};
+ const preview=await maintain(opts);
+ assert.equal(preview.status,'review');
+ assert.deepEqual(preview.added,[{store:'classes',id:group.id},{store:'students',id:pupil.id},{store:'lessons',id:lesson.id},{store:'workRecords',id:history.id},{store:'marks',id:mark.id}]);
+ const absent=await a.access.dumpAll();assert.ok(!absent.marks.some(r=>r.id===mark.id));
+ const rev=marker(absent).checkpoint.revision;
+ const renamed={...group,name:'New synthetic title'};
+ await a.access.edit('classes',renamed);
+ assert.deepEqual(await maintain({...opts,confirm:preview.fingerprint}),{status:'review',reason:'changed'});
+ const fresh=await maintain(opts);assert.equal(fresh.added.length,4,'an existing line is not replaced');
+ assert.deepEqual(await maintain({...opts,confirm:fresh.fingerprint}),{status:'restored',added:4});
+ const restored=await a.access.dumpAll();
+ assert.deepEqual(restored.classes.find(r=>r.id===group.id),renamed);
+ assert.deepEqual(restored.students.find(r=>r.id===pupil.id),pupil);
+ assert.deepEqual(restored.lessons.find(r=>r.id===lesson.id),lesson);
+ assert.deepEqual(restored.marks.find(r=>r.id===mark.id),mark);
+ assert.deepEqual(restored.workRecords.find(r=>r.id===history.id),history);
+ assert.equal(a.f.run({path:'account-sync/v2/head'}).body.revision,rev,'restore remains a local edit until normal sync');
+ await a.access.syncTransaction('marks','readwrite',async s=>{await s.marks.delete(mark.id);await s.marks.put({...mark,id:'replacement-grade',value:'5'});});
+ const competing=await a.access.dumpAll();
+ assert.deepEqual(await maintain(opts),{status:'conflict',conflicts:[{store:'marks',id:'replacement-grade'}],added:[],skipped:[]});
+ assert.deepEqual(await a.access.dumpAll(),competing);
+ await a.access.syncTransaction(['marks','workRecords','students'],'readwrite',async tx=>{
+  await tx.marks.delete('replacement-grade');await tx.workRecords.delete(history.id);
+  await tx.students.put({...pupil,classId:'one'});
+ });
+ const moved=await a.access.dumpAll();
+ assert.deepEqual(await maintain(opts),{status:'conflict',conflicts:[{store:'students',id:pupil.id}],added:[],skipped:[]});
+ assert.deepEqual(await a.access.dumpAll(),moved,'a past grade must not move a pupil back to the old class');
+});
 test('TID v2 capacity warnings are bounded and reject malformed inventory',()=>{
  const h={revision:120,count:100,bytes:13*1024*1024};
  const copies=Array.from({length:7},(_,i)=>({id:String(i).repeat(32),revision:100-i,createdAt:1000,bytes:1024}));
