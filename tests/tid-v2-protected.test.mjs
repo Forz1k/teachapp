@@ -9,6 +9,7 @@ import {runProtectedTidV2,tidV2RuntimeAllowed,protectedTidV2Maintenance,tidV2Cap
 import {createTidSyncEngine,TID_CHECKPOINT} from '../js/tid-sync.js';
 import {splitDeviceSnapshot,validateDeviceCheckpoints} from '../js/device-checkpoint-migration.js';
 import {defaultSettings} from '../js/model.js';
+import {appendGradeHistory,gradeState,lessonHistoryKey} from '../js/grade-history.js';
 import {projectTidData} from '../js/tid-sync.js';
 import {BACKUP_VERSION} from '../js/backup.js';
 import {encryptBackup,decryptBackup} from '../js/privacy.js';
@@ -60,11 +61,11 @@ async function openVaultAccess(t){
  const access={isEncryptedStorage:()=>true,encryptedStorageAllowed:()=>!session.isClosed(),dumpAll:()=>session.transaction(names,'readonly',async s=>Object.fromEntries(await Promise.all(names.map(async n=>[n,await s[n].getAll()])))),syncTransaction:(...args)=>session.syncTransaction(...args),edit:(n,r)=>session.transaction([n],'readwrite',s=>s[n].put(r)),reopen:async()=>{session.close();session=await openEncryptedStorage({passwords});},close:()=>session.close()};
  return access;
 }
-function runtimeFor(f){
- let active=true,lost=false,drop=false;const actor={uid:'synthetic-owner',workspace:'demo',deviceId:'pc',member:{role:'owner'}};
+function runtimeFor(f,{deviceId='pc',bearer=auth}={}){
+ let active=true,lost=false,drop=false;const actor={uid:'synthetic-owner',workspace:'demo',deviceId,member:{role:'owner'}};
  const r={nativeSyncEnabled:true,status:()=>active?actor:null,request:async(path,method='GET',body)=>{
   if(drop&&path==='account-sync/v2/append'){drop=false;throw Error('not sent');}
-  const input={path,method,body};const prepared=method==='POST'?await f.prepare(input):null;
+  const input={path,method,body,auth:bearer};const prepared=method==='POST'?await f.prepare(input):null;
   const result=f.run(input,prepared);
   if(result.status>=400)throw Object.assign(Error(result.body.error),{status:result.status,code:result.body.error});
   if(lost&&path==='account-sync/v2/append'){lost=false;throw Error('lost ACK');}
@@ -408,4 +409,52 @@ test('Protected commit hint only fires for durable local changes in the active d
  await a.sync({maintenance:false});assert.equal(seen.length,1);
  await a.access.edit('meta',{...current,theme:'light',rules:{...current.rules,capAt3OnBad:true}});
  assert.equal(seen.length,2);
+});
+
+test('Two protected journals retain conflicting grade edits and reject a grade/history choice from different devices',async t=>{
+ const pupil={id:'synthetic-pupil',classId:'one',fullName:'Synthetic pupil'};
+ const lesson={id:'synthetic-lesson',classId:'one',date:'2026-09-10'};
+ const mark={id:'synthetic-mark',studentId:pupil.id,lessonId:lesson.id,value:'3'};
+ const historyKey=lessonHistoryKey(pupil.id,lesson.id);
+ const a=await setup(t,data=>{data.students.push(pupil);data.lessons.push(lesson);data.marks.push(mark);});
+ await a.prepare();await a.migrate();const base=await a.sync({maintenance:false});
+ const environment=()=>({indexedDB,localStorage,navigator});
+ const home=environment();
+ const use=async(env,fn)=>{const saved=environment();Object.assign(globalThis,env);try{return await fn();}finally{Object.assign(globalThis,saved);}};
+ globals();const away=environment();Object.assign(globalThis,home);
+ const other=runtimeFor(a.f,{deviceId:'phone',bearer:phone});
+ const b=await use(away,async()=>{
+  await nativeSeed(blank());const file=await prepareNativeEncryptionCopy({backupPassword});
+  await activateNativeEncryption({passwords,backupPassword,file,confirmed:true});
+  const access=await openVaultAccess(t);assert.equal((await joinBlankProtectedTidV2({runtime:other,access})).revision,base.revision);return access;
+ });
+ const edit=async(access,value)=>access.syncTransaction(['marks','workRecords'],'readwrite',async s=>{
+  const before=await s.marks.get(mark.id),after={...before,value};await s.marks.put(after);
+  await appendGradeHistory(s.workRecords,{scope:'lesson',studentId:pupil.id,lessonId:lesson.id},gradeState(before),gradeState(after));
+ });
+ const phoneSync=options=>use(away,()=>runProtectedTidV2({runtime:other,access:b,enabled:true,options:{maintenance:false,...options}}));
+ await edit(a.access,'4');await a.access.edit('classes',{id:'independent',name:'Independent pending class',gradeLevel:7});
+ await use(away,()=>edit(b,'5'));const remote=await phoneSync();
+ assert.equal(remote.status,'synced');assert.equal(remote.revision,base.revision+1);
+ const first=await a.sync({maintenance:false});assert.equal(first.status,'conflict');assert.equal(first.conflicts,2);assert.equal(first.details,undefined);
+ await a.access.reopen();
+ const local=await a.access.dumpAll(),otherBefore=await use(away,()=>b.dumpAll());
+ assert.equal(local.marks[0].value,'4');assert.equal(otherBefore.marks[0].value,'5');
+ assert.equal(local.workRecords.find(r=>r.id===historyKey).events.at(-1).after.value,'4');
+ assert.equal(otherBefore.workRecords.find(r=>r.id===historyKey).events.at(-1).after.value,'5');
+ assert.ok(local.classes.some(x=>x.id==='independent'));assert.ok(!otherBefore.classes.some(x=>x.id==='independent'));
+ assert.equal(marker(local).checkpoint.revision,base.revision);assert.equal(marker(local).pending,null);
+ const preview=await a.sync({review:true}),grade=preview.details.find(x=>x.store==='marks'),history=preview.details.find(x=>x.id===historyKey);
+ assert.deepEqual([grade.base.value,grade.local.value,grade.remote.value],['3','4','5']);assert.ok(history);
+ await assert.rejects(a.sync({resolution:{fingerprint:preview.fingerprint,choices:{[grade.key]:'local',[history.key]:'remote'}}}),/одну версию/);
+ assert.deepEqual(await a.access.dumpAll(),local);
+ assert.equal(a.f.run({path:'account-sync/v2/head'}).body.revision,remote.revision);
+ await a.access.edit('classes',{id:'independent',name:'Independent edit after review',gradeLevel:7});
+ assert.equal((await a.sync({resolution:{fingerprint:preview.fingerprint,choices:{[grade.key]:'remote',[history.key]:'remote'}}})).reason,'changed');
+ const renewed=await a.sync({review:true});
+ assert.equal((await a.sync({resolution:{fingerprint:renewed.fingerprint,choices:{[grade.key]:'remote',[history.key]:'remote'}}})).status,'synced');
+ await phoneSync();
+ const final=await use(away,()=>b.dumpAll());
+ assert.equal(final.marks[0].value,'5');assert.equal(final.workRecords.find(r=>r.id===historyKey).events.at(-1).after.value,'5');
+ assert.equal(final.classes.find(r=>r.id==='independent').name,'Independent edit after review');
 });

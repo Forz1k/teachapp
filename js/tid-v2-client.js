@@ -3,6 +3,7 @@
  */
 import {SCHEMA} from './db.js';
 import {defaultSettings} from './model.js';
+import {lessonHistoryKey} from './grade-history.js';
 import {projectTidData,mergeTidData} from './tid-sync.js';
 import {syncValuesEqual as same} from './sync.js';
 import {checkedTidProjection,tidDataDigest,buildTidDelta,applyTidDelta} from './tid-v2-delta.js';
@@ -19,6 +20,22 @@ const exact=(v,keys)=>v&&typeof v==='object'&&!Array.isArray(v)&&Object.keys(v).
 async function fingerprint(row,remote,phase){
  return Array.from(new Uint8Array(await crypto.subtle.digest('SHA-256',new TextEncoder().encode(JSON.stringify([phase,row.binding,row.generation,remote.revision,remote.digest,await tidDataDigest(row.local),row.pending?.packet.requestId??null])))),x=>x.toString(16).padStart(2,'0')).join('');
 }
+// A lesson grade and its history are edited by the same journal transaction.
+// Do not let a conflict review make its newest history event describe the
+// other device's grade. This guard does not pick or merge branches itself.
+function verifyLinkedGradeChoices(details,choices){
+ const histories=new Map(details.filter(d=>d.store==='workRecords'&&[d.base,d.local,d.remote].filter(Boolean).every(row=>row.kind==='gradeHistory'&&row.scope==='lesson')).map(d=>[d.id,d]));
+ for(const detail of details){
+  if(detail.store!=='marks')continue;
+  const rows=[detail.base,detail.local,detail.remote].filter(Boolean);
+  const related=new Set(rows.map(row=>lessonHistoryKey(row.studentId,row.lessonId)));
+  for(const id of related){
+   const history=histories.get(id);
+   if(history&&Object.hasOwn(choices,detail.key)&&Object.hasOwn(choices,history.key))
+    check(choices[detail.key]===choices[history.key],'Выберите одну версию для оценки и её истории');
+  }
+ }
+}
 export function reviewTidV2Merge({base,local,remote,resolution,review,fp,previousApproval=false,postAck=false}){
  if(resolution&&resolution.fingerprint!==fp)return {stop:result('review',{reason:'changed'})};
  const policy={mergeIndependentClassFields:true};
@@ -27,6 +44,7 @@ export function reviewTidV2Merge({base,local,remote,resolution,review,fp,previou
  check(choices&&typeof choices==='object'&&!Array.isArray(choices)&&Object.values(choices).every(x=>x==='local'||x==='remote'),'invalid conflict choices');
  const keys=new Set(first.details?.map(x=>x.key)??[]);
  check(Object.keys(choices).every(k=>keys.has(k)),'unknown conflict choice');
+ verifyLinkedGradeChoices(first.details??[],choices);
  const merged=first.conflicts?mergeTidData(base,local,remote,choices,policy):first;
  if(merged.conflicts)return {stop:result('conflict',{conflicts:merged.conflicts,...(review?{details:merged.details,fingerprint:fp}:{})})};
  const next=checkedTidProjection(merged.data);
