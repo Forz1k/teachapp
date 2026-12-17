@@ -13,5 +13,16 @@ function registerTests(factory,test,assert){
  test('reject malformed signaling and mismatched session',()=>{
  const s=factory();assert(s.apply(req('camera','offer',{id:'x',signal:offer})).status===400);assert(s.apply(req('camera','offer',{id,signal:answer})).status===400);s.apply(req('camera','offer',{id,signal:offer}));assert(s.apply(req('viewer','answer',{id:'b'.repeat(32),signal:answer})).status===409);
  });
+ test('scorer can commit only synthetic CAS events and cannot see media signals',()=>{
+ const s=factory();s.apply(req('camera','offer',{id,signal:offer}));assert(s.apply(req('scorer','read')).data.offer===undefined);assert(s.apply(req('scorer','read')).data.answer===undefined);
+ assert(s.apply(req('viewer','event',{id,revision:0,kind:'ace'})).status===403);
+ assert(s.apply(req('camera','event',{id,revision:0,kind:'ace'})).status===403);
+ const e=s.apply(req('scorer','event',{id,revision:0,kind:'ace'},200));assert(e.status===200);assert(e.data.score.ours===1);
+ assert(s.apply(req('scorer','event',{id,revision:0,kind:'block'},201)).status===409);
+ const c=s.apply(req('camera','read',{},202)).data;assert(c.events.length===1&&c.events[0].kind==='ace'&&c.serverNow===202);
+ assert(s.apply(req('viewer','read')).data.events===undefined);assert(s.apply(req('scorer','read')).data.events===undefined);
+ assert(s.apply(req('scorer','event',{id,revision:1,kind:'undo'},203)).data.score.ours===0);
+ assert(s.apply(req('camera','read',{},204)).data.events.length===0);
+ });
 }
 registerTests(createSignalState,test,assert);
