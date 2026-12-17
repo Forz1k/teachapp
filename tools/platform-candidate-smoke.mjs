@@ -278,7 +278,7 @@ try{
    const peer=await browser.newContext({viewport:{width:1250,height:850},locale:'ru-RU',serviceWorkers:'block'});
    const pendingRoutes=new Set();let closingProtected=false;
    try{
-    const mainErrors=[],recentSessionStatus=[],recentBrowserRequests=new Map(),counters={requests:0,bytes:0,renews:0,refreshes:0,passwords:0,mainRequests:0},config={origin,apiOrigin,appPath:'/',workspace:'tid-main',tidSync:true,tidV2Lab:true,tidWatchSynthetic:true,tidRestoreSynthetic:true,...(gradeReviewQa?{tidConflictSynthetic:true,tidGradeFenceSynthetic:true,tidGradePartialSynthetic:true}:{}),firebase:{projectId:firebaseProject,apiKey:'synthetic_public_key'}};
+    const mainErrors=[],recentSessionStatus=[],mainWatchReceipts=[],recentBrowserRequests=new Map(),counters={requests:0,bytes:0,renews:0,refreshes:0,passwords:0,mainRequests:0},config={origin,apiOrigin,appPath:'/',workspace:'tid-main',tidSync:true,tidV2Lab:true,tidWatchSynthetic:true,tidRestoreSynthetic:true,...(gradeReviewQa?{tidConflictSynthetic:true,tidGradeFenceSynthetic:true,tidGradePartialSynthetic:true}:{}),firebase:{projectId:firebaseProject,apiKey:'synthetic_public_key'}};
     const mime={'.html':'text/html; charset=utf-8','.js':'text/javascript; charset=utf-8','.mjs':'text/javascript; charset=utf-8','.css':'text/css; charset=utf-8','.svg':'image/svg+xml','.json':'application/json','.webmanifest':'application/manifest+json','.png':'image/png'};
     const routeProtected=(context,ip)=>context.route('**/*',async route=>{
      const req=route.request(),u=new URL(req.url()),headers={'Access-Control-Allow-Origin':origin,'Access-Control-Allow-Methods':'GET, POST, PUT, OPTIONS','Access-Control-Allow-Headers':'Authorization, Content-Type','Content-Type':'application/json'};
@@ -317,7 +317,13 @@ try{
         if(recentSessionStatus.length>10)recentSessionStatus.shift();
        }
 
-       if(!closingProtected)await route.fulfill({status:res.status,headers:Object.fromEntries(res.headers.entries()),body});
+       if(!closingProtected){
+        await route.fulfill({status:res.status,headers:Object.fromEntries(res.headers.entries()),body});
+        if(ip==='192.0.2.31'&&req.method()==='GET'&&res.status===200&&/\/account-sync\/v2\/watch\/\d+$/.test(u.pathname)){
+         mainWatchReceipts.push({url:req.url(),revision:JSON.parse(body).revision});
+         if(mainWatchReceipts.length>16)mainWatchReceipts.shift();
+        }
+       }
       })();
       pendingRoutes.add(routed);
       try{await routed;}catch(error){if(!closingProtected)throw error;}finally{pendingRoutes.delete(routed);}
@@ -524,15 +530,16 @@ try{
     await page.bringToFront();
     const known=(await mainCall('v2/head')).revision,watchUrl=apiOrigin+'/v1/workspaces/tid-main/account-sync/v2/watch/'+known;
     const fresh={...offlineClass,name:'Synthetic edit across restarted remembered profiles'};
-    // Subscribe before the write, and require a watch HTTP response with the
-    // new revision. A timer-based fallback cannot satisfy the predicate.
-    const notification=page.waitForResponse(async r=>r.url()===watchUrl&&r.status()===200&&(await r.json()).revision===known+1,{timeout:25000});
+    // Retain the actual routed watch receipt before the browser discards its
+    // response body during navigation. Polling alone cannot satisfy this check.
+    mainWatchReceipts.length=0;
     const append=otherPage.waitForResponse(r=>r.url()===apiOrigin+'/v1/workspaces/tid-main/account-sync/v2/append'&&r.status()===201,{timeout:20000});
     assert.equal(await page.evaluate(()=>document.visibilityState),'visible');
     assert.equal(await otherPage.evaluate(()=>document.visibilityState),'visible');
     const started=performance.now();
     await otherPage.evaluate(async row=>(await import('/js/db.js')).put('classes',row),fresh);
-    await append;await notification;
+    await append;
+    await eventually(()=>mainWatchReceipts.some(r=>r.url===watchUrl&&r.revision===known+1),true,25000,'browser must receive the new revision from its watch request');
     await classOn(page,fresh.name,6000);
     assert.equal(await revisionOn(page),known+1);assert.equal(counters.passwords,passwordBaseline);
     console.log('PROTECTED REMEMBERED WATCH PASS: separate reloaded sessions; automatic delivery ms:',Math.round(performance.now()-started));
