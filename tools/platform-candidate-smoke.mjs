@@ -637,10 +637,16 @@ try{
  assert.equal(lease.match.lease.holderDeviceId,pc.device.id);
  assert.equal((await call('firebase-w','matches/device-match/acquire',phone.token,'POST',{expectedRevision:0})).status,409);
  assert.equal((await call('firebase-w','matches/device-match/score',phone.token,'POST',{generation:lease.match.generation,expectedRevision:0,opId:'phone-blocked',side:'ours'})).status,409);
+ const pcScore={generation:lease.match.generation,expectedRevision:0,opId:'pc-score',side:'ours'};
+ const scored=await call('firebase-w','matches/device-match/score',pc.token,'POST',pcScore);
+ assert.equal(scored.status,200);assert.equal(scored.appliedRevision,1);assert.equal(scored.replayed,false);
+ const wrongDevice=await call('firebase-w','matches/device-match/score',phone.token,'POST',pcScore);
+ assert.equal(wrongDevice.status,409);assert.equal(wrongDevice.error,'op-conflict');
  const renewedPC=await call('firebase-w','identity/device-renew',await firebaseToken('firebase-owner'),'POST',{credential:pc.token});assert.equal(renewedPC.status,200);assert.equal(renewedPC.device.id,pc.device.id);
  assert.equal((await call('firebase-w','me',pc.token)).status,401);assert.equal((await call('firebase-w','me',phone.token)).status,200);
  assert.equal((await call('firebase-w','identity/device-renew',await firebaseToken('firebase-owner'),'POST',{credential:pc.token})).status,401);
- assert.equal((await call('firebase-w','matches/device-match/score',renewedPC.token,'POST',{generation:lease.match.generation,expectedRevision:0,opId:'pc-score',side:'ours'})).status,200);
+ const replay=await call('firebase-w','matches/device-match/score',renewedPC.token,'POST',pcScore);
+ assert.equal(replay.status,200);assert.equal(replay.replayed,true);assert.equal(replay.appliedRevision,1);assert.equal(replay.match.score.ours,1);
  const accountApi=secret=>({async request(path,method='GET',body){const result=await call('firebase-w',path,secret,method,body);if(result.status>=400)throw Object.assign(Error(result.error),{status:result.status});return result;}});
  const source=accountApi(renewedPC.token),target=accountApi(phone.token);
  const localPair=await createPairingRequest(target,'firebase-w',phone.device.id,pc.device.id);
@@ -663,6 +669,10 @@ try{
  const handoff=await call('firebase-w','matches/device-match/acquire',phone.token,'POST',{expectedRevision:1});assert.equal(handoff.status,200);assert.equal(handoff.match.lease.holderDeviceId,phone.device.id);
  await mf.dispose();mf=createRuntime();
  assert.equal((await call('firebase-w','me',phone.token)).status,200);
+ const previousDeviceReceipt=await call('firebase-w','matches/device-match/score',phone.token,'POST',pcScore);
+ assert.equal(previousDeviceReceipt.status,409);assert.equal(previousDeviceReceipt.error,'op-conflict');
+ const nextScore=await call('firebase-w','matches/device-match/score',phone.token,'POST',{generation:handoff.match.generation,expectedRevision:1,opId:'phone-score',side:'ours'});
+ assert.equal(nextScore.status,200);assert.equal(nextScore.match.score.ours,2);
  assert.equal((await call('firebase-w','me',renewedPC.token)).status,401);
  assert.equal((await call('firebase-w','session/revoke',phone.token,'POST',{})).status,200);
  assert.equal((await call('firebase-w','identity/device-renew',await firebaseToken('firebase-owner'),'POST',{credential:phone.token})).status,401);

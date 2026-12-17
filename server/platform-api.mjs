@@ -274,9 +274,14 @@ export function dispatchWorkspace(current,{workspaceId,method,path,auth,rootHash
     if(['score','next','finish'].includes(op)){
      require(exact(body,op==='score'?['generation','expectedRevision','opId','side']:['generation','expectedRevision','opId'])&&id(body.opId)&&int(body.generation)&&int(body.expectedRevision)&&(op!=='score'||['ours','theirs'].includes(body.side)),400,'packet');
      if(op==='finish')require(allowed(s,actor,'match.confirm',ref),403,'forbidden');
-     // Retry acknowledgement is scoped to the exact actor, generation and operation.
-     const prior= m.ops.find(x=>x.id===body.opId);
-     if(prior){require(prior.actorId===actor.id&&prior.generation===body.generation&&prior.expectedRevision===body.expectedRevision&&prior.op===op&&prior.side===(body.side??null),409,'op-conflict');return ok({match:publicMatch(m,now),appliedRevision:prior.revision,replayed:true});}
+     // Key rotation preserves a device ID; a second device under the same
+     // account must not acknowledge or clear the controlling device's queue.
+     const prior=m.ops.find(x=>x.id===body.opId);
+     if(prior){
+      const sameDevice=Object.hasOwn(prior,'actorDeviceId')?prior.actorDeviceId===deviceId:candidate!==true&&deviceId===null;
+      require(sameDevice&&prior.actorId===actor.id&&prior.generation===body.generation&&prior.expectedRevision===body.expectedRevision&&prior.op===op&&prior.side===(body.side??null),409,'op-conflict');
+      return ok({match:publicMatch(m,now),appliedRevision:prior.revision,replayed:true});
+     }
      leaseFor(m,actor,body,now,deviceId);exactRevision(m,body.expectedRevision);require(m.ops.length<5000,409,'operation-limit');
      const ended=validateSetScore(m),wins=m.sets.filter(x=>x.ours>x.theirs).length,losses=m.sets.length-wins,needed=(m.bestOf+1)/2;
      if(op==='score'){require(!ended,409,'set-ended');require(m.score[body.side]<999,409,'score-limit');m.score[body.side]++;}
@@ -290,7 +295,7 @@ export function dispatchWorkspace(current,{workspaceId,method,path,auth,rootHash
        s.invites=s.invites.filter(i=>!(i.scope.role==='assistant'&&i.scope.matchIds.includes(m.id)));
       }else{m.set++;m.score={ours:0,theirs:0};}
      }
-     m.revision++;m.ops.push({id:body.opId,actorId:actor.id,generation:body.generation,expectedRevision:body.expectedRevision,op,side:body.side??null,revision:m.revision});audit(s,actor,'match.'+op,m.id,now);return ok({match:publicMatch(m,now),appliedRevision:m.revision,replayed:false},200,true);
+     m.revision++;m.ops.push({id:body.opId,actorId:actor.id,...(candidate===true?{actorDeviceId:deviceId}:{}),generation:body.generation,expectedRevision:body.expectedRevision,op,side:body.side??null,revision:m.revision});audit(s,actor,'match.'+op,m.id,now);return ok({match:publicMatch(m,now),appliedRevision:m.revision,replayed:false},200,true);
     }
    }
    return err(404,'route');
