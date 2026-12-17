@@ -127,10 +127,10 @@ async function start(role){
     }
     if(!current())return;
     if(!Number.isFinite(expires)||!Number.isFinite(serverNow))throw new Error('Invalid expiry');
-    const duration=Math.min(600000,Math.max(0,expires-serverNow-2000));
+    const duration=Math.min(9000000,Math.max(0,expires-serverNow-2000));
     if(!duration)throw new Error('Expired');
     active.expiryTimer=setTimeout(()=>{if(current())stop('Время тестовой сессии истекло');},duration);
-    info('Сессия ограничена 10 минутами. При потере связи или уходе со страницы эфир остановится.');
+    info('Сессия ограничена сервером. При потере связи или уходе со страницы эфир остановится.');
   }catch{if(current()){stop('Не удалось подключиться');info('Проверь ключ роли, сервер и сеть. Начни новую тестовую сессию.');}}
 }
 $('camera').onclick=()=>void start('camera');$('viewer').onclick=()=>void start('viewer');$('stop').onclick=()=>stop();
