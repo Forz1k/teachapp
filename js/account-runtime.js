@@ -5,21 +5,25 @@ import {teachappIdConfig} from './teachapp-id-config.js';
 import {tidV2PilotClientAllowed,tidV2ProductionClientAllowed} from './rollout-policy.js';
 import {candidateFirebaseConfig,openFirebaseDevice,firebaseDeviceVault,renewFirebaseDeviceInMemory,exchangeFirebaseCandidate} from './account-login.js';
 import {platformCandidateClient} from './platform-client.js';
-import {isEncryptedStorage,encryptedStorageAllowed} from './db.js';
+import {isEncryptedStorage,encryptedStorageAllowed,protectedAccountStorage} from './db.js';
 const pref='teachapp-id:pwa-remember';
 const id=x=>typeof x==='string'&&/^[A-Za-z0-9_-]{1,64}$/.test(x);
 export function accountConfiguration(config=teachappIdConfig,location=globalThis.location){
  if(!config?.appPath||!id(config.workspace)||!candidateFirebaseConfig(config,location))return null;
  return config;
 }
-export function createAccountRuntime({config=teachappIdConfig,location=globalThis.location,storage=globalThis.localStorage,fetcher=globalThis.fetch,permitted=()=>!globalThis.document?.body?.classList.contains('privacy-covered')&&globalThis.document?.visibilityState!=='hidden'&&encryptedStorageAllowed(),encrypted=isEncryptedStorage,locks=globalThis.navigator?.locks,notify=()=>{}}={}){
+export function createAccountRuntime({config=teachappIdConfig,location=globalThis.location,storage=globalThis.localStorage,fetcher=globalThis.fetch,permitted=()=>!globalThis.document?.body?.classList.contains('privacy-covered')&&globalThis.document?.visibilityState!=='hidden'&&encryptedStorageAllowed(),encrypted=isEncryptedStorage,protectedStore=protectedAccountStorage,locks=globalThis.navigator?.locks,notify=()=>{}}={}){
  const cfg=accountConfiguration(config,location),workspace=cfg?.workspace;
  const lockName=cfg?'teachapp-id:'+cfg.origin+cfg.appPath+workspace:'';
- let state=null,queue=Promise.resolve(),epoch=0;
+ let state=null,queue=Promise.resolve(),epoch=0,protectedRemembered=false,protectedAutoBlocked=false;
+ const protectedRestore=()=>encrypted()&&cfg?.tidRestoreSynthetic===true&&cfg.origin==='https://platform-ui.example.invalid'&&cfg.apiOrigin==='https://platform-api.example.invalid'&&cfg.firebase?.projectId==='teachapp-synthetic'&&!!locks?.request;
+ const storageFactory=()=>{const store=protectedStore();if(!store)throw Error('Разблокируйте защищённый журнал');return store;};
+ const vaultOptions=()=>protectedRestore()?{location,storageFactory}:{location};
+ const canRemember=()=>!!cfg&&!!locks?.request&&(encrypted()?protectedRestore()&&!!protectedStore():!!globalThis.indexedDB);
  const active=()=>!!cfg&&permitted()&&(!encrypted()||encryptedStorageAllowed());
  const guard=e=>{if(e!==epoch||!active())throw Error('Вход недоступен или прерван');};
- const remembered=()=>{try{return !!cfg&&!encrypted()&&storage?.getItem(pref)===lockName;}catch{return false;}};
- const remember=value=>{if(!storage)return;if(value)storage.setItem(pref,lockName);else if(storage.getItem(pref)===lockName)storage.removeItem(pref);};
+ const remembered=()=>{try{return protectedRestore()?protectedRemembered:!!cfg&&!encrypted()&&storage?.getItem(pref)===lockName;}catch{return false;}};
+ const remember=value=>{if(protectedRestore()){protectedRemembered=value;return;}if(!storage)return;if(value)storage.setItem(pref,lockName);else if(storage.getItem(pref)===lockName)storage.removeItem(pref);};
  const serial=fn=>{const run=queue.then(()=>locks?.request?locks.request(lockName,fn):fn());queue=run.catch(()=>{});return run;};
  const clear=()=>{epoch++;state?.api.close();state?.provider.close();state=null;notify();};
  const visible=()=>state?{signedIn:true,deviceId:state.deviceId,uid:state.provider.uid,member:state.member,remembered:state.remembered,expiresAt:state.expiresAt,workspace}:null;
@@ -33,7 +37,7 @@ export function createAccountRuntime({config=teachappIdConfig,location=globalThi
   guard(e);
   const expected=state?{deviceId:state.deviceId,uid:state.provider.uid,generation:state.generation}:null;
   if(state?.remembered){
-   const row=await firebaseDeviceVault(cfg,workspace,{location}).load();guard(e);
+   const row=await firebaseDeviceVault(cfg,workspace,vaultOptions()).load();guard(e);
    if(row?.generation!==state.generation||row?.value.deviceId!==state.deviceId||row?.value.uid!==state.provider.uid){clear();throw Error('Сохранённый аккаунт изменился. Войдите явно.');}
    if(state.expiresAt>Date.now()+60000&&row.value.token===state.token)return state;
   }else if(state){
@@ -43,7 +47,7 @@ export function createAccountRuntime({config=teachappIdConfig,location=globalThi
   }
   if(!remembered())throw Error('Войдите в TeachApp ID');
   let opened;
-  try{opened=await openFirebaseDevice({config:cfg,workspace,location,fetcher,restore:true,retainProvider:true,permitted:()=>e===epoch&&active()});}
+  try{opened=await openFirebaseDevice({config:cfg,workspace,...vaultOptions(),fetcher,restore:true,retainProvider:true,permitted:()=>e===epoch&&active()});}
   catch(error){if(error.status===401&&e===epoch&&state)clear();throw error;}
   if(!opened)throw Error('Запомненного входа нет');
   if(expected&&(opened.deviceId!==expected.deviceId||opened.provider.uid!==expected.uid||opened.generation!==expected.generation)){opened.provider.close();clear();throw Error('Аккаунт изменился. Войдите явно.');}
@@ -60,7 +64,7 @@ export function createAccountRuntime({config=teachappIdConfig,location=globalThi
   let forgotten=false;
   try{
    if(remembered()||current?.remembered){
-    const vault=firebaseDeviceVault(cfg,workspace,{location}),row=await vault.load();
+    const vault=firebaseDeviceVault(cfg,workspace,vaultOptions()),row=await vault.load();
     if(e!==epoch)return false;
     if(row&&(!current||row.value.deviceId===current.deviceId&&row.generation===current.generation))forgotten=await vault.forget(row.generation);
     else forgotten=!row;
@@ -86,21 +90,25 @@ export function createAccountRuntime({config=teachappIdConfig,location=globalThi
   },
   nativeSyncEnabled:cfg?.tidSync===true,
   tidV2LabEnabled:(cfg?.tidV2Lab===true&&cfg.origin==='https://platform-ui.example.invalid'&&cfg.apiOrigin==='https://platform-api.example.invalid'&&cfg.firebase?.projectId==='teachapp-synthetic'&&location?.origin===cfg.origin)||tidV2PilotClientAllowed(cfg,location)||tidV2ProductionClientAllowed(cfg,location),
-  canRemember:()=>!!cfg&&!encrypted()&&!!locks?.request&&!!globalThis.indexedDB,
+  canRemember,
+  protectedRestoreEnabled:protectedRestore,
   status:visible,
   remembered,
   async signIn({email,password,deviceName,rememberLogin=false,googleCredential}){
    const e=epoch;
-   return serial(async()=>{guard(e);if(state||remembered())throw Error('Сначала восстановите или отключите сохранённый аккаунт');if(rememberLogin&&(!locks?.request||encrypted()))throw Error('На этом устройстве сохранение входа недоступно');
-    const opened=await openFirebaseDevice({config:cfg,workspace,email,password,googleCredential,deviceName,remember:rememberLogin,retainProvider:true,location,fetcher,permitted:()=>e===epoch&&active()});
-    accept(opened,e);try{remember(!!opened.remembered);}catch{clear();throw Error('Не удалось сохранить настройку входа');}return visible();});
+   return serial(async()=>{guard(e);if(protectedRestore()&&!state){protectedRemembered=!!await firebaseDeviceVault(cfg,workspace,vaultOptions()).load();guard(e);}if(state||remembered())throw Error('Сначала восстановите или отключите сохранённый аккаунт');if(rememberLogin&&!canRemember())throw Error('На этом устройстве сохранение входа недоступно');
+    const opened=await openFirebaseDevice({config:cfg,workspace,email,password,googleCredential,deviceName,remember:rememberLogin,retainProvider:true,...vaultOptions(),fetcher,permitted:()=>e===epoch&&active()});
+    accept(opened,e);protectedAutoBlocked=false;try{remember(!!opened.remembered);}catch{clear();throw Error('Не удалось сохранить настройку входа');}return visible();});
   },
   async provision({email,password,name,credential,recoveryCode,mode}){
    const e=epoch;return serial(async()=>{guard(e);if(state||remembered())throw Error('Сначала выйдите из аккаунта');if(!['identity/setup','identity/recover'].includes(mode))throw Error('Неизвестная операция');
     const result=await exchangeFirebaseCandidate({config:cfg,workspace,email,password,name,credential,recoveryCode,mode,location,fetcher,permitted:()=>e===epoch&&active()});guard(e);
     if(result.member?.role!=='owner')throw Error('Владелец не подтверждён');return {configured:true};});
   },
-  async restore(){const e=epoch;if(!cfg||!active()||!state&&!remembered())return null;return serial(async()=>{await ensure(e);return visible();});},
+  async restore({explicit=false}={}){const e=epoch;if(!cfg||!active()||!state&&!remembered()&&!protectedRestore())return null;return serial(async()=>{
+   guard(e);if(protectedRestore()&&protectedAutoBlocked&&!explicit)return null;if(protectedRestore()&&!state){protectedRemembered=!!await firebaseDeviceVault(cfg,workspace,vaultOptions()).load();guard(e);if(!protectedRemembered)return null;}
+   await ensure(e);return visible();
+  });},
   async request(path,method='GET',body,{signal}={}){
    const e=epoch;
    return serial(async()=>{
@@ -121,14 +129,16 @@ export function createAccountRuntime({config=teachappIdConfig,location=globalThi
   },
   async logout(){const e=epoch;return serial(async()=>{guard(e);let revoked=false,forgotten=false;const current=state;
    try{const s=await ensure(e);await s.api.request('session/revoke','POST',{});revoked=true;}catch{}
-   try{if(remembered()||current?.remembered){const vault=firebaseDeviceVault(cfg,workspace,{location}),row=await vault.load();if(row&&(!current||row.value.deviceId===current.deviceId))forgotten=await vault.forget(row.generation);else forgotten=!row;}else forgotten=true;}catch{}
-   try{remember(false);}catch{}clear();return {revoked,forgotten};});},
+   try{if(remembered()||current?.remembered){const vault=firebaseDeviceVault(cfg,workspace,vaultOptions()),row=await vault.load();if(row&&(!current||row.value.deviceId===current.deviceId))forgotten=await vault.forget(row.generation);else forgotten=!row;}else forgotten=true;}catch{}
+   if(protectedRestore())protectedAutoBlocked=true;
+   try{if(forgotten||!protectedRestore())remember(false);}catch{}clear();return {revoked,forgotten};});},
   async logoutEverywhere(){
    const e=epoch;
    return serial(async()=>{
     guard(e);const current=await ensure(e);
     const ack=await checkedRequest(current,e,'devices/revoke-all','POST',{});
     if(ack?.revoked!==true||!Number.isSafeInteger(ack.revokedCount)||ack.revokedCount<1)throw Error('Сервер не подтвердил отзыв сессий');
+    if(protectedRestore())protectedAutoBlocked=true;
     return {revokedCount:ack.revokedCount,forgotten:await forgetLocalDevice(current,e)};
    });
   },

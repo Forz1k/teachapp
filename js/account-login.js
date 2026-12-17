@@ -55,7 +55,7 @@ export function firebaseDeviceVault(config,workspace,{location=globalThis.locati
   async load(){const row=await store.load(binding);return row?{generation:row.generation,value:validate(JSON.parse(row.refreshToken))}:null;},
   remember(value){return store.remember(binding,JSON.stringify(validate(value)));},
   rotate(generation,value){return store.rotate(binding,generation,JSON.stringify(validate(value)));},
-  forget(generation){return store.forget(binding.id,generation);}
+  forget(generation){return store.forget(binding.id,generation,binding);}
  };
 }
 export async function openFirebaseDevice({config,workspace,email,password,googleCredential,deviceName,remember=false,restore=false,renewBefore=60000,retainProvider=false,location=globalThis.location,fetcher=globalThis.fetch,storageFactory=portalSessionStorage,permitted=()=>true}){

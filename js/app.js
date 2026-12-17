@@ -36,7 +36,7 @@ let restoringAccount=null;
 const accountVisible=()=>navigator.onLine!==false&&document.visibilityState!=='hidden'&&!document.body.classList.contains('privacy-covered')&&encryptedStorageAllowed();
 const restoreRememberedAccount=()=>{
  const account=accountRuntime();
- if(!account.configured||!accountVisible()||(!account.status()&&!account.remembered()))return;
+ if(!account.configured||!accountVisible()||(!account.status()&&!account.remembered()&&!account.protectedRestoreEnabled()))return;
  if(restoringAccount)return restoringAccount;
  restoringAccount=(async()=>{
   if(!account.status()||account.remembered())await account.restore();

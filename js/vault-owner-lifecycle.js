@@ -34,7 +34,16 @@ export function createOwnerSessionLifecycle({openSession,onLock=()=>{},channelNa
  for(const event of events)doc.addEventListener(event,activity,{passive:true});
  doc.addEventListener('visibilitychange',background);doc.addEventListener('freeze',freeze);win.addEventListener('pagehide',pagehide);
  channel.addEventListener('message',remote);channel.addEventListener('messageerror',transport);
+ async function login(method,...args){
+  const c=cell;check(c?.access&&allowed(c),'Сеанс владельца заблокирован');
+  check(typeof c.access[method]==='function','Хранилище входа недоступно');
+  const result=await c.access[method](...args);
+  check(allowed(c),'Сеанс владельца заблокирован');
+  return result;
+ }
  return Object.freeze({
+  loadLogin:(...args)=>login('loadLogin',...args),
+  writeLogin:(...args)=>login('writeLogin',...args),
   async unlock(passwords){
    check(visible()&&!cell,'Сеанс закрыт или уже открывается');
    const c={access:null,timer:null,deadline:0};cell=c;arm(c);

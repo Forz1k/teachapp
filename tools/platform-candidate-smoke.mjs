@@ -270,7 +270,7 @@ try{
    const peer=await browser.newContext({viewport:{width:1250,height:850},locale:'ru-RU',serviceWorkers:'block'});
    const pendingRoutes=new Set();let closingProtected=false;
    try{
-    const mainErrors=[],counters={requests:0,bytes:0,renews:0,refreshes:0},config={origin,apiOrigin,appPath:'/',workspace:'tid-main',tidSync:true,tidV2Lab:true,tidWatchSynthetic:true,firebase:{projectId:firebaseProject,apiKey:'synthetic_public_key'}};
+    const mainErrors=[],counters={requests:0,bytes:0,renews:0,refreshes:0,passwords:0,mainRequests:0},config={origin,apiOrigin,appPath:'/',workspace:'tid-main',tidSync:true,tidV2Lab:true,tidWatchSynthetic:true,tidRestoreSynthetic:true,firebase:{projectId:firebaseProject,apiKey:'synthetic_public_key'}};
     const mime={'.html':'text/html; charset=utf-8','.js':'text/javascript; charset=utf-8','.mjs':'text/javascript; charset=utf-8','.css':'text/css; charset=utf-8','.svg':'image/svg+xml','.json':'application/json','.webmanifest':'application/manifest+json','.png':'image/png'};
     const routeProtected=(context,ip)=>context.route('**/*',async route=>{
      const req=route.request(),u=new URL(req.url()),headers={'Access-Control-Allow-Origin':origin,'Access-Control-Allow-Methods':'GET, POST, PUT, OPTIONS','Access-Control-Allow-Headers':'Authorization, Content-Type','Content-Type':'application/json'};
@@ -283,10 +283,10 @@ try{
      }
      if(u.origin==='https://identitytoolkit.googleapis.com'){
       if(req.method()==='OPTIONS')return route.fulfill({status:204,headers});
-      if(u.pathname==='/v1/accounts:signInWithPassword')return route.fulfill({status:200,headers,body:JSON.stringify({localId:'firebase-owner',idToken:await firebaseToken('firebase-owner'),refreshToken:'synthetic-refresh',expiresIn:'3600'})});
+      if(u.pathname==='/v1/accounts:signInWithPassword'){counters.passwords++;return route.fulfill({status:200,headers,body:JSON.stringify({localId:'firebase-owner',idToken:await firebaseToken('firebase-owner'),refreshToken:'synthetic-refresh',expiresIn:'3600'})});}
       return route.abort();
      }
-     if(soakMs&&u.origin==='https://securetoken.googleapis.com'&&u.pathname==='/v1/token'){
+     if(u.origin==='https://securetoken.googleapis.com'&&u.pathname==='/v1/token'){
       if(req.method()==='OPTIONS')return route.fulfill({status:204,headers});
       assert.equal(req.method(),'POST');
       const body=new URLSearchParams(req.postData());
@@ -295,7 +295,7 @@ try{
       return route.fulfill({status:200,headers,body:JSON.stringify({user_id:'firebase-owner',id_token:await firebaseToken('firebase-owner'),refresh_token:'synthetic-refresh',expires_in:'3600'})});
      }
      if(u.origin===apiOrigin&&u.pathname.startsWith('/v1/workspaces/tid-main/')){
-      counters.requests++;
+      counters.requests++;if(ip==='192.0.2.31')counters.mainRequests++;
       if(u.pathname.endsWith('/identity/device-renew')&&req.method()==='POST')counters.renews++;
       counters.bytes+=Buffer.byteLength(req.postData()??'');
       const h=new Headers(await req.allHeaders());h.set('Origin',origin);h.set('CF-Connecting-IP',ip);h.delete('content-length');h.delete('host');
@@ -466,6 +466,37 @@ try{
    const revoked=await call('tid-main','devices/revoke',mainDevice.token,'POST',{deviceId:observer.device.id});
    assert.equal(revoked.status,200);
    assert.deepEqual(await waiting,{status:401,error:'unauthorized'},'a removed device cannot receive a pending revision hint');
+   if(!soakMs){
+    await page.bringToFront();await page.locator('.foreground-sync-notice').waitFor({state:'hidden'});
+    const runtimeStatus=p=>p.evaluate(async()=>(await import('/js/account-runtime.js')).accountRuntime().status()?.deviceId??null);
+    const logout=p=>p.evaluate(async()=>(await import('/js/account-runtime.js')).accountRuntime().logout());
+    assert.deepEqual(await logout(page),{revoked:true,forgotten:true});
+    await page.evaluate(async()=>{(await import('/js/screens/teachapp-id.js')).openTeachAppId();});
+    const remember=page.getByLabel('Запомнить вход',{exact:true});assert.equal(await remember.isChecked(),false);
+    await page.getByLabel('Почта TeachApp ID').fill('synthetic@example.invalid');
+    await page.getByLabel('Пароль TeachApp ID').fill('synthetic-password');
+    await page.getByLabel('Название устройства').fill('Protected restored device');await remember.check();
+    await page.getByRole('button',{name:'Войти',exact:true}).click();
+    await page.getByText('Вход запомнен на этом устройстве',{exact:true}).waitFor();
+    const device=await runtimeStatus(page);assert.ok(device);
+    const signIns=counters.passwords,requests=counters.mainRequests;
+    const unlock=async()=>{
+     await page.getByRole('heading',{name:'Защищённый TeachApp'}).waitFor();
+     for(const [scope,password] of Object.entries({school:'synthetic-school-ui',coach:'synthetic-coach-ui',workspace:'synthetic-workspace-ui'}))await page.locator('input[name='+scope+']').fill(password);
+     await page.getByRole('button',{name:'Войти',exact:true}).click();await page.locator('.workspace-nav').waitFor();
+    };
+    await page.reload();await page.getByRole('heading',{name:'Защищённый TeachApp'}).waitFor();
+    assert.equal(counters.mainRequests,requests,'locked page must not contact TeachID');
+    await main.setOffline(true);await unlock();assert.equal(await runtimeStatus(page),null);
+    assert.equal(await valueOn(page),offlineClass.name,'offline unlock must preserve the local journal');
+    await main.setOffline(false);
+    await eventually(()=>runtimeStatus(page),device,20000,'unlock must recover the same grant after network returns');
+    assert.equal(counters.passwords,signIns,'restoring an authorized grant must not send a password');
+    assert.deepEqual(await logout(page),{revoked:true,forgotten:true});
+    await page.reload();await unlock();assert.equal(await runtimeStatus(page),null);
+    assert.equal(counters.passwords,signIns);
+    console.log('PROTECTED TEACHID RESUME PASS: opt-in, no TeachID calls before unlock, offline journal opens, same grant after reconnect without password, logout clears grant.');
+   }
    assert.deepEqual(mainErrors,[]);
    console.log('TID V2 PROTECTED MAIN PWA PASS: actual encrypted vault, account login, blank-device adoption, history and verified backup UI against bundled Worker.');
   }finally{
