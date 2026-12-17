@@ -19,12 +19,15 @@ export async function verifyTidBackup(row,{binding,key}){
  check(await tidDataDigest(data)===value.digest,'backup digest mismatch');
  return {id:row.id,binding,revision:row.revision,digest:value.digest,data};
 }
-export async function createTidBackupLab({binding,key,transport,ledger,now=Date.now(),manual=false,permitted=()=>true,requestId=randomId}){
+export async function createTidBackupLab({binding,key,transport,ledger,checkpoint=null,now=Date.now(),manual=false,permitted=()=>true,requestId=randomId}){
  const guard=()=>check(permitted(),'backup interrupted');guard();
  const listed=await transport.list();guard();check(listed?.status===200&&listed.body?.binding===binding&&Array.isArray(listed.body.copies),'backup list denied');
  const newest=listed.body.copies[0];
  if(newest&&!manual&&now-newest.createdAt<L.interval)return {status:'not-due'};
- const current=await recoverTidLedger({...ledger,binding,key});guard();
+ // A protected local checkpoint still has to authenticate its retained
+ // entry and the final head. It saves refetching old encrypted packets,
+ // not validating the prefix against the server's committed digest.
+ const current=await recoverTidLedger({...ledger,binding,key,checkpoint,incremental:checkpoint!==null});guard();
  if(!current.revision)return {status:'empty'};
  if(newest?.revision===current.revision){
   const existing=await transport.copy(newest.id);guard();check(existing.status===200,'backup read denied');

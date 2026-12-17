@@ -91,7 +91,7 @@ export async function protectedTidV2Maintenance(args,{action='history',copyId,se
  const history=async()=>{const head=await ledger.getHead(),r=await transport.list();guard();check(r.status===200&&r.body.binding===binding,'История недоступна');return {head,copies:r.body.copies,capacity:tidV2Capacity(head,r.body.copies)};};
  if(action==='history')return history();
  if(action==='backup'){
-  const backup=await createTidBackupLab({binding,key,transport,ledger,manual,now,permitted:allowed});
+  const backup=await createTidBackupLab({binding,key,transport,ledger,checkpoint:c.marker.checkpoint,manual,now,permitted:allowed});
   return {...backup,...await history()};
  }
  check(typeof copyId==='string'&&/^[a-f0-9]{32}$/.test(copyId)||['compact','rollback'].includes(action),'Некорректная резервная копия');
@@ -117,7 +117,7 @@ export async function protectedTidV2Maintenance(args,{action='history',copyId,se
   // are not pushed, overwritten or cleared; independent local copy covers them.
   // A subsequent ordinary sync / explicit rollback review reconciles them.
   if(action==='compact')check(remote.revision<ledgerLimits.receipts,'Достигнут общий предел журнала: нужен согласованный возврат на 8.1');
-  const backup=await createTidBackupLab({binding,key,transport,ledger,manual:true,permitted:allowed});
+  const backup=await createTidBackupLab({binding,key,transport,ledger,checkpoint:remote,manual:true,permitted:allowed});
   check(backup.status==='verified'&&backup.revision===remote.revision,'Нужна проверенная облачная копия текущей ревизии');guard();
   const r=await request(action,'POST',{expectedRevision:remote.revision,expectedDigest:remote.digest,confirmed:true,backupVerified:true});
   if(action==='rollback'){

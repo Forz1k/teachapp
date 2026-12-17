@@ -449,6 +449,9 @@ try{
       assert.equal(renewal.status,200);mainDevice=renewal;sourceRenewed=performance.now();
      }
      const [from,to,ctx]=rounds%2?[otherPage,page,peer]:[page,otherPage,main];
+     // This is an active user soak, not a bypass of the five-minute
+     // vault lock. Playwright emits trusted input instead of a DOM event.
+     await page.keyboard.press('Shift');await otherPage.keyboard.press('Shift');
      await from.bringToFront();
      const offline=rounds%3===0,expected=4+rounds;
      if(offline){await ctx.setOffline(true);await from.waitForFunction(()=>navigator.onLine===false);}
