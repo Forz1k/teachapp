@@ -1,0 +1,30 @@
+name: TeachApp 13.0 isolated one-hour soak
+on:
+  push:
+    branches:
+      - 'qa/connected-130-soak-59518c-20261217'
+permissions:
+  contents: read
+jobs:
+  soak:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 75
+    env:
+      WRANGLER_SEND_METRICS: 'false'
+      TEACHAPP_PROTECTED_SOAK_MS: '3600000'
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 2
+          persist-credentials: false
+      - name: Verify that only this QA runner differs from the accepted input tree
+        run: |
+          test "$(git rev-parse HEAD^)" = '59518cfea5c684518e3c438671b273755e8e96d3'
+          test "$(git diff --name-only HEAD^ HEAD)" = '.github/workflows/connected-130-soak-once.yml'
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '24'
+      - run: npm ci
+      - run: npm install --no-save --package-lock=false playwright@1.65.1 wrangler@4.161.0
+      - run: npx --yes wrangler@4.161.0 deploy --config wrangler.platform-candidate.jsonc --dry-run --outdir "${RUNNER_TEMP}/platform-build"
+      - run: node tools/platform-candidate-smoke.mjs "${RUNNER_TEMP}/platform-build"
