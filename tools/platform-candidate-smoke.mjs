@@ -434,25 +434,37 @@ try{
       assert.equal(renewal.status,200);mainDevice=renewal;sourceRenewed=performance.now();
      }
      const [from,to,ctx]=rounds%2?[otherPage,page,peer]:[page,otherPage,main];
-     await from.bringToFront();
      const offline=rounds%3===0,expected=4+rounds;
+     let phase='foreground';
+     try{
+     await from.bringToFront();
+     phase='go-offline';
      if(offline){await ctx.setOffline(true);await from.waitForFunction(()=>navigator.onLine===false);}
      const record={...changedClass,name:'Synthetic soak '+expected};
      const sentAt=performance.now();
+     phase='save-local';
      await from.evaluate(async row=>(await import('/js/db.js')).put('classes',row),record);
      if(offline){
-      assert.equal(await valueOn(from),record.name);
+      phase='confirm-local';assert.equal(await valueOn(from),record.name);
+      phase='confirm-server-unchanged';
       assert.equal((await mainCall('v2/head')).revision,expected-1);
-      await ctx.setOffline(false);await from.waitForFunction(()=>navigator.onLine===true);
+      phase='reconnect';await ctx.setOffline(false);await from.waitForFunction(()=>navigator.onLine===true);
      }
-     await eventually(()=>revisionOn(from),expected,30000,'queued write must be acknowledged exactly once');
-     assert.equal((await mainCall('v2/head')).revision,expected);
-     await to.bringToFront();await classOn(to,record.name,30000);
+     phase='source-ack';await eventually(()=>revisionOn(from),expected,30000,'queued write must be acknowledged exactly once');
+     phase='server-revision';assert.equal((await mainCall('v2/head')).revision,expected);
+     phase='peer-receive';await to.bringToFront();await classOn(to,record.name,30000);
      assert.equal(await revisionOn(to),expected);
-     latencies.push(Math.round(performance.now()-sentAt));rounds++;
+     phase='metrics';latencies.push(Math.round(performance.now()-sentAt));
      (await heaps()).forEach((value,i)=>{maxHeap[i]=Math.max(maxHeap[i],value);});
      assert.deepEqual(mainErrors,[]);
+     rounds++;
      console.log('PROTECTED SOAK CHECKPOINT',JSON.stringify({rounds,revision:expected,elapsedMs:Math.round(performance.now()-begun),offline,latencyMs:latencies.at(-1),requests:counters.requests-before.requests,payloadBytes:counters.bytes-before.bytes,maxHeap}));
+     }catch(error){
+      const report=async p=>{try{return await p.evaluate(async()=>{let revision=null;try{const D=await import('/js/db.js');revision=(await D.get('meta','sync-checkpoint-tid-v2'))?.checkpoint?.revision??null;}catch{}return {revision,online:navigator.onLine,visible:document.visibilityState==='visible',busy:!!document.querySelector('.foreground-sync-notice'),sync:document.querySelector('.personal-sync-action')?.dataset.status??null,locked:document.body.classList.contains('privacy-covered')};});}catch{return null;}};
+      const [source,peer]=await Promise.all([report(from),report(to)]);
+      console.log('PROTECTED SOAK FAILURE',JSON.stringify({round:rounds+1,phase,offline,expected,errorType:error?.name??'Unknown',source,peer,elapsedMs:Math.round(performance.now()-begun)}));
+      throw error;
+     }
     }
     const final=await recoverTidLedger({binding,key,getHead:async()=>{const {status,...head}=await mainCall('v2/head');assert.equal(status,200);return head;},getEntry:async r=>{const {status,...body}=await mainCall('v2/entry/'+r);return {status,body};}});
     assert.equal(final.revision,3+rounds);assert.deepEqual(final.data.classes,[{...changedClass,name:'Synthetic soak '+final.revision}]);
