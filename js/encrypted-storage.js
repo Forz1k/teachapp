@@ -94,9 +94,23 @@ function partsFor(data){
  const {portable,device}=splitDeviceSnapshot(data);verifyVaultLayoutRoundtrip(portable);
  const parts=splitSchoolVaultLayout(portable);parts.workspace.deviceMeta=device;return parts;
 }
+// A single local TeachID slot in the encrypted owner partition. Never merge
+// it into the application snapshot, including the independent recovery copy.
+const loginId='teachid-device-login-v1';
+const validLoginBinding=value=>typeof value==='string'&&value.length>0&&value.length<=2048;
+function readDeviceLogin(rows){
+ if(rows===undefined)return null; // original v11 data, before a local grant
+ const row=rows?.[0];
+ check(Array.isArray(rows)&&rows.length===1&&exact(row,['id','binding','generation','value'])&&
+  row.id===loginId&&validLoginBinding(row.binding)&&typeof row.generation==='string'&&uuid.test(row.generation)&&
+  typeof row.value==='string'&&row.value.length>0&&row.value.length<=16384,'Повреждён локальный вход TeachID');
+ return row;
+}
 function mergeParts(parts){
- const {deviceMeta,...owner}=parts.workspace;
- check(Object.hasOwn(parts.workspace,'deviceMeta')&&!Object.hasOwn(parts.school,'deviceMeta')&&!Object.hasOwn(parts.coach,'deviceMeta'),'Повреждена область устройства');
+ const {deviceMeta,deviceLogin,...owner}=parts.workspace;
+ readDeviceLogin(deviceLogin);
+ check(Object.hasOwn(parts.workspace,'deviceMeta')&&!Object.hasOwn(parts.school,'deviceMeta')&&!Object.hasOwn(parts.coach,'deviceMeta')&&
+  !Object.hasOwn(parts.school,'deviceLogin')&&!Object.hasOwn(parts.coach,'deviceLogin'),'Повреждена область устройства');
  return joinDeviceSnapshot(joinSchoolVaultLayout({...parts,workspace:owner}),validateDeviceCheckpoints(deviceMeta));
 }
 async function sourceData(){
@@ -249,6 +263,7 @@ export async function openEncryptedStorage({passwords,stillAllowed=()=>true}){
   if(mode==='readwrite'){
    checkRecoverable(prepared.data);
    const next=partsFor(prepared.data);
+   if(parts.workspace.deviceLogin!==undefined)next.workspace.deviceLogin=parts.workspace.deviceLogin;
    if(!sync)check(samePart({device:next.workspace.deviceMeta},{device:parts.workspace.deviceMeta}),'Изменение контрольных точек через общий интерфейс запрещено');
    const selected=scopes.filter(s=>!samePart(next[s],parts[s])),after={};
    for(const s of selected){guard();after[s]=await keys[s].seal(withMeta(s,bundleId,next[s]));}
@@ -257,8 +272,31 @@ export async function openEncryptedStorage({passwords,stillAllowed=()=>true}){
   }
   return prepared.result;
  }
+ // Separate guarded methods: ordinary journal/sync transactions never
+ // receive bearer or refresh credentials. Writes reuse the vault-wide CAS.
+ async function loadLogin(binding){
+  check(validLoginBinding(binding),'Некорректная привязка входа TeachID');
+  const {parts}=await read();guard();
+  const row=readDeviceLogin(parts.workspace.deviceLogin);
+  return row?.binding===binding?{generation:row.generation,value:row.value}:null;
+ }
+ async function writeLogin(binding,generation,value){
+  check(validLoginBinding(binding)&&
+   (generation===null||typeof generation==='string'&&uuid.test(generation))&&
+   (value===null||typeof value==='string'&&value.length>0&&value.length<=16384)&&
+   (generation!==null||value!==null),'Некорректная запись входа TeachID');
+  const {snapshot,parts}=await read();guard();
+  const workspace=parts.workspace,current=readDeviceLogin(workspace.deviceLogin);
+  if(generation===null?current!==null:current?.binding!==binding||current.generation!==generation)return null;
+  const next=generation??crypto.randomUUID();
+  if(value===null)delete workspace.deviceLogin;
+  else workspace.deviceLogin=[{id:loginId,binding,generation:next,value}];
+  const rows=await keys.workspace.seal(withMeta('workspace',bundleId,workspace));guard();
+  await using(VERSION,db=>commitRotation(db,snapshot,{workspace:rows},['workspace'],guard));guard();
+  return next;
+ }
  try{await read();}catch(e){close();throw e;}
- return Object.freeze({transaction:(n,m,fn)=>run(n,m,fn),syncTransaction:(n,m,fn)=>run(n,m,fn,true),close,isClosed:()=>closed});
+ return Object.freeze({transaction:(n,m,fn)=>run(n,m,fn),syncTransaction:(n,m,fn)=>run(n,m,fn,true),loadLogin,writeLogin,close,isClosed:()=>closed});
 }
 
 /** Rotate all three partitions only after opening the exact current copy and

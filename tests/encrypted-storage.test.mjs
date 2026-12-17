@@ -80,3 +80,41 @@ test('Actual v10 → v11 requires verified independent file and checkpoint passw
  globalThis.indexedDB=new IDBFactory();await assert.rejects(probeStorageMode(),/fallback/);
  const freshModule=await import('../js/db.js?lost-vault-marker');await assert.rejects(freshModule.open(),{name:'NativeStorageFencedError'});
 });
+
+test('Protected TeachID grant survives reopening and vault rekey, never enters recovery or normal DB snapshots',async t=>{
+ setupGlobals(t);
+ const data=await fixture();await seed(data);
+ const file=await prepareNativeEncryptionCopy({backupPassword});
+ const args={passwords,backupPassword,file,checkpointPasswords:{school:syncPassword},confirmed:true};
+ await activateNativeEncryption(args);
+ const binding='https://synthetic.invalid/teachid/workspace',other='synthetic-other',value='synthetic-device-token',renewed='synthetic-renewed-token';
+ const a=await openEncryptedStorage({passwords});
+ assert.equal(await a.loadLogin(binding),null);
+ const generation=await a.writeLogin(binding,null,value);assert.ok(generation);
+ assert.equal(await a.writeLogin(other,null,value),null);
+ assert.equal(await a.loadLogin(other),null);
+ assert.equal(await a.writeLogin(other,generation,value),null);
+ assert.equal(await a.writeLogin(binding,crypto.randomUUID(),null),null);
+ await a.syncTransaction(['classes'],'readwrite',s=>s.classes.put({...data.classes[0],name:'Changed after enabling login'}));
+ const snapshot=await a.transaction(Object.keys(D.SCHEMA),'readonly',async stores=>Object.fromEntries(await Promise.all(Object.keys(D.SCHEMA).map(async name=>[name,await stores[name].getAll()]))));
+ assert.doesNotMatch(JSON.stringify(snapshot),/synthetic-device-token|teachid-device-login/);
+ const copy=await exportEncryptedRecoveryCopy({data:snapshot,backupPassword});
+ a.close();await assert.rejects(a.loadLogin(binding),/закрыт/);
+ const reopened=await openEncryptedStorage({passwords});
+ assert.deepEqual(await reopened.loadLogin(binding),{generation,value});
+ assert.equal(await reopened.writeLogin(binding,generation,renewed),generation);
+ reopened.close();
+ await rotateEncryptedStorage({...args,file:copy,newPasswords:next});
+ const rotated=await openEncryptedStorage({passwords:next});
+ assert.deepEqual(await rotated.loadLogin(binding),{generation,value:renewed});
+ const original={indexedDB,localStorage};
+ try{
+  globalThis.indexedDB=new IDBFactory();globalThis.localStorage=storage();
+  await recoverIntoEmptyEncryptedStorage({...args,file:copy,passwords:next});
+  const recovered=await openEncryptedStorage({passwords:next});
+  assert.equal(await recovered.loadLogin(binding),null);
+  assert.equal((await read(recovered,'classes'))[0].name,'Changed after enabling login');recovered.close();
+ }finally{Object.assign(globalThis,original);}
+ assert.equal(await rotated.writeLogin(binding,generation,null),generation);
+ assert.equal(await rotated.loadLogin(binding),null);rotated.close();
+});
