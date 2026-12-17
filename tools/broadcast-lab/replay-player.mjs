@@ -30,7 +30,7 @@ export function createReplayPlayer({video,onVisible=()=>{},onError=()=>{}}){
        await video.play();if(signal.aborted)return false;onVisible(true);
        await new Promise((resolve,reject)=>{
          const cancel=()=>{clearInterval(t);signal.removeEventListener('abort',cancel);reject(Error('Cancelled'));};
-         const t=setInterval(()=>{if(video.currentTime>=end-.025||video.ended){clearInterval(t);signal.removeEventListener('abort',cancel);video.pause();resolve();}else if(video.error){clearInterval(t);signal.removeEventListener('abort',cancel);reject(Error('Playback failed'));}},25);
+         const t=setInterval(()=>{if(video.currentTime>=end-.025){clearInterval(t);signal.removeEventListener('abort',cancel);video.pause();resolve();}else if(video.ended||video.error){clearInterval(t);signal.removeEventListener('abort',cancel);reject(Error('Playback failed'));}},25);
          signal.addEventListener('abort',cancel,{once:true});
        });
      }
