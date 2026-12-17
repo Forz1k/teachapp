@@ -88,3 +88,48 @@ test('independent frames use source coordinates and persist only the cropped der
  await assert.rejects(repo.replace(team,player,{...result,frames:{...result.frames,action:result.frames.chip}}),/JPEG/);
  assert.equal((await repo.read(team,player)).frameCrops.action.y,70);
 });
+
+
+test('closed portrait recovery reopens real WebP derivatives exactly, never restores consent or replaces a newer portrait',async()=>{
+ const {coachPortraitRecoveryLab}=await import('../tools/coach-portrait-recovery-lab.mjs');
+ const {decryptBackup,encryptBackup}=await import('../js/privacy.js');
+ const {normalizePortraitFrames,portraitFrames}=await import('../js/coach-portraits.js');
+ const sourceIdb=new IDBFactory(),targetIdb=new IDBFactory(),active=()=>true;
+ const team={id:'synthetic-team',archived:false},player={id:'synthetic-player',teamId:team.id,archived:false},password='synthetic independent password';
+ const src=coachPortraitRepository({indexedDB:sourceIdb,permitted:active}),dst=coachPortraitRepository({indexedDB:targetIdb,permitted:active});
+ const fixtures=['UklGRjIAAABXRUJQVlA4TCUAAAAvX8AdAA9wBKmjxX6kav4Dz0AmYLFmqmkuAZcrov8TQG1HI/1PAA==', 'UklGRjYAAABXRUJQVlA4TCoAAAAv/8BPAA9wBKnHoT7laf4DDwoCkGE0U01zFfYX0f8JQPjKTJ73//t/AgY=', 'UklGRkIAAABXRUJQVlA4TDYAAAAv/8GfAA9wBKnrff4laf4DDwoaSY1whjWc4+FpJ6L/ExDjtzqXD//zP//zP//zP//zP/9/BAM=', 'UklGRm4AAABXRUJQVlA4TGEAAAAv/8M/AQ9wBKkPWr5maP4DDwbStpmzW7vzm9hJRP8nIPV3b54f/ud//ud//ud//ud//ud//ud//ud//ud//ud//ud//ud//ud//ud//ud//ud//ud//ud//ud//ud//q+JAA==', 'UklGRjQAAABXRUJQVlA4TCgAAAAvP8ExAA9wBKkzNn6nZ/4DDwoCkGE0U01zGexG9H8CEEeZxeL9f4AH', 'UklGRjoAAABXRUJQVlA4TC4AAAAv/8FPAA9wBKkTVv4maP7DAwoCkGE0U01zHdiJ6P8EIH5lls/7//3//n//34AB', 'UklGRm4AAABXRUJQVlA4TGEAAAAv/8M/AQ9wBKnveT7maP7DAwbStpmzW7vzm9hJRP8nIPV3b54f/ud//ud//ud//ud//ud//ud//ud//ud//ud//ud//ud//ud//ud//ud//ud//ud//ud//ud//ud//q+JAA=='].map(v=>new Blob([Buffer.from(v,'base64')],{type:'image/webp'}));
+ const crop=normalizePortraitFrames({profile:{x:52,y:37,zoom:110},chip:{x:20,y:60,zoom:130},action:{x:30,y:20,zoom:140},award:{x:70,y:73,zoom:150}});
+ const packed={crop:crop.profile,frameCrops:crop,variants:portraitWidths.map((width,i)=>({width,height:width*5/4,blob:fixtures[i]})),
+  frames:Object.fromEntries(['chip','action','award'].map((k,i)=>[k,{width:portraitFrames[k].width,height:portraitFrames[k].height,blob:fixtures[i+4]}])),
+  consent:{allowed:true},sourceFile:'private source omitted'};
+ await src.replace(team,player,packed);
+ let permitted=true;
+ const copy=coachPortraitRecoveryLab({indexedDB:sourceIdb,permitted:active}),recover=coachPortraitRecoveryLab({indexedDB:targetIdb,permitted:()=>permitted});
+ const file=await copy.export({team,player,password});
+ assert.doesNotMatch(file,/synthetic-team|consent|sourceFile|frameCrops/);
+ const plain=await decryptBackup(JSON.parse(file),password);
+ assert.deepEqual(Object.keys(plain.portrait).sort(),['crop','frameCrops','frames','variants']);
+ assert.deepEqual(Object.keys(plain).sort(),['app','ids','portrait','version']);
+ const restore={team,player,password,file,confirmed:true};
+ await assert.rejects(recover.restore({...restore,confirmed:false}));
+ await assert.rejects(recover.restore({...restore,password:'different password'}));
+ await assert.rejects(recover.restore({...restore,player:{...player,id:'another-player'}}));
+ await assert.rejects(recover.restore({...restore,file:'x'.repeat(10*1024*1024+1)}));
+ const corrupt=structuredClone(plain);corrupt.portrait.frames.action=corrupt.portrait.frames.chip;
+ await assert.rejects(recover.restore({...restore,file:JSON.stringify(await encryptBackup(corrupt,password))}),/корректный/);
+ const extra=structuredClone(plain);extra.consent={allowed:true};
+ await assert.rejects(recover.restore({...restore,file:JSON.stringify(await encryptBackup(extra,password))}),/чужая копия/);
+ assert.equal(await dst.read(team,player),undefined);
+ const attempts=await Promise.allSettled([recover.restore(restore),recover.restore(restore)]);
+ assert.equal(attempts.filter(x=>x.status==='fulfilled').length,1);
+ assert.equal(attempts.find(x=>x.status==='rejected').reason.name,'ConstraintError');
+ const fresh=await dst.read(team,player);
+ assert.equal(fresh.visibility,'private');assert.equal(fresh.consent,undefined);
+ assert.deepEqual(fresh.frameCrops,crop);
+ const resulting=[...fresh.variants,...Object.values(fresh.frames)];
+ for(const [i,v] of resulting.entries())assert.deepEqual(new Uint8Array(await v.blob.arrayBuffer()),new Uint8Array(await fixtures[i].arrayBuffer()));
+ await dst.replace(team,player,{...packed,crop:{...crop.profile,x:60},frameCrops:{...crop,profile:{...crop.profile,x:60}}});
+ await assert.rejects(recover.restore(restore),{name:'ConstraintError'});
+ assert.equal((await dst.read(team,player)).crop.x,60);
+ permitted=false;await assert.rejects(recover.restore(restore),/закрыт/);
+});

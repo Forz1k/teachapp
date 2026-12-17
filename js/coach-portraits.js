@@ -1,7 +1,8 @@
 /* Coach-only local derivatives. No public/network/export path. */
 export const portraitWidths=Object.freeze([96,256,512,1024]);
 export const portraitMaxBytes=8*1024*1024;
-const maxPixels=16_000_000,maxSide=6000,maxVariantBytes=768*1024;
+const maxPixels=16_000_000,maxSide=6000;
+export const portraitVariantMaxBytes=768*1024;
 const formats=['image/jpeg','image/png','image/webp'];
 const reject=()=>{throw Error('Нужен корректный статичный JPEG, PNG или WebP.');};
 const dimensions=(type,width,height)=>{
@@ -136,7 +137,7 @@ async function paintPortrait(canvas,bitmap,type,rect,width,height){
  if(type==='image/jpeg'){ctx.fillStyle='#111c30';ctx.fillRect(0,0,width,height);}
  ctx.drawImage(bitmap,rect.x,rect.y,rect.width,rect.height,0,0,width,height);
  const blob=await new Promise(r=>canvas.toBlob(r,'image/webp',0.84));
- if(blob?.type!=='image/webp'||blob.size>maxVariantBytes)throw Error('Браузер не создал подходящее изображение WebP.');
+ if(blob?.type!=='image/webp'||blob.size>portraitVariantMaxBytes)throw Error('Браузер не создал подходящее изображение WebP.');
  const bytes=stripCanvasWebpMetadata(new Uint8Array(await blob.arrayBuffer())),info=inspectPortrait(bytes,{encoded:true});
  if(info.width!==width||info.height!==height)reject();
  return {width,height,blob:new Blob([bytes],{type:'image/webp'})};
@@ -185,7 +186,7 @@ export function coachPortraitRepository({indexedDB=globalThis.indexedDB,permitte
     const tx=db.transaction('portraits',mode),req=f(tx.objectStore('portraits'));
     tx.oncomplete=()=>ok(req.result);
     tx.onabort=()=>fail(tx.error??Error('Операция отменена.'));
-    tx.onerror=()=>fail(tx.error);
+    tx.onerror=event=>fail(event.target?.error??tx.error??Error('Операция отменена.'));
    });
   }finally{db.close();}
  };
@@ -197,16 +198,13 @@ export function coachPortraitRepository({indexedDB=globalThis.indexedDB,permitte
   ...(value.frames?{frames:Object.fromEntries(Object.entries(value.frames).map(([key,v])=>[key,displayVariant(v)]))}:{})
  }:value;
  const encode=async(item,width,height)=>{
-  if(item?.width!==width||item.height!==height||item.blob?.type!=='image/webp'||item.blob.size>maxVariantBytes)reject();
+  if(item?.width!==width||item.height!==height||item.blob?.type!=='image/webp'||item.blob.size>portraitVariantMaxBytes)reject();
   const bytes=await item.blob.arrayBuffer(),info=inspectPortrait(new Uint8Array(bytes),{encoded:true});
   if(info.width!==width||info.height!==height)reject();
   return {width,height,bytes};
  };
- return {
-  read:async(team,player)=>{const id=key(team,player),value=await run('readonly',s=>s.get(id));if(!permitted())throw Error('Доступ к локальному редактору закрыт.');return forDisplay(value);},
-  remove:(team,player)=>{const id=key(team,player);return run('readwrite',s=>s.delete(id));},
-  async replace(team,player,prepared){
-   const id=key(team,player),crop=normalizePortraitCrop(prepared?.crop);
+ async function encodeRecord(prepared){
+   const crop=normalizePortraitCrop(prepared?.crop);
    if(prepared?.variants?.length!==portraitWidths.length)reject();
    const variants=[];
    for(const [i,width] of portraitWidths.entries())variants.push(await encode(prepared.variants[i],width,width*5/4));
@@ -219,6 +217,20 @@ export function coachPortraitRepository({indexedDB=globalThis.indexedDB,permitte
     if(Object.keys(prepared.frames??{}).sort().join(',')!==keys.slice().sort().join(','))reject();
     for(const k of keys){const {width,height}=portraitFrames[k];value.frames[k]=await encode(prepared.frames[k],width,height);}
    }
+   return value;
+ }
+ return {
+  read:async(team,player)=>{const id=key(team,player),value=await run('readonly',s=>s.get(id));if(!permitted())throw Error('Доступ к локальному редактору закрыт.');return forDisplay(value);},
+  remove:(team,player)=>{const id=key(team,player);return run('readwrite',s=>s.delete(id));},
+  async addIfAbsent(team,player,prepared){
+   const id=key(team,player),value=await encodeRecord(prepared);
+   // add(), not a read followed by put(): the same slot may have changed
+   // while the copy was being authenticated or encoded.
+   await run('readwrite',s=>s.add(value,id));
+   return forDisplay(value);
+  },
+  async replace(team,player,prepared){
+   const id=key(team,player),value=await encodeRecord(prepared);
    await run('readwrite',s=>s.put(value,id));
    return forDisplay(value);
   }

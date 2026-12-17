@@ -301,7 +301,9 @@ test('Protected TID v2 proves never-committed packet absent after rollback witho
 });
 
 test('Protected TID v2 foreground backup, capacity, restore, prune and verified compaction',async t=>{
- const a=await setup(t);await a.prepare();await a.migrate();
+ const team={id:'synthetic-team',name:'Synthetic team',archived:false};
+ const athlete={id:'synthetic-athlete',teamId:team.id,name:'Synthetic athlete',number:8,position:'setter',archived:false,restrictions:[]};
+ const a=await setup(t,data=>{data.coachTeams.push(team);data.coachPlayers.push(athlete);});await a.prepare();await a.migrate();
  const args={runtime:a.runtime,access:a.access,enabled:true};
  const maintain=options=>protectedTidV2Maintenance(args,options);
  const synced=await a.sync();assert.equal(synced.status,'synced');
@@ -314,15 +316,20 @@ test('Protected TID v2 foreground backup, capacity, restore, prune and verified 
  let h=await maintain({action:'history'});assert.equal(h.copies.length,2);assert.equal(h.capacity.copies,2);
  const newest=h.copies[0],baseline=h.copies[1];assert.equal(baseline.revision,1);assert.equal(newest.revision,2);
  assert.equal((await maintain({action:'backup',manual:false,now:newest.createdAt+1000})).status,'not-due');
- assert.equal((await maintain({action:'verify',copyId:newest.id})).revision,2);
+ const verified=await maintain({action:'verify',copyId:newest.id});
+ assert.equal(verified.revision,2);
+ assert.deepEqual(verified.data.coachPlayers,[athlete],'account backup restores roster fields, independent of the private portrait database');
+ assert.equal(verified.data.coachTeams[0].id,team.id);
+
  await assert.rejects(maintain({action:'prune',copyId:baseline.id,confirm:newest.id,confirmed:true}),/защищена/);
- await a.access.syncTransaction(names,'readwrite',s=>s.classes.delete('offline'));
- const selection=[{store:'classes',id:'offline'}];
+ await a.access.syncTransaction(names,'readwrite',async s=>{await s.classes.delete('offline');await s.coachPlayers.delete(athlete.id);});
+ const selection=[{store:'classes',id:'offline'},{store:'coachPlayers',id:athlete.id}];
  const review=await maintain({action:'restore',copyId:newest.id,selection});assert.equal(review.status,'review');
  await a.access.edit('classes',{id:'later',name:'Another local edit',gradeLevel:7});
  assert.equal((await maintain({action:'restore',copyId:newest.id,selection,confirm:review.fingerprint})).reason,'changed');
  const fresh=await maintain({action:'restore',copyId:newest.id,selection});
- assert.equal((await maintain({action:'restore',copyId:newest.id,selection,confirm:fresh.fingerprint})).status,'restored');
+ assert.deepEqual(await maintain({action:'restore',copyId:newest.id,selection,confirm:fresh.fingerprint}),{status:'restored',added:2});
+ assert.deepEqual((await a.access.dumpAll()).coachPlayers,[athlete]);
  assert.equal((await a.sync({maintenance:false})).revision,3);
  h=await maintain({action:'backup'});assert.equal(h.status,'verified');assert.equal(h.copies.length,3);
  await assert.rejects(maintain({action:'prune',copyId:newest.id,confirm:newest.id,confirmed:true}),/защищена/);
