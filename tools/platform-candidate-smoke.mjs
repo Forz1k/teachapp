@@ -471,14 +471,17 @@ try{
     const runtimeStatus=p=>p.evaluate(async()=>(await import('/js/account-runtime.js')).accountRuntime().status()?.deviceId??null);
     const logout=p=>p.evaluate(async()=>(await import('/js/account-runtime.js')).accountRuntime().logout());
     assert.deepEqual(await logout(page),{revoked:true,forgotten:true});
-    await page.evaluate(async()=>{(await import('/js/screens/teachapp-id.js')).openTeachAppId();});
-    const remember=page.getByLabel('Запомнить вход',{exact:true});assert.equal(await remember.isChecked(),false);
-    await page.getByLabel('Почта TeachApp ID').fill('synthetic@example.invalid');
-    await page.getByLabel('Пароль TeachApp ID').fill('synthetic-password');
-    await page.getByLabel('Название устройства').fill('Protected restored device');await remember.check();
-    await page.getByRole('button',{name:'Войти',exact:true}).click();
-    await page.getByText('Вход запомнен на этом устройстве',{exact:true}).waitFor();
-    const device=await runtimeStatus(page);assert.ok(device);
+    const connectRemembered=async name=>{
+     await page.evaluate(async()=>{(await import('/js/screens/teachapp-id.js')).openTeachAppId();});
+     const remember=page.getByLabel('Запомнить вход',{exact:true});assert.equal(await remember.isChecked(),false);
+     await page.getByLabel('Почта TeachApp ID').fill('synthetic@example.invalid');
+     await page.getByLabel('Пароль TeachApp ID').fill('synthetic-password');
+     await page.getByLabel('Название устройства').fill(name);await remember.check();
+     await page.getByRole('button',{name:'Войти',exact:true}).click();
+     await page.getByText('Вход запомнен на этом устройстве',{exact:true}).waitFor();
+     const device=await runtimeStatus(page);assert.ok(device);await closeAccount(page);return device;
+    };
+    const device=await connectRemembered('Protected restored device');
     const signIns=counters.passwords,requests=counters.mainRequests;
     const unlock=async()=>{
      await page.getByRole('heading',{name:'Защищённый TeachApp'}).waitFor();
@@ -496,6 +499,27 @@ try{
     await page.reload();await unlock();assert.equal(await runtimeStatus(page),null);
     assert.equal(counters.passwords,signIns);
     console.log('PROTECTED TEACHID RESUME PASS: opt-in, no TeachID calls before unlock, offline journal opens, same grant after reconnect without password, logout clears grant.');
+    const revokedDevice=await connectRemembered('Protected revoked offline device');
+    const beforeRevocation=(await mainCall('v2/head')).revision, passwordCount=counters.passwords;
+    const queued={...offlineClass,name:'Synthetic edit on revoked device'};
+    await main.setOffline(true);await page.waitForFunction(()=>navigator.onLine===false);
+    await page.evaluate(async row=>(await import('/js/db.js')).put('classes',row),queued);
+    assert.equal(await valueOn(page),queued.name);
+    assert.equal((await call('tid-main','devices/revoke',mainDevice.token,'POST',{deviceId:revokedDevice})).status,200);
+    await main.setOffline(false);
+    // The device is already revoked. Reopen locked first, then unlock the
+    // local journal while offline and only then allow the server check.
+    await page.reload();await page.getByRole('heading',{name:'Защищённый TeachApp'}).waitFor();
+    await main.setOffline(true);await unlock();assert.equal(await valueOn(page),queued.name);
+    assert.equal(await runtimeStatus(page),null);
+    const denied=page.waitForResponse(r=>r.url()===apiOrigin+'/v1/workspaces/tid-main/identity/device-renew'&&r.status()===401,{timeout:20000});
+    await main.setOffline(false);await denied;
+    assert.equal(await runtimeStatus(page),null);assert.equal(counters.passwords,passwordCount);
+    assert.equal(await valueOn(page),queued.name);
+    assert.equal((await mainCall('v2/head')).revision,beforeRevocation,'revoked local edit must not reach the server');
+    assert.deepEqual(await logout(page),{revoked:false,forgotten:true});
+    assert.equal(await valueOn(page),queued.name,'forgetting denied grant must not delete queued local data');
+    console.log('PROTECTED TEACHID REVOKED RESTART PASS: the server denies the revoked grant after unlock, no new sign-in, offline edit stays durable and unuploaded.');
    }
    assert.deepEqual(mainErrors,[]);
    console.log('TID V2 PROTECTED MAIN PWA PASS: actual encrypted vault, account login, blank-device adoption, history and verified backup UI against bundled Worker.');

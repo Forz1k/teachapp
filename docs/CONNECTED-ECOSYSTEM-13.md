@@ -65,4 +65,4 @@ The synthetic held HTTP request is not a production budget decision. Open reques
 
 ## Next gate
 
-Validate a deployment-ready bounded change signal and remove the remaining foreground interaction pause safely; retain retry/backoff, no false green state and no dropped receipt. Then isolate safe automatic merges from critical conflicts, prove migration+rollback, and test the canonical fenced LIVE journal including real Legacy transport before proposing a rollout. No claims yet on 1–3 seconds, soak, physical devices, accounts, or overall 13.0 acceptance.
+Validate a deployment-ready bounded change signal and remove the remaining foreground interaction pause safely; retain retry/backoff, no false green state and no dropped receipt. Then isolate safe automatic merges from critical conflicts, prove migration+rollback, and test the canonical fenced LIVE journal including real Legacy transport before proposing a rollout. See the [acceptance evidence](CONNECTED-ECOSYSTEM-13-ACCEPTANCE.md) for what the closed synthetic browser test measured. It does not establish production latency, physical-device behavior or overall 13.0 readiness.
