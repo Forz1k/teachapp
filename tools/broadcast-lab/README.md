@@ -1,34 +1,42 @@
-# Volley26 Broadcast & Instant Replay — isolated increment
+# Volley26 Broadcast & Instant Replay — private candidate
 
-Base: main 12.9.2, c41daf74602747812f62f9e6303e46f37a16d077. Separate from Connected Ecosystem PR #330. No production changes, paid resources, new credentials, Firebase rules or deployments.
+Base: main 12.9.2, c41daf74602747812f62f9e6303e46f37a16d077. Separate from Connected Ecosystem PR #330. All components remain in the isolated lab. No production changes, paid resources, new credentials, Firebase rules or deployments.
 
-## Implemented
+## Implemented code
 
-- A camera-side ring of independent video Blob recordings, at most 45 seconds and 32 MiB retained, nominal 4-second segments, a single MediaRecorder encoder at a time. This is a retention bound on stored blobs, not a measured total phone memory bound.
-- Trigger consumes only committed append-only raw match-protocol events (type rally; at, kind, side, ending). It emits a replay request for ace, block or kill with ending clean. Initial hydration, undo, correction, duplicate snapshots and stale events are suppressed. After truncation the high-water mark prevents replaying replaced indices.
-- Default clip window 8 seconds before recorded event and 1 second after; 10-second cooldown; no request more than 12 seconds old. These are provisional tuning values, not measured broadcast timings. Clock mapping must be provided explicitly by authenticated transport; never assume synchronized device clocks.
-- Clip selection returns independently playable blobs with trim offsets. It rejects missing footage and gaps over 150 ms in total. The encoder's wall-time estimates do not prove actual media duration or seamless playback.
-- No uploads or publication. Camera stream must be supplied by a future explicitly authorized capture controller. No microphone permission requested by this module.
+- Camera: foreground-only rear-facing video (720p/30 FPS preferred), explicit operator permission, no audio, no persistent recordings. Camera stops on backgrounding, permission loss, track termination, encoder failure or manual stop. The ring stores independent nominal 4-second MediaRecorder blobs, bounded to 45 seconds and 32 MiB retained; this is not total device memory.
+- Private automatic pairing: one publisher and one viewer, a 10-minute ephemeral session, an HTTPS signaling API in a separate Cloudflare Worker with distinct SHA-256 token hashes for camera/viewer/scorer, exact origin allowlist, bounded payload and role restrictions. No public routes, workers.dev or preview URLs in the candidate configuration. No camera footage enters the signaling server.
+- WebRTC direct transport: no STUN, TURN, SFU, CDN or paid service is enabled. Same-network peer connection is the intended first physical test. Different networks, client isolation and CGNAT may prevent direct connectivity. One viewer only; do not treat this as a scalable public broadcast.
+- Separate synthetic tablet scorer: score/ace/block/clean attack/undo, server-side compare-and-swap revision, stable event identity. The scorer sees no media signals; viewer and camera cannot change score. Only synthetic server-stamped events are supported here, not the real TeachApp journal.
+- Camera polls the confirmed synthetic event journal and estimates server-to-camera clock offset using request midpoint (round-trip <= 1200 ms). Initial hydration, missed revisions, corrections, old events and duplicates never generate a replay. Undo cancels the last pending/playing replay. This is a conservative lab estimate, not a production clock synchronization protocol.
+- Replay default window 8 seconds before recorded event and 1 second after, 10-second cooldown, 12-second maximum event age; values are provisional. Selection requires complete footage and <=150 ms cumulative gaps. Bounded transfer via ordered RTCDataChannel (8 MiB / 15 seconds / 8 clips, 16 KiB chunks, backpressure, cancellation). Viewer verifies actual media duration, trims clips independently, restores live on completion, failure or cancellation. Actual iPhone encoder segment gaps, seekability, codec interop and timing remain physical acceptance gates.
+- Existing Firebase scoreboard and virtual court replay are untouched; this does not replace them.
 
-## Checks
+## Lab files
 
-From repository root: node --test tests/broadcast-replay-buffer.test.mjs
+- camera.html: local camera diagnostics without network.
+- peer.html: manual trusted-device SDP exchange for direct WebRTC diagnosis (not production).
+- auto.html: camera and viewer screen with automatic private signaling, synthetic score and automatic replay overlay.
+- scorer.html: separate touch-friendly scorer for synthetic events.
+- signal-worker.mjs and ../../wrangler.broadcast-private-candidate.jsonc: private signaling candidate. A deployment is NOT part of this PR.
 
-13 local Node tests passed on the two exact files (blob SHA a3d18b5f4628f20239fd1421391852f4630feaa7 and 5922c0a64278632ef5682b0c391e934449d7655e). These exercise synthetic blobs and a fake recorder, not actual codecs, networking or physical devices.
+## Test procedure and safety
 
-## Remaining release gates
+From repository root:
 
-1. Authorized iPhone camera screen with explicit permission, foreground lifecycle, track cleanup and local playback; measure segment gaps, encoding and heat, including hotspot use. If segmented recording does not pass, switch strategy rather than relaxing the gap check silently.
-2. Select and verify a no-paid-service media transport: authenticated signaling, actual cross-network connectivity, NAT/TURN fallback and measured viewer capacity. No assumption of unlimited free relay or CDN. Keep the existing Firebase public score path independent and working if video is unavailable.
-3. Secure scorer-to-camera command channel, tied to TeachID/workspace/match lease and confirmed journal revision, deduplication and measured clock offset. Do not send private event fields or rely on public recent[] (no timestamp or stable event ID).
-4. Build a pending replay coordinator that waits for post-roll to arrive, expires/rejects stale requests, validates actual media durations, and returns to live automatically. Never interrupt live scoring or show a replay after correction/lease loss.
-5. Viewer player, video fallback, bandwidth limits, and physical iPhone/Huawei tests on isolated match; no physical action needed until the candidate is ready.
-6. Confirm video-specific permission for all visible participants and authorized operator; existing player-photo permissions do not authorize a live video feed. No real student footage in tests, repository, public environment or artifacts. Explicit acceptance before enabling production.
+    node --test tests/broadcast-*.test.mjs
+    node tools/broadcast-lab/browser-smoke.mjs
+    npx --yes wrangler@4.161.0 deploy --dry-run --config wrangler.broadcast-private-candidate.jsonc
 
-The current candidate is a tested local replay primitive, not an end-to-end live stream, and does not replace the existing virtual court replay.
+The browser smoke tests a real Chromium loopback WebRTC video track generated by a canvas and integrity of replay bytes (not a playable encoded replay). The dedicated CI workflow does not use cloud credentials or deploy anything. GitHub source URLs are not runnable lab URLs.
 
-## Camera operator lab — local only
+An authorized owner must separately configure a trusted HTTPS lab origin and private endpoint before cross-device testing. Configure LAB_ORIGIN and three distinct 256-bit random role tokens via secret SHA-256 hashes CAMERA_TOKEN_HASH, VIEWER_TOKEN_HASH, SCORER_TOKEN_HASH; never commit or share the raw tokens. Use only a separately approved free-tier environment with no automatic billing upgrades. Configure an explicit private route only after access and cost review. Do not expose this lab on the production viewer origin. There are no deployed credentials or endpoint included here. The test pages accept the designated endpoint and role token in memory only. Do not put real match data, student footage or keys in a repository or CI artifact.
 
-Open tools/broadcast-lab/camera.html through a trusted HTTPS test origin (or localhost on the same device). Do not deploy publicly or use student footage. This page has no account authentication: it is a local lab, not a protected operator endpoint. No microphone, network upload, persistent storage, public playback or signaling is implemented. CSP blocks outbound script connections; no CDN dependencies. Explicit confirmation and browser camera permission are required. The camera requests rear-facing 720p/30 FPS as preferences; the screen shows actual negotiated settings. Leaving the page, revoking confirmation, losing a track or encoder error stops capture and clears retained clips. Do not rely on foreground capture surviving screen lock.
+Physical acceptance: use a non-person target, a trusted HTTPS lab origin, camera iPhone + tablet scorer + viewer on a known network. Start camera, join viewer, connect scorer; allow at least 12 seconds of buffer history, commit ace, verify score and actual replay, undo and verify cancellation, test block/clean attack, disconnect each device, test denial/background/restart. Check heat, battery, network traffic, actual video duration, segment boundaries, clock error, replay delay and 10-minute session expiry. A separate sustained-load test and alternative encoding strategy may be required if the segmented buffer fails.
 
-Camera lifecycle tests: node --test tests/broadcast-camera-controller.test.mjs. Seven scenarios passed using the exact controller and test functions in a JavaScript harness with fake camera dependencies; the native Node runner and physical iPhone were not run in that harness. The separate replay coordinator has seven synthetic lifecycle scenarios. For the physical acceptance gate, use only a non-person test target: confirm permission denial, rear camera, reported resolution/FPS, buffer growth and eviction, stop/restart, backgrounding, track loss, encoder errors, and a sustained heat/battery/network test. Measure actual clip durations and boundaries before enabling replay presentation. The HTML screen is not deployed; GitHub source view is not a camera test URL.
+## Production gates — not complete
+
+1. Integrate the committed real match journal through TeachID/workspace/match lease with the active Connected Ecosystem release, and retain scoreboard independence. Do not read private event payloads into the public portal or reuse public recent[] for timestamp identity.
+2. Select a verified cross-network media delivery architecture, including NAT/TURN fallback and measured public audience capacity. A free allowance is not unlimited; do not activate any service that can exceed the owner's zero-cost constraint without an enforceable stop.
+3. Validate a physical iPhone and the actual Huawei tablet, real playable replay media and reconnect behavior, resource limits, long-duration and multi-viewer load, existing app regressions.
+4. Confirm video-specific permission for all visible participants and an authorized operator, audit privacy/access and deployment security, review and explicitly approve production activation. Existing photo permissions do not authorize a live video feed.
