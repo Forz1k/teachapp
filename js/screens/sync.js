@@ -357,6 +357,7 @@ function openDeltaCandidateDevice(){
     'different-workspace':'Устройство подключено к другому контуру.',
     'stale-checkpoint':'Локальная ревизия отличается от файла переноса.',
     'checkpoint-mismatch':'Исходная контрольная точка не совпадает с файлом переноса.',
+    'teachid-bound':'Профиль уже подключён к TeachID. Перенос Delta остановлен.',
     'local-changes':'Есть локальные изменения, которых нет в файле переноса.'
    };
    status.textContent=syncAreas[result.area]+'. '+labels[result.status]+' Ревизия на устройстве: '+(result.localRevision??'нет')+'; в файле: '+result.sourceRevision+'. Сервер не проверялся.';

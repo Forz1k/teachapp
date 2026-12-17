@@ -111,6 +111,30 @@ try{
  const sourceMeta=data.meta.find(row=>row.id==='sync-checkpoint-school');
  const substitute={...data,meta:data.meta.map(row=>row===sourceMeta?{...row,envelope:{...row.envelope,data:row.envelope.data.slice(0,-1)+(row.envelope.data.endsWith('A')?'B':'A')}}:row)};
  assert.equal((await checkDevice('school',substitute)).status,'checkpoint-mismatch');
+ const {projectTidData}=await import('../js/tid-sync.js'),{tidDataDigest}=await import('../js/tid-v2-delta.js');
+ const tidView=projectTidData(journalBefore),tidDigest=await tidDataDigest(tidView),tidBinding='a'.repeat(64);
+ const tidEnvelope=await encryptBackup({app:'teachapp-tid-sync',version:1,backupVersion:BACKUP_VERSION,binding:tidBinding,revision:1,data:tidView},'synthetic-independent-tid-key');
+ const tidMarkers=[
+  {id:'sync-checkpoint-tid-v1',binding:tidBinding,revision:1,envelope:tidEnvelope,successfulAt:'2026-12-17T00:00:00Z'},
+  {id:'sync-checkpoint-tid-v2',phase:'active',binding:tidBinding,generation:1,source:{kind:'new',binding:tidBinding,revision:1,digest:tidDigest},checkpoint:{binding:tidBinding,revision:1,data:tidView,digest:tidDigest},pending:null}
+ ];
+ for(const marker of tidMarkers){
+  const linked={...journalBefore,meta:[...journalBefore.meta,marker]};
+  for(const a of scopes){
+   assert.equal((await checkDevice(a,linked)).status,'teachid-bound');
+   await assert.rejects(freezeDeltaCandidateSource({...operator(a),current:linked}),/TeachID/);
+   await assert.rejects(activateDeltaCandidateMigration({...operator(a),current:linked}),/TeachID/);
+  }
+  await D.syncTransaction('meta','readwrite',stores=>stores.meta.put(marker));
+  try{
+   for(const a of scopes){
+    const d={...device(a),fetcher:()=>{throw Error('Incorrectly contacted the server');}};
+    await assert.rejects(cutoverDeltaCandidateDevice(d),/TeachID/);
+    await assert.rejects(finalizeDeltaCandidateDevice(d),/TeachID/);
+    assert.deepEqual(await D.get('meta',marker.id),marker);
+   }
+  }finally{await D.syncTransaction('meta','readwrite',stores=>stores.meta.delete(marker.id));}
+ }
  assert.deepEqual(await D.dumpAll(),journalBefore);
  console.log('DELTA V3 DEVICE PREFLIGHT PASS: authenticated offline checks for two areas, dirty checkpoint refusal, no database writes.');
  await assert.rejects(freezeDeltaCandidateSource({...operator('school'),current:noSourceCheckpoint}),/точную исходную контрольную точку/);

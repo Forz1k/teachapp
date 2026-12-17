@@ -761,6 +761,7 @@ export async function openDeltaMigration({sourceEndpoint,destinationEndpoint,are
 export async function inspectDeltaMigrationDevice(args){
  const p=await openDeltaMigration(args),local=projectScope(args.current,p.area),cp=getCheckpoint(args.current,p.area);
  const result={area:p.area,sourceRevision:p.sourceRevision,localRevision:cp?.revision??null,localChanges:counts(p.snapshot,local)};
+ if(args.candidate===true&&hasAccountSyncCheckpoint(args.current))return {...result,status:'teachid-bound',ready:false};
  if(!cp)return {...result,status:emptyScope(local)?'fresh-device':'missing-checkpoint',ready:false};
  if(cp.endpoint!==p.source||cp.workspaceId!==p.sourceWorkspaceId||!revision(cp.revision))return {...result,status:'different-workspace',ready:false};
  if(cp.revision!==p.sourceRevision)return {...result,status:'stale-checkpoint',ready:false};
@@ -858,8 +859,12 @@ function migrationGuardError(){return Object.assign(Error('Контур прив
 function bindingMatches(binding,cp,area){
  return binding?.protocol==='delta-lab-v1'&&[1,2].includes(binding.sourceProtocolVersion)&&binding.area===area&&typeof binding.migrationId==='string'&&uuid.test(binding.migrationId)&&binding.destinationWorkspaceId===binding.migrationId&&cp&&typeof binding.destinationEndpoint==='string'&&cp.endpoint===binding.destinationEndpoint&&cp.workspaceId===binding.destinationWorkspaceId&&revision(cp.revision)&&cp.revision>=binding.destinationRevision&&binding.destinationRevision===1;
 }
+const hasAccountSyncCheckpoint=data=>data.meta.some(r=>r.id==='sync-checkpoint-tid-v1'||r.id==='sync-checkpoint-tid-v2');
+function guardNoAccountSyncCheckpoint(data){
+ check(!hasAccountSyncCheckpoint(data),'Данные подключены к TeachID. Перенос Delta на этом устройстве остановлен.');
+}
 function guardBinding(data,area,endpoint,client){
- check(!data.meta.some(r=>['sync-checkpoint-tid-v1','sync-checkpoint-tid-v2'].includes(r.id)),'Данные подключены к TID. Старый обмен отключён на этом устройстве.');
+ check(!hasAccountSyncCheckpoint(data),'Данные подключены к TID. Старый обмен отключён на этом устройстве.');
  const binding=migrationBinding(data,area),cp=getCheckpoint(data,area),candidate=candidateAdapters.get(client);
  // A candidate checkpoint may never be reused by a snapshot or LAB client.
  // Existing legacy checkpoint must not be reinterpreted as a v3 checkpoint.
@@ -1230,9 +1235,10 @@ async function candidateLocalTransaction(p,current,cp,binding,local,apply,stillA
 }
 export async function cutoverDeltaCandidateDevice(args){
  candidateDeviceArgs(args);const stillAllowed=args.stillAllowed??(()=>db.encryptedStorageAllowed());guardSync(stillAllowed);
- const current=await db.dumpAll(),p=await openDeltaMigration({...args,current}),{sourceRead,target}=migrationClients(args),cp=getCheckpoint(current,p.area),binding=migrationBinding(current,p.area),local=projectScope(current,p.area),next=candidateCheckpoint(p),expected=candidateBinding(p);
+ const current=await db.dumpAll();guardNoAccountSyncCheckpoint(current);
+ const p=await openDeltaMigration({...args,current}),{sourceRead,target}=migrationClients(args),cp=getCheckpoint(current,p.area),binding=migrationBinding(current,p.area),local=projectScope(current,p.area),next=candidateCheckpoint(p),expected=candidateBinding(p);
  const replay=same(binding,expected)&&same(cp,next);
- if(!replay){check(!binding&&cp&&!cp.protocol&&cp.endpoint===p.source&&cp.workspaceId===p.sourceWorkspaceId&&cp.revision===p.sourceRevision,'Исходная контрольная точка отсутствует или устарела');const packet=await readPacket(cp.envelope,args.sourcePassword,p.area,cp.revision);check(packet.workspaceId===p.sourceWorkspaceId&&same(packet.snapshot,p.snapshot),'Исходная контрольная точка не соответствует файлу');}
+ if(!replay){check(!binding&&cp&&!cp.protocol&&cp.endpoint===p.source&&cp.workspaceId===p.sourceWorkspaceId&&cp.revision===p.sourceRevision&&same(cp.envelope,p.sourceEnvelope),'Исходная контрольная точка отсутствует или не совпадает с файлом');const packet=await readPacket(cp.envelope,args.sourcePassword,p.area,cp.revision);check(packet.workspaceId===p.sourceWorkspaceId&&same(packet.snapshot,p.snapshot),'Исходная контрольная точка не соответствует файлу');}
  check(same(local,p.snapshot),'Локальные изменения не согласованы');
  await verifyRollbackSource(p,args,sourceRead);await verifyCandidateGate(p,target,false);await verifyRollbackDestination(p,target,false);
  const gate=await target.migrationStatus();check(gate.seal===null&&gate.revision===1,'Назначение закрыто или изменилось');guardSync(stillAllowed);
@@ -1244,12 +1250,13 @@ export async function cutoverDeltaCandidateDevice(args){
 /** Freeze only after the saved file and separately pinned destination are verified. */
 export async function freezeDeltaCandidateSource(args){
  check(args.candidate===true&&args.confirmed===true&&args.allDevicesReconciled===true,'Подтвердите проверенные копии и согласование всех устройств');
+ guardNoAccountSyncCheckpoint(args.current);
  const p=await openDeltaMigration(args);confirmCandidate(args,p);
  // A verified copy describes the server, not the operator's current device.
  // Refuse to freeze a source when the provided local scope has unsent work
  // or has not accepted this exact checkpoint, even if the checklist was ticked.
  const cp=getCheckpoint(args.current,p.area);
- check(cp&&!cp.protocol&&cp.endpoint===p.source&&cp.workspaceId===p.sourceWorkspaceId&&cp.revision===p.sourceRevision&&same(cp.envelope,p.sourceEnvelope),
+ check(cp&&!cp.protocol&&!migrationBinding(args.current,p.area)&&cp.endpoint===p.source&&cp.workspaceId===p.sourceWorkspaceId&&cp.revision===p.sourceRevision&&same(cp.envelope,p.sourceEnvelope),
   'Перед блокировкой проверьте точную исходную контрольную точку на этом устройстве');
  const local=projectScope(args.current,p.area);
  check(await scopeDigest(local,p.area)===p.digest,'Перед блокировкой синхронизируйте локальные изменения в исходном контуре');
@@ -1261,6 +1268,7 @@ export async function freezeDeltaCandidateSource(args){
 }
 export async function activateDeltaCandidateMigration(args){
  check(args.candidate===true&&args.confirmed===true&&args.allDevicesReconciled===true,'Подтвердите перенос всех устройств');
+ guardNoAccountSyncCheckpoint(args.current);
  const p=await openDeltaMigration(args);confirmCandidate(args,p);const {sourceRead}=migrationClients(args);
  check(typeof args.destinationSealToken==='string'&&![args.sourceToken,args.destinationToken,args.sourceFenceToken].includes(args.destinationSealToken),'Нужен отдельный ключ активации назначения');
  const target=deltaCandidateClient(p.destination,p.area,args.destinationToken,{confirmed:true,sealToken:args.destinationSealToken,fetcher:args.fetcher});
@@ -1271,7 +1279,8 @@ export async function activateDeltaCandidateMigration(args){
 }
 export async function finalizeDeltaCandidateDevice(args){
  candidateDeviceArgs(args);const stillAllowed=args.stillAllowed??(()=>db.encryptedStorageAllowed());guardSync(stillAllowed);
- const current=await db.dumpAll(),p=await openDeltaMigration({...args,current}),{sourceRead,target}=migrationClients(args),cp=getCheckpoint(current,p.area),binding=migrationBinding(current,p.area),local=projectScope(current,p.area);
+ const current=await db.dumpAll();guardNoAccountSyncCheckpoint(current);
+ const p=await openDeltaMigration({...args,current}),{sourceRead,target}=migrationClients(args),cp=getCheckpoint(current,p.area),binding=migrationBinding(current,p.area),local=projectScope(current,p.area);
  check(same(binding,candidateBinding(p))&&same(cp,candidateCheckpoint(p)),'Устройство не переключено на этот файл');
  await verifyRollbackSource(p,args,sourceRead);const state=await verifyCandidateGate(p,target,true);check(!state.seal&&state.revision>=1,'Назначение не активно');
  // Verify the exact ancestor; if already compacted, explicit reconciliation is required.
