@@ -7,6 +7,7 @@ import {makeSoakPlan,expectedScore,evaluateSoak} from './soak-plan.mjs';
 const env=process.env,plan=makeSoakPlan(Number(env.BROADCAST_MINUTES||120));
 const adb=env.ADB_EXE||'D:\\platform-tools\\adb.exe',serial=env.ADB_SERIAL;
 const chrome=env.CHROME_EXE;
+const candidate=env.BROADCAST_CANDIDATE_SHA;if(!/^[a-f0-9]{40}$/.test(candidate??''))throw Error('Pin exact candidate commit SHA');
 const base=new URL(env.BROADCAST_LAB_BASE||'https://invalid.invalid/');
 const endpoint=new URL(env.BROADCAST_SIGNAL_URL||'https://invalid.invalid/signal');
 const scorerToken=env.BROADCAST_SCORER_TOKEN,viewerToken=env.BROADCAST_VIEWER_TOKEN;
@@ -61,10 +62,11 @@ async function drainRecording(){
  return d.done;
 }
 async function sample(){
- const m=await getViewer();latest=m;
+ const m=await getViewer();latest=m;const t=Date.now()-start;const previous=samples.at(-1);
  const advancing=last===null||(m?.rtc?.framesDecoded??m?.video?.time??-1)>(last?.rtc?.framesDecoded??last?.video?.time??-1);
  const healthy=m?.role==='viewer'&&m.rtc?.connection==='connected'&&m.video?.ready>=2&&!m.video?.paused&&m.video?.width>=640&&m.video?.height>=360&&advancing&&m.camera?.recording==='recording'&&Date.now()-m.camera.receivedAt<=20000;
- samples.push({healthy:Boolean(healthy),t:Date.now()-start});last=m;
+ const fps=m?.rtc?.framesPerSecond??(previous&&last&&Number.isFinite(m?.rtc?.framesDecoded)&&Number.isFinite(last?.rtc?.framesDecoded)?(m.rtc.framesDecoded-last.rtc.framesDecoded)*1000/Math.max(1,t-previous.t):null);
+ samples.push({healthy:Boolean(healthy),t,fps,gapMs:previous?t-previous.t:0});last=m;
  await log('viewer',{healthy:Boolean(healthy),metrics:m});
  await drainRecording();
 }
@@ -100,6 +102,8 @@ async function wifiFault(ms){
  await verifyScore(expectedScore(events));passedFaults++;await log('fault-recovered',{type:'tablet-wifi',revision:resumed.revision});
 }
 try{
+ const deployed=await fetch(new URL('candidate.json',base),{cache:'no-store',redirect:'error'}).then(r=>{if(!r.ok)throw Error('Candidate manifest unavailable');return r.json();});
+ if(deployed.commit!==candidate||deployed.mode!=='private-soak')throw Error('Wrong deployed candidate manifest');
  if(cmd(['get-state'])!=='device')throw Error('ADB device not authorized');
  if(cmd(['shell','settings','get','global','wifi_on'])!=='1')throw Error('Tablet Wi-Fi must initially be on');
  stayOriginal=cmd(['shell','settings','get','global','stay_on_while_plugged_in']);
