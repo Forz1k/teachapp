@@ -1241,7 +1241,16 @@ export async function cutoverDeltaCandidateDevice(args){
 /** Freeze only after the saved file and separately pinned destination are verified. */
 export async function freezeDeltaCandidateSource(args){
  check(args.candidate===true&&args.confirmed===true&&args.allDevicesReconciled===true,'Подтвердите проверенные копии и согласование всех устройств');
- const p=await openDeltaMigration(args);confirmCandidate(args,p);const {sourceRead,target}=migrationClients(args);
+ const p=await openDeltaMigration(args);confirmCandidate(args,p);
+ // A verified copy describes the server, not the operator's current device.
+ // Refuse to freeze a source when the provided local scope has unsent work
+ // or has not accepted this exact checkpoint, even if the checklist was ticked.
+ const cp=getCheckpoint(args.current,p.area);
+ check(cp&&!cp.protocol&&cp.endpoint===p.source&&cp.workspaceId===p.sourceWorkspaceId&&cp.revision===p.sourceRevision&&same(cp.envelope,p.sourceEnvelope),
+  'Перед блокировкой проверьте точную исходную контрольную точку на этом устройстве');
+ const local=projectScope(args.current,p.area);
+ check(await scopeDigest(local,p.area)===p.digest,'Перед блокировкой синхронизируйте локальные изменения в исходном контуре');
+ const {sourceRead,target}=migrationClients(args);
  const gate=await verifyCandidateGate(p,target,false);check(gate.revision===0&&!gate.seal,'Назначение должно быть пустым до блокировки источника');
  const source=await sourceRead();check(source.revision===p.sourceRevision&&same(source.envelope,p.sourceEnvelope),'Источник изменился; нужен новый план');
  const state=await deltaMigrationFenceClient(args).freeze({expectedRevision:p.sourceRevision,migrationId:p.workspaceId,confirmed:true,backupVerified:true,destinationAnchorCommitment:await migrationAnchorCommitment(p.envelope)});
