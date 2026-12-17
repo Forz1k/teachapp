@@ -170,6 +170,20 @@ function gradeBranch(data,{studentId,lessonId}){
  return {grade:gradeState(data.marks.find(r=>r.studentId===studentId&&r.lessonId===lessonId)),
   history:data.workRecords.find(r=>r.id===lessonHistoryKey(studentId,lessonId))??null};
 }
+// Receive only audited independent changes while the cloud side of the
+// held grade is unchanged. The merge overlay is local-only, not a ledger head.
+async function receiveIndependentWithOpenGrade({row,local,remote,binding}){
+ const checkpoint=row.checkpoint,entry=row.openGrade?.entry,cloud=remote.data;
+ if(!entry||!checkpoint||!cloud||remote.revision<=checkpoint.revision||
+  !same(gradeBranch(checkpoint.data,entry),entry.cloud)||!same(gradeBranch(cloud,entry),entry.cloud))return null;
+ const difference=await buildTidDelta(checkpoint.data,cloud,{binding,baseRevision:checkpoint.revision});
+ if(!independentGradeBatch({common:checkpoint.data,source:cloud,base:checkpoint.data,target:cloud,ops:difference.ops,dispute:entry}))return null;
+ const historyId=lessonHistoryKey(entry.studentId,entry.lessonId),isMark=r=>r.studentId===entry.studentId&&r.lessonId===entry.lessonId;
+ const mark=local.marks.find(isMark),history=local.workRecords.find(r=>r.id===historyId);
+ if(!mark||!history)return null;
+ const overlay=data=>checkedTidProjection({...data,marks:[...data.marks.filter(r=>!isMark(r)),mark],workRecords:[...data.workRecords.filter(r=>r.id!==historyId),history]});
+ return reviewTidV2Merge({base:overlay(checkpoint.data),local,remote:overlay(cloud),previousApproval:true}).next??null;
+}
 function openGradeBase(base,{baseMark,entry}){
  const historyId=lessonHistoryKey(entry.studentId,entry.lessonId);
  const marks=base.marks.filter(r=>r.id!==baseMark.id);marks.push(baseMark);
@@ -263,7 +277,11 @@ export function createTidClientLab({store,transport,binding,key,permitted=()=>tr
    const checkpointBase=row.checkpoint?.data??empty,base=open?openGradeBase(checkpointBase,open):checkpointBase;
    if(open&&!review&&!resolution){
     const plan=await planTidPartialLessonGrade({base,local,cloud,binding,revision:remote.revision});
-    if(!plan)return result('conflict',{conflicts:1,reason:'open-grade'});
+    if(!plan){
+     const received=await receiveIndependentWithOpenGrade({row,local,remote,binding});
+     if(!received)return result('conflict',{conflicts:1,reason:'open-grade'});
+     return await save(row,{...row,local:received,checkpoint:remote})?result('conflict',{conflicts:1,reason:'open-grade',revision:remote.revision,pushed:false,changed:!same(local,received)}):stale();
+    }
     if(remote.revision>=TID_LEDGER_LIMITS.receipts)return result('capacity',{reason:'receipt-limit'});
     if(tidEpochBoundary(remote.revision))return result('capacity',{reason:'epoch-rotation-required'});
     const packet=await sealTidLedgerPacket(plan.delta,key,{binding,requestId:requestId(),kind:'delta',expectedRevision:remote.revision});

@@ -545,11 +545,33 @@ test('Two protected journals retain conflicting grade edits and reject a grade/h
  assert.equal(receivedClass.classes.find(r=>r.id==='independent').name,'Independent pending class');
  assert.equal(receivedClass.marks.find(r=>r.id===otherMark.id).value,'2');
  assert.equal(receivedClass.workRecords.find(r=>r.id===otherHistory).events[0].after.value,'2');
- await a.access.reopen();a.runtime.canPartiallySyncSyntheticGrades=()=>false;a.runtime.canFenceSyntheticGradeConflicts=()=>false;
+ await use(away,()=>edit(b,'5',otherMark));
+ const peerWrite=await phoneSync();assert.equal(peerWrite.revision,ackedRevision+1);
+ await a.access.reopen();const receivedOnly=await a.sync({maintenance:false});
+ assert.deepEqual(receivedOnly,{status:'conflict',conflicts:1,reason:'open-grade',revision:peerWrite.revision,pushed:false,changed:true});
+ const afterReceive=await a.access.dumpAll();
+ assert.equal(afterReceive.marks.find(r=>r.id===otherMark.id).value,'5');
+ assert.equal(afterReceive.workRecords.find(r=>r.id===otherHistory).events.at(-1).after.value,'5');
+ assert.equal(afterReceive.marks.find(r=>r.id===mark.id).value,'4');assert.equal(archiveOf(afterReceive).open.entryId,entry.id);
+ await a.access.reopen();assert.equal((await a.sync({maintenance:false})).reason,'open-grade');
+ assert.deepEqual(await a.access.dumpAll(),afterReceive);
+ const acceptedPeer=await use(away,()=>b.dumpAll());
+ await use(away,()=>edit(b,'4'));const changedDispute=await phoneSync();
+ assert.equal(changedDispute.revision,peerWrite.revision+1);
+ assert.equal((await a.sync({maintenance:false})).reason,'open-grade-changed');
+ assert.deepEqual(await a.access.dumpAll(),afterReceive,'changed cloud side may not replace local grade or advance checkpoint');
+ // Restore the exact synthetic cloud branch so the separate explicit-choice
+ // test below can exercise the original open dispute.
+ await use(away,()=>b.syncTransaction(['marks','workRecords'],'readwrite',async s=>{
+  await s.marks.put(acceptedPeer.marks.find(r=>r.id===mark.id));
+  await s.workRecords.put(acceptedPeer.workRecords.find(r=>r.id===historyKey));
+ }));
+ const repairedPeer=await phoneSync();assert.equal(repairedPeer.revision,changedDispute.revision+1);
+ a.runtime.canPartiallySyncSyntheticGrades=()=>false;a.runtime.canFenceSyntheticGradeConflicts=()=>false;
  const beforeReview=await a.access.dumpAll();
- assert.equal(beforeReview.marks[0].value,'4');assert.equal(marker(beforeReview).checkpoint.revision,ackedRevision);assert.equal(marker(beforeReview).pending,null);
+ assert.equal(beforeReview.marks[0].value,'4');assert.equal(marker(beforeReview).checkpoint.revision,peerWrite.revision);assert.equal(marker(beforeReview).pending,null);
  assert.deepEqual(await a.sync({maintenance:false}),{status:'conflict',conflicts:1,reason:'open-grade'});
- assert.equal(a.f.run({path:'account-sync/v2/head'}).body.revision,ackedRevision,'restart must not send the quarantined grade');
+ assert.equal(a.f.run({path:'account-sync/v2/head'}).body.revision,repairedPeer.revision,'receiving and reopening must not write the quarantined grade');
  await assert.rejects(protectedTidV2Maintenance({runtime:a.runtime,access:a.access,enabled:true},{action:'rollback',confirmed:true}),/сверку спорной оценки/);
  await a.access.edit('marks',{...beforeReview.marks[0],value:'2'});
  assert.equal((await a.sync({review:true})).reason,'open-grade-changed','a changed branch cannot be silently closed');
@@ -558,7 +580,7 @@ test('Two protected journals retain conflicting grade edits and reject a grade/h
  assert.deepEqual([grade.base.value,grade.local.value,grade.remote.value],['3','4','5']);assert.ok(history);
  await assert.rejects(a.sync({resolution:{fingerprint:preview.fingerprint,choices:{[grade.key]:'local',[history.key]:'remote'}}}),/одну версию/);
  assert.deepEqual(await a.access.dumpAll(),beforeReview);
- assert.equal(a.f.run({path:'account-sync/v2/head'}).body.revision,ackedRevision);
+ assert.equal(a.f.run({path:'account-sync/v2/head'}).body.revision,repairedPeer.revision);
  await a.access.edit('classes',{id:'independent',name:'Independent edit after review',gradeLevel:7});
  assert.equal((await a.sync({resolution:{fingerprint:preview.fingerprint,choices:{[grade.key]:'remote',[history.key]:'remote'}}})).reason,'changed');
  const renewed=await a.sync({review:true});
