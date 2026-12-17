@@ -31,3 +31,5 @@ jobs:
         run: node --test tests/broadcast-*.test.mjs
       - name: Compile private signaling worker without deployment
         run: npx --yes wrangler@4.161.0 deploy --dry-run --config wrangler.broadcast-private-candidate.jsonc --outdir "${RUNNER_TEMP}/broadcast-private-build"
+      - name: Real Chromium synthetic media transport
+        run: node tools/broadcast-lab/browser-smoke.mjs
