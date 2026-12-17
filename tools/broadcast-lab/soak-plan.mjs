@@ -12,10 +12,9 @@ export function makeSoakPlan(minutes=120){
  for(const f of faults)actions.push({at:f.at,type:'wifi',duration:f.duration});
  // Explicit cancellation challenge: undo an eligible point before its post-roll.
  for(const p of [.11,.56,.78]){
-  const at=Math.floor(duration*p);
-  if(faults.some(f=>Math.abs(at-f.at)<f.duration+20000))continue;
-  if(actions.some(a=>Math.abs(a.at-at)<12000))continue;
-  actions.push({at,type:'event',kind:'ace'},{at:at+2500,type:'event',kind:'undo'});
+  const target=Math.floor(duration*p);
+  const event=actions.filter(a=>a.type==='event'&&['ace','block','kill'].includes(a.kind)&&!faults.some(f=>Math.abs(a.at-f.at)<f.duration+20000)).sort((a,b)=>Math.abs(a.at-target)-Math.abs(b.at-target))[0];
+  if(event)actions.push({at:event.at+4500,type:'event',kind:'undo',challenge:true});
  }
  return {minutes,duration,actions:actions.sort((a,b)=>a.at-b.at)};
 }
@@ -30,6 +29,11 @@ export function evaluateSoak({durationMs,targetMs,samples,events,failures,requir
  if(samples.length<Math.floor(targetMs/10000))errors.push('insufficient viewer samples');
  const healthy=samples.filter(s=>s.healthy).length;
  if(!samples.length||healthy/samples.length<.99)errors.push('viewer health below 99%');
+ const fps=samples.map(s=>s.fps).filter(Number.isFinite).sort((a,b)=>a-b);
+ if(!fps.length||fps[Math.floor(fps.length/2)]<15)errors.push('median decoded FPS below 15 or unavailable');
+ if(samples.some(s=>s.gapMs>15000))errors.push('viewer monitoring gap exceeded 15 seconds');
+ const received=final?.rtc?.packetsReceived,lost=final?.rtc?.packetsLost;
+ if(!Number.isFinite(received)||!Number.isFinite(lost)||received<1||Math.max(0,lost)/(received+Math.max(0,lost))>.01)errors.push('packet loss above 1% or unavailable');
  if(events<Math.floor(targetMs/35000))errors.push('insufficient confirmed scoring actions');
  if(!final?.camera||final.camera.recording!=='recording')errors.push('missing camera telemetry');
  const requested=final?.camera?.replays?.requested??0;
