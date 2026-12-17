@@ -2,11 +2,12 @@ import {createSignalState} from './signal-state.mjs';
 const response=(status,data,origin)=>new Response(JSON.stringify(data??{error:'request-rejected'}),{status,headers:{'Content-Type':'application/json','Cache-Control':'no-store','Access-Control-Allow-Origin':origin,'Vary':'Origin','X-Content-Type-Options':'nosniff'}});
 async function roleOf(request,env){
   const token=request.headers.get('Authorization')?.match(/^Bearer ([A-Za-z0-9_-]{43})$/)?.[1];
-  if(!token||!env.CAMERA_TOKEN_HASH||!env.VIEWER_TOKEN_HASH||env.CAMERA_TOKEN_HASH===env.VIEWER_TOKEN_HASH)return null;
+  const roles=[['camera',env.CAMERA_TOKEN_HASH],['viewer',env.VIEWER_TOKEN_HASH],['scorer',env.SCORER_TOKEN_HASH]];
+  if(!token||roles.some(([,hash])=>typeof hash!=='string'||!/^[a-f0-9]{64}$/.test(hash))||new Set(roles.map(([,hash])=>hash)).size!==3)return null;
   const bytes=new Uint8Array(await crypto.subtle.digest('SHA-256',new TextEncoder().encode(token)));
   const hex=Array.from(bytes,b=>b.toString(16).padStart(2,'0')).join('');
   const eq=(a,b)=>{if(!/^[a-f0-9]{64}$/.test(b))return false;let d=0;for(let i=0;i<64;i++)d|=a.charCodeAt(i)^b.charCodeAt(i);return d===0;};
-  return eq(hex,env.CAMERA_TOKEN_HASH)?'camera':eq(hex,env.VIEWER_TOKEN_HASH)?'viewer':null;
+  return roles.find(([,hash])=>eq(hex,hash))?.[0]??null;
 }
 export default {async fetch(request,env){
   const origin=request.headers.get('Origin');
@@ -23,7 +24,7 @@ export default {async fetch(request,env){
   }
   if(!body||typeof body!=='object'||Array.isArray(body))return response(400,null,origin);
   const action=request.method==='GET'?'read':body.action;
-  if(!['read','offer','answer','close'].includes(action))return response(400,null,origin);
+  if(!['read','offer','answer','close','event'].includes(action))return response(400,null,origin);
   const result=await env.SIGNAL_ROOM.get(env.SIGNAL_ROOM.idFromName('private-lab')).fetch('https://internal/signal',{method:'POST',body:JSON.stringify({role,action,body})});
   return response(result.status,await result.json(),origin);
 }};
