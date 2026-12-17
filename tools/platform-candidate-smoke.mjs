@@ -471,22 +471,22 @@ try{
     const runtimeStatus=p=>p.evaluate(async()=>(await import('/js/account-runtime.js')).accountRuntime().status()?.deviceId??null);
     const logout=p=>p.evaluate(async()=>(await import('/js/account-runtime.js')).accountRuntime().logout());
     assert.deepEqual(await logout(page),{revoked:true,forgotten:true});
-    const connectRemembered=async name=>{
-     await page.evaluate(async()=>{(await import('/js/screens/teachapp-id.js')).openTeachAppId();});
-     const remember=page.getByLabel('Запомнить вход',{exact:true});assert.equal(await remember.isChecked(),false);
-     await page.getByLabel('Почта TeachApp ID').fill('synthetic@example.invalid');
-     await page.getByLabel('Пароль TeachApp ID').fill('synthetic-password');
-     await page.getByLabel('Название устройства').fill(name);await remember.check();
-     await page.getByRole('button',{name:'Войти',exact:true}).click();
-     await page.getByText('Вход запомнен на этом устройстве',{exact:true}).waitFor();
-     const device=await runtimeStatus(page);assert.ok(device);await closeAccount(page);return device;
+    const connectRemembered=async (target,name)=>{
+     await target.evaluate(async()=>{(await import('/js/screens/teachapp-id.js')).openTeachAppId();});
+     const remember=target.getByLabel('Запомнить вход',{exact:true});assert.equal(await remember.isChecked(),false);
+     await target.getByLabel('Почта TeachApp ID').fill('synthetic@example.invalid');
+     await target.getByLabel('Пароль TeachApp ID').fill('synthetic-password');
+     await target.getByLabel('Название устройства').fill(name);await remember.check();
+     await target.getByRole('button',{name:'Войти',exact:true}).click();
+     await target.getByText('Вход запомнен на этом устройстве',{exact:true}).waitFor();
+     const device=await runtimeStatus(target);assert.ok(device);await closeAccount(target);return device;
     };
-    const device=await connectRemembered('Protected restored device');
+    const device=await connectRemembered(page,'Protected restored device');
     const signIns=counters.passwords,requests=counters.mainRequests;
-    const unlock=async()=>{
-     await page.getByRole('heading',{name:'Защищённый TeachApp'}).waitFor();
-     for(const [scope,password] of Object.entries({school:'synthetic-school-ui',coach:'synthetic-coach-ui',workspace:'synthetic-workspace-ui'}))await page.locator('input[name='+scope+']').fill(password);
-     await page.getByRole('button',{name:'Войти',exact:true}).click();await page.locator('.workspace-nav').waitFor();
+    const unlock=async(target=page)=>{
+     await target.getByRole('heading',{name:'Защищённый TeachApp'}).waitFor();
+     for(const [scope,password] of Object.entries({school:'synthetic-school-ui',coach:'synthetic-coach-ui',workspace:'synthetic-workspace-ui'}))await target.locator('input[name='+scope+']').fill(password);
+     await target.getByRole('button',{name:'Войти',exact:true}).click();await target.locator('.workspace-nav').waitFor();
     };
     await page.reload();await page.getByRole('heading',{name:'Защищённый TeachApp'}).waitFor();
     assert.equal(counters.mainRequests,requests,'locked page must not contact TeachID');
@@ -495,11 +495,34 @@ try{
     await main.setOffline(false);
     await eventually(()=>runtimeStatus(page),device,20000,'unlock must recover the same grant after network returns');
     assert.equal(counters.passwords,signIns,'restoring an authorized grant must not send a password');
+    // Two genuinely separate protected profiles, both restored from their
+    // own local credential after a reload. Only the server broadcasts a hint.
+    await otherPage.bringToFront();
+    assert.deepEqual(await logout(otherPage),{revoked:true,forgotten:true});
+    const peerRemembered=await connectRemembered(otherPage,'Protected remembered desktop');
+    const passwordBaseline=counters.passwords;
+    await otherPage.reload();await unlock(otherPage);
+    await eventually(()=>runtimeStatus(otherPage),peerRemembered,20000,'desktop must restore its own grant');
+    await page.bringToFront();
+    const known=(await mainCall('v2/head')).revision,watchUrl=apiOrigin+'/v1/workspaces/tid-main/account-sync/v2/watch/'+known;
+    const fresh={...offlineClass,name:'Synthetic edit across restarted remembered profiles'};
+    // Subscribe before the write, and require a watch HTTP response with the
+    // new revision. A timer-based fallback cannot satisfy the predicate.
+    const notification=page.waitForResponse(async r=>r.url()===watchUrl&&r.status()===200&&(await r.json()).revision===known+1,{timeout:25000});
+    const append=otherPage.waitForResponse(r=>r.url()===apiOrigin+'/v1/workspaces/tid-main/account-sync/v2/append'&&r.status()===201,{timeout:20000});
+    assert.equal(await page.evaluate(()=>document.visibilityState),'visible');
+    assert.equal(await otherPage.evaluate(()=>document.visibilityState),'visible');
+    const started=performance.now();
+    await otherPage.evaluate(async row=>(await import('/js/db.js')).put('classes',row),fresh);
+    await append;await notification;
+    await classOn(page,fresh.name,6000);
+    assert.equal(await revisionOn(page),known+1);assert.equal(counters.passwords,passwordBaseline);
+    console.log('PROTECTED REMEMBERED WATCH PASS: separate reloaded sessions; automatic delivery ms:',Math.round(performance.now()-started));
     assert.deepEqual(await logout(page),{revoked:true,forgotten:true});
     await page.reload();await unlock();assert.equal(await runtimeStatus(page),null);
-    assert.equal(counters.passwords,signIns);
+    assert.equal(counters.passwords,passwordBaseline);
     console.log('PROTECTED TEACHID RESUME PASS: opt-in, no TeachID calls before unlock, offline journal opens, same grant after reconnect without password, logout clears grant.');
-    const revokedDevice=await connectRemembered('Protected revoked offline device');
+    const revokedDevice=await connectRemembered(page,'Protected revoked offline device');
     const beforeRevocation=(await mainCall('v2/head')).revision, passwordCount=counters.passwords;
     const queued={...offlineClass,name:'Synthetic edit on revoked device'};
     await main.setOffline(true);await page.waitForFunction(()=>navigator.onLine===false);

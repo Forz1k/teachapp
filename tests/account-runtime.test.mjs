@@ -112,3 +112,39 @@ test('Revoke-all requires a server receipt, stops borrowed sessions and forgets 
  assert.equal(runtime.status(),null);assert.equal(runtime.remembered(),false);assert.equal(linked.isActive(),false);
  assert.equal(await firebaseDeviceVault(config,config.workspace,{location}).load(),null);assert.equal(calls,3);
 });
+
+test('Synthetic remembered watch needs an unchanged local grant and never holds the account lock during the wait',async()=>{
+ const config={...cfg,origin:'https://platform-ui.example.invalid',apiOrigin:'https://platform-api.example.invalid',workspace:'remembered-watch',tidV2Lab:true,tidWatchSynthetic:true,tidRestoreSynthetic:true,firebase:{...cfg.firebase,projectId:'teachapp-synthetic'}};
+ const location=new URL(config.origin+config.appPath),markers=new Map();
+ const storage={getItem:k=>markers.get(k)??null,setItem:(k,v)=>markers.set(k,v),removeItem:k=>markers.delete(k)};
+ let row,held=0,watches=0;
+ const entered=Promise.withResolvers(),release=Promise.withResolvers();
+ const protectedStore=()=>({
+  async load(){return row&&{...row};},
+  async remember(_b,value){row={generation:'synthetic-generation',refreshToken:value};return row.generation;},
+  async rotate(_b,generation,value){if(row?.generation!==generation)return false;row={generation,refreshToken:value};return true;}
+ });
+ const fetcher=async(url,opts)=>{
+  if(url.startsWith('https://identitytoolkit.googleapis.com/'))return reply({localId:'owner-uid',idToken,refreshToken:'test-refresh',expiresIn:'3600'});
+  const path=new URL(url).pathname.split('/').slice(4).join('/');
+  if(path==='identity/device')return reply({workspaceId:config.workspace,token:token1,device:{id:'pc'}},201);
+  assert.equal(opts.headers.Authorization,'Bearer '+token1);
+  if(path==='me')return reply({workspaceId:config.workspace,member,deviceId:'pc',deviceExpiresAt:Date.now()+600000});
+  if(path==='account-sync/v2/watch/3'){assert.equal(held,0);watches++;entered.resolve();await release.promise;return reply({revision:4});}
+  throw Error('Unexpected request '+path);
+ };
+ const locks={async request(_name,fn){assert.equal(++held,1);try{return await fn();}finally{held--;} }};
+ const runtime=createAccountRuntime({config,location,storage,fetcher,permitted:()=>true,encrypted:()=>true,protectedStore,locks});
+ await runtime.signIn({email:'synthetic@example.invalid',password:'synthetic-password',deviceName:'PC',rememberLogin:true});
+ assert.equal(markers.size,0);
+ const wait=runtime.waitForTidRevision(3),rejected=assert.rejects(wait,/Сохранённый вход изменился/);
+ await entered.promise;
+ try{
+  assert.equal((await runtime.request('me')).deviceId,'pc');
+  row=null; // Simulates a local removal while the response is outstanding.
+ }finally{release.resolve();}
+ await rejected;
+ await assert.rejects(runtime.waitForTidRevision(3),/Сохранённый вход изменился/);
+ assert.equal(watches,1);
+ runtime.close();
+});

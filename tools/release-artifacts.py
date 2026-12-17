@@ -215,7 +215,7 @@ def verify_archives(review, sha, paths, expected_pr=116):
     manifest = strict_json(manifest_files["teachapp-static-manifest.json"])
     require(exact(manifest, ("format", "sha", "version", "files")) and manifest["format"] == 1 and
             manifest["sha"] == package_sha and isinstance(manifest["version"], str) and
-            re.fullmatch(r"(?:8\.0\.(?:0(?:-rc\.[1-9][0-9]*)?|1)|8\.1\.0(?:-rc\.[1-9][0-9]*)?|8\.2\.0-rc\.[1-9][0-9]*|8\.3\.0-rc\.[1-9][0-9]*|9\.0\.(?:0(?:-rc\.[1-9][0-9]*)?|1)|9\.1\.0(?:-rc\.[1-9][0-9]*)?|9\.2\.0|9\.3\.0|9\.4\.0|9\.9\.0|10\.0\.[0123456]|10\.1\.[01234]|10\.[23456]\.0|10\.7\.[01234]|10\.8\.0|10\.9\.[012]|11\.[01234568]\.0|12\.0\.0|12\.9\.[012])", manifest["version"]) and
+            re.fullmatch(r"(?:8\.0\.(?:0(?:-rc\.[1-9][0-9]*)?|1)|8\.1\.0(?:-rc\.[1-9][0-9]*)?|8\.2\.0-rc\.[1-9][0-9]*|8\.3\.0-rc\.[1-9][0-9]*|9\.0\.(?:0(?:-rc\.[1-9][0-9]*)?|1)|9\.1\.0(?:-rc\.[1-9][0-9]*)?|9\.2\.0|9\.3\.0|9\.4\.0|9\.9\.0|10\.0\.[0123456]|10\.1\.[01234]|10\.[23456]\.0|10\.7\.[01234]|10\.8\.0|10\.9\.[012]|11\.[01234568]\.0|12\.0\.0|12\.9\.[012]|13\.0\.0-rc\.1)", manifest["version"]) and
             type(manifest["files"]) is list and 0 < len(manifest["files"]) <= 1000,
             "Manifest SHA or format mismatch")
     package = inspect_zip(raw["teachapp-static-review"], total_limit=MAX_STATIC,
@@ -236,7 +236,7 @@ def verify_archives(review, sha, paths, expected_pr=116):
         paths_in_manifest.append(row["path"])
     require(paths_in_manifest == sorted(package), "Missing, duplicate or extra static file")
     version = manifest["version"]
-    if version.startswith(("10.7.", "10.8.", "10.9.", "11.0.", "11.1.", "11.2.", "11.3.", "11.4.", "11.5.", "11.6.", "11.8.", "12.0.", "12.9.")):
+    if version.startswith(("10.7.", "10.8.", "10.9.", "11.0.", "11.1.", "11.2.", "11.3.", "11.4.", "11.5.", "11.6.", "11.8.", "12.0.", "12.9.", "13.0.")):
         require(VIEWER_FILES <= set(package) and ("const VERSION = 'v" + version + "';").encode("utf-8") in
                 package["fan-sw.js"].splitlines(), "Incomplete or stale viewer package")
     if account:
@@ -253,7 +253,7 @@ def verify_archives(review, sha, paths, expected_pr=116):
                                                match.group(1).strip()), "Invalid static precache")
     precache = [p[2:] for p in re.findall(r"'([^']+)'", match.group(1))]
     online = set()
-    if version == "12.9.2":
+    if version in ("12.9.2", "13.0.0-rc.1"):
         admin = {"live/admin/index.html", "css/public-admin.css", "css/public-admin-tournaments.css",
                  "js/public-admin.js", "js/public-admin-service.js", "js/public-admin-tournaments.js",
                  "js/public-tournament-edit.js"}

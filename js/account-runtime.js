@@ -73,19 +73,29 @@ export function createAccountRuntime({config=teachappIdConfig,location=globalThi
   if(e===epoch){try{if(forgotten)remember(false);}catch{forgotten=false;}clear();}
   return forgotten;
  }
+ const sameGrant=(row,s)=>row?.generation===s.generation&&row?.value.deviceId===s.deviceId&&row?.value.uid===s.provider.uid&&row?.value.token===s.token;
  const watchEnabled=cfg?.tidWatchSynthetic===true&&cfg.origin==='https://platform-ui.example.invalid'&&cfg.apiOrigin==='https://platform-api.example.invalid'&&cfg.firebase?.projectId==='teachapp-synthetic';
  return {
   configured:!!cfg,
   tidWatchEnabled:watchEnabled,
   async waitForTidRevision(revision,signal){
    const e=epoch,s=state;
-   guard(e);if(!watchEnabled||!s||s.remembered||s.expiresAt<=Date.now()+25000||!Number.isSafeInteger(revision)||revision<0||revision>999999)throw Error('Наблюдение недоступно');
-   // Read only: don't hold the request queue or its Web Lock while waiting.
-   // A concurrent renewal may revoke the old bearer mid-wait. Let the
-   // serialized account path confirm session failure, not this side read.
+   guard(e);if(!watchEnabled||!s||s.remembered&&!protectedRestore()||s.expiresAt<=Date.now()+25000||!Number.isSafeInteger(revision)||revision<0||revision>999999)throw Error('Наблюдение недоступно');
+   const assertCurrent=()=>{
+    guard(e);if(state!==s||signal?.aborted||s.expiresAt<=Date.now())throw Error('Наблюдение прервано');
+   };
+   const checkSavedGrant=async()=>{
+    assertCurrent();if(!s.remembered)return;
+    const row=await firebaseDeviceVault(cfg,workspace,vaultOptions()).load();
+    assertCurrent();if(!sameGrant(row,s))throw Error('Сохранённый вход изменился');
+   };
+   // Short local reads only, no lock across the server wait, no renewal and
+   // no copied credentials. The normal serialized sync revalidates again.
+   await checkSavedGrant();
+   if(s.expiresAt<=Date.now()+25000)throw Error('Наблюдение недоступно');
    const value=await s.api.request('account-sync/v2/watch/'+revision,'GET',undefined,{signal});
-   guard(e);
-   if(state!==s||signal?.aborted||!value||Object.keys(value).length!==1||!Number.isSafeInteger(value.revision)||value.revision<revision||value.revision>999999)throw Error('Некорректная ревизия');
+   await checkSavedGrant();
+   if(!value||Object.keys(value).length!==1||!Number.isSafeInteger(value.revision)||value.revision<revision||value.revision>999999)throw Error('Некорректная ревизия');
    return value.revision;
   },
   nativeSyncEnabled:cfg?.tidSync===true,
