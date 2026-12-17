@@ -23,6 +23,8 @@ import {createPairingRequest,approvePairing,receivePairing} from '../js/account-
 import {FIREBASE_JWKS} from '../server/platform-firebase-identity.mjs';
 import {TID82_PILOT as pilot,TID82_PRODUCTION as production} from '../server/tid-migration-lab.mjs';
 const soakMs=Number(process.env.TEACHAPP_PROTECTED_SOAK_MS??0);
+const gradeReviewQa=process.env.TEACHAPP_GRADE_REVIEW_QA==='1';
+assert.ok(!gradeReviewQa||!soakMs,'Run the grade review and the soak separately');
 assert.ok(Number.isInteger(soakMs)&&(soakMs===0||soakMs===30000||soakMs===3600000),'Use the quick 30 s rehearsal or the full 60 min synthetic soak');
 const [bundle]=process.argv.slice(2),entries=(await readdir(bundle)).filter(n=>/\.(m?js)$/.test(n));assert.equal(entries.length,1);
 const script=await readFile(resolve(bundle,entries[0]),'utf8'),dir=await mkdtemp(join(tmpdir(),'teachapp-platform-candidate-'));
@@ -263,14 +265,20 @@ try{
    const mainOwner=await call('tid-main','identity/setup',await firebaseToken('firebase-owner'),'POST',{credential:root,name:'Main protected UI',recoveryHash:await digestToken(random())});assert.equal(mainOwner.status,201);
    let mainDevice=await call('tid-main','identity/device',await firebaseToken('firebase-owner'),'POST',{name:'Synthetic source'});assert.equal(mainDevice.status,201);
    const mainCall=(path,method='GET',body)=>call('tid-main','account-sync/'+path,mainDevice.token,method,body);
-   const mainKey=await mainCall('key'),mainEnvelope=await encryptBackup({app:'teachapp-tid-sync',version:1,backupVersion:BACKUP_VERSION,binding:mainKey.binding,revision:1,data},mainKey.key);
+   const mainData=structuredClone(data),qaPupil='qa-pupil',qaLesson='qa-lesson',qaMark='qa-mark';
+   if(gradeReviewQa){
+    mainData.students.push({id:qaPupil,classId:'one',fullName:'Синтетический ученик'});
+    mainData.lessons.push({id:qaLesson,classId:'one',date:'2026-09-10'});
+    mainData.marks.push({id:qaMark,studentId:qaPupil,lessonId:qaLesson,value:'3',source:'manual',flag:null});
+   }
+   const mainKey=await mainCall('key'),mainEnvelope=await encryptBackup({app:'teachapp-tid-sync',version:1,backupVersion:BACKUP_VERSION,binding:mainKey.binding,revision:1,data:mainData},mainKey.key);
    assert.equal((await mainCall('snapshot','PUT',{expectedRevision:0,envelope:mainEnvelope})).revision,1);
-   assert.equal((await mainCall('v2/migrate','POST',confirm)).status,201);
+   assert.equal((await mainCall('v2/migrate','POST',{...confirm,expectedDigest:await tidDataDigest(mainData)})).status,201);
    const main=await browser.newContext({viewport:{width:390,height:844},locale:'ru-RU',serviceWorkers:'block'});
    const peer=await browser.newContext({viewport:{width:1250,height:850},locale:'ru-RU',serviceWorkers:'block'});
    const pendingRoutes=new Set();let closingProtected=false;
    try{
-    const mainErrors=[],counters={requests:0,bytes:0,renews:0,refreshes:0,passwords:0,mainRequests:0},config={origin,apiOrigin,appPath:'/',workspace:'tid-main',tidSync:true,tidV2Lab:true,tidWatchSynthetic:true,tidRestoreSynthetic:true,firebase:{projectId:firebaseProject,apiKey:'synthetic_public_key'}};
+    const mainErrors=[],counters={requests:0,bytes:0,renews:0,refreshes:0,passwords:0,mainRequests:0},config={origin,apiOrigin,appPath:'/',workspace:'tid-main',tidSync:true,tidV2Lab:true,tidWatchSynthetic:true,tidRestoreSynthetic:true,...(gradeReviewQa?{tidConflictSynthetic:true,tidGradeFenceSynthetic:true,tidGradePartialSynthetic:true}:{}),firebase:{projectId:firebaseProject,apiKey:'synthetic_public_key'}};
     const mime={'.html':'text/html; charset=utf-8','.js':'text/javascript; charset=utf-8','.mjs':'text/javascript; charset=utf-8','.css':'text/css; charset=utf-8','.svg':'image/svg+xml','.json':'application/json','.webmanifest':'application/manifest+json','.png':'image/png'};
     const routeProtected=(context,ip)=>context.route('**/*',async route=>{
      const req=route.request(),u=new URL(req.url()),headers={'Access-Control-Allow-Origin':origin,'Access-Control-Allow-Methods':'GET, POST, PUT, OPTIONS','Access-Control-Allow-Headers':'Authorization, Content-Type','Content-Type':'application/json'};
@@ -518,6 +526,54 @@ try{
     await classOn(page,fresh.name,6000);
     assert.equal(await revisionOn(page),known+1);assert.equal(counters.passwords,passwordBaseline);
     console.log('PROTECTED REMEMBERED WATCH PASS: separate reloaded sessions; automatic delivery ms:',Math.round(performance.now()-started));
+    if(gradeReviewQa){
+     const readGrade=p=>p.evaluate(async id=>(await (await import('/js/db.js')).get('marks',id))?.value,qaMark);
+     const editGrade=(p,value)=>p.evaluate(async({id,studentId,lessonId,value})=>{
+      const db=await import('/js/db.js'),{appendGradeHistory,gradeState}=await import('/js/grade-history.js');
+      await db.transaction(['marks','workRecords'],'readwrite',async stores=>{
+       const before=await stores.marks.get(id),after={...before,value};
+       await stores.marks.put(after);await appendGradeHistory(stores.workRecords,{scope:'lesson',studentId,lessonId},gradeState(before),gradeState(after));
+      });
+     },{id:qaMark,studentId:qaPupil,lessonId:qaLesson,value});
+     const peerGrade=async value=>{
+      await otherPage.bringToFront();
+      const prior=(await mainCall('v2/head')).revision;
+      await editGrade(otherPage,value);
+      await eventually(()=>revisionOn(otherPage),prior+1,20000,'peer grade must reach the isolated worker');
+     };
+     const openArchive=()=>page.evaluate(async()=>Boolean((await (await import('/js/db.js')).get('meta','sync-checkpoint-tid-grade-conflicts'))?.open));
+     assert.equal(await readGrade(page),'3');assert.equal(await readGrade(otherPage),'3');
+     await main.setOffline(true);await editGrade(page,'4');await peerGrade('5');await main.setOffline(false);
+     await page.bringToFront();await eventually(openArchive,true,20000,'initial conflict must open without changing either grade');
+     await peerGrade('2');
+     await page.bringToFront();
+     await page.evaluate(async()=>{(await import('/js/screens/teachapp-id.js')).openTeachAppId();});
+     const review=page.getByRole('button',{name:'Проверить расхождения и удаления',exact:true});
+     await review.click();
+     const entry=page.locator('[data-sync-grade-review]');await entry.waitFor();
+     assert.equal(await entry.count(),1);
+     assert.match(await entry.innerText(),/На этом устройстве: 4/);
+     assert.match(await entry.innerText(),/В облаке: 2/);
+     const select=entry.getByRole('combobox');assert.equal(await select.count(),1);assert.equal(await select.inputValue(),'');
+     const apply=page.getByRole('button',{name:'Проверить и применить',exact:true});
+     await apply.click();await page.getByText('Выберите версию каждой записи',{exact:true}).waitFor();
+     assert.equal(await readGrade(page),'4');
+     await select.selectOption('remote');
+     await peerGrade('1');await page.bringToFront();
+     await apply.click();await page.getByText('Данные изменились или выбор не согласован. Проверьте заново.',{exact:true}).waitFor();
+     assert.equal(await readGrade(page),'4');
+     await review.click();await entry.getByText(/В облаке: 1/).waitFor();
+     assert.equal(await select.inputValue(),'');await select.selectOption('remote');
+     const revision=(await mainCall('v2/head')).revision;
+     await apply.click();
+     await page.getByRole('alertdialog').getByRole('button',{name:'Применить',exact:true}).click();
+     await eventually(()=>readGrade(page),'1',10000,'confirmed cloud grade must be applied locally');
+     await eventually(openArchive,false,10000,'explicit choice closes the open dispute');
+     assert.equal((await mainCall('v2/head')).revision,revision,'choice of cloud copy must not create another write');
+     assert.ok(await page.evaluate(()=>document.documentElement.scrollWidth<=innerWidth+1));
+     await closeAccount(page);
+     console.log('PROTECTED TEACHID GRADE UI PASS: paired choice, no default, stale review refusal, refreshed confirmation and no extra revision.');
+    }
     assert.deepEqual(await logout(page),{revoked:true,forgotten:true});
     await page.reload();await unlock();assert.equal(await runtimeStatus(page),null);
     assert.equal(counters.passwords,passwordBaseline);

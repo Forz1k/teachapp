@@ -18,6 +18,7 @@ import {openTrustedDevices} from './trusted-devices.js';
 import {runTidSync,reviewTidSync,tidSyncStatus,tidSyncLabel,tidNeedsFirstReview} from '../tid-sync.js';
 import {withSyncSession} from '../auto-sync.js';
 import {openSync} from './sync.js';
+import {lessonHistoryKey} from '../grade-history.js';
 const p=text=>el('p',{text}),btn=(text,onclick,primary=false)=>el('button',{type:'button',class:'btn wide'+(primary?' primary':''),text,onclick}),field=(name,node)=>el('label',{class:'field'},[el('span',{text:name}),node]);
 async function recipientReady(){
  if(readSyncIdentity()||hasTrustedProfileRecord()||syncCredentialStorage().getItem('teachapp.personal-sync.v1')!==null)throw Error('На этом устройстве уже есть подключение. Сначала согласуйте его в настройках, не удаляя данные.');
@@ -158,10 +159,38 @@ export function openTeachAppId(back=closeSheet,{firstReview=false}={}){
     reviewBox.replaceChildren();const preview=await withSyncSession(()=>reviewTidSync({runtime,permitted:allowed}));guard();if(!preview)throw Error('Закройте другие вкладки TeachApp');
     if(!['conflict','review-ready'].includes(preview.status)){reviewBox.append(p(tidSyncLabel({phase:'finished',areas:[preview]})));return;}
     if(first)reviewBox.append(el('h3',{text:'Первое объединение данных'}),p('Проверьте данные устройства и облака. Без вашего подтверждения ничего не будет изменено. Сохраните независимую резервную копию.'));
-    const selections=[];
-    for(const row of preview.details??[]){const schoolSettings=row.store==='meta'&&row.id==='settings',title=schoolSettings?'Настройки школы · учебный год и периоды':row.store+' · '+row.id;const select=el('select',{'aria-label':'Версия '+title},[el('option',{value:'',text:'Выберите версию'}),el('option',{value:'local',text:'На этом устройстве'}),el('option',{value:'remote',text:'В облаке'})]);
-     const show=x=>x===null?'Удалена':JSON.stringify(x,null,2);selections.push({key:row.key,select});reviewBox.append(el('div',{class:'card-block'},[el('strong',{text:title}),...(schoolSettings?[p('Выберите актуальный календарь и общие настройки. Этот выбор сам по себе не удаляет школьные записи.')]:[]),el('details',{},[el('summary',{text:'На этом устройстве'}),el('pre',{text:show(row.local)})]),el('details',{},[el('summary',{text:'В облаке'}),el('pre',{text:show(row.remote)})]),select]));}
-    reviewBox.append(btn(first?'Подтвердить объединение':'Проверить и применить',run(async()=>{if(selections.some(x=>!x.select.value))throw Error('Выберите версию каждой записи');const resolution={fingerprint:preview.fingerprint,choices:Object.fromEntries(selections.map(x=>[x.key,x.select.value])),allowDeletes:true};
+    const selections=[],rows=preview.details??[],paired=new Map(),skip=new Set();
+    if(runtime.tidV2LabEnabled===true&&D.isEncryptedStorage()){
+     for(const row of rows){
+      const mark=row.local;
+      if(row.store!=='marks'||!mark?.studentId||!mark.lessonId||!row.remote||[row.base,row.remote].some(r=>r&&(r.studentId!==mark.studentId||r.lessonId!==mark.lessonId)))continue;
+      const id=lessonHistoryKey(mark.studentId,mark.lessonId);
+      const history=rows.find(h=>h.store==='workRecords'&&h.id===id&&!skip.has(h.key)&&[h.local,h.remote].every(r=>r?.kind==='gradeHistory'&&r.scope==='lesson'));
+      if(history){paired.set(row.key,history);skip.add(history.key);}
+     }
+    }
+    const labels=paired.size?await D.transaction(['students','lessons'],'readonly',async stores=>new Map(await Promise.all(rows.filter(r=>paired.has(r.key)).map(async row=>{
+     const [student,lesson]=await Promise.all([stores.students.get(row.local.studentId),stores.lessons.get(row.local.lessonId)]);
+     return [row.key,[student?.fullName,lesson?.date].filter(Boolean).join(' · ')];
+    })))):new Map();
+    guard();
+    const formatGrade=(m,h)=>[...[m.value,...(m.extraGrades??[])].filter(Boolean),m.weight===2?'вес 2':null,m.uniform?'отметка формы':null,
+     (h.events?.length??0)+' изменений в истории'].filter(Boolean).join(' · ');
+    for(const row of rows){
+     if(skip.has(row.key))continue;
+     const history=paired.get(row.key),schoolSettings=row.store==='meta'&&row.id==='settings';
+     const title=history?'Оценка и история'+(labels.get(row.key)?' · '+labels.get(row.key):''):schoolSettings?'Настройки школы · учебный год и периоды':row.store+' · '+row.id;
+     const select=el('select',{'aria-label':'Версия '+title},[el('option',{value:'',text:'Выберите версию'}),el('option',{value:'local',text:'На этом устройстве'}),el('option',{value:'remote',text:'В облаке'})]);
+     if(history){
+      selections.push({keys:[row.key,history.key],select});
+      reviewBox.append(el('div',{class:'card-block','data-sync-grade-review':''},[el('strong',{text:title}),p('На этом устройстве: '+formatGrade(row.local,history.local)),p('В облаке: '+formatGrade(row.remote,history.remote)),field('Выбор оценки вместе с её историей',select)]));
+      continue;
+     }
+     const show=x=>x===null?'Удалена':JSON.stringify(x,null,2);
+     selections.push({keys:[row.key],select});
+     reviewBox.append(el('div',{class:'card-block'},[el('strong',{text:title}),...(schoolSettings?[p('Выберите актуальный календарь и общие настройки. Этот выбор сам по себе не удаляет школьные записи.')]:[]),el('details',{},[el('summary',{text:'На этом устройстве'}),el('pre',{text:show(row.local)})]),el('details',{},[el('summary',{text:'В облаке'}),el('pre',{text:show(row.remote)})]),select]));
+    }
+    reviewBox.append(btn(first?'Подтвердить объединение':'Проверить и применить',run(async()=>{if(selections.some(x=>!x.select.value))throw Error('Выберите версию каждой записи');const resolution={fingerprint:preview.fingerprint,choices:Object.fromEntries(selections.flatMap(x=>x.keys.map(key=>[key,x.select.value]))),allowDeletes:true};
      const checked=await withSyncSession(()=>reviewTidSync({runtime,permitted:allowed,resolution}));guard();if(checked?.status!=='review-ready')throw Error('Данные изменились или выбор не согласован. Проверьте заново.');
      if(!await confirmDialog({title:first?'Подтвердить первое объединение?':'Применить сверенные данные?',text:'Сохраните независимую резервную копию. Удаляемых записей (максимум на одной стороне): '+checked.deletes+'. Выбранные версии будут сохранены в TID.',ok:'Применить',danger:checked.deletes>0}))return;
      guard();const applied=await syncNow(true,resolution);if(applied.areas.some(row=>row.status==='synced'))reviewBox.replaceChildren();else throw Error(tidSyncLabel(applied));}),true));

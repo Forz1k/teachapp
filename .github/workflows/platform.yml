@@ -12,6 +12,11 @@ on:
       - 'server/platform-*.mjs'
       - 'server/workspace-policy.mjs'
       - 'js/platform-client.js'
+      - 'js/account-runtime.js'
+      - 'js/screens/teachapp-id.js'
+      - 'js/tid-v2-client.js'
+      - 'js/tid-v2-storage.js'
+      - 'js/tid-v2-runtime.js'
       - 'platform-dev/**'
       - 'platform-candidate/**'
       - 'wrangler.platform-candidate.jsonc'
@@ -40,3 +45,5 @@ jobs:
       - run: node tools/platform-smoke.mjs
       - run: npx --yes wrangler@4.161.0 deploy --config wrangler.platform-candidate.jsonc --dry-run --outdir "${RUNNER_TEMP}/platform-candidate-build"
       - run: node tools/platform-candidate-smoke.mjs "$RUNNER_TEMP/platform-candidate-build"
+        env:
+          TEACHAPP_GRADE_REVIEW_QA: '1'
