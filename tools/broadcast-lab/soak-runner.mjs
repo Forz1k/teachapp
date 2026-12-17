@@ -145,6 +145,23 @@ finally{
  const durationMs=start===null?0:Date.now()-start;
  const result=evaluateSoak({durationMs,targetMs:plan.duration,samples,events:confirmed,failures,passedFaults,final:latest});
  if(viewerRecording){try{await viewer.eval('window.__soakRecording.stop()');await waitFor(async()=>await drainRecording(),15000,500);}catch{result.pass=false;result.errors.push('Recording did not finalize');}}
+ if(result.pass){
+   try{
+     await viewer.eval('document.getElementById("stop").click()');
+     await waitFor(async()=>{const m=await getScore();return !m.connected&&!m.synced;},45000);
+     await log('viewer-disconnect',{verified:true});
+   }catch{result.pass=false;result.errors.push('Viewer disconnect did not safely close camera session');}
+ }
+ if(viewerRecording&&recordPath){
+   try{
+     const ffprobe=env.FFPROBE_EXE||'ffprobe';
+     const probe=spawnSync(ffprobe,['-v','error','-select_streams','v:0','-show_entries','packet=pts_time','-of','csv=p=0',recordPath],{encoding:'utf8',timeout:120000,maxBuffer:16*1024*1024,windowsHide:true});
+     if(probe.status!==0)throw Error('ffprobe unavailable or unreadable recording');
+     const pts=probe.stdout.split(/\r?\n/).map(x=>Number(x.trim())).filter((x,i)=>Number.isFinite(x)&&i<1000000);
+     if(pts.length<2||Math.max(...pts.slice(-100))-Math.min(...pts.slice(0,100))<plan.duration/1000*.98)throw Error('Recorded video duration below 98% of target');
+     await log('recording-probe',{packets:pts.length,lastPts:Math.max(...pts.slice(-100)),bytes:recordBytes});
+   }catch(e){result.pass=false;result.errors.push('Recording verification: '+e.message);}
+ }
  if(wifiChanged)try{cmd(['shell','svc','wifi','enable']);}catch{result.pass=false;result.errors.push('Wi-Fi restoration failed');}
  if(stayOriginal!==undefined&&/^\d+$/.test(stayOriginal))try{cmd(['shell','settings','put','global','stay_on_while_plugged_in',stayOriginal]);}catch{result.pass=false;result.errors.push('Wake setting restoration failed');}
  try{await tablet?.eval('document.getElementById("disconnect").click()');}catch{}
