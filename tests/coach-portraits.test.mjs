@@ -4,6 +4,7 @@ import {IDBFactory} from 'fake-indexeddb';
 import {inspectPortrait,portraitSourceRect,makeCoachPortrait,coachPortraitRepository,portraitWidths,stripCanvasWebpMetadata} from '../js/coach-portraits.js';
 const webp=(w,h)=>Uint8Array.of(...Buffer.from('RIFF'),18,0,0,0,...Buffer.from('WEBPVP8L'),5,0,0,0,47,...Buffer.from(Uint32Array.of((w-1)|((h-1)<<14)).buffer),0);
 const png=(w,h)=>{const a=Uint8Array.of(137,80,78,71,13,10,26,10,0,0,0,13,...Buffer.from('IHDR'),...Array(17).fill(0),0,0,0,0,...Buffer.from('IEND'),0,0,0,0);new DataView(a.buffer).setUint32(16,w);new DataView(a.buffer).setUint32(20,h);return a;};
+import {portraitDerivatives} from '../tools/portrait-derivative-fixtures.mjs';
 test('headers, image budget, metadata and crop boundaries',()=>{
  assert.deepEqual(inspectPortrait(webp(180,240)),{type:'image/webp',width:180,height:240});
  assert.deepEqual(inspectPortrait(png(200,150)),{type:'image/png',width:200,height:150});
@@ -97,7 +98,7 @@ test('closed portrait recovery reopens real WebP derivatives exactly, never rest
  const sourceIdb=new IDBFactory(),targetIdb=new IDBFactory(),active=()=>true;
  const team={id:'synthetic-team',archived:false},player={id:'synthetic-player',teamId:team.id,archived:false},password='synthetic independent password';
  const src=coachPortraitRepository({indexedDB:sourceIdb,permitted:active}),dst=coachPortraitRepository({indexedDB:targetIdb,permitted:active});
- const fixtures=['UklGRjIAAABXRUJQVlA4TCUAAAAvX8AdAA9wBKmjxX6kav4Dz0AmYLFmqmkuAZcrov8TQG1HI/1PAA==', 'UklGRjYAAABXRUJQVlA4TCoAAAAv/8BPAA9wBKnHoT7laf4DDwoCkGE0U01zFfYX0f8JQPjKTJ73//t/AgY=', 'UklGRkIAAABXRUJQVlA4TDYAAAAv/8GfAA9wBKnrff4laf4DDwoaSY1whjWc4+FpJ6L/ExDjtzqXD//zP//zP//zP//zP/9/BAM=', 'UklGRm4AAABXRUJQVlA4TGEAAAAv/8M/AQ9wBKkPWr5maP4DDwbStpmzW7vzm9hJRP8nIPV3b54f/ud//ud//ud//ud//ud//ud//ud//ud//ud//ud//ud//ud//ud//ud//ud//ud//ud//ud//ud//q+JAA==', 'UklGRjQAAABXRUJQVlA4TCgAAAAvP8ExAA9wBKkzNn6nZ/4DDwoCkGE0U01zGexG9H8CEEeZxeL9f4AH', 'UklGRjoAAABXRUJQVlA4TC4AAAAv/8FPAA9wBKkTVv4maP7DAwoCkGE0U01zHdiJ6P8EIH5lls/7//3//n//34AB', 'UklGRm4AAABXRUJQVlA4TGEAAAAv/8M/AQ9wBKnveT7maP7DAwbStpmzW7vzm9hJRP8nIPV3b54f/ud//ud//ud//ud//ud//ud//ud//ud//ud//ud//ud//ud//ud//ud//ud//ud//ud//ud//ud//q+JAA=='].map(v=>new Blob([Buffer.from(v,'base64')],{type:'image/webp'}));
+ const fixtures=portraitDerivatives.map(v=>new Blob([Buffer.from(v,'base64')],{type:'image/webp'}));
  const crop=normalizePortraitFrames({profile:{x:52,y:37,zoom:110},chip:{x:20,y:60,zoom:130},action:{x:30,y:20,zoom:140},award:{x:70,y:73,zoom:150}});
  const packed={crop:crop.profile,frameCrops:crop,variants:portraitWidths.map((width,i)=>({width,height:width*5/4,blob:fixtures[i]})),
   frames:Object.fromEntries(['chip','action','award'].map((k,i)=>[k,{width:portraitFrames[k].width,height:portraitFrames[k].height,blob:fixtures[i+4]}])),
@@ -116,7 +117,7 @@ test('closed portrait recovery reopens real WebP derivatives exactly, never rest
  await assert.rejects(recover.restore({...restore,player:{...player,id:'another-player'}}));
  await assert.rejects(recover.restore({...restore,file:'x'.repeat(10*1024*1024+1)}));
  const corrupt=structuredClone(plain);corrupt.portrait.frames.action=corrupt.portrait.frames.chip;
- await assert.rejects(recover.restore({...restore,file:JSON.stringify(await encryptBackup(corrupt,password))}),/корректный/);
+ await assert.rejects(recover.restore({...restore,file:JSON.stringify(await encryptBackup(corrupt,password))}),/чужая копия/);
  const extra=structuredClone(plain);extra.consent={allowed:true};
  await assert.rejects(recover.restore({...restore,file:JSON.stringify(await encryptBackup(extra,password))}),/чужая копия/);
  assert.equal(await dst.read(team,player),undefined);
@@ -132,4 +133,41 @@ test('closed portrait recovery reopens real WebP derivatives exactly, never rest
  await assert.rejects(recover.restore(restore),{name:'ConstraintError'});
  assert.equal((await dst.read(team,player)).crop.x,60);
  permitted=false;await assert.rejects(recover.restore(restore),/закрыт/);
+});
+
+test('protected local portrait persists only authenticated ciphertext and enforces revision and scope',async()=>{
+ const {coachProtectedPortraitLab}=await import('../tools/coach-protected-portrait-lab.mjs');
+ const indexedDB=new IDBFactory(),permitted=()=>active;let active=true;
+ const slot=crypto.randomUUID(),context={slot,owner:'synthetic-owner',team:'synthetic-team',player:'synthetic-player',password:'synthetic vault passphrase'};
+ const portrait={crop:{x:40,y:25,zoom:120},variants:portraitWidths.map((width,i)=>({width,height:width*5/4,blob:new Blob([Buffer.from(portraitDerivatives[i],'base64')],{type:'image/webp'})})),
+   consent:true,publicGrant:'keep out of storage'};
+ const lab=()=>coachProtectedPortraitLab({indexedDB,permitted});
+ assert.equal(await lab().load(context),null);
+ const initial=await lab().save({...context,expectedGeneration:null,portrait});assert.ok(initial);
+ const db=await new Promise((ok,fail)=>{const rq=indexedDB.open('teachapp-portrait-at-rest-lab');rq.onsuccess=()=>ok(rq.result);rq.onerror=()=>fail(rq.error);});
+ try{
+  const read=()=>new Promise((ok,fail)=>{const rq=db.transaction('encrypted').objectStore('encrypted').get(slot);rq.onsuccess=()=>ok(rq.result);rq.onerror=()=>fail(rq.error);});
+  const first=await read();
+  assert.deepEqual(Object.keys(first),['sealed']);
+  assert.ok(!/synthetic-(owner|player|team)|keep out of storage|frameCrops/.test(first.sealed));
+  assert.equal((await indexedDB.databases()).length,1);
+  const reopened=await lab().load(context);assert.equal(reopened.generation,initial);
+  assert.deepEqual(reopened.portrait.crop,portrait.crop);assert.equal(reopened.portrait.consent,undefined);
+  for(const [i,record] of reopened.portrait.variants.entries())assert.deepEqual(Buffer.from(await record.blob.arrayBuffer()),Buffer.from(portraitDerivatives[i],'base64'));
+  for(const input of [{...context,owner:'other-owner'},{...context,player:'other-player'},{...context,password:'another password'}]){
+   await assert.rejects(lab().load(input));await assert.rejects(lab().save({...input,expectedGeneration:initial,portrait}));
+  }
+  assert.deepEqual(await read(),first);
+  const otherSlot=crypto.randomUUID();
+  await new Promise((ok,fail)=>{const tx=db.transaction('encrypted','readwrite');tx.objectStore('encrypted').add(first,otherSlot);tx.oncomplete=ok;tx.onabort=()=>fail(tx.error);});
+  await assert.rejects(lab().load({...context,slot:otherSlot}),/другому защищённому профилю/);
+  const updates=await Promise.all([56,63].map(x=>lab().save({...context,expectedGeneration:initial,portrait:{...portrait,crop:{...portrait.crop,x}}})));
+  assert.equal(updates.filter(Boolean).length,1);
+  const second=await lab().load(context);
+  assert.equal(second.generation,updates.find(Boolean));assert.ok([56,63].includes(second.portrait.crop.x));
+  assert.equal(await lab().remove({...context,expectedGeneration:initial}),false);
+  active=false;await assert.rejects(lab().load(context),/закрыто/);active=true;
+  assert.equal(await lab().remove({...context,expectedGeneration:second.generation}),true);
+  assert.equal(await lab().load(context),null);
+ }finally{db.close();}
 });
