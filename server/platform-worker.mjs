@@ -81,7 +81,7 @@ export default {async fetch(request,env){
  }catch{return json(503,{error:'unavailable'},cors);}
 }};
 export class PlatformWorkspace extends DurableObject{
- constructor(ctx,env){super(ctx,env);this.storage=ctx.storage;this.sql=ctx.storage.sql;this.backupKey=env.TEACHAPP_PLATFORM_BACKUP_KEY;this.tidSecret=env.TEACHAPP_TID_SYNC_ENABLED==='true'?env.TEACHAPP_TID_SYNC_KEY:null;this.tidStore=tidSqlStorage(this.sql);this.tidV2Lab=env.TEACHAPP_TID_V2_LAB_ENABLED==='true'&&env.TEACHAPP_PLATFORM_ORIGIN==='https://platform-ui.example.invalid'&&env.TEACHAPP_PLATFORM_API_ORIGIN==='https://platform-api.example.invalid';this.tidV2Pilot=env.TEACHAPP_TID_V2_PILOT_ENABLED==='true'&&env.TEACHAPP_PLATFORM_ORIGIN===TID82_PILOT.origin&&env.TEACHAPP_PLATFORM_API_ORIGIN===TID82_PILOT.apiOrigin;this.pilotBoundary=tidV2PilotBoundary(env);this.tidV2Production=tidV2ProductionConfigured(env);const inTransaction=fn=>fn();this.tidAccess={v1:this.tidStore,ledger:tidLedgerSqlStorage(this.sql,inTransaction),backup:tidBackupSqlStorage(this.sql,inTransaction),migration:tidMigrationSqlStorage(this.sql)};this.candidate=env.TEACHAPP_PLATFORM_STAGE==='candidate';this.pushConfig=this.candidate?providerConfiguration(env):Promise.resolve(null);this.sql.exec('CREATE TABLE IF NOT EXISTS workspace_state (id INTEGER PRIMARY KEY CHECK(id=1), body TEXT NOT NULL)');this.sql.exec('CREATE TABLE IF NOT EXISTS rate_buckets (key TEXT PRIMARY KEY, start INTEGER NOT NULL, count INTEGER NOT NULL)');this.sql.exec('CREATE TABLE IF NOT EXISTS identity_exchanges (digest TEXT PRIMARY KEY, expires INTEGER NOT NULL)');this.sql.exec('CREATE INDEX IF NOT EXISTS identity_exchanges_expiry ON identity_exchanges(expires)');}
+ constructor(ctx,env){super(ctx,env);this.storage=ctx.storage;this.sql=ctx.storage.sql;this.backupKey=env.TEACHAPP_PLATFORM_BACKUP_KEY;this.tidSecret=env.TEACHAPP_TID_SYNC_ENABLED==='true'?env.TEACHAPP_TID_SYNC_KEY:null;this.tidStore=tidSqlStorage(this.sql);this.tidV2Lab=env.TEACHAPP_TID_V2_LAB_ENABLED==='true'&&env.TEACHAPP_PLATFORM_ORIGIN==='https://platform-ui.example.invalid'&&env.TEACHAPP_PLATFORM_API_ORIGIN==='https://platform-api.example.invalid';this.tidV2Pilot=env.TEACHAPP_TID_V2_PILOT_ENABLED==='true'&&env.TEACHAPP_PLATFORM_ORIGIN===TID82_PILOT.origin&&env.TEACHAPP_PLATFORM_API_ORIGIN===TID82_PILOT.apiOrigin;this.pilotBoundary=tidV2PilotBoundary(env);this.tidV2Production=tidV2ProductionConfigured(env);const inTransaction=fn=>fn();this.tidAccess={v1:this.tidStore,ledger:tidLedgerSqlStorage(this.sql,inTransaction),backup:tidBackupSqlStorage(this.sql,inTransaction),migration:tidMigrationSqlStorage(this.sql)};this.candidate=env.TEACHAPP_PLATFORM_STAGE==='candidate';this.revisionWatchEnabled=this.tidV2Lab&&env.TEACHAPP_TID_WATCH_SYNTHETIC==='true';this.revisionWaiters=new Map();this.pushConfig=this.candidate?providerConfiguration(env):Promise.resolve(null);this.sql.exec('CREATE TABLE IF NOT EXISTS workspace_state (id INTEGER PRIMARY KEY CHECK(id=1), body TEXT NOT NULL)');this.sql.exec('CREATE TABLE IF NOT EXISTS rate_buckets (key TEXT PRIMARY KEY, start INTEGER NOT NULL, count INTEGER NOT NULL)');this.sql.exec('CREATE TABLE IF NOT EXISTS identity_exchanges (digest TEXT PRIMARY KEY, expires INTEGER NOT NULL)');this.sql.exec('CREATE INDEX IF NOT EXISTS identity_exchanges_expiry ON identity_exchanges(expires)');}
  readState(){const row=this.sql.exec('SELECT body FROM workspace_state WHERE id=1').toArray()[0];return row?JSON.parse(row.body):null;}
  saveState(state){const body=JSON.stringify(state);if(new TextEncoder().encode(body).length>STATE_LIMIT)throw Error('workspace-limit');this.sql.exec('INSERT INTO workspace_state(id,body) VALUES(1,?) ON CONFLICT(id) DO UPDATE SET body=excluded.body',body);}
  async ensureAlarm(at){const prior=await this.storage.getAlarm();if(prior===null||prior>at)await this.storage.setAlarm(at);}
@@ -109,6 +109,27 @@ export class PlatformWorkspace extends DurableObject{
   };
   for(const item of due)await runProviderDelivery({adapter,memberId:item.id,revision:item.revision,sequence:item.sequence,config,fetcher:(url,init)=>fetch(url,init)});
   const next=schedule()[0];if(next)await this.ensureAlarm(Math.max(Date.now()+1000,next.due));
+ }
+ watchRevision(input,keys,known){
+  if(!this.revisionWatchEnabled||!input.tidV2Lab)return json(404,{error:'watch-disabled'});
+  const read=()=>{
+   const state=this.readState(),now=Date.now();
+   if(!candidateSessionAllowed(state,input.auth,now,input.epoch))return {status:401,body:{error:'unauthorized'}};
+   const head=dispatchTidProtocol({state,input:{...input,path:'account-sync/v2/head'},keys,access:this.tidAccess,now});
+   return head.status===200?{status:200,body:{revision:head.body.revision}}:head;
+  };
+  const initial=read();
+  if(initial.status!==200||initial.body.revision!==known)return json(initial.status,initial.body);
+  if(this.revisionWaiters.has(input.auth)||this.revisionWaiters.size>=8)return json(429,{error:'rate-limit',retryAfter:5},{'Retry-After':'5'});
+  return new Promise(resolve=>{
+   let timer;
+   const finish=()=>{
+    clearTimeout(timer);
+    this.revisionWaiters.delete(input.auth);
+    try{const state=read();resolve(json(state.status,state.body));}catch{resolve(json(503,{error:'storage'}));}
+   };
+   timer=setTimeout(finish,18000);this.revisionWaiters.set(input.auth,finish);
+  });
  }
  async fetch(request){
   if(request.method!=='POST'||new URL(request.url).pathname!=='/dispatch')return json(404,{error:'route'});
@@ -143,6 +164,8 @@ export class PlatformWorkspace extends DurableObject{
    input.tidV2Lab=input.tidV2Lab===true&&(this.tidV2Lab||this.tidV2Pilot&&input.workspaceId===TID82_PILOT.workspace||this.tidV2Production&&input.workspaceId===TID82_PRODUCTION.workspace);
    const tidKeys={v1:tidKey,v2:input.tidV2Lab&&tidKey?await deriveTidLedgerKey(this.tidSecret,input.workspaceId,input.operatorIdentity):null};
    const transition=await prepareTidProtocolTransition({input,keys:tidKeys,access:this.tidAccess,readState:()=>this.readState(),transaction:fn=>this.storage.transactionSync(fn),now:Date.now()});
+   const watch=/^account-sync\/v2\/watch\/(0|[1-9][0-9]{0,5})$/.exec(input.path);
+   if(watch&&(input.method!=='GET'||!this.revisionWatchEnabled||!input.tidV2Lab))return json(404,{error:'watch-disabled'});
    const out=this.storage.transactionSync(()=>{
    const row=this.sql.exec('SELECT body FROM workspace_state WHERE id=1').toArray()[0],current=row?JSON.parse(row.body):null,now=Date.now();
    const identityRoute=input.path.startsWith('identity/');
@@ -166,6 +189,7 @@ export class PlatformWorkspace extends DurableObject{
     if(!rate.allowed)return {status:429,body:{error:'rate-limit',retryAfter:rate.retryAfter},retryAfter:rate.retryAfter};
     this.sql.exec('INSERT INTO rate_buckets(key,start,count) VALUES(?,?,?) ON CONFLICT(key) DO UPDATE SET start=excluded.start,count=excluded.count',policy.key,rate.start,rate.count);
    }
+   if(watch)return {status:200,watch:true};
    if(input.path.startsWith('account-sync/'))return dispatchTidProtocol({state:current,input,keys:tidKeys,access:this.tidAccess,prepared:transition,now});
    if(input.path==='workspace/backup'&&input.method==='GET'){
     const gate=dispatchWorkspace(current,{...effective,path:'members'});
@@ -184,6 +208,10 @@ export class PlatformWorkspace extends DurableObject{
    if(!plan?.device&&(plan?.bind||input.candidate&&(plan||recovery)))result=bindIdentityResult(result,input.identityHash,STATE_LIMIT,{candidate:input.candidate,expiresAt:input.identityExpiresAt,now,bind:plan?.bind??true,epoch:input.epoch});
    if(result.changed){this.saveState(result.state);if(exchange)this.sql.exec('INSERT INTO identity_exchanges(digest,expires) VALUES(?,?)',input.assertionHash,input.identityExpiresAt);}return result;
   });
+  if(out.watch)return this.watchRevision(input,tidKeys,Number(watch[1]));
+  if(out.status<300&&(out.changed||input.method!=='GET'&&/^account-sync\/v2\/(?:append|compact|migrate|rollback)$/.test(input.path))){
+   for(const finish of this.revisionWaiters.values())finish();
+  }
   if(profileWrite&&out.changed)await this.ensureAlarm(Date.now()+1000);
   if(out.backupState){
    if(typeof this.backupKey!=='string'||! /^[a-f0-9]{64}$/.test(this.backupKey))return json(503,{error:'backup-disabled'});

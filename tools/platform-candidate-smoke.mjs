@@ -181,6 +181,7 @@ try{
  assert.equal((await mcall('v2/migrate','POST',{...confirm,expectedDigest:'f'.repeat(64)})).status,409);
  assert.equal((await mcall('v2/migrate','POST',confirm,'f'.repeat(64))).status,401);
  assert.equal((await mcall('v2/migrate','POST',confirm)).status,201);
+ assert.equal((await mcall('v2/watch/0')).status,404,'revision watch is disabled unless explicitly enabled for synthetic QA');
  assert.equal((await mcall('snapshot','PUT',{expectedRevision:1,envelope:oldEnvelope},mphone.token)).status,409);
  assert.equal((await mcall('key')).status,409);
  const v2=await mcall('v2/key');assert.equal(v2.status,200);assert.notEqual(v2.key,oldKey.key);
@@ -256,6 +257,7 @@ try{
    // Actual main PWA, protected v11, normal TID sign-in and the same real
    // bundled Worker. A separate browser context and workspace contain no user data.
    await a.context.close();await b.context.close();
+   bindings.TEACHAPP_TID_WATCH_SYNTHETIC='true';await mf.dispose();mf=createRuntime();
    const mainOwner=await call('tid-main','identity/setup',await firebaseToken('firebase-owner'),'POST',{credential:root,name:'Main protected UI',recoveryHash:await digestToken(random())});assert.equal(mainOwner.status,201);
    const mainDevice=await call('tid-main','identity/device',await firebaseToken('firebase-owner'),'POST',{name:'Synthetic source'});assert.equal(mainDevice.status,201);
    const mainCall=(path,method='GET',body)=>call('tid-main','account-sync/'+path,mainDevice.token,method,body);
@@ -264,8 +266,9 @@ try{
    assert.equal((await mainCall('v2/migrate','POST',confirm)).status,201);
    const main=await browser.newContext({viewport:{width:390,height:844},locale:'ru-RU',serviceWorkers:'block'});
    const peer=await browser.newContext({viewport:{width:1250,height:850},locale:'ru-RU',serviceWorkers:'block'});
+   const pendingRoutes=new Set();let closingProtected=false;
    try{
-    const mainErrors=[],config={origin,apiOrigin,appPath:'/',workspace:'tid-main',tidSync:true,tidV2Lab:true,firebase:{projectId:firebaseProject,apiKey:'synthetic_public_key'}};
+    const mainErrors=[],config={origin,apiOrigin,appPath:'/',workspace:'tid-main',tidSync:true,tidV2Lab:true,tidWatchSynthetic:true,firebase:{projectId:firebaseProject,apiKey:'synthetic_public_key'}};
     const mime={'.html':'text/html; charset=utf-8','.js':'text/javascript; charset=utf-8','.mjs':'text/javascript; charset=utf-8','.css':'text/css; charset=utf-8','.svg':'image/svg+xml','.json':'application/json','.webmanifest':'application/manifest+json','.png':'image/png'};
     const routeProtected=(context,ip)=>context.route('**/*',async route=>{
      const req=route.request(),u=new URL(req.url()),headers={'Access-Control-Allow-Origin':origin,'Access-Control-Allow-Methods':'GET, POST, PUT, OPTIONS','Access-Control-Allow-Headers':'Authorization, Content-Type','Content-Type':'application/json'};
@@ -283,8 +286,14 @@ try{
      }
      if(u.origin===apiOrigin&&u.pathname.startsWith('/v1/workspaces/tid-main/')){
       const h=new Headers(await req.allHeaders());h.set('Origin',origin);h.set('CF-Connecting-IP',ip);h.delete('content-length');h.delete('host');
-      const res=await mf.dispatchFetch(req.url(),{method:req.method(),headers:Object.fromEntries(h.entries()),...(req.postData()===null?{}:{body:req.postData()})});
-      return route.fulfill({status:res.status,headers:Object.fromEntries(res.headers.entries()),body:Buffer.from(await res.arrayBuffer())});
+      const routed=(async()=>{
+       const res=await mf.dispatchFetch(req.url(),{method:req.method(),headers:Object.fromEntries(h.entries()),...(req.postData()===null?{}:{body:req.postData()})});
+       const body=Buffer.from(await res.arrayBuffer());
+       if(!closingProtected)await route.fulfill({status:res.status,headers:Object.fromEntries(res.headers.entries()),body});
+      })();
+      pendingRoutes.add(routed);
+      try{await routed;}catch(error){if(!closingProtected)throw error;}finally{pendingRoutes.delete(routed);}
+      return;
      }
      return route.abort();
     });
@@ -352,6 +361,8 @@ try{
    assert.equal(await page.evaluate(async()=>{const d=await (await import('/js/db.js')).dumpAll();return d.classes.some(r=>r.id==='one');}),true);
    assert.equal(await page.evaluate(()=>document.documentElement.scrollWidth<=innerWidth+1),true);
    assert.equal((await mainCall('v2/head')).revision,1);
+   assert.equal((await call('tid-main','account-sync/v2/watch/0','f'.repeat(64))).status,401);
+   assert.deepEqual(await mainCall('v2/watch/0'),{status:200,revision:1});
    await closeAccount(page);
    const otherPage=await openProtected(peer,'Protected desktop');
    await closeAccount(otherPage);
@@ -376,7 +387,7 @@ try{
    assert.deepEqual(verified.data.classes,[changedClass]);
    console.log('Protected phone write acknowledged and reconstructed at revision 2.');
    await otherPage.bringToFront();
-   await classOn(otherPage,changedClass.name);
+   await classOn(otherPage,changedClass.name,15000);
    assert.equal(await revisionOn(otherPage),2);
    await otherPage.locator('.foreground-sync-notice').waitFor({state:'hidden'});
    console.log('Protected phone to desktop automatic load ms:',Math.round(performance.now()-started));
@@ -392,12 +403,24 @@ try{
    await eventually(()=>revisionOn(otherPage),3,25000,'reconnection must acknowledge the queued write');
    assert.equal((await mainCall('v2/head')).revision,3);
    await page.bringToFront();
-   await classOn(page,offlineClass.name);
+   await classOn(page,offlineClass.name,15000);
    assert.equal(await revisionOn(page),3);
    console.log('Protected desktop reconnect to phone automatic load ms:',Math.round(performance.now()-recovered));
+   const observer=await call('tid-main','identity/device',await firebaseToken('firebase-owner'),'POST',{name:'Revocation watch fixture'});
+   assert.equal(observer.status,201);
+   const waiting=call('tid-main','account-sync/v2/watch/3',observer.token);
+   await sleep(350);
+   const revoked=await call('tid-main','devices/revoke',mainDevice.token,'POST',{deviceId:observer.device.id});
+   assert.equal(revoked.status,200);
+   assert.deepEqual(await waiting,{status:401,error:'unauthorized'},'a removed device cannot receive a pending revision hint');
    assert.deepEqual(mainErrors,[]);
    console.log('TID V2 PROTECTED MAIN PWA PASS: actual encrypted vault, account login, blank-device adoption, history and verified backup UI against bundled Worker.');
-  }finally{await Promise.all([main.close(),peer.close()]);}
+  }finally{
+   closingProtected=true;
+   await Promise.all([main.close(),peer.close()]);
+   // Let held synthetic requests finish before a later step replaces workerd.
+   await Promise.allSettled([...pendingRoutes]);
+  }
 
  }finally{await browser.close();}
 

@@ -2,7 +2,7 @@ import {coachBrand,studioIcon} from './coach-studio-design.js';
 /* app.js — точка входа: маршрутизация между табами, инициализация, service worker. */
 
 import * as store from './store.js';
-import {NATIVE_STORAGE_FENCED_EVENT,isEncryptedStorage,encryptedStorageAllowed,getAll} from './db.js';
+import {NATIVE_STORAGE_FENCED_EVENT,isEncryptedStorage,encryptedStorageAllowed,get,getAll} from './db.js';
 import {PROTECTED_TID_LOCAL_COMMIT} from './encrypted-storage.js';
 import {scrubPrivateDocument} from './vault-owner-lifecycle.js';
 import {displayClassName} from './model.js';
@@ -522,6 +522,32 @@ async function boot() {
    setInterval(()=>{
     if(!storageRevoked&&currentSyncDevice&&accountVisible()&&Date.now()-autoAttempt>=TID_INTERVAL-5000)void maybeAutoSync();
    },5000);
+  }
+
+  if(isEncryptedStorage()&&accountRuntime().tidWatchEnabled){
+   let watch=null,nextWatchAt=0;
+   const eligible=()=>!storageRevoked&&!!currentSyncDevice&&accountVisible()&&!editingSurface()&&!autoBusy&&autoRetryTimer===null&&Date.now()>=autoSyncAfter;
+   const stopWatch=()=>{watch?.abort();nextWatchAt=0;};
+   for(const name of ['pagehide','offline','teachapp:account-changed','teachapp:encrypted-locked','teachapp:privacy-visibility'])window.addEventListener(name,stopWatch);
+   document.addEventListener('visibilitychange',()=>{if(document.hidden)stopWatch();});
+   setInterval(async()=>{
+    if(watch||!eligible()||Date.now()<nextWatchAt)return;
+    const controller=new AbortController(),device=currentSyncDevice;
+    watch=controller;
+    const current=()=>!controller.signal.aborted&&eligible()&&device===currentSyncDevice;
+    try{
+     const marker=await get('meta','sync-checkpoint-tid-v2');
+     if(!current()||marker?.phase!=='active'||!Number.isSafeInteger(marker.checkpoint?.revision))return;
+     const revision=marker.checkpoint.revision;
+     const next=await accountRuntime().waitForTidRevision(revision,controller.signal);
+     if(next>revision){
+      nextWatchAt=Date.now()+8000;
+      if(current())await maybeAutoSync(false,false,false,true);
+     }
+    }catch(error){
+     if(!controller.signal.aborted)nextWatchAt=Date.now()+Math.max(15000,(error?.retryAfter??0)*1000);
+    }finally{if(watch===controller)watch=null;}
+   },2000);
   }
 
   // Следим за системной темой в режиме «как в системе»

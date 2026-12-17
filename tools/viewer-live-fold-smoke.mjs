@@ -1,4 +1,6 @@
 import {withRehearsal} from './volley-lab/harness.mjs';
+import {viewerTarget} from '../js/public-portal.js';
+import {mediaTarget} from '../js/public-media.js';
 /* One unchanged, synthetic LIVE feed for a responsive first-screen comparison. */
 import assert from 'node:assert/strict';
 import {createServer} from 'node:http';
@@ -26,13 +28,27 @@ try{
   const ctx=await browser.newContext({viewport:{width,height},locale:'ru-RU',serviceWorkers:'block',reducedMotion:'reduce'});
   try{
    await ctx.route('**/*',r=>new URL(r.request().url()).origin===origin?r.continue():r.abort());
+   // The default synthetic LIVE feed replaces EventSource, not fetch. Serve
+   // the corresponding empty media document locally instead of relying on
+   // which engine reports the intentionally blocked network request.
+   const defaultMedia=mediaTarget(viewerTarget(origin+'/live/').address);
+   const noticeMedia='https://notices-demo.firebaseio.com/publicMedia/demo/team.json';
+   const defaultFixture=origin+'/__qa/default-media',noticeFixture=origin+'/__qa/notice-media';
+   await ctx.route(defaultFixture,r=>{
+    assert.equal(r.request().method(),'GET');
+    assert.equal(r.request().headers().authorization,undefined);
+    return r.fulfill({json:null,headers:{'Access-Control-Allow-Origin':origin}});
+   });
    const page=await ctx.newPage(),errors=[];
    page.on('pageerror',e=>errors.push(e.message));
-   await page.addInitScript(()=>{window.EventSource=class {
+   await page.addInitScript(({defaultMedia,noticeMedia,defaultFixture,noticeFixture})=>{
+    const route=new Map([[defaultMedia,defaultFixture],[noticeMedia,noticeFixture]]),fetch=window.fetch.bind(window);
+    window.fetch=(input,init)=>fetch(typeof input==='string'&&route.has(input)?route.get(input):input,init);
+    window.EventSource=class {
     constructor(){this.handlers={};window.__feedScore=data=>this.handlers.put?.({type:'put',data:JSON.stringify({path:'/',data})});window.__dropScore=()=>this.onerror?.();window.__openScore=()=>this.onopen?.();setTimeout(()=>this.onopen?.(),0);}
     addEventListener(type,fn){this.handlers[type]=fn;}
     close(){}
-   };});
+   };},{defaultMedia,noticeMedia,defaultFixture,noticeFixture});
    const now=Date.now();
    await page.clock.setFixedTime(new Date(now));
    await page.goto(origin+'/live/');
@@ -159,7 +175,7 @@ try{
     const news=(publicId,title)=>({publicId,title,type:'news',date:'2026-12-10',body:'Синтетическая публикация'});
     const old=news('previous','Первая публикация'),added=news('added','Новый обзор встречи');
     let rows=[old],reads=0;
-    await ctx.route('https://notices-demo.firebaseio.com/publicMedia/demo/team.json',r=>{
+    await ctx.route(noticeFixture,r=>{
      assert.equal(r.request().method(),'GET');
      reads++;
      return r.fulfill({json:{schema:1,news:rows},headers:{'Access-Control-Allow-Origin':origin}});

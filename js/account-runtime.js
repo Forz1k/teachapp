@@ -69,8 +69,21 @@ export function createAccountRuntime({config=teachappIdConfig,location=globalThi
   if(e===epoch){try{if(forgotten)remember(false);}catch{forgotten=false;}clear();}
   return forgotten;
  }
+ const watchEnabled=cfg?.tidWatchSynthetic===true&&cfg.origin==='https://platform-ui.example.invalid'&&cfg.apiOrigin==='https://platform-api.example.invalid'&&cfg.firebase?.projectId==='teachapp-synthetic';
  return {
   configured:!!cfg,
+  tidWatchEnabled:watchEnabled,
+  async waitForTidRevision(revision,signal){
+   const e=epoch,s=state;
+   guard(e);if(!watchEnabled||!s||s.remembered||s.expiresAt<=Date.now()+25000||!Number.isSafeInteger(revision)||revision<0||revision>999999)throw Error('Наблюдение недоступно');
+   // Read only: don't hold the request queue or its Web Lock while waiting.
+   // A concurrent renewal may revoke the old bearer mid-wait. Let the
+   // serialized account path confirm session failure, not this side read.
+   const value=await s.api.request('account-sync/v2/watch/'+revision,'GET',undefined,{signal});
+   guard(e);
+   if(state!==s||signal?.aborted||!value||Object.keys(value).length!==1||!Number.isSafeInteger(value.revision)||value.revision<revision||value.revision>999999)throw Error('Некорректная ревизия');
+   return value.revision;
+  },
   nativeSyncEnabled:cfg?.tidSync===true,
   tidV2LabEnabled:(cfg?.tidV2Lab===true&&cfg.origin==='https://platform-ui.example.invalid'&&cfg.apiOrigin==='https://platform-api.example.invalid'&&cfg.firebase?.projectId==='teachapp-synthetic'&&location?.origin===cfg.origin)||tidV2PilotClientAllowed(cfg,location)||tidV2ProductionClientAllowed(cfg,location),
   canRemember:()=>!!cfg&&!encrypted()&&!!locks?.request&&!!globalThis.indexedDB,
