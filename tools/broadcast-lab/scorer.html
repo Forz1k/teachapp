@@ -1,0 +1,16 @@
+<!doctype html>
+<html lang="ru"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="robots" content="noindex,nofollow"><meta name="referrer" content="no-referrer">
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'self'; style-src 'self'; connect-src https:; base-uri 'none'; form-action 'none'">
+<title>Volley26 | Судейский тест</title><link rel="stylesheet" href="./camera.css"><link rel="stylesheet" href="./peer.css"><link rel="stylesheet" href="./scorer.css"><script type="module" src="./scorer-screen.mjs"></script></head>
+<body><main><header><p class="eyebrow">VOLLEY26 / PRIVATE LAB</p><h1>Судейский экран</h1><p>Синтетический матч. Не заменяет журнал TeachApp и не изменяет реальные результаты.</p></header>
+<section class="scoreboard" aria-label="Тестовый счёт"><div><span>Наши</span><strong id="ours">0</strong></div><div><span>Соперник</span><strong id="theirs">0</strong></div></section>
+<p id="status" role="status" aria-live="polite">Не подключено</p>
+<section class="controls"><div id="setup">
+<label for="endpoint">Доверенный HTTPS-сервер</label><input id="endpoint" type="url" autocomplete="off" placeholder="https://…/signal">
+<label for="token">Ключ судьи</label><input id="token" type="password" maxlength="43" autocomplete="off">
+<label class="consent"><input id="consent" type="checkbox" autocomplete="off"><span>Подтверждаю закрытый синтетический тест.</span></label>
+<button id="connect" disabled>Подключиться</button></div>
+<div class="buttons" id="actions" hidden><button id="ace" disabled>Эйс</button><button id="block" disabled>Блок</button><button id="kill" disabled>Чистая атака</button><button id="other" disabled>Очко соперника</button><button id="undo" disabled>Отмена очка</button></div><button id="disconnect" hidden>Отключиться</button>
+<p id="info" role="status">Каждое очко подтверждается сервером. При конфликте загружается актуальный счёт; действие не повторяется автоматически.</p></section>
+</main></body></html>
