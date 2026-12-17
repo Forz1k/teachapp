@@ -487,10 +487,21 @@ async function boot() {
   window.addEventListener('focus',refreshPeriod);
   window.addEventListener('teachapp:privacy-visibility',restoreRememberedAccount);
   currentSyncDevice=syncDevice(accountRuntime());
+  let pendingProtectedSignIn=null;
   window.addEventListener('teachapp:account-changed',()=>{
    const account=accountRuntime(),device=syncDevice(account);
-   if(device!==currentSyncDevice){currentSyncDevice=device;commitSync.reset();stopForegroundSync();clearAutoRetry(true);clearTidSyncReport();autoAttempt=0;}
+   if(device!==currentSyncDevice){
+    currentSyncDevice=device;commitSync.reset();stopForegroundSync();clearAutoRetry(true);clearTidSyncReport();autoAttempt=0;
+    pendingProtectedSignIn=device&&account.nativeSyncEnabled&&account.tidV2LabEnabled===true&&isEncryptedStorage()&&ui.isSheetOpen()?device:null;
+   }
    if(device){void restoreRememberedAccount();if(account.nativeSyncEnabled)void maybeAutoSync();}
+  });
+  // Signing in from a sheet cannot start a foreground exchange while it is
+  // open. Reuse the normal bounded resume after dismissal, only for this login.
+  window.addEventListener('teachapp:sheet-content',()=>{
+   if(!pendingProtectedSignIn||ui.isSheetOpen())return;
+   const device=pendingProtectedSignIn;pendingProtectedSignIn=null;
+   if(device===syncDevice(accountRuntime())&&!storageRevoked&&accountVisible())deferResumeSync();
   });
   window.addEventListener('teachapp:tid-sync-status',updateSyncIndicator);
   window.addEventListener(PROTECTED_TID_LOCAL_COMMIT,()=>{commitSync.note();updateSyncIndicator();});
@@ -504,6 +515,14 @@ async function boot() {
   setInterval(restorePendingPublications,TID_INTERVAL);
   if(restoring&&!resume&&accountRuntime().nativeSyncEnabled)void restoring.then(()=>maybeAutoSync());
   setInterval(()=>{refreshPeriod();const pending=restoreRememberedAccount();if(pending)void pending.then(()=>maybeAutoSync());else void maybeAutoSync();},TID_INTERVAL);
+  // A fixed minute tick can just miss its cooldown after login or a save and
+  // delay a receive by roughly two minutes. Check the deadline more often
+  // locally; maybeAutoSync still enforces the existing network cooldown.
+  if(isEncryptedStorage()&&accountRuntime().tidV2LabEnabled===true){
+   setInterval(()=>{
+    if(!storageRevoked&&currentSyncDevice&&accountVisible()&&Date.now()-autoAttempt>=TID_INTERVAL-5000)void maybeAutoSync();
+   },5000);
+  }
 
   // Следим за системной темой в режиме «как в системе»
   window.matchMedia('(prefers-color-scheme: dark)').addEventListener('change', () => {
