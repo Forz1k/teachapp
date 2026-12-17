@@ -18,14 +18,22 @@ export async function runProtectedTidV2({runtime,access=db,permitted=()=>true,op
  const allowed=()=>{const a=runtime.status();return permitted()&&access.encryptedStorageAllowed()&&a?.uid===actor.uid&&a?.workspace===actor.workspace&&a?.deviceId===actor.deviceId&&a?.member?.role==='owner';};
  check(allowed(),'Сеанс закрыт');const data=await access.dumpAll();check(allowed(),'Сеанс закрыт');
  const marker=data.meta.find(r=>r.id===TID_V2_CHECKPOINT);check(marker?.phase==='active','Устройство не перенесено');
- const state=await runtime.request('account-sync/v2/status');check(allowed(),'Сеанс закрыт');
- const rolledBack=state.mode==='rolled-back';
- if(rolledBack){
+ // The server exposes the ordinary key only while v2 is active. The
+ // successful key read already checks the same fence as a separate status
+ // request. On an inactive response, verify rollback before doing anything.
+ let info,rolledBack=false;
+ try{info=await runtime.request('account-sync/v2/key');}
+ catch(error){
+  if(error?.status!==409||error.code!=='tid-v2-inactive')throw error;
+  check(allowed(),'Сеанс закрыт');
+  const state=await runtime.request('account-sync/v2/status');check(allowed(),'Сеанс закрыт');
+  if(state.mode!=='rolled-back')throw error;
   if(data.meta.find(r=>r.id===TID_GRADE_CONFLICTS)?.open)return {status:'review',reason:'open-grade-rollback'};
   check(state.sourceBinding===marker.source.binding&&state.revision>=marker.checkpoint.revision,'Серверный откат не подтверждён');
   if(!marker.pending)return finishProtectedTidV2Rollback({runtime,access,permitted:allowed,review:options.review,resolution:options.resolution});
+  rolledBack=true;info=await runtime.request('account-sync/v2/rollback-key');check(info.revision===state.revision,'Серверный откат изменился');
  }
- const info=await runtime.request('account-sync/v2/'+(rolledBack?'rollback-key':'key'));check(allowed()&&hash(info.key)&&info.binding===marker.binding&&(!rolledBack||info.revision===state.revision),'Другая привязка TID');
+ check(allowed()&&hash(info?.key)&&info.binding===marker.binding,'Другая привязка TID');
  async function request(path,method='GET',body){
   check(allowed(),'Сеанс закрыт');
   try{const value=await runtime.request('account-sync/v2/'+path,method,body);check(allowed(),'Сеанс закрыт');return {status:path==='append'?(value.replayed?200:201):200,body:value};}

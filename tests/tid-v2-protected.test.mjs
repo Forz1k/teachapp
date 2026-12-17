@@ -313,6 +313,16 @@ test('Protected TID v2 foreground backup, capacity, restore, prune and verified 
  const idle=await runProtectedTidV2({runtime:wrapper,access:a.access,enabled:true});
  assert.equal(idle.changed,false);assert.equal(idle.maintenance,undefined);
  assert.ok(!paths.includes('account-sync/v2/backups'));
+ assert.ok(!paths.includes('account-sync/v2/status'),'active sync key read already checks the server-side fence');
+ assert.equal(paths.filter(path=>path==='account-sync/v2/key').length,1);
+ const refused=[];
+ const blocked={...a.runtime,request:async path=>{refused.push(path);throw Object.assign(Error('limited'),{status:429,retryAfter:60});}};
+ const beforeLimit=await a.access.dumpAll();
+ await assert.rejects(runProtectedTidV2({runtime:blocked,access:a.access,enabled:true}),{status:429,retryAfter:60});
+ assert.deepEqual(refused,['account-sync/v2/key'],'a rate limit must not trigger another route, retry or write');
+ assert.deepEqual(await a.access.dumpAll(),beforeLimit);
+
+
  let h=await maintain({action:'history'});assert.equal(h.copies.length,2);assert.equal(h.capacity.copies,2);
  const newest=h.copies[0],baseline=h.copies[1];assert.equal(baseline.revision,1);assert.equal(newest.revision,2);
  assert.equal((await maintain({action:'backup',manual:false,now:newest.createdAt+1000})).status,'not-due');
@@ -743,4 +753,38 @@ test('Two protected journals retain conflicting grade edits and reject a grade/h
   assert.equal(a.f.run({path:'account-sync/v2/head'}).body.revision,cloudOnly.revision);
  }
 
+});
+
+test('Protected two-device sync stops when a deleted pupil has a new grade on the peer',async t=>{
+ const pupil={id:'linked-synthetic-pupil',classId:'one',fullName:'Synthetic pupil'};
+ const lesson={id:'linked-synthetic-lesson',classId:'one',date:'2026-09-10'};
+ const mark={id:'linked-synthetic-grade',studentId:pupil.id,lessonId:lesson.id,value:'4',source:'manual',flag:null};
+ const a=await setup(t,d=>{d.students.push(pupil);d.lessons.push(lesson);});
+ await a.prepare();await a.migrate();
+ const initial=await a.sync({maintenance:false});
+ const environment=()=>({indexedDB,localStorage,navigator});
+ const home=environment();
+ const use=async(env,fn)=>{const saved=environment();Object.assign(globalThis,env);try{return await fn();}finally{Object.assign(globalThis,saved);}};
+ globals();const away=environment();Object.assign(globalThis,home);
+ const other=runtimeFor(a.f,{deviceId:'phone',bearer:phone});
+ const peer=await use(away,async()=>{
+  await nativeSeed(blank());const file=await prepareNativeEncryptionCopy({backupPassword});
+  await activateNativeEncryption({passwords,backupPassword,file,confirmed:true});
+  const access=await openVaultAccess(t);assert.equal((await joinBlankProtectedTidV2({runtime:other,access})).revision,initial.revision);return access;
+ });
+ await a.access.syncTransaction('students','readwrite',s=>s.students.delete(pupil.id));
+ await use(away,()=>peer.syncTransaction(['marks','workRecords'],'readwrite',async stores=>{
+  await stores.marks.put(mark);await appendGradeHistory(stores.workRecords,{scope:'lesson',studentId:pupil.id,lessonId:lesson.id},gradeState(null),gradeState(mark));
+ }));
+ const uploaded=await use(away,()=>runProtectedTidV2({runtime:other,access:peer,enabled:true,options:{maintenance:false}}));
+ assert.equal(uploaded.revision,initial.revision+1);
+ const local=await a.access.dumpAll(),remote=await use(away,()=>peer.dumpAll());
+ assert.equal(local.students.length,0);assert.deepEqual(remote.students,[pupil]);assert.deepEqual(remote.marks,[mark]);
+ const blocked={status:'review',reason:'linked-school-records'};
+ assert.deepEqual(await a.sync({maintenance:false}),blocked);
+ assert.deepEqual(await a.sync({review:true,maintenance:false}),blocked);
+ await a.access.reopen();assert.deepEqual(await a.sync({maintenance:false}),blocked);
+ assert.deepEqual(await a.access.dumpAll(),local);
+ assert.deepEqual(await use(away,()=>peer.dumpAll()),remote);
+ assert.equal(a.f.run({path:'account-sync/v2/head'}).body.revision,uploaded.revision);
 });

@@ -38,7 +38,7 @@ function verifyLinkedGradeChoices(details,choices){
 }
 export function reviewTidV2Merge({base,local,remote,resolution,review,fp,previousApproval=false,postAck=false,capture=false}){
  if(resolution&&resolution.fingerprint!==fp)return {stop:result('review',{reason:'changed'})};
- const policy={mergeIndependentClassFields:true};
+ const policy={mergeIndependentClassFields:true,reportLinkedSchoolConflicts:true};
  const first=mergeTidData(base,local,remote,{},policy);
  const choices=resolution?.choices??{};
  check(choices&&typeof choices==='object'&&!Array.isArray(choices)&&Object.values(choices).every(x=>x==='local'||x==='remote'),'invalid conflict choices');
@@ -46,6 +46,7 @@ export function reviewTidV2Merge({base,local,remote,resolution,review,fp,previou
  check(Object.keys(choices).every(k=>keys.has(k)),'unknown conflict choice');
  verifyLinkedGradeChoices(first.details??[],choices);
  const merged=first.conflicts?mergeTidData(base,local,remote,choices,policy):first;
+ if(merged.linkedSchoolConflict)return {stop:result('review',{reason:'linked-school-records'})};
  if(merged.conflicts)return {stop:result('conflict',{conflicts:merged.conflicts,...(review?{details:merged.details,fingerprint:fp}:{})}),...(capture?{captureDetails:merged.details}:{})};
  const next=checkedTidProjection(merged.data);
  // Accepted cloud deletions can follow the checkpoint. New deletions of

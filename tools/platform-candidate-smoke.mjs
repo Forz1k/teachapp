@@ -278,7 +278,7 @@ try{
    const peer=await browser.newContext({viewport:{width:1250,height:850},locale:'ru-RU',serviceWorkers:'block'});
    const pendingRoutes=new Set();let closingProtected=false;
    try{
-    const mainErrors=[],recentSessionStatus=[],counters={requests:0,bytes:0,renews:0,refreshes:0,passwords:0,mainRequests:0},config={origin,apiOrigin,appPath:'/',workspace:'tid-main',tidSync:true,tidV2Lab:true,tidWatchSynthetic:true,tidRestoreSynthetic:true,...(gradeReviewQa?{tidConflictSynthetic:true,tidGradeFenceSynthetic:true,tidGradePartialSynthetic:true}:{}),firebase:{projectId:firebaseProject,apiKey:'synthetic_public_key'}};
+    const mainErrors=[],recentSessionStatus=[],recentBrowserRequests=new Map(),counters={requests:0,bytes:0,renews:0,refreshes:0,passwords:0,mainRequests:0},config={origin,apiOrigin,appPath:'/',workspace:'tid-main',tidSync:true,tidV2Lab:true,tidWatchSynthetic:true,tidRestoreSynthetic:true,...(gradeReviewQa?{tidConflictSynthetic:true,tidGradeFenceSynthetic:true,tidGradePartialSynthetic:true}:{}),firebase:{projectId:firebaseProject,apiKey:'synthetic_public_key'}};
     const mime={'.html':'text/html; charset=utf-8','.js':'text/javascript; charset=utf-8','.mjs':'text/javascript; charset=utf-8','.css':'text/css; charset=utf-8','.svg':'image/svg+xml','.json':'application/json','.webmanifest':'application/manifest+json','.png':'image/png'};
     const routeProtected=(context,ip)=>context.route('**/*',async route=>{
      const req=route.request(),u=new URL(req.url()),headers={'Access-Control-Allow-Origin':origin,'Access-Control-Allow-Methods':'GET, POST, PUT, OPTIONS','Access-Control-Allow-Headers':'Authorization, Content-Type','Content-Type':'application/json'};
@@ -304,6 +304,8 @@ try{
      }
      if(u.origin===apiOrigin&&u.pathname.startsWith('/v1/workspaces/tid-main/')){
       counters.requests++;if(ip==='192.0.2.31')counters.mainRequests++;
+      const received=Date.now(),recent=(recentBrowserRequests.get(ip)??[]).filter(ts=>received-ts<60000);
+      recent.push(received);recentBrowserRequests.set(ip,recent.slice(-241));
       if(u.pathname.endsWith('/identity/device-renew')&&req.method()==='POST')counters.renews++;
       counters.bytes+=Buffer.byteLength(req.postData()??'');
       const h=new Headers(await req.allHeaders());h.set('Origin',origin);h.set('CF-Connecting-IP',ip);h.delete('content-length');h.delete('host');
@@ -311,7 +313,7 @@ try{
        const res=await mf.dispatchFetch(req.url(),{method:req.method(),headers:Object.fromEntries(h.entries()),...(req.postData()===null?{}:{body:req.postData()})});
        const body=Buffer.from(await res.arrayBuffer());counters.bytes+=body.length;
        if(u.pathname.endsWith('/session/revoke')||u.pathname.endsWith('/identity/device-renew')){
-        recentSessionStatus.push({operation:u.pathname.split('/').slice(-2).join('/'),status:res.status,retryAfter:res.headers.get('Retry-After')});
+        recentSessionStatus.push({operation:u.pathname.split('/').slice(-2).join('/'),status:res.status,retryAfter:res.headers.get('Retry-After'),browserRequests60s:recent.length});
         if(recentSessionStatus.length>10)recentSessionStatus.shift();
        }
 
