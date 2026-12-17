@@ -57,7 +57,7 @@ function attachReplay(a,channel){
   if(session!==a){channel.close();return;}
   a.channel=channel;
   if(a.role==='viewer'){
-    a.receiver=createReplayReceiver({onReplay:r=>{if(session===a){counts.received++;const cancellation=counts.cancelled;replayInfo('Автоматический повтор');void player.play(r).then(ok=>{if(session===a){if(ok)counts.completed++;else if(cancellation===counts.cancelled)counts.failed++;replayInfo('Прямой эфир');}});}},onCancel:()=>{counts.cancelled++;player.stop();}});
+    a.receiver=createReplayReceiver({onReplay:r=>{if(session===a){counts.received++;const cancellation=counts.cancelled;replayInfo('Автоматический повтор');void player.play(r).then(ok=>{if(session===a){if(ok)counts.completed++;else if(cancellation===counts.cancelled)counts.failed++;a.receiver.finish(r.id);replayInfo('Прямой эфир');}});}},onCancel:()=>{counts.cancelled++;player.stop();}});
     channel.onmessage=e=>{
       if(session!==a)return;
       if(typeof e.data==='string'&&e.data.length<1200){try{const m=JSON.parse(e.data);if(m.type==='health'&&typeof m.data==='object'&&m.data){remoteHealth={...m.data,receivedAt:Date.now()};return;}if(m.type==='score'&&[m.ours,m.theirs].every(n=>Number.isSafeInteger(n)&&n>=0&&n<=5000)){score(m.ours,m.theirs);return;}}catch{}}
