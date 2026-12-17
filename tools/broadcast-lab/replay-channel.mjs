@@ -36,7 +36,8 @@ export function createReplayReceiver({onReplay=()=>{},onCancel=()=>{},clock=Date
     }
     return true;
   }
-  return {accept,cancel};
+  function finish(id){if(shown===id)shown=null;}
+  return {accept,cancel,finish};
 }
 export async function sendReplay({channel,id,clips,isCurrent=()=>true,clock=Date.now,sleep=ms=>new Promise(r=>setTimeout(r,ms))}){
   if(!/^[a-f0-9]{32}$/.test(id??'')||!Array.isArray(clips)||!clips.length||clips.length>8)throw new Error('Invalid replay');
