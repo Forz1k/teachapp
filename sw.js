@@ -1,4 +1,4 @@
-const VERSION = 'v12.9.2';
+const VERSION = 'v13.0.0-rc.1';
 const PREFIX = `teachapp:${self.registration.scope}:`;
 const CACHE = PREFIX + VERSION;
 // Static revision: volley26-v7-isolated-roster-hd. Install replaces every precached asset with cache:'reload'.
