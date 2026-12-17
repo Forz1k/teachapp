@@ -29,6 +29,6 @@ export default {async fetch(request,env){
   return response(result.status,await result.json(),origin);
 }};
 export class SignalRoom {
-  constructor(){this.room=createSignalState();}
+  constructor(_ctx,env){const ttlMs=env?.LAB_SOAK_MODE==='120MIN' ? 9000000 : 600000;this.room=createSignalState({ttlMs});}
   async fetch(request){const data=await request.json();const result=this.room.apply({...data,now:Date.now()});return Response.json(result.data??{error:'request-rejected'},{status:result.status});}
 }
