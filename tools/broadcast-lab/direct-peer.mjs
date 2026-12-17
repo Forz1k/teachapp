@@ -1,11 +1,13 @@
 // Direct, private one-viewer WebRTC lab. No TURN, STUN, cloud or public signaling.
-export function createPeer({Peer = globalThis.RTCPeerConnection, onTrack=()=>{}, onState=()=>{}, timeoutMs=15000}={}) {
+export function createPeer({Peer = globalThis.RTCPeerConnection, onTrack=()=>{}, onState=()=>{}, onReplayChannel=null, timeoutMs=15000}={}) {
   if(typeof Peer!=='function')throw new Error('WebRTC unsupported');
   const pc=new Peer({iceServers:[]});
-  let closed=false, role=null, busy=false;
+  let closed=false, role=null, busy=false, replayChannel=null;
+  function attach(channel){if(!onReplayChannel||replayChannel||channel.label!=='volley26-replay-v1'){channel.close();return;}replayChannel=channel;channel.binaryType='arraybuffer';onReplayChannel(channel);}
+  pc.ondatachannel=e=>{if(role==='viewer')attach(e.channel);else e.channel.close();};
   pc.ontrack=e=>{if(!closed&&role==='viewer')onTrack(e);};
   pc.onconnectionstatechange=()=>{if(!closed){onState(pc.connectionState);if(pc.connectionState==='failed'||pc.connectionState==='closed')close();}};
-  function close(){if(closed)return;closed=true;pc.close();onState('closed');}
+  function close(){if(closed)return;closed=true;try{replayChannel?.close();}catch{}pc.close();onState('closed');}
   function check(){if(closed)throw new Error('Peer closed');}
   async function gather(){
     check();
@@ -29,7 +31,7 @@ export function createPeer({Peer = globalThis.RTCPeerConnection, onTrack=()=>{},
   async function offer(stream){return run(async()=>{
     if(role||!stream?.getVideoTracks)throw new Error('Invalid publisher');
     const tracks=stream.getVideoTracks().filter(t=>t.readyState==='live');if(tracks.length!==1)throw new Error('One live video track required');
-    role='camera';pc.addTransceiver(tracks[0],{direction:'sendonly',streams:[stream]});
+    role='camera';if(onReplayChannel)attach(pc.createDataChannel('volley26-replay-v1',{ordered:true}));pc.addTransceiver(tracks[0],{direction:'sendonly',streams:[stream]});
     await pc.setLocalDescription(await pc.createOffer());await gather();return signal();
   });}
   async function answer(raw){return run(async()=>{
