@@ -1,0 +1,17 @@
+import {test} from 'node:test';
+import assert from 'node:assert/strict';
+import {createSignalState} from '../tools/broadcast-lab/signal-state.mjs';
+function registerTests(factory,test,assert){
+ const id='a'.repeat(32),offer=JSON.stringify({type:'offer',sdp:'v=0'}),answer=JSON.stringify({type:'answer',sdp:'v=0'});
+ const req=(role,action,body={},now=100)=>({role,action,body,now});
+ test('separate roles and one offer and answer per session',()=>{
+ const s=factory();assert(s.apply(req('viewer','offer',{id,signal:offer})).status===403);assert(s.apply(req('camera','offer',{id,signal:offer})).status===201);assert(s.apply(req('camera','offer',{id,signal:offer})).status===409);assert(s.apply(req('viewer','read')).data.offer===offer);assert(s.apply(req('camera','read')).data.offer===undefined);assert(s.apply(req('camera','answer',{id,signal:answer})).status===403);assert(s.apply(req('viewer','answer',{id,signal:answer})).status===200);assert(s.apply(req('viewer','answer',{id,signal:answer})).status===409);assert(s.apply(req('camera','read')).data.answer===answer);assert(s.apply(req('viewer','read')).data.answer===undefined);
+ });
+ test('expiry and close invalidate pending sessions',()=>{
+ const s=factory({ttlMs:1000});s.apply(req('camera','offer',{id,signal:offer}));assert(s.apply(req('viewer','close',{id})).status===409);assert(s.apply(req('viewer','read',{},1100)).data.state==='idle');assert(s.apply(req('viewer','answer',{id,signal:answer},1100)).status===409);assert(s.apply(req('camera','offer',{id,signal:offer},1200)).status===201);assert(s.apply(req('camera','close',{id},1201)).status===200);assert(s.apply(req('viewer','read',{},1202)).data.state==='idle');
+ });
+ test('reject malformed signaling and mismatched session',()=>{
+ const s=factory();assert(s.apply(req('camera','offer',{id:'x',signal:offer})).status===400);assert(s.apply(req('camera','offer',{id,signal:answer})).status===400);s.apply(req('camera','offer',{id,signal:offer}));assert(s.apply(req('viewer','answer',{id:'b'.repeat(32),signal:answer})).status===409);
+ });
+}
+registerTests(createSignalState,test,assert);
