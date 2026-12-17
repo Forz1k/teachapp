@@ -14,6 +14,7 @@ import {BACKUP_VERSION} from '../js/backup.js';
 import {SCHEMA} from '../js/db.js';
 import {defaultSettings} from '../js/model.js';
 import {projectTidData} from '../js/tid-sync.js';
+import {recoverTidLedger} from '../js/tid-v2-recovery.js';
 import {tidDataDigest,buildTidDelta} from './tid-delta-lab.mjs';
 import {sealTidLedgerPacket} from '../server/tid-ledger-wire-lab.mjs';
 import {verifyTidBackup} from './tid-backup-client-lab.mjs';
@@ -268,6 +269,7 @@ try{
    await main.route('**/*',async route=>{
     const req=route.request(),u=new URL(req.url()),headers={'Access-Control-Allow-Origin':origin,'Access-Control-Allow-Methods':'GET, POST, PUT, OPTIONS','Access-Control-Allow-Headers':'Authorization, Content-Type','Content-Type':'application/json'};
     if(u.origin===origin){
+     if(u.pathname==='/__qa/native-migration')return route.fulfill({status:200,contentType:'text/html',body:'<!doctype html><title>Synthetic migration driver</title>'});
      if(u.pathname==='/js/teachapp-id-config.js')return route.fulfill({status:200,contentType:'text/javascript',body:'export const teachappIdConfig = '+JSON.stringify(config)+';'});
      const name=u.pathname==='/'?'/index.html':u.pathname;
      if(!/^\/[A-Za-z0-9_./-]+$/.test(name)||name.includes('..'))return route.abort();
@@ -288,14 +290,22 @@ try{
    const page=await main.newPage();page.on('pageerror',e=>mainErrors.push(e.message));
    await page.goto(origin+'/index.html');await page.locator('.workspace-nav').waitFor({timeout:90000});
    const passwords={school:'synthetic-school-ui',coach:'synthetic-coach-ui',workspace:'synthetic-workspace-ui'},backupPassword='synthetic-independent-ui';
-   await page.evaluate(async({passwords,backupPassword})=>{
-    const D=await import('/js/db.js'),M=await import('/js/model.js'),E=await import('/js/encrypted-storage.js');
-    await D.replaceAll(Object.fromEntries(Object.keys(D.SCHEMA).map(n=>[n,n==='meta'?[M.defaultSettings()]:[]])));
-    const file=await E.prepareNativeEncryptionCopy({backupPassword});
-    await E.activateNativeEncryption({passwords,backupPassword,file,confirmed:true});
-   },{passwords,backupPassword});
-   // v10 versionchange triggers the app's own reload; do not race it.
+   // The app must reload when its native connection is fenced. Drive the
+   // migration from a same-origin test document with no app reload listener,
+   // so its transaction result remains observable without swallowing errors.
+   const migration=await main.newPage();
+   try{
+    await migration.goto(origin+'/__qa/native-migration');
+    assert.equal(await migration.evaluate(async({passwords,backupPassword})=>{
+     const D=await import('/js/db.js'),M=await import('/js/model.js'),E=await import('/js/encrypted-storage.js');
+     await D.replaceAll(Object.fromEntries(Object.keys(D.SCHEMA).map(n=>[n,n==='meta'?[M.defaultSettings()]:[]])));
+     const file=await E.prepareNativeEncryptionCopy({backupPassword});
+     return E.activateNativeEncryption({passwords,backupPassword,file,confirmed:true});
+    },{passwords,backupPassword}),true);
+   }finally{await migration.close();}
+   await page.bringToFront();
    await page.getByRole('heading',{name:'Защищённый TeachApp'}).waitFor({timeout:90000});
+   assert.equal(await page.evaluate(async()=>(await import('/js/encrypted-storage.js')).probeStorageMode()),'encrypted');
    for(const [scope,password] of Object.entries(passwords))await page.locator('input[name='+scope+']').fill(password);
    await page.getByRole('button',{name:'Войти',exact:true}).click();await page.locator('.workspace-nav').waitFor({timeout:90000});
    await page.evaluate(async()=>{(await import('/js/screens/teachapp-id.js')).openTeachAppId();});
@@ -313,6 +323,22 @@ try{
    assert.equal(await page.evaluate(async()=>{const d=await (await import('/js/db.js')).dumpAll();return d.classes.some(r=>r.id==='one');}),true);
    assert.equal(await page.evaluate(()=>document.documentElement.scrollWidth<=innerWidth+1),true);
    assert.equal((await mainCall('v2/head')).revision,1);
+   await page.evaluate(async()=>{(await import('/js/ui.js')).closeSheet();});
+   await page.locator('.sheet.show, .foreground-sync-notice').waitFor({state:'hidden'});
+   const changedClass={...data.classes[0],name:'Synthetic automatically synced class'};
+   const [append]=await Promise.all([
+    page.waitForResponse(r=>r.url()===apiOrigin+'/v1/workspaces/tid-main/account-sync/v2/append'&&r.request().method()==='PUT',{timeout:25000}),
+    page.evaluate(async row=>{const D=await import('/js/db.js');await D.put('classes',row);},changedClass)
+   ]);
+   assert.equal(append.status(),201,'protected local save must append without a manual sync');
+   const {binding,key}=await mainCall('v2/key');
+   const verified=await recoverTidLedger({binding,key,getHead:async()=>{
+    const {status,...head}=await mainCall('v2/head');assert.equal(status,200);return head;
+   },getEntry:async r=>{
+    const {status,...body}=await mainCall('v2/entry/'+r);return {status,body};
+   }});
+   assert.equal(verified.revision,2);
+   assert.deepEqual(verified.data.classes,[changedClass]);
    assert.deepEqual(mainErrors,[]);
    console.log('TID V2 PROTECTED MAIN PWA PASS: actual encrypted vault, account login, blank-device adoption, history and verified backup UI against bundled Worker.');
   }finally{await main.close();}
