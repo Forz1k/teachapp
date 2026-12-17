@@ -419,7 +419,12 @@ test('Two protected journals retain conflicting grade edits and reject a grade/h
  const lesson={id:'synthetic-lesson',classId:'one',date:'2026-09-10'};
  const mark={id:'synthetic-mark',studentId:pupil.id,lessonId:lesson.id,value:'3'};
  const historyKey=lessonHistoryKey(pupil.id,lesson.id);
- const a=await setup(t,data=>{data.students.push(pupil);data.lessons.push(lesson);data.marks.push(mark);});
+ const otherClass={id:'other-existing',name:'Other synthetic class',gradeLevel:7};
+ const otherPupil={id:'zz-independent-pupil',classId:otherClass.id,fullName:'Independent synthetic pupil'};
+ const otherLesson={id:'zz-independent-lesson',classId:otherClass.id,date:'2026-09-10'};
+ const otherMark={id:'zz-independent-mark',studentId:otherPupil.id,lessonId:otherLesson.id,value:'3',flag:null,source:'manual'};
+ const otherHistory=lessonHistoryKey(otherPupil.id,otherLesson.id);
+ const a=await setup(t,data=>{data.classes.push(otherClass);data.students.push(pupil,otherPupil);data.lessons.push(lesson,otherLesson);data.marks.push(mark,otherMark);});
  await a.prepare();await a.migrate();const base=await a.sync({maintenance:false});
  const environment=()=>({indexedDB,localStorage,navigator});
  const home=environment();
@@ -431,12 +436,12 @@ test('Two protected journals retain conflicting grade edits and reject a grade/h
   await activateNativeEncryption({passwords,backupPassword,file,confirmed:true});
   const access=await openVaultAccess(t);assert.equal((await joinBlankProtectedTidV2({runtime:other,access})).revision,base.revision);return access;
  });
- const edit=async(access,value)=>access.syncTransaction(['marks','workRecords'],'readwrite',async s=>{
-  const before=await s.marks.get(mark.id),after={...before,value};await s.marks.put(after);
-  await appendGradeHistory(s.workRecords,{scope:'lesson',studentId:pupil.id,lessonId:lesson.id},gradeState(before),gradeState(after));
+ const edit=async(access,value,target=mark)=>access.syncTransaction(['marks','workRecords'],'readwrite',async s=>{
+  const before=await s.marks.get(target.id),after={...before,value};await s.marks.put(after);
+  await appendGradeHistory(s.workRecords,{scope:'lesson',studentId:target.studentId,lessonId:target.lessonId},gradeState(before),gradeState(after));
  });
  const phoneSync=options=>use(away,()=>runProtectedTidV2({runtime:other,access:b,enabled:true,options:{maintenance:false,...options}}));
- await edit(a.access,'4');await a.access.edit('classes',{id:'independent',name:'Independent pending class',gradeLevel:7});
+ await edit(a.access,'4');await edit(a.access,'2',otherMark);await a.access.edit('classes',{id:'independent',name:'Independent pending class',gradeLevel:7});
  await use(away,()=>edit(b,'5'));const remote=await phoneSync();
  assert.equal(remote.status,'synced');assert.equal(remote.revision,base.revision+1);
  const archiveOf=d=>d.meta.find(r=>r.id===TID_GRADE_CONFLICTS);
@@ -469,13 +474,15 @@ test('Two protected journals retain conflicting grade edits and reject a grade/h
  // checkpoint, without staging or sending a packet before a durable fence exists.
  const options={base:marker(local).checkpoint.data,local:projectTidData(local),cloud:marker(otherBefore).checkpoint.data,binding:a.f.keys.v2.binding,revision:remote.revision};
  const plan=await planTidPartialLessonGrade(options);
- assert.ok(plan);assert.deepEqual(plan.delta.ops.map(({store,id})=>[store,id]),[['classes','independent']]);
+ assert.ok(plan);assert.deepEqual(plan.delta.ops.map(({store,id})=>[store,id]),[['classes','independent'],['marks',otherMark.id],['workRecords',otherHistory]]);
  const packet=await sealTidLedgerPacket(plan.delta,a.f.keys.v2.key,{binding:options.binding,requestId:'b'.repeat(32),kind:'delta',expectedRevision:options.revision});
  const decoded=await openTidLedgerPacket(packet,a.f.keys.v2.key,options.binding);
  const committed=await applyTidDelta(options.cloud,decoded,{binding:options.binding,revision:options.revision});
  assert.equal(committed.marks[0].value,'5');
  assert.equal(committed.workRecords.find(r=>r.id===historyKey).events.at(-1).after.value,'5');
  assert.ok(committed.classes.some(r=>r.id==='independent'));
+ assert.equal(committed.marks.find(r=>r.id===otherMark.id).value,'2');
+ assert.equal(committed.workRecords.find(r=>r.id===otherHistory).events[0].after.value,'2');
  const localAfterAck=reviewTidV2Merge({base:plan.source,local:options.local,remote:committed,postAck:true,previousApproval:true});
  assert.equal(localAfterAck.next.marks[0].value,'4');
  assert.equal(localAfterAck.next.workRecords.find(r=>r.id===historyKey).events.at(-1).after.value,'4');
@@ -489,11 +496,33 @@ test('Two protected journals retain conflicting grade edits and reject a grade/h
  assert.equal(await planTidPartialLessonGrade({...options,local:unsafeRelation}),null);
  const unrelatedDeletion=structuredClone(options.local);unrelatedDeletion.classes=unrelatedDeletion.classes.filter(r=>r.id!=='offline');
  assert.equal(await planTidPartialLessonGrade({...options,local:unrelatedDeletion}),null);
- // Persist OPEN before staging an actual class-only packet. Drop its ACK
+ const unpaired=structuredClone(options.local);unpaired.workRecords=unpaired.workRecords.filter(r=>r.id!==otherHistory);
+ assert.equal(await planTidPartialLessonGrade({...options,local:unpaired}),null);
+ const newMark=structuredClone(options);
+ for(const d of [newMark.base,newMark.cloud])d.marks=d.marks.filter(r=>r.id!==otherMark.id);
+ newMark.local.workRecords.find(r=>r.id===otherHistory).events[0].before=gradeState(null);
+ const newPlan=await planTidPartialLessonGrade(newMark);
+ assert.equal(newPlan?.delta.ops.find(r=>r.id===otherMark.id)?.before,null,'first mark with a paired history event can be queued');
+ assert.equal(newPlan?.delta.ops.find(r=>r.id===otherHistory)?.value.events[0].before.value,null);
+ const notManual=structuredClone(options.local);notManual.workRecords.find(r=>r.id===otherHistory).events[0].source='norm';
+ assert.equal(await planTidPartialLessonGrade({...options,local:notManual}),null);
+ const movedLesson=structuredClone(options.local);movedLesson.lessons.find(r=>r.id===otherLesson.id).date='2026-09-11';
+ assert.equal(await planTidPartialLessonGrade({...options,local:movedLesson}),null);
+ // Persist OPEN before staging an actual independent packet. Drop its ACK
  // after SQLite commits, then restart and settle the exact receipt.
  a.runtime.canFenceSyntheticGradeConflicts=()=>true;
  assert.equal((await a.sync({maintenance:false})).status,'conflict');
- await a.access.reopen();assert.equal(archiveOf(await a.access.dumpAll()).open.entryId,entry.id);
+ await a.access.reopen();const opened=await a.access.dumpAll();assert.equal(archiveOf(opened).open.entryId,entry.id);
+ // A correctly sealed packet with the history operation removed still
+ // fails business validation after restart, before any server append.
+ const incomplete=structuredClone(committed);incomplete.workRecords=incomplete.workRecords.filter(r=>r.id!==otherHistory);
+ const badDelta=await buildTidDelta(options.cloud,incomplete,{binding:options.binding,baseRevision:options.revision});
+ const badPacket=await sealTidLedgerPacket(badDelta,a.f.keys.v2.key,{binding:options.binding,requestId:'c'.repeat(32),kind:'delta',expectedRevision:options.revision});
+ await a.access.syncTransaction('meta','readwrite',s=>s.meta.put({...marker(opened),pending:{packet:badPacket,source:plan.source,base:options.cloud,targetDigest:badDelta.targetHash,acked:false,openGradeBatch:entry.id}}));
+ await a.access.reopen();
+ await assert.rejects(a.sync({maintenance:false}),/спорную оценку или связанную запись/);
+ assert.equal(a.f.run({path:'account-sync/v2/head'}).body.revision,options.revision);
+ await a.access.syncTransaction('meta','readwrite',s=>s.meta.put(marker(opened)));
  a.runtime.canPartiallySyncSyntheticGrades=()=>true;a.runtime.lose();
  await assert.rejects(a.sync({maintenance:false}),/lost ACK/);
  const waitingClass=await a.access.dumpAll(),pendingClass=marker(waitingClass).pending;
@@ -514,6 +543,8 @@ test('Two protected journals retain conflicting grade edits and reject a grade/h
  const receivedClass=await use(away,()=>b.dumpAll());
  assert.equal(receivedClass.marks[0].value,'5');assert.equal(receivedClass.workRecords.find(r=>r.id===historyKey).events.at(-1).after.value,'5');
  assert.equal(receivedClass.classes.find(r=>r.id==='independent').name,'Independent pending class');
+ assert.equal(receivedClass.marks.find(r=>r.id===otherMark.id).value,'2');
+ assert.equal(receivedClass.workRecords.find(r=>r.id===otherHistory).events[0].after.value,'2');
  await a.access.reopen();a.runtime.canPartiallySyncSyntheticGrades=()=>false;a.runtime.canFenceSyntheticGradeConflicts=()=>false;
  const beforeReview=await a.access.dumpAll();
  assert.equal(beforeReview.marks[0].value,'4');assert.equal(marker(beforeReview).checkpoint.revision,ackedRevision);assert.equal(marker(beforeReview).pending,null);

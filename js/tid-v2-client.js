@@ -73,7 +73,46 @@ async function gradeConflictEvidence({local,cloud,checkpoint,cloudRevision,detai
  }
  return entries;
 }
-// Plan an independent class-only packet. A caller must already hold an
+// Safe subset for a held grade: another class or an ordinary
+// grade of a different pupil/lesson/class, with an append-only history event.
+// Use the same rule for planning and for reopening a sealed outbox packet.
+function independentGradeBatch({common,source,base,target,ops,dispute}){
+ const child=base.students.find(x=>x.id===dispute.studentId),lesson=base.lessons.find(x=>x.id===dispute.lessonId);
+ if(!ops.length||!child?.classId||lesson?.classId!==child.classId)return false;
+ const tables=[common,source,base,target];
+ const classes=new Set(ops.filter(x=>x.store==='classes').map(x=>x.id)),pairs=new Set();
+ const historyOps=new Map(ops.filter(x=>x.store==='workRecords').map(x=>[x.id,x]));
+ for(const op of ops){
+  if(op.value===null||!['classes','marks','workRecords'].includes(op.store))return false;
+  if(op.store==='classes'&&op.id===child.classId)return false;
+  if(op.store!=='marks')continue;
+  const old=base.marks.find(r=>r.id===op.id),next=op.value;
+  const ordinary=r=>r&&['1','2','3','4','5'].includes(r.value)&&r.source==='manual'&&!r.flag&&
+   Object.keys(r).every(k=>['id','studentId','lessonId','value','flag','weight','source'].includes(k));
+  if(!ordinary(next)||old&&(!ordinary(old)||old.value===next.value))return false;
+  const withoutValue=({value:_,...r})=>r;
+  if(old&&!same(withoutValue(old),withoutValue(next)))return false;
+  const {studentId,lessonId}=next;
+  if(!old&&base.marks.some(r=>r.studentId===studentId&&r.lessonId===lessonId))return false;
+  const pupil=base.students.find(r=>r.id===studentId),l=base.lessons.find(r=>r.id===lessonId);
+  const c=base.classes.find(r=>r.id===pupil?.classId);
+  if(!c||l?.classId!==c.id||studentId===dispute.studentId||lessonId===dispute.lessonId||c.id===child.classId||classes.has(c.id))return false;
+  const relevant=r=>r.studentId===studentId&&r.lessonId===lessonId;
+  if(tables.some(d=>!same(d.students.find(r=>r.id===studentId),pupil)||!same(d.lessons.find(r=>r.id===lessonId),l)||!same(d.classes.find(r=>r.id===c.id),c)||
+   d.participation.some(relevant)||d.normResults.some(relevant)||
+   d.activityRestrictions.some(r=>r.studentId===studentId)||d.exemptions.some(r=>r.studentId===studentId)))return false;
+  const id=lessonHistoryKey(studentId,lessonId),history=historyOps.get(id)?.value,prior=base.workRecords.find(r=>r.id===id);
+  if(!history||pairs.has(id)||history.kind!=='gradeHistory'||history.scope!=='lesson'||history.studentId!==studentId||history.lessonId!==lessonId)return false;
+  const event=history.events.at(-1),historyBody=({events:_,...r})=>r;
+  if(!event||event.source!=='manual'||Object.hasOwn(event,'undoOf')||!same(event.before,gradeState(old))||!same(event.after,gradeState(next))||
+   !same(history.events.slice(0,-1),prior?.events??[])||prior&&!same(historyBody(prior),historyBody(history))||
+   !same(common.marks.find(r=>r.id===op.id),old)||!same(common.workRecords.find(r=>r.id===id),prior)||
+   !same(source.marks.find(r=>r.id===op.id),next)||!same(source.workRecords.find(r=>r.id===id),history))return false;
+  pairs.add(id);
+ }
+ return pairs.size===historyOps.size;
+}
+// Plan only verified independent edits. A caller must already hold an
 // authenticated durable fence before staging. The baseline stays cloud.
 export async function planTidPartialLessonGrade({base,local,cloud,binding,revision}){
  const policy={mergeIndependentClassFields:true};
@@ -100,9 +139,7 @@ export async function planTidPartialLessonGrade({base,local,cloud,binding,revisi
  const merged=reviewTidV2Merge({base,local:source,remote:cloud,previousApproval:true});
  if(merged.stop)return null;
  const delta=await buildTidDelta(cloud,merged.next,{binding,baseRevision:revision});
- // First lab scope: only another class, no structural deletion, no related
- // journal/attendance/consent records and no settings in this packet.
- if(!delta.ops.length||delta.ops.some(op=>op.store!=='classes'||op.id===pupil.classId||op.value===null))return null;
+ if(!independentGradeBatch({common:base,source,base:cloud,target:merged.next,ops:delta.ops,dispute:{studentId,lessonId}}))return null;
  const fence=Object.freeze({markId:mark.id,historyId:key,baseDigest:await tidDataDigest(base),
   localSnapshotDigest:await tidDataDigest(checkedTidProjection({...source,marks:local.marks,workRecords:local.workRecords})),
   cloudDigest:delta.baseHash});
@@ -162,10 +199,9 @@ export function createTidClientLab({store,transport,binding,key,permitted=()=>tr
   if(partial&&!fenceGradeConflicts)return result('review',{reason:'open-grade'});
   const {source,data,value}=await pendingTarget(p,key,binding);
   if(partial){
-   const evidence=row.openGrade.entry,pupil=p.base.students.find(r=>r.id===evidence.studentId),lesson=p.base.lessons.find(r=>r.id===evidence.lessonId);
-   check(p.packet.kind==='delta'&&pupil?.classId&&lesson?.classId===pupil.classId&&value.ops.length&&
-    value.ops.every(op=>op.store==='classes'&&op.id!==pupil.classId&&op.value!==null)&&
-    same(gradeBranch(p.base,evidence),evidence.cloud)&&same(gradeBranch(source,evidence),evidence.cloud)&&same(gradeBranch(data,evidence),evidence.cloud),'Пакет затрагивает спорную оценку');
+   const evidence=row.openGrade.entry;
+   check(p.packet.kind==='delta'&&independentGradeBatch({common:row.checkpoint.data,source,base:p.base,target:data,ops:value.ops,dispute:evidence})&&
+    same(gradeBranch(p.base,evidence),evidence.cloud)&&same(gradeBranch(source,evidence),evidence.cloud)&&same(gradeBranch(data,evidence),evidence.cloud),'Пакет затрагивает спорную оценку или связанную запись');
   }
   const cp={binding,revision:p.packet.expectedRevision+1,digest:p.targetDigest,data};
   check(!row.checkpoint||cp.revision>row.checkpoint.revision,'outbox stale');
