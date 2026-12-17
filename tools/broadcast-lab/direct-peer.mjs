@@ -41,5 +41,14 @@ export function createPeer({Peer = globalThis.RTCPeerConnection, onTrack=()=>{},
     await pc.setLocalDescription(await pc.createAnswer());await gather();return signal();
   });}
   async function accept(raw){return run(async()=>{if(role!=='camera'||pc.signalingState!=='have-local-offer')throw new Error('No pending offer');await pc.setRemoteDescription(parse(raw,'answer'));check();});}
-  return {offer,answer,accept,close};
+  async function metrics(){
+    if(closed)return {connection:'closed'};
+    const out={connection:pc.connectionState};const report=await pc.getStats();
+    const keys=['bytesReceived','bytesSent','packetsReceived','packetsLost','framesDecoded','framesDropped','framesPerSecond','frameWidth','frameHeight','freezeCount','totalFreezesDuration','jitter','framesEncoded','qualityLimitationReason'];
+    report.forEach(r=>{
+      if((r.type==='inbound-rtp'||r.type==='outbound-rtp')&&(r.kind==='video'||r.mediaType==='video'))for(const k of keys)if(typeof r[k]==='number'||(k==='qualityLimitationReason'&&typeof r[k]==='string'))out[k]=r[k];
+      if(r.type==='candidate-pair'&&r.nominated&&r.state==='succeeded'&&typeof r.currentRoundTripTime==='number')out.rtt=r.currentRoundTripTime;
+    });return out;
+  }
+  return {offer,answer,accept,close,metrics};
 }
