@@ -1,0 +1,33 @@
+<!doctype html>
+<html lang="ru">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<meta name="robots" content="noindex,nofollow">
+<meta name="referrer" content="no-referrer">
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'self'; style-src 'self'; media-src 'self' blob:; connect-src 'none'; base-uri 'none'; form-action 'none'">
+<title>Volley26 | Камера — лаборатория</title>
+<link rel="stylesheet" href="./camera.css">
+<script type="module" src="./camera-screen.mjs"></script>
+</head>
+<body>
+<main>
+<header><p class="eyebrow">VOLLEY26 / BROADCAST LAB</p><h1>Камера матча</h1><p>Закрытый локальный тест. Видео не отправляется зрителям.</p></header>
+<section class="monitor" aria-label="Предпросмотр камеры">
+<video id="preview" muted playsinline autoplay></video>
+<div class="monitor-label"><span id="indicator" data-state="idle"></span><span id="state" role="status" aria-live="polite">Камера выключена</span></div>
+</section>
+<section class="stats" aria-label="Диагностика">
+<div><span>Формат камеры</span><strong id="resolution">—</strong></div>
+<div><span>Буфер</span><strong id="storage">0 МиБ</strong></div>
+<div><span>Фрагменты</span><strong id="segments">0</strong></div>
+</section>
+<section class="controls">
+<label class="consent"><input id="consent" type="checkbox" autocomplete="off"><span>Подтверждаю: в кадре только разрешённый тестовый объект, без учащихся и посторонних.</span></label>
+<div class="buttons"><button id="start" type="button" disabled>Включить камеру</button><button id="stop" type="button" disabled>Остановить</button></div>
+<p id="detail" role="status">Для запуска нужен HTTPS или localhost. Микрофон не используется. При уходе со страницы камера выключится.</p>
+<noscript>Для работы камеры нужен JavaScript.</noscript>
+</section>
+</main>
+</body>
+</html>
