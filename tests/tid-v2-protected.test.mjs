@@ -20,6 +20,9 @@ import {tidMigrationSqlStorage,tidV2LabAllowed,prepareTidProtocolTransition,disp
 import {tidDataDigest,buildTidDelta} from '../tools/tid-delta-lab.mjs';
 import {TID_KEY_EPOCH_SIZE,TID_LEDGER_LIMITS,normalizeTidLedgerPacket,tidPacketKey,openTidLedgerPacket} from '../js/tid-v2-wire.js';
 import {makeTidAnchor} from '../js/tid-v2-recovery.js';
+import {reviewTidV2Merge} from '../js/tid-v2-client.js';
+import {planTidPartialLessonGrade} from '../tools/tid-partial-grade-lab.mjs';
+import {applyTidDelta} from '../js/tid-v2-delta.js';
 const identity='a'.repeat(64),auth='b'.repeat(64),epoch='c'.repeat(64),phone='d'.repeat(64),secret='e'.repeat(64),now=1000;
 const blank=()=>projectTidData(Object.fromEntries(Object.keys(SCHEMA).map(n=>[n,n==='meta'?[defaultSettings()]:[]])));
 async function fixture(t){
@@ -462,6 +465,30 @@ test('Two protected journals retain conflicting grade edits and reject a grade/h
  assert.equal(otherBefore.workRecords.find(r=>r.id===historyKey).events.at(-1).after.value,'5');
  assert.ok(local.classes.some(x=>x.id==='independent'));assert.ok(!otherBefore.classes.some(x=>x.id==='independent'));
  assert.equal(marker(local).checkpoint.revision,base.revision);assert.equal(marker(local).pending,null);
+ // Evaluate the actual encrypted-delta format on the authenticated peer
+ // checkpoint, without staging or sending a packet before a durable fence exists.
+ const options={base:marker(local).checkpoint.data,local:projectTidData(local),cloud:marker(otherBefore).checkpoint.data,binding:a.f.keys.v2.binding,revision:remote.revision};
+ const plan=await planTidPartialLessonGrade(options);
+ assert.ok(plan);assert.deepEqual(plan.delta.ops.map(({store,id})=>[store,id]),[['classes','independent']]);
+ const packet=await sealTidLedgerPacket(plan.delta,a.f.keys.v2.key,{binding:options.binding,requestId:'b'.repeat(32),kind:'delta',expectedRevision:options.revision});
+ const decoded=await openTidLedgerPacket(packet,a.f.keys.v2.key,options.binding);
+ const committed=await applyTidDelta(options.cloud,decoded,{binding:options.binding,revision:options.revision});
+ assert.equal(committed.marks[0].value,'5');
+ assert.equal(committed.workRecords.find(r=>r.id===historyKey).events.at(-1).after.value,'5');
+ assert.ok(committed.classes.some(r=>r.id==='independent'));
+ const localAfterAck=reviewTidV2Merge({base:plan.source,local:options.local,remote:committed,postAck:true,previousApproval:true});
+ assert.equal(localAfterAck.next.marks[0].value,'4');
+ assert.equal(localAfterAck.next.workRecords.find(r=>r.id===historyKey).events.at(-1).after.value,'4');
+ // Critical negative control: a naive next sync would treat the conflict
+ // as a one-sided update once the cloud checkpoint has advanced.
+ const unsafe=reviewTidV2Merge({base:committed,local:localAfterAck.next,remote:committed,previousApproval:true});
+ assert.equal(unsafe.next.marks[0].value,'4');
+ const wouldLeak=await buildTidDelta(committed,unsafe.next,{binding:options.binding,baseRevision:decoded.targetRevision});
+ assert.ok(wouldLeak.ops.some(r=>r.store==='marks'&&r.value.value==='4'));
+ const unsafeRelation=structuredClone(options.local);unsafeRelation.lessons[0].date='2026-09-11';
+ assert.equal(await planTidPartialLessonGrade({...options,local:unsafeRelation}),null);
+ const unrelatedDeletion=structuredClone(options.local);unrelatedDeletion.classes=unrelatedDeletion.classes.filter(r=>r.id!=='offline');
+ assert.equal(await planTidPartialLessonGrade({...options,local:unrelatedDeletion}),null);
  const preview=await a.sync({review:true}),grade=preview.details.find(x=>x.store==='marks'),history=preview.details.find(x=>x.id===historyKey);
  assert.deepEqual([grade.base.value,grade.local.value,grade.remote.value],['3','4','5']);assert.ok(history);
  await assert.rejects(a.sync({resolution:{fingerprint:preview.fingerprint,choices:{[grade.key]:'local',[history.key]:'remote'}}}),/одну версию/);
