@@ -3,7 +3,7 @@ import assert from 'node:assert/strict';
 import {DatabaseSync} from 'node:sqlite';
 import {SCHEMA} from '../js/db.js';
 import {IDBFactory} from 'fake-indexeddb';
-import {prepareNativeEncryptionCopy,activateNativeEncryption,openEncryptedStorage,exportEncryptedRecoveryCopy,PROTECTED_TID_LOCAL_COMMIT} from '../js/encrypted-storage.js';
+import {prepareNativeEncryptionCopy,activateNativeEncryption,openEncryptedStorage,exportEncryptedRecoveryCopy,recoverIntoEmptyEncryptedStorage,PROTECTED_TID_LOCAL_COMMIT} from '../js/encrypted-storage.js';
 import {prepareProtectedTidV2,migratePreparedTidV2,cancelPreparedTidV2,adoptProtectedTidV2,createProtectedTidV2Store,joinBlankProtectedTidV2,prepareJoinProtectedTidV2,finishJoinProtectedTidV2,finishProtectedTidV2Rollback,TID_V2_CHECKPOINT} from '../js/tid-v2-storage.js';
 import {runProtectedTidV2,tidV2RuntimeAllowed,protectedTidV2Maintenance,tidV2Capacity} from '../js/tid-v2-runtime.js';
 import {createTidSyncEngine,TID_CHECKPOINT} from '../js/tid-sync.js';
@@ -44,7 +44,7 @@ function globals(t){
  const saved=Object.fromEntries(['navigator','localStorage','indexedDB'].map(k=>[k,Object.getOwnPropertyDescriptor(globalThis,k)])),values=new Map();
  const install=(k,value)=>Object.defineProperty(globalThis,k,{configurable:true,writable:true,value});
  install('navigator',{locks:{request:async(name,options,fn)=>fn({name})}});install('localStorage',{getItem:k=>values.get(k)??null,setItem:(k,v)=>values.set(k,String(v)),removeItem:k=>values.delete(k)});install('indexedDB',new IDBFactory());
- t.after(()=>{for(const [k,d] of Object.entries(saved)){if(d)Object.defineProperty(globalThis,k,d);else delete globalThis[k];}});
+ t?.after(()=>{for(const [k,d] of Object.entries(saved)){if(d)Object.defineProperty(globalThis,k,d);else delete globalThis[k];}});
 }
 async function nativeSeed(data){
  const q=indexedDB.open('teachapp',10),d=await new Promise((resolve,reject)=>{q.onupgradeneeded=()=>{for(const [n,v] of Object.entries(SCHEMA)){const s=q.result.createObjectStore(n,{keyPath:v.keyPath});for(const [i,k,o] of v.indexes)s.createIndex(i,k,o||{});}};q.onsuccess=()=>resolve(q.result);q.onerror=()=>reject(q.error);});
@@ -53,6 +53,9 @@ async function nativeSeed(data){
 async function vault(t,data){
  globals(t);await nativeSeed(data);
  const file=await prepareNativeEncryptionCopy({backupPassword});await activateNativeEncryption({passwords,backupPassword,file,confirmed:true});
+ return openVaultAccess(t);
+}
+async function openVaultAccess(t){
  let session=await openEncryptedStorage({passwords});t.after(()=>session.close());
  const access={isEncryptedStorage:()=>true,encryptedStorageAllowed:()=>!session.isClosed(),dumpAll:()=>session.transaction(names,'readonly',async s=>Object.fromEntries(await Promise.all(names.map(async n=>[n,await s[n].getAll()])))),syncTransaction:(...args)=>session.syncTransaction(...args),edit:(n,r)=>session.transaction([n],'readwrite',s=>s[n].put(r)),reopen:async()=>{session.close();session=await openEncryptedStorage({passwords});},close:()=>session.close()};
  return access;
@@ -70,8 +73,9 @@ function runtimeFor(f){
  return r;
 }
 const marker=d=>d.meta.find(r=>r.id===TID_V2_CHECKPOINT),cp=d=>d.meta.find(r=>r.id===TID_CHECKPOINT);
-async function setup(t){
+async function setup(t,configure=()=>{}){
  const f=await fixture(t),data=structuredClone(f.data);data.meta[0].theme='dark';data.classes.push({id:'offline',name:'Offline before migration',gradeLevel:7});
+ configure(data);
  data.meta.push({id:TID_CHECKPOINT,binding:f.keys.v1.tag,revision:1,envelope:f.run().body.envelope,successfulAt:new Date(now).toISOString()});
  const access=await vault(t,data),runtime=runtimeFor(f),backupFile=await exportEncryptedRecoveryCopy({data:await access.dumpAll(),backupPassword});
  return {f,access,runtime,backupFile,prepare:opts=>prepareProtectedTidV2({runtime,access,backupFile,backupPassword,confirmed:true,...opts}),migrate:opts=>migratePreparedTidV2({runtime,access,confirmed:true,...opts}),sync:options=>runProtectedTidV2({runtime,access,enabled:true,options})};
@@ -225,6 +229,55 @@ test('Protected TID v2 settles a committed lost ACK read-only after rollback and
  assert.deepEqual(local.classes.map(r=>r.id).sort(),['after-ack','offline','one']);
  assert.deepEqual(a.f.run({path:'account-sync/v2/status'}).body,frozen);
 });
+test('Independent encrypted restore reconciles divergent linked records and a lost ACK without concurrent protocol writers',async t=>{
+ const lesson={id:'lesson-lab',classId:'one',date:'2026-09-10'};
+ const pupil={id:'student-a',classId:'one',fullName:'Synthetic A'};
+ const mark={id:'mark-a',lessonId:lesson.id,studentId:pupil.id,value:'5'};
+ const a=await setup(t,data=>{data.students.push(pupil);data.lessons.push(lesson);data.marks.push(mark);});
+ await a.prepare();await a.migrate();
+ assert.equal(a.f.run({method:'PUT',body:{expectedRevision:1,envelope:await a.f.envelope(a.f.data,2)}}).status,409);
+ a.runtime.lose();await assert.rejects(a.sync(),/lost ACK/);
+ const pending=marker(await a.access.dumpAll()).pending;
+ assert.equal(pending.acked,false);assert.equal(pending.source.marks[0].id,mark.id);
+ const remote=structuredClone(pending.source);
+ remote.classes.find(r=>r.id==='one').name='Synthetic remote rename';
+ await appendCloud(a.f,pending.source,remote,2,'b'.repeat(32));
+
+ const pupilB={...pupil,id:'student-b',fullName:'Synthetic B'};
+ const markB={...mark,id:'mark-b',studentId:pupilB.id,value:'4'};
+ await a.access.edit('students',pupilB);await a.access.edit('marks',markB);
+ const source=await a.access.dumpAll(),file=await exportEncryptedRecoveryCopy({data:source,backupPassword});
+ const expected=structuredClone(remote);expected.students.push(pupilB);expected.marks.push(markB);
+ const expectedDigest=await tidDataDigest(projectTidData(expected));
+ a.access.close(); // two copies share a device marker; never run both writers.
+ const original={indexedDB,localStorage,navigator};
+ globals();
+ await assert.rejects(recoverIntoEmptyEncryptedStorage({passwords,file,backupPassword:'wrong-backup-password',confirmed:true}));
+ assert.deepEqual(await indexedDB.databases(),[]);
+ await recoverIntoEmptyEncryptedStorage({passwords,file,backupPassword,confirmed:true});
+ await assert.rejects(recoverIntoEmptyEncryptedStorage({passwords,file,backupPassword,confirmed:true}),/fallback запрещён|перезапись запрещена/);
+ const recovered=await openVaultAccess(t);
+ assert.deepEqual(await recovered.dumpAll(),source);
+
+ const rollback={path:'account-sync/v2/rollback',method:'POST',body:{...a.f.confirm,expectedRevision:3,expectedDigest:await tidDataDigest(remote)}};
+ assert.equal(a.f.run(rollback,await a.f.prepare(rollback)).status,200);
+ assert.equal(a.f.run({path:'account-sync/v2/append',method:'PUT',body:pending.packet}).body.error,'tid-v2-inactive');
+ const sync=options=>runProtectedTidV2({runtime:a.runtime,access:recovered,enabled:true,options});
+ assert.equal((await sync()).reason,'v2-rollback-review');
+ const review=await sync({review:true});assert.equal(review.status,'review-ready');
+ assert.equal((await sync({resolution:{fingerprint:review.fingerprint,choices:{}}})).status,'synced');
+ const merged=await recovered.dumpAll();assert.equal(marker(merged),undefined);
+ assert.equal(await tidDataDigest(projectTidData(merged)),expectedDigest);
+ assert.equal((await createTidSyncEngine({access:recovered})({runtime:a.runtime})).status,'synced');
+ const published=a.f.run().body;assert.equal(published.revision,3);
+ assert.equal(await tidDataDigest((await decryptBackup(published.envelope,a.f.keys.v1.key)).data),expectedDigest);
+ assert.equal(a.f.run({path:'account-sync/v2/append',method:'PUT',body:pending.packet}).body.error,'tid-v2-inactive');
+
+ recovered.close();
+ Object.assign(globalThis,original);
+ await a.access.reopen();assert.deepEqual(await a.access.dumpAll(),source);
+});
+
 test('Protected TID v2 proves never-committed packet absent after rollback without dropping local edits',async t=>{
  const a=await setup(t);await a.prepare();await a.migrate();a.runtime.drop();await assert.rejects(a.sync(),/not sent/);
  const pending=marker(await a.access.dumpAll()).pending;

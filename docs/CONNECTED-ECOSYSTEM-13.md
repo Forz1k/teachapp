@@ -37,6 +37,14 @@ Base: main `c41daf74602747812f62f9e6303e46f37a16d077` (12.9.2). This branch is a
 4. Rollback before target write may unfreeze only from a proved target-off receipt. After target writes, never unfreeze both sides: fence the target, preserve/settle exact outbox ACKs and all encrypted copies, reconcile against the original baseline and validate independent restore. Do not remove prior credentials, rules, or data until after acceptance and explicit owner approval.
 5. Produce exact-SHA device acceptance and explicit deployment approval. Use synthetic data only until legal and hosting gates are documented and passed.
 
+### Closed migration/restore rehearsal
+
+`tests/tid-v2-protected.test.mjs` now combines a real v10 → encrypted v11 storage upgrade with the existing TID v1 → v2 → v1 protocol transitions in a synthetic SQLite/IndexedDB fixture. While a v2 append has committed but its acknowledgement is lost, the second simulated device renames a shared class and the original profile records another linked grade offline. An independently encrypted recovery file is restored into a separate empty profile. The original profile stays closed until verification, because the recovery file deliberately retains device checkpoints; loading one profile is not permission to run both.
+
+The test checks that a wrong recovery password leaves the profile empty, a repeat restore cannot overwrite it, and the recovered snapshot is identical (including the pending operation). It checks that v1 writes are fenced while v2 is active, v2 writes are fenced after rollback, receipt reconciliation does not drop the offline grade, and the final normalized digest matches the expected class, pupils, lesson and both linked grades on client and server. The original profile is reopened read-only and compared to its pre-rollback snapshot.
+
+This is not a production migration or a physical-device recovery test. Independence in this test means a new IndexedDB factory and local-storage namespace, not independent cloud hosting. Photo files, historical snapshots larger than the tested fixture, and actual deploying/rolling back an RF-hosted private environment remain separate acceptance gates.
+
 ## Hosting and security constraints
 
 TID v1/v2 use a server-managed key; this is encrypted transport/storage, **not server-blind E2EE**. Do not put journals, medical data, private photos or credentials into CI, logs, origin analytics or public APIs. Proposed boundary: public delivery only of authorized DTOs; select RF-resident primary storage, backup, access and identity for private school data only after operator/legal review. Firebase Auth documentation says it runs from US data centers; an RF data store alone does not localize identity metadata. Durable Objects location hints do not provide RF residency.
