@@ -1,9 +1,11 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import {DatabaseSync} from 'node:sqlite';
+import {pathToFileURL} from 'node:url';
+import {resolve} from 'node:path';
 import {SCHEMA} from '../js/db.js';
 import {IDBFactory,IDBObjectStore} from 'fake-indexeddb';
-import {prepareNativeEncryptionCopy,activateNativeEncryption,openEncryptedStorage,exportEncryptedRecoveryCopy,recoverIntoEmptyEncryptedStorage,PROTECTED_TID_LOCAL_COMMIT} from '../js/encrypted-storage.js';
+import {prepareNativeEncryptionCopy,activateNativeEncryption,openEncryptedStorage,exportEncryptedRecoveryCopy,verifyCurrentEncryptedRecoveryCopy,recoverIntoEmptyEncryptedStorage,PROTECTED_TID_LOCAL_COMMIT} from '../js/encrypted-storage.js';
 import {prepareProtectedTidV2,migratePreparedTidV2,cancelPreparedTidV2,adoptProtectedTidV2,createProtectedTidV2Store,joinBlankProtectedTidV2,prepareJoinProtectedTidV2,finishJoinProtectedTidV2,finishProtectedTidV2Rollback,TID_V2_CHECKPOINT} from '../js/tid-v2-storage.js';
 import {runProtectedTidV2,tidV2RuntimeAllowed,protectedTidV2Maintenance,tidV2Capacity} from '../js/tid-v2-runtime.js';
 import {createTidSyncEngine,TID_CHECKPOINT} from '../js/tid-sync.js';
@@ -527,6 +529,10 @@ test('Two protected journals retain conflicting grade edits and reject a grade/h
  await assert.rejects(a.sync({maintenance:false}),/lost ACK/);
  const waitingClass=await a.access.dumpAll(),pendingClass=marker(waitingClass).pending;
  assert.equal(pendingClass.openGradeBatch,entry.id);assert.equal(pendingClass.acked,false);
+ const outstandingCopy=await exportEncryptedRecoveryCopy({data:waitingClass,backupPassword});
+ await assert.rejects(protectedTidV2Maintenance({runtime:a.runtime,access:a.access,enabled:true},{action:'rollback',backupFile:outstandingCopy,backupPassword,confirmed:true}),/завершите матч и обмен TID/);
+ assert.deepEqual(await a.access.dumpAll(),waitingClass,'rollback must keep the outbox and both dispute branches');
+
  assert.equal(archiveOf(waitingClass).open.entryId,entry.id);assert.equal(waitingClass.marks[0].value,'4');
  const ackedRevision=a.f.run({path:'account-sync/v2/head'}).body.revision;
  assert.equal(ackedRevision,decoded.targetRevision);
@@ -641,4 +647,42 @@ test('Two protected journals retain conflicting grade edits and reject a grade/h
  assert.equal(resolvedAgain.marks[0].value,'3');assert.equal(archiveOf(resolvedAgain).open,undefined);
  assert.ok(archiveOf(resolvedAgain).entries.some(r=>r.base.grade.value==='4'&&r.local.grade.value==='2'&&r.cloud.grade.value==='3'));
  assert.equal(a.f.run({path:'account-sync/v2/head'}).body.revision,cloudOnly.revision);
+ // Optional cross-version compatibility check. Uses disposable in-memory
+ // databases only, and never strips metadata from the source vault.
+ if(process.env.TEACHAPP_LEGACY_VAULT_QA){
+  const legacy=await import(pathToFileURL(resolve(process.env.TEACHAPP_LEGACY_VAULT_QA,'js/encrypted-storage.js')).href);
+  await edit(a.access,'4');
+  const source=await a.access.dumpAll();
+  assert.equal(marker(source).pending,null);assert.equal(archiveOf(source).open,undefined);
+  await assert.rejects(verifyCurrentEncryptedRecoveryCopy({data:source,file:protectedFile,backupPassword}),/устарела/);
+  const exact=await exportEncryptedRecoveryCopy({data:source,backupPassword});
+  assert.equal(await verifyCurrentEncryptedRecoveryCopy({data:source,file:exact,backupPassword}),true);
+  a.access.close();
+  await assert.rejects(legacy.openEncryptedStorage({passwords}),/Неизвестная контрольная точка устройства/);
+  await a.access.reopen();assert.deepEqual(await a.access.dumpAll(),source);
+  const expected={...source,meta:source.meta.filter(r=>r.id!==TID_GRADE_CONFLICTS)};
+  const disposableFile=await exportEncryptedRecoveryCopy({data:expected,backupPassword});
+  const restoreInFreshProfile=async(file,verify)=>{
+   globals();const detached=environment();Object.assign(globalThis,home);
+   return use(detached,async()=>{
+    await recoverIntoEmptyEncryptedStorage({passwords,backupPassword,file,confirmed:true});
+    await verify();
+   });
+  };
+  await restoreInFreshProfile(disposableFile,async()=>{
+   const instance=await legacy.openEncryptedStorage({passwords});
+   try{
+    const actual=await instance.transaction(names,'readonly',async stores=>Object.fromEntries(await Promise.all(names.map(async name=>[name,await stores[name].getAll()]))));
+    assert.deepEqual(actual,expected,'all journal tables and the newer unsent grade must be retained');
+    assert.equal(actual.marks.find(r=>r.id===mark.id).value,'4');
+    assert.equal(actual.workRecords.find(r=>r.id===historyKey).events.at(-1).after.value,'4');
+   }finally{instance.close();}
+  });
+  await restoreInFreshProfile(exact,async()=>{
+   const rehydrated=await openVaultAccess(t);assert.deepEqual(await rehydrated.dumpAll(),source);
+  });
+  assert.deepEqual(await a.access.dumpAll(),source,'neither test copy touches the original journal or archive');
+  assert.equal(a.f.run({path:'account-sync/v2/head'}).body.revision,cloudOnly.revision);
+ }
+
 });
