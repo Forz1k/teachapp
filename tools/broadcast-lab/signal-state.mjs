@@ -1,5 +1,6 @@
 // Ephemeral private signaling state; loss of process requires a fresh session.
 export function createSignalState({ttlMs=600000}={}){
+  if(!Number.isSafeInteger(ttlMs)||ttlMs<1000||ttlMs>9000000)throw new RangeError('Invalid private session TTL');
   let state=null;
   function apply({role,action,body,now}){
     if(!['camera','viewer','scorer'].includes(role))return {status:403};
