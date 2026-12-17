@@ -10,6 +10,7 @@ const video=$('video'), consent=$('consent'), endpoint=$('endpoint'), token=$('t
 let session=null, sequence=0;
 const buffer=new ReplayBuffer(), cameraClock=()=>performance.timeOrigin+performance.now();
 const eventKey=e=>JSON.stringify([e?.type,e?.at,e?.side,e?.kind,e?.ending,e?.eventId]);
+const counts={received:0,completed:0,failed:0,cancelled:0,requested:0,sent:0,skipped:0};let remoteHealth=null;
 const replayInfo=s=>{$('replayState').textContent=s;};
 const player=createReplayPlayer({video:$('replay'),onVisible:v=>{$('replay').hidden=!v;$('replayBadge').hidden=!v;},onError:()=>replayInfo('Формат повтора не воспроизводится. Возврат к эфиру.')});
 function score(ours=0,theirs=0){$('score').textContent=ours+' : '+theirs;}
@@ -38,7 +39,7 @@ async function followScorer(a,client){
         a.clockOffset=a.revision>=0&&snapshot.revision===a.revision+1&&append&&now-before<=1200?(before+now)/2-snapshot.serverNow:null;
         a.events=events;a.revision=snapshot.revision;sendScore(a);
         const request=a.trigger({matchId:a.id,events,now});
-        if(request&&a.coordinator.submit({...request,session:a.id,eventKey:eventKey(events[request.eventIndex])},now))replayInfo('Подготовка автоматического повтора…');
+        if(request&&a.coordinator.submit({...request,session:a.id,eventKey:eventKey(events[request.eventIndex])},now)){counts.requested++;replayInfo('Подготовка автоматического повтора…');}
       }
       await delay(1200,a.abort.signal);
     }
@@ -47,23 +48,23 @@ async function followScorer(a,client){
 function pollReplay(a){
   if(session!==a||a.sending||a.channel?.readyState!=='open'||!a.coordinator)return;
   const r=a.coordinator.poll(cameraClock());
-  if(r.status==='discarded'){replayInfo('Повтор пропущен: фрагмент недоступен.');return;}
+  if(r.status==='discarded'){counts.skipped++;replayInfo('Повтор пропущен: фрагмент недоступен.');return;}
   if(r.status!=='ready')return;
   a.sending=true;const id=randomSessionId();a.lastReplay=id;
-  void sendReplay({channel:a.channel,id,clips:r.media.clips,isCurrent:()=>session===a&&a.coordinator.canPresent(r.request)}).then(()=>{if(session===a)replayInfo('Повтор передан зрителю.');}).catch(()=>{if(session===a)replayInfo('Повтор пропущен, эфир продолжается.');}).finally(()=>{a.sending=false;});
+  void sendReplay({channel:a.channel,id,clips:r.media.clips,isCurrent:()=>session===a&&a.coordinator.canPresent(r.request)}).then(()=>{if(session===a){counts.sent++;replayInfo('Повтор передан зрителю.');}}).catch(()=>{if(session===a){counts.skipped++;replayInfo('Повтор пропущен, эфир продолжается.');}}).finally(()=>{a.sending=false;});
 }
 function attachReplay(a,channel){
   if(session!==a){channel.close();return;}
   a.channel=channel;
   if(a.role==='viewer'){
-    a.receiver=createReplayReceiver({onReplay:r=>{if(session===a){replayInfo('Автоматический повтор');void player.play(r).then(()=>{if(session===a)replayInfo('Прямой эфир');});}},onCancel:()=>player.stop()});
+    a.receiver=createReplayReceiver({onReplay:r=>{if(session===a){counts.received++;const cancellation=counts.cancelled;replayInfo('Автоматический повтор');void player.play(r).then(ok=>{if(session===a){if(ok)counts.completed++;else if(cancellation===counts.cancelled)counts.failed++;replayInfo('Прямой эфир');}});}},onCancel:()=>{counts.cancelled++;player.stop();}});
     channel.onmessage=e=>{
       if(session!==a)return;
-      if(typeof e.data==='string'&&e.data.length<150){try{const m=JSON.parse(e.data);if(m.type==='score'&&[m.ours,m.theirs].every(n=>Number.isSafeInteger(n)&&n>=0&&n<=5000)){score(m.ours,m.theirs);return;}}catch{}}
+      if(typeof e.data==='string'&&e.data.length<1200){try{const m=JSON.parse(e.data);if(m.type==='health'&&typeof m.data==='object'&&m.data){remoteHealth={...m.data,receivedAt:Date.now()};return;}if(m.type==='score'&&[m.ours,m.theirs].every(n=>Number.isSafeInteger(n)&&n>=0&&n<=5000)){score(m.ours,m.theirs);return;}}catch{}}
       a.receiver.accept(e.data);
     };
   }
-  channel.onopen=()=>{if(session===a){if(a.role==='camera')sendScore(a);replayInfo('Канал повторов готов.');controls();}};
+  channel.onopen=()=>{if(session===a){if(a.role==='camera'){sendScore(a);a.healthTimer=setInterval(()=>sendHealth(a),5000);void sendHealth(a);}replayInfo('Канал повторов готов.');controls();}};
   channel.onclose=()=>{if(session===a){a.receiver?.cancel();player.stop();replayInfo('Канал повторов отключён.');controls();}};
 }
 
@@ -77,7 +78,7 @@ function controls(){
 }
 function stop(message='Отключено'){
   const old=session;session=null;sequence++;if(old){
-    clearTimeout(old.expiryTimer);clearInterval(old.replayTimer);cancelReplay(old);old.receiver?.cancel();old.abort.abort();old.peer?.close();
+    clearTimeout(old.expiryTimer);clearInterval(old.replayTimer);clearInterval(old.healthTimer);cancelReplay(old);old.receiver?.cancel();old.abort.abort();old.peer?.close();
     if(old.role==='camera'&&old.id){
       void old.cleanupClient.request('close',{id:old.id}).catch(()=>{});
     }
@@ -92,6 +93,7 @@ async function start(role){
   let client,cleanupClient;try{client=createSignalClient({...config,signal:abort.signal});cleanupClient=createSignalClient(config);}catch{info('Проверь адрес сервера и ключ.');return;}
   token.value='';
   const active={role,abort,cleanupClient,id:null,peer:null,expiryTimer:null,events:[],revision:-1,clockOffset:null,channel:null,replayTimer:null,coordinator:null,trigger:null,sending:false,lastReplay:null};
+  remoteHealth=null;for(const k of Object.keys(counts))counts[k]=0;
   session=active;const generation=++sequence;controls();
   const current=()=>session===active&&sequence===generation;
   try{
@@ -138,3 +140,18 @@ consent.checked=false;consent.onchange=()=>{if(!consent.checked)stop();controls(
 document.addEventListener('visibilitychange',()=>{if(document.visibilityState!=='visible')stop('Страница скрыта');});
 window.addEventListener('pagehide',()=>{stop();consent.checked=false;});
 window.addEventListener('pageshow',controls);controls();
+
+async function sendHealth(a){
+ if(session!==a||a.channel?.readyState!=='open'||a.channel.bufferedAmount>131072)return;
+ try{
+   const t=video.srcObject?.getVideoTracks()[0];const s=t?.getSettings?.()??{};
+   const rtc=await a.peer.metrics();
+   if(session!==a||a.channel?.readyState!=='open')return;
+   a.channel.send(JSON.stringify({type:'health',data:{revision:a.revision,bufferBytes:buffer.size,segments:buffer.count,recording:controller.status,sourceWidth:s.width??null,sourceHeight:s.height??null,sourceFps:s.frameRate??null,replays:{...counts},rtc}}));
+ }catch{}
+}
+window.__volley26LabMetrics=async()=>{
+ const a=session;let rtc=null;
+ try{rtc=await a?.peer?.metrics()??null;}catch{}
+ return {role:a?.role??null,status:$('status').textContent,score:$('score').textContent,rtc,video:{width:video.videoWidth,height:video.videoHeight,time:video.currentTime,ready:video.readyState,paused:video.paused},replayVisible:!$('replay').hidden,replays:{...counts},camera:remoteHealth};
+};
