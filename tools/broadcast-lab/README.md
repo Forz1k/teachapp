@@ -40,3 +40,7 @@ Physical acceptance: use a non-person target, a trusted HTTPS lab origin, camera
 2. Select a verified cross-network media delivery architecture, including NAT/TURN fallback and measured public audience capacity. A free allowance is not unlimited; do not activate any service that can exceed the owner's zero-cost constraint without an enforceable stop.
 3. Validate a physical iPhone and the actual Huawei tablet, real playable replay media and reconnect behavior, resource limits, long-duration and multi-viewer load, existing app regressions.
 4. Confirm video-specific permission for all visible participants and an authorized operator, audit privacy/access and deployment security, review and explicitly approve production activation. Existing photo permissions do not authorize a live video feed.
+
+## Physical endurance acceptance
+
+The separate 60/120-minute ADB runner and Russian operator handoff are in soak-runner.mjs and SOAK_HANDOFF_RU.md. Private lab opt-in LAB_SOAK_MODE=120MIN permits a 150-minute lease; default is still 10 minutes. No hardware run or deployment is implied by CI success. The lab remains one-viewer and synthetic; production integration and external-network acceptance are still required.
