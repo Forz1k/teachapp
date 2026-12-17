@@ -398,6 +398,33 @@ try{
    assert.equal((await call('tid-main','account-sync/v2/watch/0','f'.repeat(64))).status,401);
    assert.deepEqual(await mainCall('v2/watch/0'),{status:200,revision:1});
    await closeAccount(page);
+   if(!soakMs){
+    await page.locator('.workspace-nav [aria-label="Ещё"]').click();
+    await page.locator(':is(.sheet.show,.cs-workspace-page.show:not(body:has(.sheet.show) *))').getByRole('button',{name:'Настройки',exact:true}).click();
+    await page.getByRole('button',{name:'Безопасность',exact:true}).click();
+    await page.getByRole('button',{name:'Сверить сохранённую копию v11',exact:true}).waitFor();
+    await main.setOffline(true);
+    try{
+     const fixtures=await page.evaluate(async()=>{
+      const D=await import('/js/db.js'),E=await import('/js/encrypted-storage.js');
+      const data=await D.dumpAll(),backupPassword='synthetic-v11-copy-check-password',before=JSON.stringify(data);
+      const older=structuredClone(data);older.classes[0].name='Synthetic earlier copy';
+      return {backupPassword,before,matching:await E.exportEncryptedRecoveryCopy({data,backupPassword}),older:await E.exportEncryptedRecoveryCopy({data:older,backupPassword})};
+     });
+     const file=page.locator('input[aria-label="Файл независимой копии v11"]');
+     for(const [text,expected] of [[fixtures.matching,/Копия совпала со снимком устройства/],[fixtures.older,/Независимая копия устройства устарела/]]){
+      await file.setInputFiles({name:'synthetic-v11-copy.json',mimeType:'application/json',buffer:Buffer.from(text)});
+      const dialog=page.locator('.dialog-backdrop.show .dialog');
+      await dialog.getByRole('heading',{name:'Независимый пароль копии',exact:true}).waitFor();
+      await dialog.locator('input[type=password]').fill(fixtures.backupPassword);
+      await dialog.getByRole('button',{name:'Сверить',exact:true}).click();
+      await page.getByText(expected).waitFor();
+     }
+     assert.equal(await page.evaluate(async()=>JSON.stringify(await (await import('/js/db.js')).dumpAll())),fixtures.before);
+     await page.locator('.dialog-backdrop.show').waitFor({state:'hidden'});
+     console.log('V11 LOCAL COPY CHECK PASS: offline Settings UI compares current and older files, with no writes.');
+    }finally{await main.setOffline(false);}
+   }
    const otherPage=await openProtected(peer,'Protected desktop');
    await closeAccount(otherPage);
    await classOn(otherPage,data.classes[0].name,20000);

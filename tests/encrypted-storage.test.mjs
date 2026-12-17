@@ -3,7 +3,7 @@ import {IDBFactory} from 'fake-indexeddb';
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import * as D from '../js/db.js';
-import {probeStorageMode,prepareNativeEncryptionCopy,activateNativeEncryption,openEncryptedStorage,exportEncryptedRecoveryCopy,inspectEncryptedRecoveryCopy,inspectNativeRecoveryCopy,recoverIntoEmptyEncryptedStorage,rotateEncryptedStorage} from '../js/encrypted-storage.js';
+import {probeStorageMode,prepareNativeEncryptionCopy,activateNativeEncryption,openEncryptedStorage,exportEncryptedRecoveryCopy,verifyCurrentEncryptedRecoveryCopy,inspectEncryptedRecoveryCopy,inspectNativeRecoveryCopy,recoverIntoEmptyEncryptedStorage,rotateEncryptedStorage} from '../js/encrypted-storage.js';
 import {createVaultCipher,storageCipher} from '../js/vault-cipher.js';
 import {BACKUP_VERSION} from '../js/backup.js';
 import {encryptBackup} from '../js/privacy.js';
@@ -157,4 +157,19 @@ test('Synthetic hint reads only authenticated owner metadata, rechecks new revis
   assert.equal(db.isClosed(),true);
  }finally{db.close();}
  await assert.rejects(db.readTidWatchState(binding),/закрыт/);
+});
+
+test('v11 copy authenticates before reading the current snapshot and refuses old or interrupted comparisons',async t=>{
+ setupGlobals(t);
+ const original=await fixture(),file=await exportEncryptedRecoveryCopy({data:original,backupPassword});
+ const latest=structuredClone(original);latest.classes[0].name='Synthetic newer class';
+ let reads=0,active=true;
+ const compare=(loadCurrent,extra={})=>verifyCurrentEncryptedRecoveryCopy({file,backupPassword,loadCurrent:async()=>{reads++;return loadCurrent();},stillAllowed:()=>active,...extra});
+ await assert.rejects(compare(()=>original,{backupPassword:'incorrect-independent-password'}));
+ assert.equal(reads,0);
+ assert.equal(await compare(()=>original),true);assert.equal(reads,1);
+ await assert.rejects(compare(()=>latest),/устарела/);assert.equal(reads,2);
+ await assert.rejects(compare(()=>{active=false;return original;}),/отменена/);assert.equal(reads,3);
+ await assert.rejects(compare(()=>original),/отменена/);assert.equal(reads,3);
+ assert.equal(await probeStorageMode(),'empty','comparison must not create or restore IndexedDB');
 });

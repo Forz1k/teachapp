@@ -162,9 +162,15 @@ async function readRecovery(file,password){
  check(typeof file==='string'&&file.length<=migrationFileLimit,'Некорректный размер копии');
  const copy=await decryptBackup(JSON.parse(file),password);check(exact(copy,['app','version','data'])&&copy.app==='teachapp-native-encryption-recovery'&&copy.version===1,'Неверный формат независимой копии');checkSource(copy.data);return copy.data;
 }
-export async function verifyCurrentEncryptedRecoveryCopy({data,file,backupPassword}){
+export async function verifyCurrentEncryptedRecoveryCopy({data,file,backupPassword,loadCurrent,stillAllowed=()=>true}){
+ const guard=()=>check(stillAllowed(),'Проверка копии отменена');guard();
+ check((data===undefined&&typeof loadCurrent==='function')||(data!==undefined&&loadCurrent===undefined),'Нужен один способ чтения текущей базы');
  check(typeof backupPassword==='string'&&backupPassword.length>=12&&backupPassword.length<=1024,'Независимый пароль копии от 12 символов');
- const actual=await readRecovery(file,backupPassword);check(snapshotIdentity(actual)===snapshotIdentity(data),'Независимая копия устройства устарела. Создайте новую.');return true;
+ const actual=await readRecovery(file,backupPassword);guard();
+ // Interactive verification reads the local database only after the selected
+ // file and password have been authenticated, and never needs network keys.
+ const current=loadCurrent?await loadCurrent():data;guard();
+ check(snapshotIdentity(actual)===snapshotIdentity(current),'Независимая копия устройства устарела. Создайте новую.');return true;
 }
 /** Read-only authenticated recovery screening. No plaintext, endpoint, IDs or
  * credentials in the returned aggregate. The actual activation repeats all checks. */
