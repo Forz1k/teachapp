@@ -171,3 +171,54 @@ test('protected local portrait persists only authenticated ciphertext and enforc
   assert.equal(await lab().load(context),null);
  }finally{db.close();}
 });
+
+test('private portrait backup restores across independent encrypted profiles without transferring consent or local keys',async()=>{
+ const {coachProtectedPortraitLab}=await import('../tools/coach-protected-portrait-lab.mjs');
+ const {decryptBackup}=await import('../js/privacy.js');
+ const {normalizePortraitFrames,portraitFrames}=await import('../js/coach-portraits.js');
+ const sourceIdb=new IDBFactory(),targetIdb=new IDBFactory(),fresh=()=>new IDBFactory();
+ const root={owner:'synthetic-owner',team:'synthetic-team',player:'synthetic-person',backupPassword:'synthetic third independent password'};
+ const source={...root,slot:crypto.randomUUID(),password:'synthetic source password'};
+ const target={...root,slot:crypto.randomUUID(),password:'synthetic target password'};
+ const sourceRepo=coachProtectedPortraitLab({indexedDB:sourceIdb,permitted:()=>true});
+ const authored=normalizePortraitFrames({profile:{x:52,y:20,zoom:110},chip:{x:20,y:60,zoom:130},action:{x:30,y:20,zoom:140},award:{x:70,y:73,zoom:150}});
+ const blob=i=>new Blob([Buffer.from(portraitDerivatives[i],'base64')],{type:'image/webp'});
+ const variants=portraitWidths.map((width,i)=>({width,height:width*5/4,blob:blob(i)}));
+ const frames=Object.fromEntries(['chip','action','award'].map((k,i)=>[k,{width:portraitFrames[k].width,height:portraitFrames[k].height,blob:blob(i+4)}]));
+ const portrait={crop:authored.profile,frameCrops:authored,variants,frames,consent:true};
+ const saved=await sourceRepo.save({...source,expectedGeneration:null,portrait});assert.ok(saved);
+ await assert.rejects(sourceRepo.exportBackup({...source,backupPassword:source.password,expectedGeneration:saved}),/независимый пароль/);
+ const file=await sourceRepo.exportBackup({...source,expectedGeneration:saved});assert.ok(file);
+ const plaintext=await decryptBackup(JSON.parse(file),source.backupPassword);
+ assert.deepEqual(Object.keys(plaintext).sort(),['app','context','portrait','sourceGeneration','version']);
+ assert.doesNotMatch(JSON.stringify(plaintext),/synthetic (source|target) password|consent/);
+ assert.equal(plaintext.sourceGeneration,saved);
+ assert.equal(await sourceRepo.exportBackup({...source,expectedGeneration:crypto.randomUUID()}),null);
+ const permitted=()=>true;
+ const expectedScope={owner:root.owner,team:root.team,player:root.player,sourceGeneration:saved};
+ const noAuthority=coachProtectedPortraitLab({indexedDB:targetIdb,permitted});
+ const attempt={...target,confirmed:true,file};
+ await assert.rejects(noAuthority.restoreBackup(attempt),/не разрешено/);
+ let calls=0;
+ const revokedWhileWriting=coachProtectedPortraitLab({indexedDB:targetIdb,permitted,canRestore:scope=>{assert.deepEqual(scope,expectedScope);return ++calls<4;}});
+ await assert.rejects(revokedWhileWriting.restoreBackup(attempt),/не разрешено/);
+ assert.equal(await noAuthority.load(target),null);
+ const dest=coachProtectedPortraitLab({indexedDB:targetIdb,permitted,canRestore:scope=>{assert.deepEqual(scope,expectedScope);return true;}});
+ await assert.rejects(dest.restoreBackup({...attempt,confirmed:false}));
+ for(const different of [{owner:'other-owner'},{team:'other-team'},{player:'other-person'}]){
+  await assert.rejects(dest.restoreBackup({...attempt,...different}),/другому защищённому профилю/);
+ }
+ const races=await Promise.all([dest.restoreBackup(attempt),dest.restoreBackup(attempt)]);
+ assert.equal(races.filter(Boolean).length,1);const restored=races.find(Boolean);
+ assert.notEqual(restored,saved);
+ const actual=await dest.load(target);
+ assert.equal(actual.generation,restored);assert.deepEqual(actual.portrait.frameCrops,authored);
+ for(const [i,row] of [...actual.portrait.variants,...Object.values(actual.portrait.frames)].entries())assert.deepEqual(Buffer.from(await row.blob.arrayBuffer()),Buffer.from(portraitDerivatives[i],'base64'));
+ await assert.rejects(dest.load({...target,password:source.password}));
+ assert.equal(await dest.restoreBackup(attempt),null,'Restore never overwrites an existing slot');
+ assert.equal((await dest.load(target)).generation,restored);
+ assert.equal((await sourceRepo.load(source)).generation,saved);
+ // Permission for a different file generation isn't permission for the old backup.
+ const later=coachProtectedPortraitLab({indexedDB:fresh(),permitted,canRestore:scope=>scope.sourceGeneration===crypto.randomUUID()});
+ await assert.rejects(later.restoreBackup(attempt),/не разрешено/);
+});
