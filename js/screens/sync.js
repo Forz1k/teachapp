@@ -4,7 +4,7 @@ import {openTrustedDevices} from './trusted-devices.js';
 import * as S from '../store.js';
 import * as db from '../db.js';
 import {ktpLinkIssues} from '../backup.js';
-import {syncAreas,normalizeEndpoint,relayClient,deltaCandidateSyncAdapter,prepareSync,previewSync,executeSync,syncStatus,localSyncState,describeSyncConflict,disconnectSync,localScopeUploadSize,syncUploadBytes,syncDeltaEstimate,defaultCloudflarePacketLimit,migrationBindingStatus,cutoverDeltaCandidateDevice,finalizeDeltaCandidateDevice,rollbackDeltaCandidateDevice} from '../sync.js';
+import {syncAreas,normalizeEndpoint,relayClient,deltaCandidateSyncAdapter,prepareSync,previewSync,executeSync,syncStatus,localSyncState,describeSyncConflict,disconnectSync,localScopeUploadSize,syncUploadBytes,syncDeltaEstimate,defaultCloudflarePacketLimit,migrationBindingStatus,inspectDeltaMigrationDevice,cutoverDeltaCandidateDevice,finalizeDeltaCandidateDevice,rollbackDeltaCandidateDevice} from '../sync.js';
 import {createDeviceInvite,redeemDeviceInvite,parseInvite} from '../device-invite.js';
 import {autoSyncStatus,withSyncSession,runPersonalSync} from '../auto-sync.js';
 import {parsePersonalCode,personalCredentials,readPersonalCode,savePersonalCode,forgetPersonalCode} from '../personal-sync.js';
@@ -332,13 +332,42 @@ function openDeltaCandidateDevice(){
  const sourceEndpoint=input('url'),destinationEndpoint=input('url'),sourceToken=input(),destinationToken=input(),sourcePassword=input(),destinationPassword=input(),backupPassword=input(),deviceBackupPassword=input(),file=el('input',{type:'file',accept:'.json,application/json'}),deviceBackup=el('input',{type:'file',accept:'.json,application/json'}),status=el('p',{role:'status'});
  const fields={sourceEndpoint,destinationEndpoint,sourceToken,destinationToken,sourcePassword,destinationPassword,backupPassword,deviceBackupPassword};
  let closed=false,busy=false;
- const allowed=()=>!closed&&root.isConnected&&db.encryptedStorageAllowed()&&document.visibilityState==='visible'&&navigator.onLine!==false&&!readSyncIdentity();
+ const allowedLocal=()=>!closed&&root.isConnected&&db.encryptedStorageAllowed()&&document.visibilityState==='visible'&&!readSyncIdentity();
+ const allowed=()=>allowedLocal()&&navigator.onLine!==false;
  const clear=()=>{for(const key of ['sourceToken','destinationToken','sourcePassword','destinationPassword','backupPassword','deviceBackupPassword'])fields[key].value='';};
+ const inspect=btn('Сверить это устройство без записи',async()=>{
+  if(busy||!allowedLocal())return;
+  const selectedFile=file.files[0];
+  if(!selectedFile||selectedFile.size>90*1024*1024){status.textContent='Выберите проверенный файл переноса.';return;}
+  const args={candidate:true,area:area.value,protocolVersion:Number(version.value),sourceEndpoint:sourceEndpoint.value,destinationEndpoint:destinationEndpoint.value,sourcePassword:sourcePassword.value,destinationPassword:destinationPassword.value,backupPassword:backupPassword.value};
+  busy=true;inspect.disabled=run.disabled=true;clear();
+  try{
+   args.file=JSON.parse(await selectedFile.text());if(!allowedLocal())return;
+   const result=await withSyncSession(async()=>{
+    if(!allowedLocal())return null;
+    const current=await db.dumpAll();if(!allowedLocal())return null;
+    return inspectDeltaMigrationDevice({...args,current});
+   });
+   if(!result)throw Error('Закройте другие вкладки и повторите сверку.');
+   if(!allowedLocal())return;
+   const labels={
+    'clean-source':'Локальная копия совпадает с файлом переноса.',
+    'fresh-device':'Это пустое устройство; оно не считается сверенной исходной копией.',
+    'missing-checkpoint':'Нет подтверждённой исходной контрольной точки.',
+    'different-workspace':'Устройство подключено к другому контуру.',
+    'stale-checkpoint':'Локальная ревизия отличается от файла переноса.',
+    'checkpoint-mismatch':'Исходная контрольная точка не совпадает с файлом переноса.',
+    'local-changes':'Есть локальные изменения, которых нет в файле переноса.'
+   };
+   status.textContent=syncAreas[result.area]+'. '+labels[result.status]+' Ревизия на устройстве: '+(result.localRevision??'нет')+'; в файле: '+result.sourceRevision+'. Сервер не проверялся.';
+  }catch(e){if(allowedLocal())status.textContent=e.message;}
+  finally{for(const k of Object.keys(args))args[k]=undefined;busy=false;inspect.disabled=run.disabled=false;}
+ });
  const run=btn('Проверить файл и выполнить выбранное действие',async()=>{
   if(busy||!allowed())return;
   if(!file.files[0]||file.files[0].size>90*1024*1024||!deviceBackup.files[0]||deviceBackup.files[0].size>90*1024*1024){status.textContent='Выберите файл переноса и актуальную независимую копию v11 из настроек.';return;}
   const fn={cutover:cutoverDeltaCandidateDevice,finalize:finalizeDeltaCandidateDevice,rollback:rollbackDeltaCandidateDevice}[action.value];
-  busy=true;run.disabled=true;const args={candidate:true,area:area.value,protocolVersion:Number(version.value),...Object.fromEntries(Object.entries(fields).map(([k,v])=>[k,v.value])),stillAllowed:allowed};clear();
+  busy=true;inspect.disabled=run.disabled=true;const args={candidate:true,area:area.value,protocolVersion:Number(version.value),...Object.fromEntries(Object.entries(fields).map(([k,v])=>[k,v.value])),stillAllowed:allowed};clear();
   try{
    args.file=JSON.parse(await file.files[0].text());args.deviceBackupFile=await deviceBackup.files[0].text();if(!allowed())return;
    const result=await withSyncSession(()=>fn(args));if(!result)throw Error('Закройте другие вкладки.');
@@ -348,8 +377,8 @@ function openDeltaCandidateDevice(){
    const final=await withSyncSession(()=>fn({...args,confirmed:true,backupVerified:true,expectedMigrationId:result.migrationId,expectedSourceRevision:result.sourceRevision}));
    if(!final)throw Error('Закройте другие вкладки.');if(allowed()){status.textContent='Устройство: '+final.status;await S.load();}
   }catch(e){if(allowed())status.textContent=e.message;}
-  finally{for(const k of Object.keys(args))args[k]=undefined;busy=false;run.disabled=false;}
+  finally{for(const k of Object.keys(args))args[k]=undefined;busy=false;inspect.disabled=run.disabled=false;}
  },'primary');
- root.append(el('h2',{text:'Перенос устройства · Delta v3'}),p('Только синтетические данные. Администратор отдельно готовит проверенный файл, фиксирует источник и назначение. Не вводите административные ключи. Не удаляйте контрольные точки. После переноса сначала дождитесь активации всех устройств; возврат разрешён только после необратимого закрытия назначения.'),field('Действие',action),field('Контур',area),field('Исходный протокол',version),field('HTTPS источник',sourceEndpoint),field('HTTPS назначение',destinationEndpoint),field('Ключ устройства источника',sourceToken),field('Ключ устройства назначения',destinationToken),field('Пароль исходного контура',sourcePassword),field('Пароль назначения',destinationPassword),field('Независимый пароль файла переноса',backupPassword),field('Проверенный файл переноса',file),field('Независимая актуальная копия v11',deviceBackup),field('Отдельный пароль копии устройства',deviceBackupPassword),status,run,btn('Закрыть',()=>openSync()));
+ root.append(el('h2',{text:'Перенос устройства · Delta v3'}),p('Только синтетические данные. Администратор отдельно готовит проверенный файл, фиксирует источник и назначение. Не вводите административные ключи. Не удаляйте контрольные точки. После переноса сначала дождитесь активации всех устройств; возврат разрешён только после необратимого закрытия назначения.'),field('Действие',action),field('Контур',area),field('Исходный протокол',version),field('HTTPS источник',sourceEndpoint),field('HTTPS назначение',destinationEndpoint),field('Ключ устройства источника',sourceToken),field('Ключ устройства назначения',destinationToken),field('Пароль исходного контура',sourcePassword),field('Пароль назначения',destinationPassword),field('Независимый пароль файла переноса',backupPassword),field('Проверенный файл переноса',file),p('Сверка устройства читает только файл и локальные данные. Ключи устройств и отдельная копия v11 нужны для переключения, а не для сверки.'),inspect,field('Независимая актуальная копия v11',deviceBackup),field('Отдельный пароль копии устройства',deviceBackupPassword),status,run,btn('Закрыть',()=>openSync()));
  openSheet(root,{fullHeight:true,onClose:()=>{closed=true;clear();}});
 }

@@ -764,6 +764,9 @@ export async function inspectDeltaMigrationDevice(args){
  if(!cp)return {...result,status:emptyScope(local)?'fresh-device':'missing-checkpoint',ready:false};
  if(cp.endpoint!==p.source||cp.workspaceId!==p.sourceWorkspaceId||!revision(cp.revision))return {...result,status:'different-workspace',ready:false};
  if(cp.revision!==p.sourceRevision)return {...result,status:'stale-checkpoint',ready:false};
+ // v3 freeze requires the original envelope, not another ciphertext for
+ // similar data, and an original-source device without a pending cutover.
+ if(args.candidate===true&&(cp.protocol||migrationBinding(args.current,p.area)||!same(cp.envelope,p.sourceEnvelope)))return {...result,status:'checkpoint-mismatch',ready:false};
  const before=await readPacket(cp.envelope,args.sourcePassword,p.area,cp.revision);
  if(before.workspaceId!==p.sourceWorkspaceId||await scopeDigest(before.snapshot,p.area)!==p.digest)return {...result,status:'checkpoint-mismatch',ready:false};
  const ready=await scopeDigest(local,p.area)===p.digest;

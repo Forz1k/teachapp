@@ -16,7 +16,7 @@ import {projectPlayerCard,projectProfilePhoto} from '../server/player-publicatio
 import {BACKUP_VERSION} from '../js/backup.js';
 import {digestToken} from '../server/cloudflare-protocol.mjs';
 import {prepareNativeEncryptionCopy,activateNativeEncryption,openEncryptedStorage,exportEncryptedRecoveryCopy,recoverIntoEmptyEncryptedStorage,inspectEncryptedRecoveryCopy} from '../js/encrypted-storage.js';
-import {projectScope,relayClient,deltaCandidateClient,prepareDeltaMigration,freezeDeltaCandidateSource,commitDeltaMigration,cutoverDeltaCandidateDevice,activateDeltaCandidateMigration,finalizeDeltaCandidateDevice,rollbackDeltaCandidateDevice,sealDeltaMigrationRollback,deltaMigrationFenceClient,deltaCandidateSyncAdapter,prepareSync,executeSync,migrationBindingStatus,verifyLocalCheckpoint,readDeltaLab} from '../js/sync.js';
+import {projectScope,relayClient,deltaCandidateClient,prepareDeltaMigration,inspectDeltaMigrationDevice,freezeDeltaCandidateSource,commitDeltaMigration,cutoverDeltaCandidateDevice,activateDeltaCandidateMigration,finalizeDeltaCandidateDevice,rollbackDeltaCandidateDevice,sealDeltaMigrationRollback,deltaMigrationFenceClient,deltaCandidateSyncAdapter,prepareSync,executeSync,migrationBindingStatus,verifyLocalCheckpoint,readDeltaLab} from '../js/sync.js';
 
 const [sourceDir,deltaDir]=process.argv.slice(2),entry=async dir=>{const js=(await readdir(dir)).filter(n=>/\.(m?js)$/.test(n));assert.equal(js.length,1,'Expected one bundled entrypoint in '+dir);return resolve(dir,js[0]);};
 const sourceScript=await readFile(await entry(sourceDir),'utf8'),deltaScript=await readFile(await entry(deltaDir),'utf8'),dir=await mkdtemp(join(tmpdir(),'teachapp-v3-'));
@@ -102,6 +102,17 @@ try{
  const dirtySchool={...data,marks:[{...mark,value:'5'}]};
  const dirtyCoach={...data,coachLive:[{id:'synthetic-unfinished'}]};
  const noSourceCheckpoint={...data,meta:data.meta.filter(row=>row.id!=='sync-checkpoint-school')};
+ const journalBefore=await D.dumpAll();
+ const checkDevice=(a,current)=>inspectDeltaMigrationDevice({...device(a),current,fetcher:()=>{throw Error('Local inspection attempted a network request');}});
+ for(const a of scopes){const report=await checkDevice(a,journalBefore);assert.equal(report.ready,true);assert.equal(report.status,'clean-source');assert.equal(report.sourceRevision,1);assert.deepEqual(Object.keys(report).sort(),['area','localChanges','localRevision','ready','sourceRevision','status']);}
+ assert.equal((await checkDevice('school',dirtySchool)).status,'local-changes');
+ assert.equal((await checkDevice('school',noSourceCheckpoint)).status,'missing-checkpoint');
+ await assert.rejects(checkDevice('coach',dirtyCoach),/черновики/);
+ const sourceMeta=data.meta.find(row=>row.id==='sync-checkpoint-school');
+ const substitute={...data,meta:data.meta.map(row=>row===sourceMeta?{...row,envelope:{...row.envelope,data:row.envelope.data.slice(0,-1)+(row.envelope.data.endsWith('A')?'B':'A')}}:row)};
+ assert.equal((await checkDevice('school',substitute)).status,'checkpoint-mismatch');
+ assert.deepEqual(await D.dumpAll(),journalBefore);
+ console.log('DELTA V3 DEVICE PREFLIGHT PASS: authenticated offline checks for two areas, dirty checkpoint refusal, no database writes.');
  await assert.rejects(freezeDeltaCandidateSource({...operator('school'),current:noSourceCheckpoint}),/точную исходную контрольную точку/);
  await assert.rejects(freezeDeltaCandidateSource({...operator('school'),current:dirtySchool}),/локальные изменения/);
  await assert.rejects(freezeDeltaCandidateSource({...operator('coach'),current:dirtyCoach}),/черновики/);
