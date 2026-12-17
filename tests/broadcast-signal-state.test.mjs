@@ -24,5 +24,10 @@ function registerTests(factory,test,assert){
  assert(s.apply(req('scorer','event',{id,revision:1,kind:'undo'},203)).data.score.ours===0);
  assert(s.apply(req('camera','read',{},204)).data.events.length===0);
  });
+ test('explicit long private soak lease permits 120 minutes and expires by 150',()=>{
+ const s=factory({ttlMs:9000000});assert(s.apply(req('camera','offer',{id,signal:offer})).status===201);
+ assert(s.apply(req('camera','read',{},7200100)).data.state==='open');
+ assert(s.apply(req('camera','read',{},9000100)).data.state==='idle');
+ });
 }
 registerTests(createSignalState,test,assert);
