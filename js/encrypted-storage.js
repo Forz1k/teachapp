@@ -69,9 +69,9 @@ export function probeStorageMode(){
  });
 }
 const using=async(version,fn)=>{const db=await openExisting(version);try{return await fn(db);}finally{db.close();}};
-const current=()=>using(VERSION,async db=>{
- const t=db.transaction(stores,'readonly');for(const n of stores){const s=t.objectStore(n);check(s.keyPath==='id'&&!s.autoIncrement&&s.indexNames.length===0,'Повреждена структура защищённой базы');}
- return requireActive(await readSlices(db,scopes),scopes);
+const current=(selected=scopes)=>using(VERSION,async db=>{
+ const names=['state',...selected],t=db.transaction(names,'readonly');for(const n of names){const s=t.objectStore(n);check(s.keyPath==='id'&&!s.autoIncrement&&s.indexNames.length===0,'Повреждена структура защищённой базы');}
+ return requireActive(await readSlices(db,selected),selected);
 });
 function commitRotation(db,expected,after,selected=scopes,guard=()=>{}){
  return new Promise((resolve,reject)=>{
@@ -277,8 +277,25 @@ export async function openEncryptedStorage({passwords,stillAllowed=()=>true}){
  async function loadLogin(binding){
   check(validLoginBinding(binding),'Некорректная привязка входа TeachID');
   const {parts}=await read();guard();
-  const row=readDeviceLogin(parts.workspace.deviceLogin);
+  return matchingLogin(parts.workspace,binding);
+ }
+ function matchingLogin(workspace,binding){
+  const row=readDeviceLogin(workspace.deviceLogin);
   return row?.binding===binding?{generation:row.generation,value:row.value}:null;
+ }
+ // Only for the synthetic, payload-free revision hint. Read the current
+ // authenticated owner area; normal account actions and every applied sync
+ // still do full vault validation and retain the original commit CAS.
+ async function readTidWatchState(binding=null){
+  check(binding===null||validLoginBinding(binding),'Некорректная привязка входа TeachID');
+  try{
+   guard();const snapshot=await current(['workspace']);
+   check(snapshot.pointer.bundleId===bundleId,'Защищённый набор изменился');
+   const {data}=await keys.workspace.read(snapshot.rows.workspace);
+   guard();
+   const marker=validateDeviceCheckpoints(data.deviceMeta).find(row=>row.id==='sync-checkpoint-tid-v2');
+   return {revision:marker?.phase==='active'?marker.checkpoint.revision:null,login:binding===null?null:matchingLogin(data,binding)};
+  }catch(error){close();throw error;}
  }
  async function writeLogin(binding,generation,value){
   check(validLoginBinding(binding)&&
@@ -296,7 +313,7 @@ export async function openEncryptedStorage({passwords,stillAllowed=()=>true}){
   return next;
  }
  try{await read();}catch(e){close();throw e;}
- return Object.freeze({transaction:(n,m,fn)=>run(n,m,fn),syncTransaction:(n,m,fn)=>run(n,m,fn,true),loadLogin,writeLogin,close,isClosed:()=>closed});
+ return Object.freeze({transaction:(n,m,fn)=>run(n,m,fn),syncTransaction:(n,m,fn)=>run(n,m,fn,true),loadLogin,writeLogin,readTidWatchState,close,isClosed:()=>closed});
 }
 
 /** Rotate all three partitions only after opening the exact current copy and

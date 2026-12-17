@@ -86,7 +86,7 @@ export function createAccountRuntime({config=teachappIdConfig,location=globalThi
    };
    const checkSavedGrant=async()=>{
     assertCurrent();if(!s.remembered)return;
-    const row=await firebaseDeviceVault(cfg,workspace,vaultOptions()).load();
+    const row=await firebaseDeviceVault(cfg,workspace,vaultOptions()).loadForWatch();
     assertCurrent();if(!sameGrant(row,s))throw Error('Сохранённый вход изменился');
    };
    // Short local reads only, no lock across the server wait, no renewal and

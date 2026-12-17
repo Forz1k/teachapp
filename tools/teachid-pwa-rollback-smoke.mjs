@@ -19,8 +19,8 @@ assert.notEqual(previousVersion,candidateVersion,'Candidate must not share the p
 
 const hash=code=>createHash('sha256').update(code).digest('hex');
 const fingerprint=async folder=>hash(await readFile(folder+'/js/encrypted-storage.js'));
-const oldHash=await fingerprint(base),newHash=await fingerprint(exact);
-assert.notEqual(oldHash,newHash);
+const oldHash=await fingerprint(base),unchangedWorkerHash=await fingerprint(exact),newHash=await fingerprint(stamped);
+assert.notEqual(oldHash,unchangedWorkerHash);assert.notEqual(oldHash,newHash);
 let release=base;
 const types={'.html':'text/html; charset=utf-8','.js':'text/javascript; charset=utf-8','.css':'text/css; charset=utf-8','.json':'application/json','.webmanifest':'application/manifest+json','.svg':'image/svg+xml','.png':'image/png','.webp':'image/webp'};
 const server=createServer(async(req,res)=>{

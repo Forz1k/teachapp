@@ -43,6 +43,7 @@ export function createOwnerSessionLifecycle({openSession,onLock=()=>{},channelNa
  }
  return Object.freeze({
   loadLogin:(...args)=>login('loadLogin',...args),
+  readTidWatchState:(...args)=>login('readTidWatchState',...args),
   writeLogin:(...args)=>login('writeLogin',...args),
   async unlock(passwords){
    check(visible()&&!cell,'Сеанс закрыт или уже открывается');

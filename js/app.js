@@ -2,7 +2,7 @@ import {coachBrand,studioIcon} from './coach-studio-design.js';
 /* app.js — точка входа: маршрутизация между табами, инициализация, service worker. */
 
 import * as store from './store.js';
-import {NATIVE_STORAGE_FENCED_EVENT,isEncryptedStorage,encryptedStorageAllowed,get,getAll} from './db.js';
+import {NATIVE_STORAGE_FENCED_EVENT,isEncryptedStorage,encryptedStorageAllowed,protectedTidWatchRevision,get,getAll} from './db.js';
 import {PROTECTED_TID_LOCAL_COMMIT} from './encrypted-storage.js';
 import {scrubPrivateDocument} from './vault-owner-lifecycle.js';
 import {displayClassName} from './model.js';
@@ -536,9 +536,8 @@ async function boot() {
     watch=controller;
     const current=()=>!controller.signal.aborted&&eligible()&&device===currentSyncDevice;
     try{
-     const marker=await get('meta','sync-checkpoint-tid-v2');
-     if(!current()||marker?.phase!=='active'||!Number.isSafeInteger(marker.checkpoint?.revision))return;
-     const revision=marker.checkpoint.revision;
+     const revision=await protectedTidWatchRevision();
+     if(!current()||!Number.isSafeInteger(revision)||revision<1)return;
      const next=await accountRuntime().waitForTidRevision(revision,controller.signal);
      if(next>revision){
       nextWatchAt=Date.now()+8000;

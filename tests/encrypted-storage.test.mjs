@@ -118,3 +118,43 @@ test('Protected TeachID grant survives reopening and vault rekey, never enters r
  assert.equal(await rotated.writeLogin(binding,generation,null),generation);
  assert.equal(await rotated.loadLogin(binding),null);rotated.close();
 });
+
+test('Synthetic hint reads only authenticated owner metadata, rechecks new revisions and never returns another binding',async t=>{
+ setupGlobals(t);
+ const data=await fixture();await seed(data);
+ const file=await prepareNativeEncryptionCopy({backupPassword});
+ await activateNativeEncryption({passwords,backupPassword,file,checkpointPasswords:{school:syncPassword},confirmed:true});
+ const db=await openEncryptedStorage({passwords});
+ const binding='synthetic-binding',value='synthetic-local-grant';
+ try{
+  assert.deepEqual(await db.readTidWatchState(binding),{revision:null,login:null});
+  const generation=await db.writeLogin(binding,null,value);
+  assert.ok(generation);
+  const {projectTidData}=await import('../js/tid-sync.js'),{tidDataDigest}=await import('../js/tid-v2-delta.js');
+  const view=projectTidData(data),digest=await tidDataDigest(view),key='b'.repeat(64),source={kind:'new',binding:'a'.repeat(64),revision:1,digest};
+  const update=revision=>db.syncTransaction('meta','readwrite',s=>s.meta.put({id:'sync-checkpoint-tid-v2',phase:'active',binding:key,generation:revision,source,checkpoint:{binding:key,revision,data:view,digest},pending:null}));
+  await update(3);
+  const getAll=IDBObjectStore.prototype.getAll,stores=[];
+  IDBObjectStore.prototype.getAll=function(...args){stores.push(this.name);return getAll.apply(this,args);};
+  try{
+   assert.deepEqual(await db.readTidWatchState(),{revision:3,login:null});
+   assert.deepEqual(await db.readTidWatchState('other'),{revision:3,login:null});
+   assert.deepEqual(await db.readTidWatchState(binding),{revision:3,login:{generation,value}});
+   assert.deepEqual(stores,['workspace','workspace','workspace']);
+  }finally{IDBObjectStore.prototype.getAll=getAll;}
+  assert.equal(await db.writeLogin(binding,generation,null),generation);
+  await update(4);
+  assert.deepEqual(await db.readTidWatchState(binding),{revision:4,login:null});
+  // A hint cannot authorize a malformed school snapshot. Tamper only with
+  // this isolated fixture and prove the ordinary account path still refuses.
+  const opened=indexedDB.open('teachapp',11),raw=await new Promise((ok,no)=>{opened.onsuccess=()=>ok(opened.result);opened.onerror=()=>no(opened.error);});
+  try{await new Promise((ok,no)=>{
+   const tx=raw.transaction('school','readwrite');tx.objectStore('school').delete('manifest');
+   tx.oncomplete=ok;tx.onabort=()=>no(tx.error);
+  });}finally{raw.close();}
+  assert.deepEqual(await db.readTidWatchState(),{revision:4,login:null});
+  await assert.rejects(db.loadLogin(binding));
+  assert.equal(db.isClosed(),true);
+ }finally{db.close();}
+ await assert.rejects(db.readTidWatchState(binding),/закрыт/);
+});

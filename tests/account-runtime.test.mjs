@@ -121,6 +121,7 @@ test('Synthetic remembered watch needs an unchanged local grant and never holds 
  const entered=Promise.withResolvers(),release=Promise.withResolvers();
  const protectedStore=()=>({
   async load(){return row&&{...row};},
+  async loadForWatch(){return row&&{...row};},
   async remember(_b,value){row={generation:'synthetic-generation',refreshToken:value};return row.generation;},
   async rotate(_b,generation,value){if(row?.generation!==generation)return false;row={generation,refreshToken:value};return true;}
  });
