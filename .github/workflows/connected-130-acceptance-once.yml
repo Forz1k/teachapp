@@ -1,0 +1,57 @@
+name: TeachSync 13.0 hour acceptance
+on:
+  push:
+    branches:
+      - 'qa/connected-130-soak-20261217'
+    paths:
+      - '.github/workflows/connected-130-acceptance-once.yml'
+permissions:
+  contents: read
+concurrency:
+  group: teachsync-13-acceptance-20261217
+  cancel-in-progress: false
+jobs:
+  isolated:
+    if: github.repository == 'Forz1k/teachapp' && github.event.repository.private == false
+    runs-on: ubuntu-24.04
+    timeout-minutes: 85
+    env:
+      WRANGLER_SEND_METRICS: 'false'
+      TEACHAPP_PROTECTED_SOAK_MS: '3600000'
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 2
+          persist-credentials: false
+      - name: Require exact candidate and workflow-only change
+        run: |
+          set -euo pipefail
+          test "$(git rev-parse HEAD^)" = '5e2627e3d72b1d6749af5f4dbbb2bd9bf98e107c'
+          test "$(git rev-parse HEAD^^{tree})" = '72444ca7a3070a83b3919f44f114e5934eb518c1'
+          test "$(git diff --name-only HEAD^ HEAD)" = '.github/workflows/connected-130-acceptance-once.yml'
+          printf 'Candidate: %s\n' '5e2627e3d72b1d6749af5f4dbbb2bd9bf98e107c' >> "$GITHUB_STEP_SUMMARY"
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '24'
+      - run: npm ci
+      - run: npm install --no-save --package-lock=false playwright@1.65.1 wrangler@4.161.0
+      - run: npx --yes wrangler@4.161.0 deploy --config wrangler.platform-candidate.jsonc --dry-run --outdir "$RUNNER_TEMP/platform-candidate-build"
+      - name: Run isolated browser test
+        run: |
+          set -euo pipefail
+          log="$RUNNER_TEMP/connected-soak.log"
+          set +e
+          timeout 4500 node tools/platform-candidate-smoke.mjs "$RUNNER_TEMP/platform-candidate-build" > "$log" 2>&1
+          code=$?
+          set -e
+          {
+            printf '\nExit code: %s\n\n' "$code"
+            printf '\x60\x60\x60text\n'
+            grep -E '^PROTECTED SOAK (CHECKPOINT|PASS) \{' "$log" || true
+            printf '\x60\x60\x60\n'
+          } | tee -a "$GITHUB_STEP_SUMMARY"
+          if [ "$code" -ne 0 ]; then
+            grep -E '^(AssertionError|Error|TimeoutError|[a-zA-Z.]+: Timeout)' "$log" | cut -c1-220 | tail -5 || true
+            exit "$code"
+          fi
+          node -e 'const fs=require("node:fs"); const rows=fs.readFileSync(process.argv[1],"utf8").split("\n").filter(l=>l.startsWith("PROTECTED SOAK PASS ")); if(rows.length!==1) process.exit(1);const p=JSON.parse(rows[0].slice(20)); if(!(p.durationMs>=3600000&&p.rounds>=25&&p.revision===p.rounds+3&&p.deviceRenewals>=2)) process.exit(1);' "$log"
