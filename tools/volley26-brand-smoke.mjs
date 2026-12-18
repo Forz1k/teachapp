@@ -54,20 +54,21 @@ try{
   assert.match(await h.locator('img').getAttribute('src'),/fan-crest\.svg$/);
   assert.equal(await page.locator('.day-stage .team-name').last().textContent(),'Команда «Вектор»');
   if(!baseline){
-   assert.equal(await h.locator('strong').textContent(),'Гимназия №26');
+   assert.equal(await h.locator('strong').textContent(),'VOLLEY26');
    assert.equal(await h.locator('small').textContent(),'Волейбол · Челябинск');
    assert.equal(await h.getAttribute('aria-label'),'Гимназия №26 — матч-центр');
    const mark=page.locator('.day-club-mark');
    await mark.evaluate(m=>m.decode());
    assert.match(await mark.getAttribute('src'),/fan-crest\.svg$/);
    const actions=await page.locator('#portal-nav button').evaluateAll(nodes=>nodes.map(n=>n.getBoundingClientRect().height));
-   assert.ok(actions.length===5&&actions.every(x=>x>=44));
+   assert.ok(actions.length===6&&actions.every(x=>x>=44));
   }
   if(width===390||width===1440)await page.screenshot({path:join(output,`home-${width}.png`),animations:'disabled'});
-  const teams=page.getByRole('button',{name:'Команды',exact:true});
+  const teams=page.getByRole('button',{name:baseline?'Команды':'Команда',exact:true});
   if(width<500)await teams.tap();else await teams.click();
-  await page.locator('.sport-club-banner').waitFor();
-  assert.equal(await page.locator('.sport-club-banner h1').textContent(),'Гимназия №26');
+  const teamBanner=baseline?'.sport-club-banner':'.v26-design-banner[data-art=teams]';
+  await page.locator(teamBanner).waitFor();
+  assert.equal(await page.locator(teamBanner+' h1').textContent(),baseline?'Гимназия №26':'Состав команды');
   if(width===390||width===1440)await page.screenshot({path:join(output,`team-${width}.png`),animations:'disabled'});
   if(!baseline){
    const match={id:'roster-fixture',opponent:data.schedule[0].opponent,startedAt:now,status:'live',set:1,

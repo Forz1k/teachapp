@@ -7,9 +7,10 @@ const check=(ok,msg)=>{if(!ok)throw Error(msg);};
 // Reviewed viewer resources: the shell works offline, while Arena WebGL is opt-in.
 const spectatorShell=['css/public-spectator.css','js/public-spectator.js','icons/spectator-court.webp','icons/match-huddle.webp','icons/match-huddle-mobile.webp'];
 export const broadcastMedia=Object.freeze(['icons/volley26-v5-arena.webp','icons/volley26-v5-arena-small.webp','icons/volley26-v5-ball.webp','icons/volley26-v5-kit.webp']);
+export const redesignMedia=Object.freeze(['home','matches','team','tournament','media','about'].map(section=>'icons/volley26-redesign-'+section+'.webp'));
 const arenaAdapter='js/public-arena-replay.js';
 const arenaLazy=['css/public-arena-replay.css','js/arena.js','js/arena-model.js','js/arena-render.js'];
-const allowed=p=>broadcastMedia.includes(p)||['fan-sw.js','live/fan-sw.js','fan-viewer.webmanifest','live/fan-viewer.webmanifest','index.html','live/index.html','live/obs.html','live/admin/index.html','manifest.webmanifest','sw.js','vendor/xlsx.full.min.js','icons/spectator-court.webp','icons/match-huddle.webp','icons/match-huddle-mobile.webp'].includes(p)||/^(?:js\/(?:[a-z0-9_-]+\/)*[a-z0-9_-]+\.js|css\/[a-z0-9_-]+\.css|icons\/[a-z0-9_-]+\.(?:png|svg))$/.test(p);
+const allowed=p=>broadcastMedia.includes(p)||redesignMedia.includes(p)||['fan-sw.js','live/fan-sw.js','fan-viewer.webmanifest','live/fan-viewer.webmanifest','index.html','live/index.html','live/obs.html','live/admin/index.html','manifest.webmanifest','sw.js','vendor/xlsx.full.min.js','icons/spectator-court.webp','icons/match-huddle.webp','icons/match-huddle-mobile.webp'].includes(p)||/^(?:js\/(?:[a-z0-9_-]+\/)*[a-z0-9_-]+\.js|css\/[a-z0-9_-]+\.css|icons\/[a-z0-9_-]+\.(?:png|svg))$/.test(p);
 const required=['index.html','live/index.html','manifest.webmanifest','sw.js','js/app.js','js/public-view.js','vendor/xlsx.full.min.js'];
 export function staticReleaseFiles(worker){
  const m=typeof worker==='string'&&worker.match(/const PRECACHE = \[([\s\S]*?)\];/);
@@ -34,7 +35,9 @@ export function staticReleaseFiles(worker){
  check(!lazy.length||spectator,'Missing spectator shell for Arena');
  const broadcast=paths.includes('css/public-volley26-broadcast-v5.css')?broadcastMedia:[];
  check(broadcastMedia.every(p=>!paths.includes(p)),'Broadcast art must not preload in the PWA shell');
- const result=['sw.js',...paths.filter(Boolean),...extras,...lazy,...broadcast].sort();
+ const redesign=paths.includes('css/public-volley26-redesign.css')?redesignMedia:[];
+ check(redesignMedia.every(p=>!paths.includes(p)),'Redesign art must not preload in the PWA shell');
+ const result=['sw.js',...paths.filter(Boolean),...extras,...lazy,...broadcast,...redesign].sort();
  check(new Set(result).size===result.length&&result.every(allowed),'Forbidden static release path');
  check(required.every(p=>result.includes(p)),'Incomplete static release');
  return result;
