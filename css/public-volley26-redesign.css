@@ -1732,3 +1732,11 @@ body.spectator-v2[data-identity=volley26][data-volley-redesign] .sport-dashboard
 .spectator-v2[data-volley-redesign] .v26-home-live-rail .v26-rail-match .team-icon{grid-area:badge}
 .spectator-v2[data-volley-redesign] .v26-home-live-rail .v26-rail-match strong{grid-area:name}
 .spectator-v2[data-volley-redesign] .v26-home-live-rail .v26-rail-match small{grid-area:date;text-align:left}
+/* The support action is now present before every match, so reserve the same
+   compact footprint as Share and Menu on narrow phones. Its label is in ARIA. */
+@media(max-width:390px){
+ .spectator-v2[data-volley-redesign] .top #volley26-support{display:inline-grid;place-items:center;min-width:40px;width:40px;flex:none;padding-inline:0}
+ .spectator-v2[data-volley-redesign] .top #volley26-support[hidden]{display:none}
+ .spectator-v2[data-volley-redesign] .top #volley26-support svg{display:block;width:19px;height:19px}
+ .spectator-v2[data-volley-redesign] .top #volley26-support span{display:none}
+}
