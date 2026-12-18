@@ -1,4 +1,5 @@
 // Viewer art: volley26-v4-official
+// Viewer font delivery: gateway-icon-path
 const VERSION = 'v12.9.2';
 const PREFIX = `teachapp:${self.registration.scope}:`;
 const CACHE = PREFIX + VERSION;
