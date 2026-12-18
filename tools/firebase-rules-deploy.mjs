@@ -57,7 +57,22 @@ export function unsealRules(backup,pem){
  check(digest(doc)===backup.sha256,'Backup fingerprint mismatch.');
  matchRules(doc);return doc;
 }
+const staffSection='publicCoachingStaff';
+const staffClosed={'.read':false,'.write':false};
+export function prepareCoachingStaffRules(current,template,{rollback=false}={}){
+ matchRules(current);matchRules(template);
+ const reviewed=template.rules[staffSection],row=reviewed?.$uid?.$slug?.coaches?.$i,photo=row?.photo;
+ check(matches(reviewed,['$uid'])&&matches(reviewed.$uid,['$slug'])&&matches(photo,['.validate','consentConfirmed','webp','$other'])&&photo.$other?.['.validate']==='false'&&photo.consentConfirmed?.['.validate']==='newData.val() === true'&&photo.webp?.['.validate']?.includes('32768'),'Missing reviewed coaching staff photo rules.');
+ const legacy=structuredClone(reviewed);delete legacy.$uid.$slug.coaches.$i.photo;
+ const actual=current.rules[staffSection],target=rollback?staffClosed:reviewed;
+ if(actual!==undefined)check([reviewed,legacy,staffClosed].some(node=>digest(actual)===digest(node)),'Production coaching staff subtree differs; review manually.');
+ if((actual===undefined&&rollback)||(actual!==undefined&&digest(actual)===digest(target)))return {changed:false,document:current};
+ const document=structuredClone(current);
+ document.rules[staffSection]=structuredClone(target);
+ return {changed:true,document};
+}
 async function prepareReviewedRules(current,template,operation){
+ if(operation==='coaching-staff'||operation==='coaching-staff-rollback')return prepareCoachingStaffRules(current,template,{rollback:operation==='coaching-staff-rollback'});
  if(operation==='timeout')return prepareTimeoutRules(current,template);
  if(operation==='live-court'){const {prepareLiveCourtRules}=await import('./prepare-live-court-rules.mjs');return prepareLiveCourtRules(current);}
  if(operation==='site-admin'){const {prepareTournamentScoreRules}=await import('./prepare-tournament-score-rules.mjs');return prepareTournamentScoreRules(current);}
@@ -109,10 +124,10 @@ async function main(){
   await writeFile(output,JSON.stringify(doc,null,2)+'\n',{flag:'wx',mode:0o600});return;
  }
  const operation=process.env.FIREBASE_RULES_OPERATION||'timeout';
- check(['timeout','prematch','live-court','site-admin'].includes(operation),'Unknown rules operation.');
+ check(['timeout','prematch','live-court','site-admin','coaching-staff','coaching-staff-rollback'].includes(operation),'Unknown rules operation.');
  if(command==='preview'&&!args.length){
   const rules=JSON.parse(await readFile('firebase-portal.rules.json','utf8'));
-  const subtree=operation==='timeout'?timeoutRule(rules):operation==='live-court'?(await import('./prepare-live-court-rules.mjs')).liveCourtRulePreview():operation==='site-admin'?(await import('./prepare-tournament-score-rules.mjs')).tournamentScoreRulesPreview():(await prepareReviewedRules(rules,rules,operation)).document.rules.publicTeams.$uid.$slug.preMatch;
+  const subtree=operation==='coaching-staff'?rules.rules[staffSection]:operation==='coaching-staff-rollback'?staffClosed:operation==='timeout'?timeoutRule(rules):operation==='live-court'?(await import('./prepare-live-court-rules.mjs')).liveCourtRulePreview():operation==='site-admin'?(await import('./prepare-tournament-score-rules.mjs')).tournamentScoreRulesPreview():(await prepareReviewedRules(rules,rules,operation)).document.rules.publicTeams.$uid.$slug.preMatch;
   console.log(JSON.stringify(subtree,null,2));return;
  }
  check(process.env.GITHUB_ACTIONS==='true'&&process.env.GITHUB_REPOSITORY==='Forz1k/teachapp'&&process.env.GITHUB_REF==='refs/heads/main'&&process.env.GITHUB_EVENT_NAME==='workflow_dispatch','Production command is limited to the manual main workflow.');

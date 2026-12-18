@@ -287,6 +287,18 @@
               "consentConfirmed": {
                 ".validate": "newData.val() === true"
               },
+              "photo": {
+                ".validate": "newData.hasChildren(['consentConfirmed','webp'])",
+                "consentConfirmed": {
+                  ".validate": "newData.val() === true"
+                },
+                "webp": {
+                  ".validate": "newData.isString() && newData.val().length >= 48 && newData.val().length <= 32768 && newData.val().matches(/^UklGR[A-Za-z0-9+\\/]+={0,2}$/)"
+                },
+                "$other": {
+                  ".validate": "false"
+                }
+              },
               "$other": {
                 ".validate": "false"
               }

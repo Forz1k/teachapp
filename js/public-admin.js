@@ -1,7 +1,7 @@
-import {connectPublicAdmin,adminDate,adminDateTime,parseAdminDateTime,nextAdminFixture,editAdminFixture,publicAdminZone} from './public-admin-service.js?editor=12.9.2-1';
-import {planCoach,planMediaNews,newsTypes} from './public-media.js?editor=12.9.2-1';
+import {connectPublicAdmin,adminDate,adminDateTime,parseAdminDateTime,nextAdminFixture,editAdminFixture,publicAdminZone} from './public-admin-service.js?editor=12.9.2-3';
+import {planCoach,planMediaNews,newsTypes,prepareCoachPhoto,coachPhotoUrl} from './public-media.js?editor=12.9.2-3';
 
-export function mountPublicAdmin(root,{document:doc=root.ownerDocument,connect=connectPublicAdmin,now=Date.now,loadTournaments=()=>import('./public-admin-tournaments.js?editor=12.9.2-2')}={}){
+export function mountPublicAdmin(root,{document:doc=root.ownerDocument,connect=connectPublicAdmin,now=Date.now,preparePhoto=prepareCoachPhoto,loadTournaments=()=>import('./public-admin-tournaments.js?editor=12.9.2-2')}={}){
  const el=(tag,attrs={},...children)=>{
   const n=doc.createElement(tag);for(const [k,v] of Object.entries(attrs))if(v!=null)n.setAttribute(k,v);
   n.append(...children.filter(x=>x!=null));return n;
@@ -9,7 +9,7 @@ export function mountPublicAdmin(root,{document:doc=root.ownerDocument,connect=c
  const button=(text,action,attrs={})=>{const b=el('button',{type:'button',...attrs},text);b.onclick=action;return b;};
  const field=(label,c)=>el('label',{},el('span',{},label),c);
  const dateLabel=new Intl.DateTimeFormat('ru-RU',{timeZone:publicAdminZone,dateStyle:'long',timeStyle:'short'});
- let current=null,run=0;
+ let current=null,run=0,clearPanel=()=>{};
  function login(){
   const mine=++run,form=el('form',{class:'admin-card admin-login'}),email=el('input',{type:'email',required:'',autocomplete:'username',name:'email',maxlength:'254'}),
    password=el('input',{type:'password',required:'',autocomplete:'current-password',name:'password'}),
@@ -33,16 +33,17 @@ export function mountPublicAdmin(root,{document:doc=root.ownerDocument,connect=c
   const notify=(message,kind='info')=>{if(isActive()){status.dataset.kind=kind;status.textContent=message;}};
   const panel=el('section',{class:'admin-content'}),nav=el('nav',{'aria-label':'Разделы редактора',class:'admin-nav'});
   const title=el('header',{class:'admin-head'},el('div',{},el('span',{class:'admin-eyebrow'},'TEACHAPP  /  МАТЧ-ЦЕНТР'),el('h1',{},'Редактор сайта'),el('p',{class:'admin-muted'},'Изменения попадут на зрительский сайт только после публикации.')),
-   el('div',{class:'admin-actions'},el('a',{href:'../'},'Открыть сайт'),button('Выйти',()=>{current?.close();current=null;login();})));
+   el('div',{class:'admin-actions'},el('a',{href:'../'},'Открыть сайт'),button('Выйти',()=>{close();login();})));
   root.replaceChildren(title,nav,status,panel);
   let pageRun=0;
   const tabs=new Map();
   async function show(name){
+   clearPanel();clearPanel=()=>{};
    const page=++pageRun,valid=()=>isActive()&&page===pageRun;
    for(const [key,b] of tabs)b.setAttribute('aria-current',key===name?'page':'false');
    notify('');
    const mount=el('div',{});panel.replaceChildren(mount);
-   if(name==='staff')return staff(mount,services,{valid,notify});
+   if(name==='staff'){clearPanel=staff(mount,services,{valid,notify});return;}
    if(name==='news')return news(mount,services,{valid,notify});
    if(name==='schedule'||name==='home')return schedule(mount,services,{valid,notify,home:name==='home'});
    mount.textContent='Загружаем редактор турниров…';
@@ -55,15 +56,45 @@ export function mountPublicAdmin(root,{document:doc=root.ownerDocument,connect=c
   void show('home');
  }
  function staff(container,services,{valid,notify}){
-  let loaded,editing=null,busy=false;
+  let loaded,editing=null,busy=false,photoBusy=false,photoPayload=null,pickVersion=0;
   const list=el('section',{class:'admin-card admin-list'});
   const form=el('form',{class:'admin-card admin-form'});
   const name=el('input',{required:'',maxlength:80}),role=el('input',{required:'',maxlength:80});
   const approved=el('input',{type:'checkbox',required:''});
   const save=el('button',{type:'submit',class:'admin-primary'},'Опубликовать карточку');
-  function fill(row){
-   editing=row?.publicId??null;name.value=row?.name??'';role.value=row?.role??'';approved.checked=false;
+  const pick=el('input',{type:'file',accept:'image/jpeg,image/png,image/webp',name:'coach-photo'});
+  const photoConsent=el('input',{type:'checkbox',name:'coach-photo-consent'});
+  const preview=el('img',{class:'admin-coach-portrait',alt:'Предпросмотр фото тренера',hidden:''});
+  const photoStatus=el('p',{class:'admin-muted',role:'status'});
+  const clear=button('Убрать фото из формы',()=>{pickVersion++;photoBusy=false;pick.value='';photoPayload=null;photoConsent.checked=false;paintPhoto();});
+  const revoke=button('Снять опубликованное фото',()=>{
+   const row=loaded?.value.coaches.find(r=>r.publicId===editing);
+   if(row?.photo&&confirm('Убрать фото с публичного сайта, сохранив имя и должность?')){
+    const {photo,...rest}=row;void update(row.publicId,rest);
+   }
+  });
+  function paintPhoto(message){
+   const src=coachPhotoUrl({consentConfirmed:true,webp:photoPayload});
+   const visible=!!src&&!doc.hidden;
+   preview.hidden=!visible;if(visible)preview.src=src;else preview.removeAttribute('src');
+   photoConsent.disabled=!src||photoBusy;clear.disabled=!src&&!photoBusy;
+   revoke.disabled=!loaded?.value.coaches.find(r=>r.publicId===editing)?.photo||busy;
+   save.disabled=!loaded||busy||photoBusy||!!src&&!photoConsent.checked;
+   photoStatus.textContent=message??(photoBusy?'Готовим миниатюру…':src?'В таком кадре фото появится на сайте.':'Без фото сайт покажет нейтральную иконку.');
   }
+  function fill(row){
+   pickVersion++;photoBusy=false;pick.value='';editing=row?.publicId??null;name.value=row?.name??'';role.value=row?.role??'';
+   approved.checked=row?.consentConfirmed===true;photoConsent.checked=row?.photo?.consentConfirmed===true;photoPayload=row?.photo?.webp??null;paintPhoto();
+  }
+  pick.onchange=async()=>{
+   const file=pick.files?.[0];if(!file)return;
+   const version=++pickVersion;photoBusy=true;photoConsent.checked=false;photoPayload=null;paintPhoto();
+   try{
+    const next=await preparePhoto(file,{doc});
+    if(valid()&&version===pickVersion){photoPayload=next;photoBusy=false;paintPhoto();}
+   }catch(error){if(valid()&&version===pickVersion){photoBusy=false;pick.value='';paintPhoto(error.message);}}
+  };
+  photoConsent.onchange=()=>paintPhoto();
   function draw(){
    const rows=loaded.value.coaches;
    list.replaceChildren(el('h2',{},'Тренерский штаб'));
@@ -73,22 +104,28 @@ export function mountPublicAdmin(root,{document:doc=root.ownerDocument,connect=c
   }
   async function update(id,card){
    if(busy)return;
-   busy=true;form.inert=list.inert=true;
+   busy=true;form.inert=list.inert=true;paintPhoto();if(id&&valid())notify('Сохраняем изменения…');
    try{
-    loaded=id?await services.publishStaff(value=>planCoach(value,id,card),{expected:loaded}):await services.readStaff();
-    if(valid()){fill(null);draw();if(id)notify('Изменения подтверждены сервером.');}
+    const next=id?await services.publishStaff(value=>planCoach(value,id,card),{expected:loaded}):await services.readStaff();
+    if(valid()){loaded=next;fill(null);draw();if(id)notify('Изменения подтверждены сервером.');}
    }catch(error){
     if(error.status===401||error.status===403){loaded=null;list.replaceChildren(el('p',{},'Раздел недоступен: сервер ещё не разрешил отдельную публикацию тренерского штаба.'));}
     if(valid())notify(error.message,'error');
-   }finally{busy=false;form.inert=list.inert=false;save.disabled=!loaded;}
+   }finally{busy=false;form.inert=list.inert=false;paintPhoto();}
   }
   form.append(el('h2',{},'Карточка тренера'),field('Имя для сайта',name),field('Должность',role),
    field('Получено согласие на публикацию имени и должности',approved),
+   field('Фото тренера (необязательно)',pick),preview,photoStatus,
+   field('Получено отдельное согласие на публикацию этого фото',photoConsent),
+   el('div',{class:'admin-actions'},clear,revoke),
    el('p',{},'До 8 карточек. Имя и должность будут общедоступны. Контакты и личные сведения не публикуются.'),
+   el('p',{class:'admin-muted'},'Фото готовится прямо в актуальном браузере. Если создание WebP не поддерживается, открой редактор в актуальном Chrome или Edge.'),
    save,button('Новая карточка',()=>fill(null)),button('Обновить',()=>void update()));
-  form.onsubmit=e=>{e.preventDefault();if(loaded)void update(editing??'coach_'+crypto.randomUUID(),
-   {name:name.value,role:role.value,consentConfirmed:approved.checked,publishedOn:adminDate(now())});};
-  container.append(el('div',{class:'admin-grid'},list,form));void update();
+  form.onsubmit=e=>{e.preventDefault();if(loaded&&!busy&&!photoBusy&&approved.checked&&(!photoPayload||photoConsent.checked))void update(editing??'coach_'+crypto.randomUUID(),
+   {name:name.value,role:role.value,consentConfirmed:approved.checked,publishedOn:adminDate(now()),...(photoPayload?{photo:{consentConfirmed:true,webp:photoPayload}}:{})});};
+  container.append(el('div',{class:'admin-grid'},list,form));
+  const onVisibility=()=>paintPhoto();doc.addEventListener('visibilitychange',onVisibility);void update();
+  return ()=>{doc.removeEventListener('visibilitychange',onVisibility);loaded=null;fill(null);};
  }
  function news(container,services,{valid,notify}){
   let loaded=null,editing=null,busy=false;
@@ -168,7 +205,7 @@ export function mountPublicAdmin(root,{document:doc=root.ownerDocument,connect=c
   };
   fill(null);redraw();void load();
  }
- function close(){run++;current?.close();current=null;}
+ function close(){run++;clearPanel();clearPanel=()=>{};current?.close();current=null;}
  doc.defaultView?.addEventListener('pagehide',()=>{close();login();});
  login();
  return {close};

@@ -10,9 +10,9 @@ on:
         default: plan
         required: true
       operation:
-        description: Exact reviewed RTDB subtree to insert
+        description: Exact reviewed RTDB subtree to update
         type: choice
-        options: [timeout, prematch, live-court, site-admin]
+        options: [timeout, prematch, live-court, site-admin, coaching-staff, coaching-staff-rollback]
         default: timeout
         required: true
       before_sha256:

@@ -152,3 +152,17 @@ test('Actual primary viewer places staff above roster, then removes withdrawn ca
   for(const [k,v] of Object.entries(oldGlobals))if(v===undefined)delete globalThis[k];else globalThis[k]=v;
  }
 });
+
+test('coach photo public projection validates webp envelope and drops broken or revoked portraits only',async()=>{
+ const {sampleCoachPhoto}=await import('./coach-photo-fixture.mjs');
+ const photo={consentConfirmed:true,webp:sampleCoachPhoto};
+ const coach={publicId:id,name:'Test Coach',role:'Head Coach',publishedOn:'2026-12-01',consentConfirmed:true};
+ const allow=planCoach(null,id,{...coach,photo});
+ assert.equal(allow.coaches[0].photo.webp,sampleCoachPhoto);
+ const get=payload=>fetchPublicCoachingStaff(target,async()=>Response.json(payload));
+ assert.deepEqual(await get(allow),[{name:coach.name,role:coach.role,photoUrl:'data:image/webp;base64,'+sampleCoachPhoto}]);
+ for(const bad of [{...photo,consentConfirmed:false},{...photo,webp:'https://example.invalid/'},{...photo,extra:true},{...photo,webp:sampleCoachPhoto.slice(0,-4)+'AAAA'}]){
+  assert.throws(()=>planCoach(null,id,{...coach,photo:bad}));
+  assert.deepEqual(await get({schema:1,coaches:[{...coach,photo:bad}]}),[{name:coach.name,role:coach.role}]);
+ }
+});

@@ -1554,6 +1554,11 @@ function coachStaffPanel(staff=[]){
  if(!list.length){panel.append(p('Информация о тренерском штабе пока не опубликована.','v26-coach-empty'));return panel;}
  panel.append(el('div','v26-coach-grid',null,...list.map(r=>{
   const mark=el('span','v26-coach-mark',null,clubPageIcon('team'));mark.setAttribute('aria-hidden','true');
+  if(r.photoUrl){const photo=el('img','v26-coach-photo');photo.alt='';photo.width=64;photo.height=64;photo.decoding='async';photo.loading='lazy';
+   photo.addEventListener('load',()=>mark.classList.add('has-photo'),{once:true});
+   photo.addEventListener('error',()=>{mark.classList.remove('has-photo');photo.remove();},{once:true});
+   mark.append(photo);photo.src=r.photoUrl;
+  }
   return el('article','v26-coach-card',null,mark,el('div','',null,el('span','v26-coach-role',r.role),el('strong','',r.name)));
  })));
  return panel;

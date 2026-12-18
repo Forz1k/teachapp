@@ -30,3 +30,4 @@ body{margin:0;background:radial-gradient(ellipse at 18% 0%,#3b172d,transparent 5
 .admin-status[data-kind=warning]{color:#ffe0a2}
 .admin-content{min-width:0;overflow-wrap:anywhere}
 @media(max-width:680px){.admin-grid{grid-template-columns:1fr}}
+.admin-coach-portrait:not([hidden]){display:block;width:8rem;height:8rem;max-width:100%;object-fit:cover;border-radius:.75rem}

@@ -154,3 +154,36 @@ test('coaching editor requires exact current independently versioned staff snaps
  assert.equal(t.calls.filter(c=>c.method==='PUT').length,0);
  service.close();
 });
+
+test('coach portrait consent, preview, publication and independent revocation in real admin',async()=>{
+ const {sampleCoachPhoto}=await import('./coach-photo-fixture.mjs');
+ const dom=new JSDOM('<main/>',{url:'https://live.myteachapp.ru/admin/',pretendToBeVisual:true}),root=dom.window.document.querySelector('main');
+ const t=transport(),preparePhoto=async file=>{assert.equal(file.name,'synthetic.png');return sampleCoachPhoto;};
+ const ctl=mountPublicAdmin(root,{connect:()=>connect(t),now:()=>now,preparePhoto});
+ const tick=()=>new Promise(r=>setTimeout(r,5));
+ const button=label=>[...root.querySelectorAll('button')].find(x=>x.textContent===label);
+ const submit=selector=>root.querySelector(selector).dispatchEvent(new dom.window.Event('submit',{cancelable:true}));
+ const originalConfirm=globalThis.confirm;globalThis.confirm=()=>true;
+ try{
+  root.querySelector('[name=email]').value='owner@example.invalid';root.querySelector('[name=password]').value='synthetic';
+  submit('form');await tick();button('Штаб').click();await tick();
+  const form=root.querySelector('.admin-form'),[name,role,consent]=form.querySelectorAll('input'),pick=form.querySelector('input[type=file]');
+  name.value='Тестовый тренер';role.value='Ведущий тренер';consent.checked=true;
+  const file=new dom.window.File(['synthetic'],'synthetic.png',{type:'image/png'});
+  Object.defineProperty(pick,'files',{value:[file]});pick.dispatchEvent(new dom.window.Event('change'));await tick();
+  assert.equal(form.querySelector('img').getAttribute('src'),'data:image/webp;base64,'+sampleCoachPhoto);
+  Object.defineProperty(dom.window.document,'hidden',{configurable:true,value:true});
+  dom.window.document.dispatchEvent(new dom.window.Event('visibilitychange'));
+  assert.equal(form.querySelector('img').hasAttribute('src'),false);
+  Object.defineProperty(dom.window.document,'hidden',{configurable:true,value:false});
+  dom.window.document.dispatchEvent(new dom.window.Event('visibilitychange'));
+  assert.equal(form.querySelector('img').getAttribute('src'),'data:image/webp;base64,'+sampleCoachPhoto);
+  assert.equal(button('Опубликовать карточку').disabled,true);
+  submit('.admin-form');await tick();assert.equal(t.staff(),null);
+  const allow=form.querySelector('[name=coach-photo-consent]');allow.checked=true;allow.dispatchEvent(new dom.window.Event('change'));
+  submit('.admin-form');await tick();
+  assert.deepEqual(t.staff().coaches[0].photo,{consentConfirmed:true,webp:sampleCoachPhoto});
+  button('Тестовый тренер · Ведущий тренер').click();button('Снять опубликованное фото').click();await tick();
+  assert.equal(t.staff().coaches[0].name,'Тестовый тренер');assert.equal(Object.hasOwn(t.staff().coaches[0],'photo'),false);
+ }finally{globalThis.confirm=originalConfirm;ctl.close();dom.window.close();}
+});
