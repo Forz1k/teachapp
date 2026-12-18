@@ -65,7 +65,7 @@ try{
    assert.ok(actions.length===6&&actions.every(x=>x>=44));
   }
   if(width===390||width===1440)await page.screenshot({path:join(output,`home-${width}.png`),animations:'disabled'});
-  const teams=page.getByRole('button',{name:baseline?'Команды':'Команда',exact:true});
+  const teams=page.locator('#portal-nav').getByRole('button',{name:baseline?'Команды':'Команда',exact:true});
   if(width<500)await teams.tap();else await teams.click();
   const teamBanner=baseline?'.sport-club-banner':'.v26-design-banner[data-art=teams]';
   await page.locator(teamBanner).waitFor();

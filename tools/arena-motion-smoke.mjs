@@ -31,15 +31,25 @@ export async function checkArenaMotion(context,origin,{
   await page.setViewportSize({width,height});
   await page.goto(origin+'/live/index.html');await page.waitForFunction(()=>window.__arenaSource);
   await feed(snap());
-  const club=page.locator('.club-poster');
-  await club.getByRole('heading',{name:'Гимназия №26',exact:true}).waitFor();
-  assert.equal(await club.locator('.team.theirs .team-name').textContent(),next.opponent);
-  const card=club.locator('.day-copy a[href*="fixture=fixture"]');
-  assert.equal(await card.count(),1,'club lead preserves its link to the next published fixture');
+  const club=page.locator('.v26-design-banner[data-art=home]');
+  await club.getByRole('heading',{name:'Болей за своих',exact:true}).waitFor();
+  const nextCard=club.locator('.v26-design-next');
+  await nextCard.getByRole('heading',{name:'Следующий матч',exact:true}).waitFor();
+  assert.equal(await nextCard.locator('.v26-design-rivals strong').last().textContent(),next.opponent);
+  assert.equal(await nextCard.locator('.v26-design-rivals strong').first().textContent(),'Гимназия №26');
+  const card=nextCard.getByRole('link',{name:/^Матч-центр(?:\s*→)?$/u});
+  assert.equal(new URL(await card.getAttribute('href'),origin).searchParams.get('fixture'),next.id);
   assert.match(await page.locator('#fan-brand-mark').getAttribute('src'),/fan-crest\.svg$/);
   await page.locator('#fan-brand-mark').evaluate(img=>img.decode());
-  assert.match(await page.locator('.team.ours .team-icon img').getAttribute('src'),/fan-crest\.svg$/);
-  assert.ok(await page.locator('.clock strong').first().evaluate(n=>parseFloat(getComputedStyle(n).fontSize))>=52,'2K countdown is readable');
+  assert.match(await nextCard.locator('.team-icon img').first().getAttribute('src'),/fan-crest\.svg$/);
+  const timers=nextCard.locator('.clock strong');
+  await timers.first().waitFor();
+  const clock=await timers.evaluateAll(nodes=>nodes.map(n=>{
+   const style=getComputedStyle(n),box=n.getBoundingClientRect(),card=n.closest('.v26-design-next').getBoundingClientRect();
+   return {size:parseFloat(style.fontSize),numerals:style.fontVariantNumeric,
+    fits:box.width>0&&box.left>=card.left&&box.right<=card.right&&box.top>=card.top&&box.bottom<=card.bottom};
+  }));
+  assert.ok(clock.length>=3&&clock.every(n=>n.size>=15&&n.numerals.includes('tabular-nums')&&n.fits),'compact 2K countdown is visible, readable, tabular and contained in its only fixture card');
   assert.ok(await page.locator('#portal').evaluate(n=>n.getBoundingClientRect().width>=1650),'2K canvas uses the desktop width');
   assert.equal(await page.evaluate(()=>getComputedStyle(document.body,'::before').animationName),'arena-lights');
   await capture(page,'prematch-2k');
