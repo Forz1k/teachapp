@@ -191,11 +191,11 @@ body.spectator-v2[data-volley-redesign] .top{
 
 /* V2: the old shell and home keep their data and controls, not their styling. */
 @font-face{
- font-family:Volley Condensed;src:url('../fonts/volley26-condensed-regular.woff2') format('woff2');
+ font-family:Volley Condensed;src:url('../icons/volley26-condensed-regular.woff2') format('woff2');
  font-weight:100 900;font-style:normal;font-display:swap
 }
 @font-face{
- font-family:Volley Condensed;src:url('../fonts/volley26-condensed-italic.woff2') format('woff2');
+ font-family:Volley Condensed;src:url('../icons/volley26-condensed-italic.woff2') format('woff2');
  font-weight:100 900;font-style:italic;font-display:swap
 }
 :root body.spectator-v2[data-identity=volley26][data-volley-redesign]{
