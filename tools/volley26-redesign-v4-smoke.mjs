@@ -171,7 +171,7 @@ try{
       const r=node.getBoundingClientRect();
       return [{sel,left:r.left,right:r.right,top:r.top,bottom:r.bottom,width:r.width,height:r.height}];
      });
-     return {artwork,lines:lines.length,railWidth,railStart,railRight,accentClear,actions,
+     return {artwork,lines:lines.length,railWidth,railStart,railRight,accentClear,artNotUnderText:!cs.backgroundImage.includes('url('),actions,
       contained:actions.every(x=>x.left>=masthead.left&&x.right<=masthead.right&&x.top>=masthead.top&&x.bottom<=masthead.bottom),
       sameRow:actions.filter(x=>x.sel!=='#connection').every(x=>Math.abs(x.top-actions[0].top)<1&&x.width>=44&&x.height>=44),
       clearance:Math.min(...labels(lines,artwork))};
@@ -181,7 +181,7 @@ try{
     });
     checks.push({width,height,screen:'rc-mobile-'+key,...geometry});
     assert.ok(geometry.railWidth>0&&geometry.artwork.every(a=>a.actual&&a.width>0&&a.left>=geometry.railStart-1&&a.right<=geometry.railRight+1),key+' '+width+' art outside its lane: '+JSON.stringify(geometry));
-    assert.ok(geometry.lines>0&&geometry.accentClear&&(geometry.clearance===null||geometry.clearance>=2),key+' '+width+' text overlaps artwork: '+JSON.stringify(geometry));
+    assert.ok(geometry.lines>0&&geometry.accentClear&&geometry.artNotUnderText&&(geometry.clearance===null||geometry.clearance>=2),key+' '+width+' text overlaps artwork: '+JSON.stringify(geometry));
     assert.ok(geometry.contained&&geometry.sameRow&&geometry.actions.some(a=>a.sel==='#share')&&geometry.actions.some(a=>a.sel==='#connection'),key+' '+width+' masthead loss: '+JSON.stringify(geometry));
    }
    const state=await page.evaluate(()=>({width:document.documentElement.scrollWidth,client:document.documentElement.clientWidth,wrong:/ESPORTS/i.test(document.body.innerText)}));

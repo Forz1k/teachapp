@@ -1791,7 +1791,11 @@ body.spectator-v2[data-identity=volley26][data-volley-redesign] .sport-dashboard
   min-height:0;padding:14px 12px;
   background:radial-gradient(ellipse at 94% 22%,#54243666,transparent 58%),linear-gradient(120deg,#140d14,#1e121b 62%,#120d13);
  }
- .spectator-v2[data-volley-redesign] #portal :is(.v26-design-copy,.tournament-hero-copy){
+ .spectator-v2[data-volley-redesign] #portal[data-volley-section] .v26-design-banner[data-art=matches]{
+  background:linear-gradient(120deg,#140d14,#251623 67%,#1c1219);
+ }
+ .spectator-v2[data-volley-redesign] #portal[data-volley-section] .v26-design-banner[data-art] .v26-design-copy,
+ .spectator-v2[data-volley-redesign] #portal .tournament-hero-copy{
   grid-column:1;grid-row:1;min-width:0;max-width:none;min-height:0;
  }
  .spectator-v2[data-volley-redesign] #portal .v26-design-copy{padding:5px 0 5px 15px}
