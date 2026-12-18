@@ -35,6 +35,10 @@ try{
    };});
    const now=Date.now();
    await page.clock.setFixedTime(new Date(now));
+   const revealPortalMenu=async()=>{
+    const menu=page.locator('#volley26-menu');
+    if(await menu.isVisible()&&await menu.getAttribute('aria-expanded')==='false')await menu.click();
+   };
    await page.goto(origin+'/live/');
    await page.waitForFunction(()=>typeof window.__feedScore==='function');
    const data={schema:1,team:'Гимназия с длинным названием',updatedAt:now,schedule:[],archive:[],
@@ -225,7 +229,7 @@ try{
     await ctx.route(url=>url.origin===host&&url.pathname==='/publicMatchArchive/demo/team.json',r=>readJSON(r,null));
     const start=now-120000,id='archived_fixture';
     const match={id,scheduledId:fixture.id,opponent:fixture.opponent,startedAt:start,status:'live',set:1,sets:[],setsWon:{ours:0,theirs:0},score:{ours:7,theirs:5},serve:'ours'};
-    await page.locator('[data-tab=overview]').click();
+    await revealPortalMenu();await page.locator('[data-tab=overview]').click();
     await feed({...idle,updatedAt:now+5,schedule:[fixture]});
     assert.equal(await page.getByText('LIVE',{exact:true}).count(),0,'a fixture alone is not LIVE');
     await feed({...idle,updatedAt:now+6,schedule:[fixture],match});
@@ -235,7 +239,7 @@ try{
     await page.locator('.fan-final').waitFor();
     const archived={...idle,updatedAt:now+8,archive:[result]};
     await feed(archived);
-    await page.locator('#portal-nav [data-tab=matches]').click();await page.locator('#portal [data-tab=results]').click();
+    await revealPortalMenu();await page.locator('#portal-nav [data-tab=matches]').click();await page.locator('#portal [data-tab=results]').click();
     const open=page.locator('.result-card a',{hasText:fixture.opponent});
     const href=await open.getAttribute('href');
     assert.equal(new URL(href,origin).searchParams.get('match'),id);
@@ -259,7 +263,7 @@ try{
     await page.goto(origin+'/live/?db='+encodeURIComponent(host)+'&owner=demo&team=team');
     await page.waitForFunction(()=>typeof window.__feedScore==='function');
     await feed({...archived,archive:[result,unrelated]});
-    await page.locator('#portal-nav [data-tab=matches]').click();await page.locator('#portal [data-tab=results]').click();
+    await revealPortalMenu();await page.locator('#portal-nav [data-tab=matches]').click();await page.locator('#portal [data-tab=results]').click();
     await page.getByRole('button',{name:'Проверить связи с турнирами',exact:true}).click();
     const choose=page.getByRole('combobox',{name:'Турнир',exact:true});
     await choose.selectOption('all');
@@ -288,9 +292,9 @@ try{
     await page.getByText('ТЕСТОВЫЙ МАТЧ',{exact:true}).waitFor();
     await page.locator('#fan-open-news').click();
     await page.getByRole('heading',{name:'ТЕСТ · Анонс кубка',exact:true}).waitFor();
-    await page.locator('[data-tab=tournaments]').click();
+    await revealPortalMenu();await page.locator('[data-tab=tournaments]').click();
     await page.getByRole('heading',{name:'ТЕСТ · Кубок',exact:true}).waitFor();
-    await page.locator('[data-tab=overview]').click();
+    await revealPortalMenu();await page.locator('[data-tab=overview]').click();
     await page.locator('[data-live-match-tab=lineup]').click();
     await page.getByText(/Пример на вымышленных номерах/).waitFor();
     await page.locator('.fan-court button[data-zone]').first().waitFor({state:'attached'});

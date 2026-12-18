@@ -28,8 +28,31 @@ const mediaNext=await writePublicMedia(mediaUrl,{...publicData,news:[{...news,ti
 assert.equal(mediaNext.value.news[0].title,'Verified update');
 const manualNext=await writePublicMedia(mediaUrl,{schema:1,news:[],tournament:{...manual.tournament,rows:[{...manual.tournament.rows[0],group:1,own:true}]}},owner.idToken,mediaNext.etag,mediaAdapter);assert.equal(manualNext.value.tournament.rows[0].own,true);assert.deepEqual(manualNext.value.tournament.games,[]);assert.deepEqual(manualNext.value.news,[]);await writePublicMedia(mediaUrl,{...publicData,news:[{...news,title:'Verified update'}]},owner.idToken,manualNext.etag,mediaAdapter);
 await assert.rejects(removePublicMedia(mediaUrl,owner.idToken,mediaBefore.etag,mediaAdapter),e=>e.status===412);
+const staff='publicCoachingStaff/'+owner.localId+'/team';
+const coach={publicId:'coach_12345678-1234-1234-1234-123456789abc',name:'Synthetic coach',role:'Synthetic staff',publishedOn:'2026-12-01',consentConfirmed:true};
+const staffProjection={schema:1,coaches:[coach]};
+const staffVersion=await call('GET',staff,undefined,null,200,{}, {'X-Firebase-ETag':'true'});
+await call('PUT',staff,staffProjection,null,401);
+await call('PUT',staff,staffProjection,other.idToken,401);
+for(const value of [
+ {schema:1,coaches:[{...coach,consentConfirmed:false}]},
+ {schema:1,coaches:[{...coach,name:'Synthetic\nSmith'}]},
+ {schema:1,coaches:[{...coach,internalContact:'forbidden'}]},
+ {schema:1,coaches:Array.from({length:9},()=>coach)},
+])await call('PUT',staff,value,owner.idToken,401);
+await call('PUT',staff,staffProjection,owner.idToken,200,{}, {'If-Match':staffVersion.etag});
+assert.deepEqual((await call('GET',staff,undefined,null,200)).data,staffProjection);
+assert.ok(!(await call('GET',media,undefined,null,200)).data.news.some(row=>row.publicId===coach.publicId));
+await call('PUT',staff,{schema:1},owner.idToken,412,{}, {'If-Match':staffVersion.etag});
+const nextStaff=await call('GET',staff,undefined,null,200,{}, {'X-Firebase-ETag':'true'});
+await call('PUT',staff,{schema:1},owner.idToken,200,{}, {'If-Match':nextStaff.etag});
+assert.deepEqual((await call('GET',staff,undefined,null,200)).data,{schema:1});
+await call('PUT',staff,staffProjection,owner.idToken,200);
+await call('PATCH','',{[page]:null,[staff]:staffProjection},owner.idToken,401);
 await call('PATCH','',{[page]:null,[media]:publicData},owner.idToken,401);
 await call('DELETE',page,undefined,owner.idToken,200);await call('GET',media,undefined,null,401);
+await call('GET',staff,undefined,null,401);await call('PUT',staff,staffProjection,owner.idToken,401);
+await call('DELETE',staff,undefined,owner.idToken,200);
 await call('GET',media,undefined,other.idToken,401);await call('DELETE',media,undefined,other.idToken,401);
 await call('PUT',media,publicData,owner.idToken,401);
 const hidden=await readMediaVersion(mediaUrl,mediaAdapter,owner.idToken);assert.equal(hidden.exists,true);assert.equal(hidden.value.news[0].title,'Verified update');

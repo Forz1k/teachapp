@@ -1,0 +1,18 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="460" height="340" viewBox="0 0 460 340" fill="none">
+ <defs>
+  <linearGradient id="metal" x1="120" y1="55" x2="347" y2="225" gradientUnits="userSpaceOnUse"><stop stop-color="#5a3026"/><stop offset=".18" stop-color="#bf914d"/><stop offset=".31" stop-color="#fff0b8"/><stop offset=".42" stop-color="#a56e35"/><stop offset=".61" stop-color="#633a23"/><stop offset=".76" stop-color="#e4b979"/><stop offset="1" stop-color="#392118"/></linearGradient>
+  <linearGradient id="lip" x1="116" y1="38" x2="330" y2="54" gradientUnits="userSpaceOnUse"><stop stop-color="#c89154"/><stop offset=".4" stop-color="#f8dfa2"/><stop offset=".72" stop-color="#775031"/><stop offset="1" stop-color="#e8bd80"/></linearGradient>
+  <linearGradient id="ribbon" x1="84" y1="70" x2="108" y2="228" gradientUnits="userSpaceOnUse"><stop stop-color="#c44c5d"/><stop offset=".36" stop-color="#781735"/><stop offset="1" stop-color="#2b0d1b"/></linearGradient>
+ </defs>
+ <ellipse cx="227" cy="305" rx="155" ry="15" fill="#080609" opacity=".65"/>
+ <path d="M140 69H99c-20 0-30 13-27 31 8 39 34 61 74 64m174-95h40c18 0 31 13 27 31-8 39-35 61-74 64" stroke="url(#metal)" stroke-width="14" stroke-linecap="round"/>
+ <path d="M131 43h197v44c0 84-41 133-99 139-57-6-98-55-98-139z" fill="url(#metal)" stroke="#d7a268" stroke-width="2"/>
+ <path d="M163 57v40c0 47 15 73 43 87v16c-36-14-58-47-58-102V57z" fill="#fff1b7" opacity=".27"/>
+ <path d="M301 61v40c0 41-15 76-42 94 18-31 23-61 23-100V61z" fill="#24141e" opacity=".28"/>
+ <ellipse cx="229.5" cy="42.5" rx="100.5" ry="15.5" fill="#4a2d24" stroke="url(#lip)" stroke-width="5"/>
+ <path d="M206 216h46l-6 24 11 23h-57l12-23z" fill="url(#metal)" stroke="#b28854"/>
+ <path d="M188 265h82l14 18H174z" fill="url(#metal)" stroke="#b48b5c"/>
+ <rect x="150" y="280" width="160" height="25" rx="5" fill="#201720" stroke="#674653"/>
+ <path d="M99 77c-16 46-22 81-49 133l25-9 10 18c20-40 29-78 27-142z" fill="url(#ribbon)" stroke="#b6465d" opacity=".95"/>
+ <path d="M352 77c16 46 22 81 49 133l-25-9-10 18c-20-40-29-78-27-142z" fill="#651a34" stroke="#a6485a" opacity=".95"/>
+</svg>

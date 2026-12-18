@@ -1,5 +1,5 @@
 import {connectPublicAdmin,adminDate,adminDateTime,parseAdminDateTime,nextAdminFixture,editAdminFixture,publicAdminZone} from './public-admin-service.js?editor=12.9.2-1';
-import {planMediaNews,newsTypes} from './public-media.js?editor=12.9.2-1';
+import {planCoach,planMediaNews,newsTypes} from './public-media.js?editor=12.9.2-1';
 
 export function mountPublicAdmin(root,{document:doc=root.ownerDocument,connect=connectPublicAdmin,now=Date.now,loadTournaments=()=>import('./public-admin-tournaments.js?editor=12.9.2-2')}={}){
  const el=(tag,attrs={},...children)=>{
@@ -42,16 +42,53 @@ export function mountPublicAdmin(root,{document:doc=root.ownerDocument,connect=c
    for(const [key,b] of tabs)b.setAttribute('aria-current',key===name?'page':'false');
    notify('');
    const mount=el('div',{});panel.replaceChildren(mount);
+   if(name==='staff')return staff(mount,services,{valid,notify});
    if(name==='news')return news(mount,services,{valid,notify});
    if(name==='schedule'||name==='home')return schedule(mount,services,{valid,notify,home:name==='home'});
    mount.textContent='Загружаем редактор турниров…';
    try{const module=await loadTournaments();if(valid()){mount.replaceChildren();await module.mountAdminTournaments(mount,{document:doc,services,notify,isActive:valid});}}
    catch(error){if(valid())mount.textContent=error.message||'Редактор турниров недоступен.';}
   }
-  for(const [key,label] of [['home','Главная'],['schedule','Расписание'],['news','Новости'],['tournament','Турнир']]){
+  for(const [key,label] of [['home','Главная'],['schedule','Расписание'],['news','Новости'],['staff','Штаб'],['tournament','Турнир']]){
    const b=button(label,()=>void show(key));tabs.set(key,b);nav.append(b);
   }
   void show('home');
+ }
+ function staff(container,services,{valid,notify}){
+  let loaded,editing=null,busy=false;
+  const list=el('section',{class:'admin-card admin-list'});
+  const form=el('form',{class:'admin-card admin-form'});
+  const name=el('input',{required:'',maxlength:80}),role=el('input',{required:'',maxlength:80});
+  const approved=el('input',{type:'checkbox',required:''});
+  const save=el('button',{type:'submit',class:'admin-primary'},'Опубликовать карточку');
+  function fill(row){
+   editing=row?.publicId??null;name.value=row?.name??'';role.value=row?.role??'';approved.checked=false;
+  }
+  function draw(){
+   const rows=loaded.value.coaches;
+   list.replaceChildren(el('h2',{},'Тренерский штаб'));
+   if(!rows.length)list.append(el('p',{},'Карточки пока не опубликованы.'));
+   for(const row of rows)list.append(el('div',{},button(row.name+' · '+row.role,()=>fill(row)),
+    button('Снять с публикации',()=>{if(confirm('Снять карточку «'+row.name+'»?'))void update(row.publicId,null);})));
+  }
+  async function update(id,card){
+   if(busy)return;
+   busy=true;form.inert=list.inert=true;
+   try{
+    loaded=id?await services.publishStaff(value=>planCoach(value,id,card),{expected:loaded}):await services.readStaff();
+    if(valid()){fill(null);draw();if(id)notify('Изменения подтверждены сервером.');}
+   }catch(error){
+    if(error.status===401||error.status===403){loaded=null;list.replaceChildren(el('p',{},'Раздел недоступен: сервер ещё не разрешил отдельную публикацию тренерского штаба.'));}
+    if(valid())notify(error.message,'error');
+   }finally{busy=false;form.inert=list.inert=false;save.disabled=!loaded;}
+  }
+  form.append(el('h2',{},'Карточка тренера'),field('Имя для сайта',name),field('Должность',role),
+   field('Получено согласие на публикацию имени и должности',approved),
+   el('p',{},'До 8 карточек. Имя и должность будут общедоступны. Контакты и личные сведения не публикуются.'),
+   save,button('Новая карточка',()=>fill(null)),button('Обновить',()=>void update()));
+  form.onsubmit=e=>{e.preventDefault();if(loaded)void update(editing??'coach_'+crypto.randomUUID(),
+   {name:name.value,role:role.value,consentConfirmed:approved.checked,publishedOn:adminDate(now())});};
+  container.append(el('div',{class:'admin-grid'},list,form));void update();
  }
  function news(container,services,{valid,notify}){
   let loaded=null,editing=null,busy=false;

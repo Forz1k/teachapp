@@ -127,6 +127,12 @@ try{
  await page.locator('#fan-notices summary').click();await page.getByLabel('Завершение партии',{exact:true}).check();
  const setEnd=snap({...match,status:'break',setsWon:{ours:1,theirs:0},score:{ours:25,theirs:19}},100);
  await feed(setEnd);await page.locator('#fan-notice').filter({hasText:'Партия 1 завершена'}).waitFor();
+ const menu=page.locator('#volley26-menu');
+ if(await menu.isVisible()){
+  assert.equal(await menu.getAttribute('aria-expanded'),'false');
+  await menu.click();
+  assert.equal(await menu.getAttribute('aria-expanded'),'true');
+ }
  await page.getByRole('navigation',{name:'Разделы портала'}).getByRole('button',{name:'Матчи',exact:true}).click();
  await page.getByRole('navigation',{name:'Разделы матчей'}).getByRole('button',{name:'Предстоящие',exact:true}).click();
  await page.getByRole('button',{name:'Скачать расписание (.ics)',exact:true}).waitFor();

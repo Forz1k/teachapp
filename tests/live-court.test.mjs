@@ -91,3 +91,103 @@ test('viewer keeps marker identity, replay is historical, and back returns to la
   assert.equal(ui.update({match:null}),false);
  }finally{ui.suspend();html.window.close();}
 });
+
+test('premium court reuses existing surface and previews published rally history without fake replays',()=>{
+ const html=new JSDOM('<main/>',{pretendToBeVisual:true});
+ const doc=html.window.document,ui=createLiveCourt(doc);
+ doc.body.append(ui.node);
+ const m=paint(advance(start(),ownAce)),input={match:m,team:'Гимназия №26',fresh:true,premium:true,competition:'Группа Б'};
+ const history=ui.node.querySelector('.live-court-history');
+ try{
+  ui.update({...input,match:{...m,courtMotion:null,events:[]}});
+  const ground=ui.node.querySelector('.live-court-ground');
+  assert.equal(history.hidden,false);
+  assert.equal(history.querySelector('.live-v26-history-empty').hidden,false);
+  assert.match(ui.node.querySelector('.live-v26-studio-header').textContent,/Матч-центрLIVEГруппа Б/);
+  const events=[{set:1,score:'0:0',side:'theirs',actor:'ours',kind:'serveError'}].concat(m.events);
+  ui.update({...input,match:{...m,events}});
+  assert.equal(ui.node.querySelector('.live-court-ground'),ground);
+  assert.equal(history.querySelector('.live-v26-history-empty').hidden,true);
+  assert.equal(history.querySelectorAll('li').length,2);
+  assert.equal(history.querySelectorAll('li button').length,1);
+  assert.equal(history.querySelectorAll('li .live-feed-static').length,1);
+  history.querySelector('li button').click();
+  assert.equal(ui.node.dataset.view,'replay');
+  ui.update({...input,fresh:false});
+  assert.equal(history.hidden,true);
+ }finally{ui.suspend();html.window.close();}
+});
+
+test('court only renders the exact current public name; revoke, stale, replay, rotation and suspension erase it',async()=>{
+ const {publicIdentityFrameKey}=await import('../js/public-match-identity.js');
+ const html=new JSDOM('<main/>',{pretendToBeVisual:true});
+ const doc=html.window.document,ui=createLiveCourt(doc);
+ doc.body.append(ui.node);
+ const authName='Тестовая Фамилия',otherName='Неподтверждённое Имя',card=n=>({number:n,name:authName,profile:'fixture_public_profile'});
+ const a=advance(start(),ownAce),m=paint(a),input={match:m,team:'Гимназия №26',clubIdentity:true,premium:true,fresh:true};
+ const frame=(match,row)=>({key:publicIdentityFrameKey(match),onCourt:row,roster:[],starting:[]});
+ const button=(side='ours',zone=1)=>ui.node.querySelector('.live-court-player[data-side="'+side+'"][data-zone="'+zone+'"]:not([disabled])');
+ const label=(btn=button())=>btn.querySelector('.live-court-name');
+ const noName=()=>{
+  assert.equal(label().textContent,'');assert.equal(label().hasAttribute('data-compact'),false);
+  assert.doesNotMatch(button().getAttribute('aria-label'),new RegExp(authName));
+  assert.doesNotMatch(ui.node.querySelector('.live-court-player-info').textContent,new RegExp(authName));
+ };
+ try{
+  ui.setIdentities(frame(m,[card(1),{...card(99),name:otherName},null,null,null,null]));ui.update(input);
+  assert.equal(label().textContent,authName);assert.equal(label().dataset.compact,'Тестовая Ф.');
+  assert.match(button().getAttribute('aria-label'),/Тестовая Фамилия/);
+  assert.equal(label(button('theirs')).textContent,'');
+  assert.equal(label(button('ours',2)).textContent,'');
+  assert.doesNotMatch(ui.node.textContent,new RegExp(otherName));
+  button().click();assert.match(ui.node.querySelector('.live-court-player-info').textContent,/Тестовая Фамилия/);
+  ui.node.querySelector('.live-court-history button[aria-label]').click();
+  assert.equal(ui.node.dataset.view,'replay');noName();
+  [...ui.node.querySelectorAll('button')].find(x=>x.textContent==='Вернуться к LIVE').click();
+  assert.equal(label().textContent,authName);
+  ui.setIdentities(frame(m,[null,null,null,null,null,null]));noName();
+  ui.setIdentities(frame(m,[card(1),null,null,null,null,null]));ui.update({...input,fresh:false});noName();
+  ui.update(input);assert.equal(label().textContent,authName);
+  const turned=paint(advance(a,{type:'changeEnds'}));ui.update({...input,match:turned});noName();
+  assert.equal(button().dataset.screenHalf,'right');assert.equal(button().hasAttribute('data-back-row-screen'),false);
+  ui.setIdentities(frame(turned,[card(1),null,null,null,null,null]));
+  assert.equal(label().textContent,authName);
+  // Real browsers can paint the retired button while WAAPI fades it out.
+  // Keep the mock node around and prove identity is erased synchronously.
+  html.window.HTMLElement.prototype.animate=()=>({cancel(){}});
+  const outgoing=button();
+  const sub=paint(advance(advance(a,{type:'changeEnds'}),{type:'sub',side:'ours',out:'test-a-1',in:'test-a-7'}));
+  ui.update({...input,match:sub});
+  assert.equal(outgoing.isConnected,true);assert.equal(outgoing.disabled,true);
+  assert.equal(outgoing.querySelector('.live-court-name').textContent,'');
+  assert.equal(outgoing.querySelector('.live-court-name').hasAttribute('data-compact'),false);
+  assert.doesNotMatch(outgoing.getAttribute('aria-label'),new RegExp(authName));
+  ui.setIdentities(frame(sub,[card(7),null,null,null,null,null]));assert.equal(label().textContent,authName);
+  ui.suspend();noName();
+  const final={...sub,status:'finished',setsWon:{ours:3,theirs:0}};
+  ui.setIdentities(frame(final,[]));ui.update({...input,match:final});noName();
+ }finally{ui.suspend();html.window.close();}
+});
+
+test('event portrait and commentator name disappear immediately when the exact frame is revoked or suspended',async()=>{
+ const {publicIdentityFrameKey}=await import('../js/public-match-identity.js');
+ const html=new JSDOM('<main/>',{pretendToBeVisual:true});
+ const doc=html.window.document,ui=createLiveCourt(doc);
+ doc.body.append(ui.node);
+ const a=advance(start(),ownAce),m=paint(advance(a,ownAce)),input={team:'Гимназия №26',clubIdentity:true,premium:true,fresh:true};
+ const name='Условная Публичная',photo='/api/player-publication/synthetic_team_1/synthetic_card_1/1/synthetic_portrait_1';
+ const frame={key:publicIdentityFrameKey(m),onCourt:[],roster:[],starting:[],actorSeq:m.courtMotion.moments.at(-1).seq,
+  actor:{name,number:1,profile:'synthetic_card_1',photo}};
+ const comment=()=>ui.node.querySelector('.live-comment-copy');
+ const portrait=()=>ui.node.querySelector('.v4-event-portrait');
+ try{
+  ui.update({...input,match:paint(a)});ui.setIdentities(frame);ui.update({...input,match:m});
+  assert.match(comment().textContent,new RegExp(name));assert.equal(portrait().getAttribute('src'),photo);
+  ui.setIdentities(null);
+  assert.doesNotMatch(comment().textContent,new RegExp(name));assert.equal(portrait().hasAttribute('src'),false);
+  ui.setIdentities(frame);
+  assert.match(comment().textContent,new RegExp(name));
+  ui.suspend();
+  assert.doesNotMatch(comment().textContent,new RegExp(name));assert.equal(portrait().hasAttribute('src'),false);
+ }finally{ui.suspend();html.window.close();}
+});

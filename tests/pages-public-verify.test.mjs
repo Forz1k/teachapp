@@ -83,16 +83,21 @@ test('Pages accepts exact match-center WebP and verified lazy arena, not private
  await assert.rejects(verifyPublishedPackage({...m,files:m.files.filter(x=>x.path!=='js/arena-render.js')},sha,{fetcher:serve}),/precache mismatch/);
 });
 
-test('the actual static release manifest accepts reviewed broadcast artwork, not arbitrary WebP',async()=>{
+test('the actual static release manifest accepts reviewed viewer artwork, not arbitrary WebP',async()=>{
  const {readFile}=await import('node:fs/promises');
- const {staticReleaseFiles}=await import('../tools/build-static-release.mjs');
+ const {staticReleaseFiles,redesignMedia}=await import('../tools/build-static-release.mjs');
  const worker=await readFile(new URL('../sw.js',import.meta.url),'utf8');
  const {version}=JSON.parse(await readFile(new URL('../package.json',import.meta.url),'utf8'));
  const rows=['.nojekyll',...staticReleaseFiles(worker)].map(path=>({path,bytes:0,sha256:'0'.repeat(64)}));
  const candidate={format:1,sha,version,files:rows};
  const published=validatePublicManifest(candidate,sha);
  const artwork=['arena','arena-small','ball','kit'].map(slug=>'icons/volley26-v5-'+slug+'.webp');
- for(const path of artwork)assert.ok(published.some(row=>row.path===path));
+ for(const path of [...artwork,...redesignMedia])assert.ok(published.some(row=>row.path===path));
+ for(const name of ['team','about','media','tournament']){
+  const path='icons/volley26-redesign-'+name+'.webp';
+  assert.ok(!published.some(row=>row.path===path),'retired raster must not be in the V4 static manifest: '+path);
+ }
+ for(const name of ['flag','trophy'])assert.ok(published.some(row=>row.path==='icons/volley26-v4-'+name+'.svg'));
  const unexpected={...candidate,files:[...rows,{path:'icons/volley26-v5-private-portrait.webp',bytes:0,sha256:'0'.repeat(64)}]};
  assert.throws(()=>validatePublicManifest(unexpected,sha),/record/);
 });

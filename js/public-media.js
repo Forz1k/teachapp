@@ -98,6 +98,68 @@ export async function removePublicMedia(target,token,etag,fetcher=fetch){
  return after;
 }
 
+/** Coaching staff uses a separate owner-scoped node. Old media viewers and
+ * editors never see these cards as news and cannot overwrite them. */
+const staffId=v=>typeof v==='string'&&/^coach_[a-f0-9]{8}(?:-[a-f0-9]{4}){3}-[a-f0-9]{12}$/.test(v);
+const staffText=v=>{
+ const value=text(v,80,1);
+ if(/[\x00-\x1f\x7f]/.test(v)||!/^[A-Za-zÀ-ÖØ-öø-ÿĀ-žА-яЁёӘәӨөҮүҖҗҢңҺһ0-9 .,'’()—–-]{1,80}$/u.test(value))throw Error('Имя и должность должны быть однострочными; используйте обычные знаки названия.');
+ return value;
+};
+function coachProjection(r){
+ if(!r||!staffId(r.publicId)||r.consentConfirmed!==true)throw Error('Проверьте карточку и согласие на её публикацию.');
+ return {publicId:r.publicId,name:staffText(r.name),role:staffText(r.role),publishedOn:date(r.publishedOn),consentConfirmed:true};
+}
+export function readCoachingStaff(raw){
+ if(raw==null)return {schema:1,coaches:[]};
+ wireFields(raw,['schema'],['coaches']);
+ if(raw.schema!==1)throw Error('Неизвестная версия списка тренеров.');
+ const coaches=Object.hasOwn(raw,'coaches')?wireArray(raw.coaches,8).map(r=>{
+  wireFields(r,['publicId','name','role','publishedOn','consentConfirmed']);
+  return coachProjection(r);
+ }):[];
+ if(new Set(coaches.map(r=>r.publicId)).size!==coaches.length)throw Error('Повтор карточки тренера.');
+ return {schema:1,coaches:coaches.sort((a,b)=>a.publicId.localeCompare(b.publicId))};
+}
+export function planCoach(value,id,card){
+ const current=readCoachingStaff(value);
+ if(!staffId(id))throw Error('Неверный код карточки.');
+ const coaches=current.coaches.filter(r=>r.publicId!==id);
+ if(card!==null)coaches.push(coachProjection({...card,publicId:id}));
+ return readCoachingStaff({schema:1,coaches});
+}
+export function coachingStaffTarget(address){
+ return mediaTarget(address).replace('/publicMedia/','/publicCoachingStaff/');
+}
+function checkedStaffTarget(target,token=null){
+ const u=new URL(target);
+ if(!u.pathname.startsWith('/publicCoachingStaff/')||coachingStaffTarget(u.href.replace('/publicCoachingStaff/','/publicTeams/'))!==u.href)throw Error('Некорректный адрес списка тренеров.');
+ if(token!==null){
+  if(typeof token!=='string'||!token)throw Error('Нужна авторизация владельца.');
+  u.searchParams.set('auth',token);
+ }
+ return u.href;
+}
+export async function fetchPublicCoachingStaff(target,fetcher=fetch){
+ const {value}=await request(checkedStaffTarget(target),{credentials:'omit',redirect:'error'},fetcher);
+ return readCoachingStaff(value).coaches.map(({name,role})=>({name,role}));
+}
+export async function readCoachingStaffVersion(target,token,fetcher=fetch){
+ if(typeof token!=='string'||!token)throw Error('Нужна авторизация владельца.');
+ const {value,etag}=await request(checkedStaffTarget(target,token),{headers:{'X-Firebase-ETag':'true'}},fetcher);
+ if(!etag)throw Error('Не получена версия списка тренеров.');
+ return {value:readCoachingStaff(value),etag};
+}
+export async function writeCoachingStaff(target,value,token,etag,fetcher=fetch){
+ if(typeof token!=='string'||!token||typeof etag!=='string'||!etag)throw Error('Нужна авторизация и версия.');
+ const next=readCoachingStaff(value),url=checkedStaffTarget(target,token);
+ // Keep an empty schema as a real record; deletion never recreates withdrawn rows.
+ const body=JSON.stringify(next.coaches.length?next:{schema:1});
+ await request(url,{method:'PUT',headers:{'If-Match':etag,'Content-Type':'application/json'},body},fetcher);
+ const after=await readCoachingStaffVersion(target,token,fetcher);
+ if(JSON.stringify(after.value)!==JSON.stringify(next))throw Object.assign(Error('Не удалось подтвердить опубликованный список тренеров.'),{status:412});
+ return after;
+}
 /** Build the exact public replacement before operator confirmation. */
 export function planMediaNews(value,draft){
  const current=readMediaWire(value),item=newsProjection(draft),previous=current.news.find(n=>n.publicId===item.publicId)||null;

@@ -136,6 +136,13 @@ test('published roster keeps the expanded card on refresh and removes all detail
   const toggle=panel.querySelector('.squad-expand');toggle.click();
   window.dispatchEvent(new window.Event('online'));await tick();
   assert.ok(toggle.isConnected);assert.equal(toggle.getAttribute('aria-expanded'),'true');
+  const currentCard=toggle.closest('.squad-card'),image=currentCard.querySelector('img');
+  image.dispatchEvent(new window.Event('error'));
+  assert.equal(currentCard.querySelector('img'),null);
+  window.dispatchEvent(new window.Event('online'));await tick();
+  assert.equal(toggle.closest('.squad-card'),currentCard);
+  assert.ok(currentCard.isConnected);assert.equal(toggle.getAttribute('aria-expanded'),'true');
+  assert.equal(currentCard.querySelector('img'),null);
   toggle.dispatchEvent(new window.KeyboardEvent('keydown',{key:'Escape'}));
   assert.equal(toggle.getAttribute('aria-expanded'),'false');toggle.click();
   players=[{number:7},{number:9}];
@@ -179,4 +186,53 @@ test('number-only club tiles retain decorative uniform without fake biography',(
  assert.equal(tile.querySelector('.squad-number').textContent,'№ 8');
  assert.equal(tile.querySelector('img,h3,dl,button'),null);
  window.close();
+});
+
+test('club roster preview uses only its first four published slots and clears withdrawn identity',async()=>{
+ const {window}=new JSDOM('<main></main>',{pretendToBeVisual:true});
+ const doc=window.document;
+ const el=(tag,cls,label,...children)=>{
+  const node=doc.createElement(tag);if(cls)node.className=cls;
+  if(label!=null)node.textContent=label;node.append(...children.filter(Boolean));return node;
+ };
+ const photo='/api/player-publication/public-team-0001/public-slot-0001/portrait/1/public-file-0001';
+ let players=[{number:7,name:'Учебный портрет',photo},{number:9},{number:10},{number:11},
+  {number:14,name:'Не показывать в превью',photo:'/api/player-publication/public-team-0001/public-slot-0002/portrait/1/public-file-0002'}];
+ let opened=0;
+ const panel=mountPublishedRoster(el,{doc,origin:'https://viewer.example',preview:4,onViewAll:()=>{opened++;},
+  fetcher:async()=>({ok:true,json:async()=>({players,authoritative:true})})});
+ const next=()=>new Promise(resolve=>setTimeout(resolve,0));
+ try{
+  doc.querySelector('main').append(panel);await next();
+  assert.equal(panel.id,'volley-published-roster-preview');
+  assert.equal(panel.querySelectorAll('.squad-card').length,4);
+  assert.equal(panel.querySelectorAll('img').length,1);
+  assert.doesNotMatch(panel.outerHTML,/Не показывать в превью|public-file-0002/);
+  panel.querySelector('.sport-section-heading button').click();
+  assert.equal(opened,1);
+  players=[{number:7},{number:9},{number:10},{number:11}];
+  window.dispatchEvent(new window.Event('online'));await next();
+  assert.equal(panel.querySelectorAll('.squad-card[data-public-fields=number]').length,4);
+  assert.doesNotMatch(panel.outerHTML,/Учебный портрет|public-file-0001/);
+ }finally{panel.remove();await next();window.close();}
+});
+
+test('premium lineup labels serve and latest, and marks only a unique positive published scorer',()=>{
+ const document=new JSDOM('').window.document;
+ const ui=createSpectatorLineups(document);
+ const court={left:'ours',ours:[1,2,3,4,5,6],theirs:[7,8,9,10,11,12]};
+ const state={id:'synthetic-premium-status',set:1,opponent:'Команда B'};
+ const update=(stats,premium=true)=>ui.update({match:{...state,stats},view:court,team:'Команда A',serving:'ours',premium,
+  showMoment:true,moment:{seq:1,kind:'ace',actor:'ours',number:1,author:{zone:1}}});
+ const values=[{number:1,side:'ours',points:4},{number:2,side:'ours',points:2},{number:7,side:'theirs',points:0}];
+ update(values);
+ const leader=ui.left.querySelector('.live-lineup-row[data-top-scorer]');
+ assert.match(leader.querySelector('summary').getAttribute('aria-label'),/Очки: 4 · Лучший результат команды по опубликованным очкам/);
+ assert.match(leader.querySelector('.live-lineup-caption').textContent,/Подача · Момент/);
+ assert.equal(leader.querySelector('.live-v4-scorer-mark').textContent,'★');
+ assert.equal(ui.right.querySelector('.live-v4-scorer-mark'),null);
+ update(values.map(row=>({...row,points:4})));
+ assert.equal(ui.left.querySelector('.live-v4-scorer-mark'),null);
+ update(values,false);
+ assert.equal(ui.left.querySelector('.live-v4-scorer-mark'),null);
 });

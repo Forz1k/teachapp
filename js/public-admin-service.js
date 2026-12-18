@@ -1,6 +1,6 @@
 import {firebaseSignIn,firebasePublisher} from './firebase-portal.js';
 import {MAX_SCHEDULE,primaryPortal,portalAddress,scheduleItem,readPortal,readPreMatch} from './public-portal.js';
-import {mediaTarget,mediaProjection,readMediaVersion,writePublicMedia} from './public-media.js?editor=12.9.2-1';
+import {mediaTarget,mediaProjection,readMediaVersion,writePublicMedia,coachingStaffTarget,readCoachingStaff,readCoachingStaffVersion,writeCoachingStaff} from './public-media.js?editor=12.9.2-1';
 
 export const publicAdminZone='Asia/Yekaterinburg';
 const id=v=>typeof v==='string'&&/^[A-Za-z0-9_-]{1,100}$/.test(v);
@@ -57,7 +57,7 @@ export async function connectPublicAdmin({email,password,fetcher=globalThis.fetc
   // Require the exact owner UID and its narrowly readable server grant.
   // Never infer owner from email or a local TeachApp session.
   if(session.uid!==primary.owner)throw Error('Этот аккаунт не является владельцем основной зрительской страницы.');
-  const portal=portalAddress(primary.origin,primary.owner,primary.slug),media=mediaTarget(portal);
+  const portal=portalAddress(primary.origin,primary.owner,primary.slug),media=mediaTarget(portal),staff=coachingStaffTarget(portal);
   const publisher=firebasePublisher(primary.origin,primary.slug,session,guarded);
   if(await publisher.readPublishingGrant()!=='granted')throw Error('Право публикации не подтверждено. В редактор может войти только действующий издатель страницы.');
   async function rawVersion(){
@@ -82,6 +82,30 @@ export async function connectPublicAdmin({email,password,fetcher=globalThis.fetc
    // Team publication and archive freeze are still rechecked by the existing RTDB rules.
    try{return await writePublicMedia(media,next,await token(),current.etag,guarded);}
    catch(error){if(error.status!==401)throw error;return writePublicMedia(media,next,await token(true),current.etag,guarded);}
+  }
+  const staffVersions=new WeakMap();
+  function rememberStaffVersion(snapshot){
+   const scoped=Object.freeze(snapshot);
+   staffVersions.set(scoped,snapshot.etag);
+   return scoped;
+  }
+  async function readStaff(){
+   // Fail closed until separately approved Firebase rules expose this node.
+   return rememberStaffVersion(await readCoachingStaffVersion(staff,await token(),guarded));
+  }
+  async function publishStaff(transform,{expected}={}){
+   if(typeof transform!=='function'||!staffVersions.has(expected))throw staleForm();
+   const current=await readStaff();
+   if(current.etag!==staffVersions.get(expected))throw conflict();
+   const next=readCoachingStaff(transform(structuredClone(current.value)));
+   if(canonical(next)===canonical(current.value))return current;
+   // Same Firebase owner grant + publication and freeze rules as media.
+   // Preserve the fresh CAS even if authentication requires renewal.
+   try{return rememberStaffVersion(await writeCoachingStaff(staff,next,await token(),current.etag,guarded));}
+   catch(error){
+    if(error.status!==401)throw error;
+    return rememberStaffVersion(await writeCoachingStaff(staff,next,await token(true),current.etag,guarded));
+   }
   }
   async function publishSchedule(transform,{expected}={}){
    if(!state.has(expected)||typeof transform!=='function')throw staleForm();
@@ -108,6 +132,6 @@ export async function connectPublicAdmin({email,password,fetcher=globalThis.fetc
    return version(after);
   }
   await rawVersion();ensure();
-  return Object.freeze({readSchedule,readMedia,publishMedia,publishSchedule,isActive:()=>active,close});
+  return Object.freeze({readSchedule,readMedia,publishMedia,readStaff,publishStaff,publishSchedule,isActive:()=>active,close});
  }catch(error){close();throw error;}
 }

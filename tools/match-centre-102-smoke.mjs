@@ -28,10 +28,17 @@ export async function checkMatchCentre102(context,origin){
  const feed=x=>page.evaluate(value=>window.__matchStream.feed(value),x);
  await feed(snapshot(live));
  const detail=name=>page.getByRole('tab',{name,exact:true});
- const overview=async()=>detail(await page.evaluate(()=>matchMedia('(max-width: 700px)').matches)?'Матч':'Обзор');
- await (await overview()).waitFor();
- assert.equal(await (await overview()).getAttribute('aria-selected'),'true');
+ const timeline=()=>page.getByRole('tab',{name:/^(Ход матча|Аналитика)$/u});
+ const overview=page.getByRole('tab',{name:/^(Обзор|Матч)$/u});
+ await page.locator('.live-court[data-view=live]').waitFor();
+ await overview.waitFor();
+ assert.equal(await overview.getAttribute('aria-selected'),'true');
  assert.equal(await page.locator('.match-flow-chart').count(),0);
+ const revealReactions=async client=>{
+  const summary=client.locator('.v26-live-tool:not([open]) > summary[data-fan-tool="fan-reaction-panel"]');
+  if(await summary.isVisible())await summary.click();
+ };
+ await revealReactions(page);
  const reaction=page.locator('.fan-reaction-panel'),cheer=reaction.getByRole('button',{name:'👏 Вперёд!',exact:true}),
        heart=reaction.getByRole('button',{name:'❤️ Верю в команду',exact:true});
  await cheer.click();assert.equal(await cheer.getAttribute('aria-pressed'),'true');
@@ -43,7 +50,7 @@ export async function checkMatchCentre102(context,origin){
  assert.equal(await page.locator('.fan-court-zone').count(),12);
  await page.locator('.fan-court-half[data-side=ours] .fan-court-zone[data-zone="1"]').click();
  assert.match(await page.locator('.fan-court-detail').textContent(),/P1.+№1.+подача/);
- await detail('Ход матча').click();
+ await timeline().click();
  await page.locator('[aria-label="Выберите партию для графика"]').selectOption('1');
  assert.equal(await page.locator('.rally-score').textContent(),'2:1');
  await page.getByRole('button',{name:'Преимущество',exact:true}).click();
@@ -62,11 +69,14 @@ export async function checkMatchCentre102(context,origin){
  assert.ok(restored?.ok(),'reload receives the viewer document');
  await page.waitForFunction(()=>window.__matchStream?.opened===true);
  await feed(snapshot(rotated));
- assert.equal(await detail('Ход матча').getAttribute('aria-selected'),'true');
+ assert.equal(await timeline().getAttribute('aria-selected'),'true');
  const reopened=await context.newPage();
  try{
   await reopened.goto(origin+'/live/index.html');await reopened.waitForFunction(()=>window.__matchStream?.opened===true);
   await reopened.evaluate(value=>window.__matchStream.feed(value),snapshot(rotated));
+  await reopened.locator('.live-court[data-view=live]').waitFor();
+  await reopened.locator('.fan-reaction-panel').waitFor({state:'attached'});
+  await revealReactions(reopened);
   assert.equal(await reopened.locator('.fan-reaction-panel').getByRole('button',{name:'❤️ Верю в команду',exact:true}).getAttribute('aria-pressed'),'true');
  }finally{await reopened.close();}
  await detail('Составы').click();

@@ -9,10 +9,10 @@ const now=Date.parse('2026-12-11T03:00:00Z');
 const team={apiKey:'AIza-demo12345',origin:'https://synthetic-default-rtdb.firebaseio.com',owner:'owner',slug:'club'};
 const one={id:'match1',opponent:'Команда 1',startAt:now+3600000,competition:'Лига'},two={id:'match2',opponent:'Команда 2',startAt:now+7200000};
 const archived={id:'archive',opponent:'Архив',startedAt:now-86400000,setsWon:{ours:1,theirs:0},sets:[{ours:25,theirs:10}]};
-function transport({user=team.owner,grant=true,live=false}={}){
+function transport({user=team.owner,grant=true,live=false,staffEnabled=true}={}){
  let raw={schema:1,team:'Клуб',updatedAt:now,schedule:[one,two],archive:[archived], ...(live?{match:{...archived,status:'live'}}:{reservedServerExtension:{keep:42}})};
  let media={schema:1,news:[{publicId:'news1',type:'news',title:'Заголовок',body:'Текст',date:'2026-12-11'}]};
- let tag=1,mediaTag=1,conflictOnPut=false;
+ let tag=1,mediaTag=1,staffTag=1,staff=null,conflictOnPut=false;
  const calls=[];
  const reply=(value,status=200,etag=null)=>Response.json(value,{status,...(etag?{headers:{ETag:'"'+etag+'"'}}:{})});
  async function fetcher(url,options={}){
@@ -32,9 +32,17 @@ function transport({user=team.owner,grant=true,live=false}={}){
    if(method==='GET')return reply(media,200,mediaTag);
    assert.equal(options.headers['If-Match'],'"'+mediaTag+'"');media=JSON.parse(options.body);mediaTag++;return reply(media,200,mediaTag);
   }
+  if(u.pathname==='/publicCoachingStaff/owner/club.json'){
+   assert.equal(u.searchParams.get('auth'),'test-token');
+   if(!staffEnabled)return reply(null,403);
+   if(method==='GET')return reply(staff,200,staffTag);
+   assert.equal(method,'PUT');
+   if(options.headers['If-Match']!=='"'+staffTag+'"')return reply(null,412);
+   staff=JSON.parse(options.body);staffTag++;return reply(staff,200,staffTag);
+  }
   throw Error('Unexpected '+u.pathname);
  }
- return {fetcher,calls,raw:()=>raw,media:()=>media,externalChange:()=>tag++,conflictOnPut:()=>conflictOnPut=true};
+ return {fetcher,calls,raw:()=>raw,media:()=>media,staff:()=>staff,externalStaffChange:()=>staffTag++,externalChange:()=>tag++,conflictOnPut:()=>conflictOnPut=true};
 }
 const connect=t=>connectPublicAdmin({email:'test@example.invalid',password:'synthetic only',primary:team,fetcher:t.fetcher,now:()=>now});
 
@@ -106,4 +114,43 @@ test('editor entry renders just login until owner auth; new schedule and edited 
   button('Турнир').click();await tick();assert.equal(tour,1);
   button('Выйти').click();assert.match(root.textContent,/Вход в редактор/);assert.doesNotMatch(root.textContent,/Турнир|Опубликовать/);
  }finally{ctl.close();dom.window.close();}
+});
+
+test('coaching editor is disabled on old rules and requires explicit consent under new rules',async()=>{
+ for(const staffEnabled of [false,true]){
+  const dom=new JSDOM('<main/>',{url:'https://live.myteachapp.ru/admin/'}),root=dom.window.document.querySelector('main');
+  const t=transport({staffEnabled}),ctl=mountPublicAdmin(root,{connect:()=>connect(t),now:()=>now});
+  const tick=()=>new Promise(r=>setTimeout(r,5));
+  const button=label=>[...root.querySelectorAll('button')].find(x=>x.textContent===label);
+  const submit=selector=>root.querySelector(selector).dispatchEvent(new dom.window.Event('submit',{cancelable:true}));
+  try{
+   root.querySelector('[name=email]').value='owner@example.invalid';root.querySelector('[name=password]').value='synthetic';
+   submit('form');await tick();button('Штаб').click();await tick();
+   const form=root.querySelector('.admin-form');
+   const [name,role,consent]=form.querySelectorAll('input');
+   name.value='Тестовый тренер';role.value='Ведущий тренер';
+   submit('.admin-form');await tick();
+   assert.equal(t.staff(),null);
+   assert.equal(button('Опубликовать карточку').disabled,!staffEnabled);
+   consent.checked=true;submit('.admin-form');await tick();
+   if(staffEnabled){
+    const [row]=t.staff().coaches;
+    assert.equal(row.name,'Тестовый тренер');
+    assert.equal(row.consentConfirmed,true);
+   }else{
+    assert.equal(t.staff(),null);
+    assert.match(root.textContent,/Раздел недоступен/);
+   }
+   assert.equal(t.media().news.length,1);
+   assert.equal(t.calls.filter(c=>c.method==='PUT'&&c.url.pathname.startsWith('/publicMedia/')).length,0);
+  }finally{ctl.close();dom.window.close();}
+ }
+});
+test('coaching editor requires exact current independently versioned staff snapshot',async()=>{
+ const t=transport(),service=await connect(t);
+ const v=await service.readStaff();t.externalStaffChange();
+ await assert.rejects(service.publishStaff(list=>list,{expected:v}),e=>e.status===412);
+ await assert.rejects(service.publishStaff(list=>list,{expected:{...v}}),/текущую версию/);
+ assert.equal(t.calls.filter(c=>c.method==='PUT').length,0);
+ service.close();
 });

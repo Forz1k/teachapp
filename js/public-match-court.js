@@ -1,5 +1,6 @@
 /* A schematic of published rotational zones, not live positional tracking. */
 import {COURT_ANONYMOUS,readPublicCourt,readPublicCourtMotion} from './public-court-data.js';
+import {publicMatchMoments} from './public-portal.js';
 import {createPublicArenaReplay} from './public-arena-replay.js';
 import {createSpectatorLineups,spectatorLivePalette,spectatorIdentityScope,exactLineupPlayer} from './public-spectator.js';
 import {courtDisplayZones,reasons} from './match-protocol.js';
@@ -112,6 +113,11 @@ export function createLiveCourt(doc){
  host.setAttribute('aria-label','Интерактивная площадка');host.tabIndex=-1;
  const title=make('h2','', 'Площадка'),tag=make('span','live-court-tag');
  const bar=make('div','live-court-head');bar.append(title);
+ const studioHeader=make('div','live-v26-studio-header');studioHeader.hidden=true;
+ const heading=make('h2','live-v26-studio-title','Матч-центр'),upperStatus=make('span','live-v26-studio-status'),upperLeague=make('span','live-v26-studio-league');
+ const detailTabs=make('div','live-v26-studio-tabs');
+ studioHeader.append(make('div','live-v26-studio-heading'),detailTabs);
+ studioHeader.firstElementChild.append(heading,upperStatus,upperLeague);
  const board=make('header','live-court-board');
  const block=()=>{
   const node=make('div','live-court-side'),team=make('strong','live-court-side-name'),sets=make('small','live-court-sets');
@@ -267,6 +273,8 @@ export function createLiveCourt(doc){
  ground.append(lines,overlays,markers,missing,highlight,timeoutSlot);
  const detail=make('p','live-court-player-info','Нажми на номер, чтобы увидеть игрока и зону.');detail.setAttribute('aria-live','polite');
  const event=make('div','live-court-event'),eventName=make('strong'),eventInfo=make('span','live-court-event-info'),eventScore=make('strong','live-court-event-score');
+ const expandedEvent=make('details','live-v3-event-details');
+ expandedEvent.hidden=true;expandedEvent.append(make('summary','','Подробности последнего действия'));
  const eventCopy=make('div','live-court-event-copy');eventCopy.append(make('small','','ПОСЛЕДНЕЕ ДЕЙСТВИЕ'),eventName,eventInfo);
  const replay=button('Повтор',()=>{const m=activeMoment??currentMotion?.moments.at(-1);if(m)startReplay(m);});
  const resume=button('Вернуться к LIVE',()=>exitReplay());
@@ -275,14 +283,38 @@ export function createLiveCourt(doc){
  controls.prepend(replay,resume);
  moreMenu.append(hideEvent);
  event.append(eventCopy,eventScore);
+ const historySymbols={
+  ace:'M11 2L5 12h6l-1 10 8-12h-6l1-8Z',
+  kill:'M4 20L19 5m-8 0h8v8M4 10l5-5m5 15l5-5',
+  clean:'M4 20L19 5m-8 0h8v8M4 6h2m-1-1v2m11 10h4m-2-2v4',
+  block:'M4 12h16M8 5v14m8-14v14M4 16h16M12 3v16',
+  tip:'M4 17q6-12 16-9m-4-4l4 4-4 4M4 20h13',
+  error:'M12 3L2 20h20L12 3Zm0 6v5m0 3h.01',
+  point:'M12 2a10 10 0 1 0 0 20 10 10 0 0 0 0-20Zm0 5v10M7 12h10'
+ };
+ const historySymbol=kind=>{
+  const glyph=svg('svg',{class:'live-v3-rally-symbol',viewBox:'0 0 24 24',width:20,height:20,'aria-hidden':'true',
+   fill:'none',stroke:'currentColor','stroke-width':1.7,'stroke-linecap':'round','stroke-linejoin':'round'});
+  glyph.append(svg('path',{d:historySymbols[kind]??(/error/i.test(kind)?historySymbols.error:historySymbols.point)}));return glyph;
+ };
  const history=make('details','live-court-history');history.open=true;history.append(make('summary','','Последние розыгрыши'));const historyItems=make('ol');history.append(historyItems);
  host.addEventListener('keydown',e=>{if(e.key==='Escape'){if(!commentator.hidden){cancelDirector();e.preventDefault();}else if(replaying)resume.click();else if(host.classList.contains('live-court-expanded')){host.classList.remove('live-court-expanded');syncWide();}}});
+ const historyEmpty=make('p','live-v26-history-empty','Розыгрыши ещё не опубликованы.');historyEmpty.hidden=true;
+ const historyAll=button('Вся история',()=>{
+  const expanded=historyAll.getAttribute('aria-expanded')==='true';
+  historyAll.setAttribute('aria-expanded',String(!expanded));
+  historyItems.toggleAttribute('data-expanded',!expanded);
+  text(historyAll,expanded?'Вся история':'Свернуть историю');
+ });
+ historyAll.classList.add('live-v26-history-all');historyAll.hidden=true;historyAll.setAttribute('aria-expanded','false');
+ historyAll.setAttribute('aria-controls','live-v26-history-list');historyItems.id='live-v26-history-list';
+ history.append(historyEmpty,historyAll);
  const note=make('p','live-court-footnote',how),series=make('div','live-court-set-strip');
  series.setAttribute('aria-label','Результаты партий');
  const studio=make('div','live-studio'),center=make('div','live-studio-center'),feed=make('div','live-studio-feed'),lineups=createSpectatorLineups(doc);
- center.append(bar,ground,arena.node,event,detail);feed.append(history,note);
+ center.append(bar,ground,arena.node,event,detail);feed.append(history,note,expandedEvent);
  studio.append(center,lineups.toolbar,lineups.left,lineups.right,feed);
- host.append(board,series,studio,commentator);
+ host.append(studioHeader,board,series,studio,commentator);
  let seriesKey='',scorePaint=null;
 
  const mediaReduced=()=>Boolean(win?.matchMedia?.('(prefers-reduced-motion: reduce)').matches);
@@ -301,11 +333,19 @@ export function createLiveCourt(doc){
   return current?.deviceTest&&number>=0?'Игрок '+(side==='ours'?'А':'Б')+' '+number:'';
  }
  const isSame=(a,side,zone)=>a?.side===side&&a.zone===zone;
+ function currentIdentityScope(){
+  return current?.clubIdentity===true&&current.fresh===true&&!current.test&&!current.deviceTest&&!replaying&&!doc.hidden?
+   spectatorIdentityScope(identities,current.match):null;
+ }
+ function markerName(scope,side,zone,number){
+  const exact=current?.match.status==='live'?exactLineupPlayer(scope,side,{zone,number}):null;
+  return exact?.name||syntheticName(side,number);
+ }
  function drawPlayerInfo(view){
   const n=selected?view?.[selected.side]?.[selected.zone-1]:null;
   if(n==null){text(detail,'Нажми на номер, чтобы увидеть игрока и зону.');return;}
   const extra=(!replaying&&n>=0)?current.match.stats?.find(r=>r.side===selected.side&&r.number===n):null;
-  const who=syntheticName(selected.side,n);
+  const who=markerName(currentIdentityScope(),selected.side,selected.zone,n);
   text(detail,[name(selected.side),'P'+selected.zone,n<0?'номер не опубликован':'№'+n,who,
    extra?'Очки: '+extra.points+' · Атаки: '+extra.attack+' · Эйсы: '+extra.ace+' · Блоки: '+extra.block:''].filter(Boolean).join(' · '));
  }
@@ -313,6 +353,8 @@ export function createLiveCourt(doc){
   const {match,fresh}=current,final=match.status==='finished',left=view.left==='theirs'?'theirs':'ours';
   if(audienceMatch!==match.id||!fresh||final)online.hidden=true;
   const score=final?match.setsWon:match.score;
+  const leader=current.premium&&fresh&&!final&&score?.ours!==score?.theirs?
+   (score.ours>score.theirs?'ours':'theirs'):null;
   const serving=fresh&&match.status==='live'&&!current.timeoutActive?match.serve:null;
   host.toggleAttribute('data-test-colors',Boolean(current.test||current.deviceTest));
   const colors=spectatorLivePalette(match.colors,{club:current.clubIdentity===true});
@@ -328,6 +370,8 @@ export function createLiveCourt(doc){
   for(const [side,slot] of [[left,leftBoard],[left==='ours'?'theirs':'ours',rightBoard]]){
    slot.node.dataset.side=side;
    slot.points.dataset.side=side;
+   slot.node.toggleAttribute('data-point-leader',leader===side);
+   slot.points.toggleAttribute('data-point-leader',leader===side);
    const title=name(side)||'Команда',n=score?.[side];
    text(slot.monogram,Array.from(title.replace(/^команда\s+/iu,'').replace(/^[^\p{L}\p{N}]+/u,''))[0]?.toLocaleUpperCase('ru')||'•');
    text(slot.team,title);slot.team.title=title;
@@ -335,7 +379,7 @@ export function createLiveCourt(doc){
    slot.won.hidden=final||!Number.isInteger(won);
    text(slot.won,slot.won.hidden?'':String(won));
    slot.won.setAttribute('aria-label',title+' · выиграно партий '+slot.won.textContent);
-   slot.points.setAttribute('aria-label',title+' · '+(final?'партий ':'очков ')+(n??'–'));
+   slot.points.setAttribute('aria-label',title+' · '+(final?'партий ':'очков ')+(n??'–')+(leader===side?' · ведёт в партии':''));
    const crest=current.logos?.[side]||match.logos?.[side]||null;
    if(crest!==slot.emblem.getAttribute('src')){
     slot.emblem.hidden=!crest;
@@ -345,7 +389,8 @@ export function createLiveCourt(doc){
    text(slot.points,newText);
    if(scorePaint?.matchId===match.id&&scorePaint.left===left&&oldText!==newText&&!replaying&&fresh&&motionOK())
     slot.points.animate?.([{transform:'translateY(3px)',opacity:.68},{transform:'none',opacity:1}],{duration:220,easing:'ease-out'});
-   text(slot.sets,serving===side?'● Подача':'');
+   text(slot.sets,current.premium?
+    [serving===side?'◉ Подача':null,leader===side?'▲ Лидер':null].filter(Boolean).join(' · '):serving===side?'● Подача':'');
    slot.node.classList.toggle('is-serving',serving===side);
   }
   text(tag,!fresh?'НЕ ОБНОВЛЯЕТСЯ':final?'ФИНАЛ':current.timeoutActive?'ТАЙМ-АУТ':match.status==='break'?'ПЕРЕРЫВ':(current.test||current.deviceTest?'ТЕСТ · LIVE':'LIVE'));
@@ -354,6 +399,10 @@ export function createLiveCourt(doc){
   const sets=match.setsWon,right=left==='ours'?'theirs':'ours';
   text(setsLine,!final&&Number.isInteger(sets?.[left])&&Number.isInteger(sets?.[right])?sets[left]+' : '+sets[right]+' по партиям':'');
   tag.classList.toggle('is-live',fresh&&match.status==='live'&&!current.timeoutActive);
+  if(current.premium){
+   text(upperStatus,tag.textContent);upperStatus.classList.toggle('is-live',tag.classList.contains('is-live'));
+   text(upperLeague,current.competition||'');
+  }
   const played=match.sets||[],spot=(!final&&fresh&&!current.timeoutActive&&['point','setPoint'].includes(match.spotlight?.kind))?match.spotlight:null;
   const activeSet=!final&&match.status==='live'&&match.set>played.length?match.set:null;
   const key=JSON.stringify([left,played,activeSet,spot?.kind,spot?.ours,spot?.theirs]);
@@ -388,23 +437,38 @@ export function createLiveCourt(doc){
     let entry=nodes.get(key);const entering=!entry;
     if(entering){
      const nbtn=make('button','live-court-player');nbtn.type='button';
-     nbtn.append(make('strong','live-court-number'),make('span','live-court-name'),make('span','live-court-server','🏐'));
+     const shirt=make('strong','live-court-number'),label=make('span','live-court-name'),server=make('span','live-court-server','🏐');
+     shirt.setAttribute('aria-hidden','true');label.setAttribute('aria-hidden','true');server.setAttribute('aria-hidden','true');
+     nbtn.append(shirt,label,server);
      nbtn.onclick=()=>{selected={side,zone:Number(nbtn.dataset.zone),key};drawPlayerInfo(replaying?activeMoment.history:current.view);for(const x of nodes.values())x.btn.setAttribute('aria-pressed',String(x.btn===nbtn));};
      entry={btn:nbtn,x:coord.x,y:coord.y};nodes.set(key,entry);markers.append(nbtn);
     }
     const {btn}=entry;
     btn.dataset.side=side;btn.dataset.zone=String(zone);
+    btn.dataset.screenHalf=coord.x<100?'left':'right';
+    btn.toggleAttribute('data-net-adjacent',Math.abs(coord.x-100)<=15);
+    btn.toggleAttribute('data-back-row-screen',coord.y===86);
     const serving=(replaying?moment.serve:current.fresh&&current.match.status==='live'&&!current.timeoutActive?current.match.serve:null)===side&&zone===1;
     const isAuthor=isSame(moment?.author,side,zone),isAssist=isSame(moment?.assist,side,zone);
     btn.classList.toggle('is-serving',serving);btn.classList.toggle('is-author',isAuthor);btn.classList.toggle('is-assist',isAssist);
     btn.classList.toggle('is-target',isSame(moment?.to,side,zone));
     if(selected?.key===key){selected.zone=zone;selectedHere=true;}
     btn.setAttribute('aria-pressed',String(selected?.key===key));
-    const fullName=exactLineupPlayer(scope,side,{zone,number:n})?.name||syntheticName(side,n);
-    btn.setAttribute('aria-label',[name(side),'P'+zone,n<0?'номер не опубликован':'номер '+n,fullName,serving?'Подача':''].filter(Boolean).join(', '));
+    const fullName=markerName(scope,side,zone,n);
+    const isTarget=isSame(moment?.to,side,zone);
+    const plainLabel=[name(side),'P'+zone,n<0?'номер не опубликован':'номер '+n].filter(Boolean).join(', ');
+    entry.plainLabel=plainLabel;
+    btn.setAttribute('aria-label',[plainLabel,fullName,serving?'Подача':'',isAuthor?'Участник розыгрыша':'',isAssist?'Ассист':'',isTarget?'Цель розыгрыша':''].filter(Boolean).join(', '));
+    if(isAuthor||isAssist||isTarget)btn.dataset.rallyMark=isAuthor?'author':isAssist?'assist':'target';else delete btn.dataset.rallyMark;
     btn.dataset.matchControl='live-court-'+key;
     btn.style.left=coord.x/2+'%';btn.style.top=coord.y/112*100+'%';
-    text(btn.children[0],n<0?'•':String(n));text(btn.children[1],fullName);btn.children[2].hidden=!serving;
+    text(btn.children[0],n<0?'•':String(n));
+    const label=btn.children[1],words=fullName?.trim().split(/\s+/);
+    // Keep the full label on roomy courts. Tiny layouts show an abbreviated
+    // visual label; the button's accessible name and details are still exact.
+    text(label,fullName);
+    if(words?.length>1)label.dataset.compact=words[0]+' '+Array.from(words[1])[0]+'.';else delete label.dataset.compact;
+    btn.children[2].hidden=!serving;
     if(animate&&motionOK()&&typeof btn.animate==='function'&&(entry.x!==coord.x||entry.y!==coord.y)){
      const dx=(entry.x-coord.x)*ground.clientWidth/200,dy=(entry.y-coord.y)*ground.clientHeight/112;
      // Staggering and a lift keep two changing markers from crossing on one flat line.
@@ -416,6 +480,10 @@ export function createLiveCourt(doc){
   }
   for(const [key,v] of nodes)if(!keep.has(key)){
    nodes.delete(key);
+   // A changing lineup can animate briefly. Clear identity before the old
+   // shirt fades so a frame change/revocation never leaves its label visible.
+   text(v.btn.children[1],'');delete v.btn.children[1].dataset.compact;
+   v.btn.setAttribute('aria-label',v.plainLabel);
    if(animate&&motionOK()&&typeof v.btn.animate==='function'){
     v.btn.disabled=true;v.btn.setAttribute('aria-hidden','true');v.btn.style.pointerEvents='none';
     const fade=v.btn.animate([{opacity:.55},{opacity:0}],{duration:260,easing:'ease-out'});
@@ -493,7 +561,9 @@ export function createLiveCourt(doc){
   doc.removeEventListener('keydown',outsideDismiss);
   doc.removeEventListener('visibilitychange',hideDirectorInBackground);
   if(!commentator.hidden&&doc.activeElement===closeComment&&host.isConnected)host.focus({preventScroll:true});
-  commentator.hidden=true;shownActor=null;portrait.hidden=true;portrait.removeAttribute('src');ground.removeAttribute('data-broadcast-live');
+  commentator.hidden=true;
+  if(shownActor)text(commentDetail,shownActor.defaultText);
+  shownActor=null;portrait.hidden=true;portrait.removeAttribute('src');ground.removeAttribute('data-broadcast-live');
  }
  function hideDirectorInBackground(){if(doc.hidden)cancelDirector();}
  function hideReplayInBackground(){if(doc.hidden)exitReplay();}
@@ -554,13 +624,14 @@ export function createLiveCourt(doc){
   },COMMENT_MS);
  }
  function patchPortrait(){
-  const view=shownActor&&identities?.actorSeq===shownActor.seq?identities.actor:null;
+  const scope=currentIdentityScope();
+  const view=shownActor&&scope?.actorSeq===shownActor.seq?scope.actor:null;
   if(!shownActor)return;
   text(commentDetail,view?.name?view.name+' · '+shownActor.defaultText:shownActor.defaultText);
   if(!view?.photo){portrait.hidden=true;portrait.removeAttribute('src');jersey.removeAttribute('hidden');return;}
   if(portrait.getAttribute('src')===view.photo)return;
   portrait.hidden=true;jersey.removeAttribute('hidden');
-  portrait.onload=()=>{if(shownActor&&identities?.actor?.photo===view.photo&&portrait.getAttribute('src')===view.photo){portrait.hidden=false;jersey.setAttribute('hidden','');}};
+  portrait.onload=()=>{if(shownActor&&currentIdentityScope()?.actor?.photo===view.photo&&portrait.getAttribute('src')===view.photo){portrait.hidden=false;jersey.setAttribute('hidden','');}};
   portrait.src=view.photo;
  }
  function paint(animate,animateEvent=false){
@@ -576,9 +647,9 @@ export function createLiveCourt(doc){
   text(title,replaying?'Повтор розыгрыша':'Площадка');
   drawBoard(view);
   host.dataset.currentLeft=view.left;
-  const scope=current.clubIdentity===true&&current.fresh===true&&!current.test&&!current.deviceTest&&!replaying?
-   spectatorIdentityScope(identities,current.match):null;
-  lineups.update({match:current.match,team:current.team,view,moment,identities:scope,showMoment:current.fresh&&!replaying,animateEvent,
+  const scope=currentIdentityScope();
+  patchPortrait();
+  lineups.update({match:current.match,team:current.team,view,moment,identities:scope,showMoment:current.fresh&&!replaying,animateEvent,premium:current.premium,
    serving:replaying?moment?.serve:current.fresh&&current.match.status==='live'&&!current.timeoutActive?current.match.serve:null});
   drawMarkers(view,replaying||moment&&signature(moment.history)===signature(view)?moment:null,animate,scope);
   drawTrail(moment);
@@ -595,15 +666,53 @@ export function createLiveCourt(doc){
   more.hidden=!current.fresh||current.timeoutActive;
   if(more.hidden)more.open=false;
   const historyData=currentMotion?.moments??[];
-  const key=signature(historyData);
+  // The animation log can be shorter than the public rally log. Use it only
+  // to add a supported replay to a matching public score, never to invent one.
+  const keyOf=(set,score)=>set+':'+score;
+  const motionByScore=new Map(historyData.map(m=>[keyOf(m.set,m.after.ours+':'+m.after.theirs),m]));
+  const publicLog=current.premium?publicMatchMoments(current.match):[];
+  const toItem=(m,e)=>{
+   const identity=m&&scope?.actorSeq===m.seq&&scope?.actor?.number===m.number?scope.actor:null;
+   return {motion:m,score:e?.score??m.after.ours+':'+m.after.theirs,set:e?.set??m.set,
+    kind:(m?.clean||e?.cleanAttack)?'clean':(m?.kind??e.kind),
+    action:m?momentLabel(m):e?.cleanAttack?'Атака в чистое поле':playNames[e.kind]??reasons[e.kind]??'Очко',
+    actor:name(m?.actor??e.actor),number:m?.number??e?.number,player:identity?.name??null,
+    winner:m?.winner??e.side};
+  };
+  const fullHistory=publicLog.length?publicLog.map(e=>{
+   const motion=motionByScore.get(keyOf(e.set,e.score));
+   const exact=motion?.actor===e.actor&&motion.winner===e.side&&motion.kind===e.kind&&
+    (motion.number==null||e.number==null||motion.number===e.number);
+   return toItem(exact?motion:null,e);
+  }):historyData.map(m=>toItem(m));
+  const key=signature([Boolean(current.premium),fullHistory]),canReview=current.fresh&&!current.timeoutActive;
   if(historyItems.dataset.key!==key){
+   const focused=historyItems.contains(doc.activeElement)?doc.activeElement.dataset.historyKey:null;
+   const scrolled=historyItems.scrollLeft;
    historyItems.dataset.key=key;
-   historyItems.replaceChildren(...historyData.slice().reverse().map(m=>{
-    const row=make('li'),label=momentLabel(m)+' · '+name(m.actor)+(m.number!=null?' №'+m.number:'');
-    const b=button('',()=>startReplay(m));b.setAttribute('aria-label','Партия '+m.set+' · '+m.after.ours+':'+m.after.theirs+' · '+momentLabel(m));b.append(make('strong','live-feed-score',m.after.ours+':'+m.after.theirs),make('span','live-feed-action',label),make('small','live-feed-point','+1'));row.append(b);return row;
+   historyItems.replaceChildren(...fullHistory.slice().reverse().map(item=>{
+    const row=make('li');
+    const card=item.motion?button('',()=>startReplay(item.motion)):make('div','live-feed-static');
+    const cardKey=keyOf(item.set,item.score),label=item.action+' · '+item.actor+(item.number!=null?' №'+item.number:'')+(item.player?' · '+item.player:'');
+    row.dataset.side=item.winner;card.dataset.historyKey=cardKey;
+    if(item.motion)card.setAttribute('aria-label','Партия '+item.set+' · '+item.score+' · '+item.action);
+    if(current.premium){
+     card.dataset.replay=item.motion?'available':'unavailable';
+     card.dataset.rallyKind=item.kind;
+     const origin=[item.player,item.number!=null?'№'+item.number:null,item.actor].filter(Boolean).join(' · ');
+     const state=make('small','live-v3-rally-replay',item.motion?'↻ Повтор':'Без повтора');
+     state.setAttribute('aria-hidden',item.motion?'true':'false');
+     const actor=make('span','live-v3-rally-actor',origin);actor.title=origin;
+     card.append(historySymbol(item.kind),make('strong','live-feed-score',item.score),make('span','live-feed-action',item.action),actor,state);
+    }else card.append(make('strong','live-feed-score',item.score),make('span','live-feed-action',label),make('small','live-feed-point','+1'));
+    row.append(card);return row;
    }));
+   if(scrolled)historyItems.scrollLeft=scrolled;
+   if(focused)Array.from(historyItems.querySelectorAll('button')).find(node=>node.dataset.historyKey===focused)?.focus({preventScroll:true});
   }
-  history.hidden=historyData.length===0||current.timeoutActive||!current.fresh;
+  history.hidden=(!current.premium&&fullHistory.length===0)||!canReview;
+  historyEmpty.hidden=!current.premium||fullHistory.length!==0;
+  historyAll.hidden=!current.premium||fullHistory.length<=6;
   const transition=currentMotion?.transition;
   const last=historyData.at(-1),streak=last?historyData.slice().reverse().findIndex(m=>m.set!==last.set||m.winner!==last.winner):-1;
   const run=streak<0?historyData.length:streak;
@@ -619,7 +728,11 @@ export function createLiveCourt(doc){
   audienceMatch=id;
   online.hidden=!current.fresh||count===null;
   if(!online.hidden)text(online,count+' онлайн');
- },actions,scoreboardActions,prepareActions(){const share=actions.querySelector('.v3-match-share');if(share&&!share.classList.contains('v3-live-icon')){icon(share,'share',share.textContent);}},commentOnly(comment){if(!currentMotion&&comment?.headline)direct(null,comment);},updateTimeout(panel){
+ },actions,scoreboardActions,setPremiumTabs(tabs){
+  const active=detailTabs.contains(doc.activeElement)?doc.activeElement.dataset.liveMatchTab:null;
+  detailTabs.replaceChildren(...(tabs?[tabs]:[]));
+  if(active)Array.from(detailTabs.querySelectorAll('button')).find(node=>node.dataset.liveMatchTab===active)?.focus({preventScroll:true});
+ },prepareActions(){const share=actions.querySelector('.v3-match-share');if(share&&!share.classList.contains('v3-live-icon')){icon(share,'share',share.textContent);}},commentOnly(comment){if(!currentMotion&&comment?.headline)direct(null,comment);},updateTimeout(panel){
   const old=timeoutSlot.firstElementChild;
   if(panel&&old?.dataset.started===panel.dataset.started&&old?.dataset.side===panel.dataset.side&&old?.dataset.remaining===panel.dataset.remaining)return;
   timeoutSlot.replaceChildren(...(panel?[panel]:[]));
@@ -629,7 +742,7 @@ export function createLiveCourt(doc){
   const next=match?readPublicCourtMotion(match.courtMotion,match):null;
   const supplied=match?readPublicCourt(match.court):null;
   const view=supplied??(match?.status!=='live'?next?.moments.at(-1)?.history:null);
-  if(!match||!view||match.status==='live'&&!supplied){this.suspend();return false;}
+  if(!match||!view||match.status==='live'&&!supplied){host.removeAttribute('data-v26-match');studioHeader.hidden=true;this.suspend();return false;}
   const old=previousMatch===match.id?currentMotion:null;
   const continuous=!frameSuspended&&previousMatch===match.id&&previousFresh&&fresh===true;
   const newer=continuous&&liveCourtAdvance(old,next??{moments:[],revision:0});
@@ -638,7 +751,20 @@ export function createLiveCourt(doc){
   if(autoReplay&&(newer||firstPoint))resetReplay();
   const switched=previousCourt!==signature(view),wasReplaying=replaying;
   const newRevision=old?.revision!==next?.revision;
-  if(previousMatch!==match.id)hiddenMoment='';
+  if(previousMatch!==match.id){
+   hiddenMoment='';historyItems.removeAttribute('data-expanded');historyAll.setAttribute('aria-expanded','false');text(historyAll,'Вся история');
+  }
+  studioHeader.hidden=!input.premium;
+  host.toggleAttribute('data-v26-match',Boolean(input.premium));
+  if(input.premium){
+   if(series.parentElement!==meta)meta.append(series);
+   if(event.parentElement!==expandedEvent)expandedEvent.append(event);
+   expandedEvent.hidden=false;
+  }else{
+   if(series.parentElement!==host)host.insertBefore(series,studio);
+   if(event.parentElement!==center)center.insertBefore(event,detail);
+   expandedEvent.hidden=true;
+  }
   if(previousMatch!==match.id||!continuous||input.timeoutActive){selected=null;resetReplay();}
   if(replaying&&(!activeMoment||!next?.moments.some(m=>signature(m)===signature(activeMoment))))resetReplay();
   if(newRevision&&!(replaying&&wasReplaying)){cancelDirector();stop();}
@@ -648,5 +774,8 @@ export function createLiveCourt(doc){
   if(!replaying&&arena.button.getAttribute('aria-expanded')!=='true'&&(newer||firstPoint))direct(next.moments.at(-1),input.commentary);
   if(finishedSet&&motionOK())ground.dataset.setWin=match.status==='finished'?'match':'set';
   return true;
- },suspend(){identities=null;frameSuspended=true;previousFresh=false;arena.suspend();resetReplay();},setVisible(visible){if(displayEnabled===visible)return;displayEnabled=visible;arena.setVisible(visible);if(!visible)exitReplay();}};
+ },suspend(){
+  identities=null;frameSuspended=true;previousFresh=false;arena.suspend();resetReplay();
+  if(current){current={...current,fresh:false};paint(false);}
+ },setVisible(visible){if(displayEnabled===visible)return;displayEnabled=visible;arena.setVisible(visible);if(!visible)exitReplay();}};
 }
