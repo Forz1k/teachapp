@@ -88,3 +88,71 @@ test('Rejected API bearer clears connected state without replay or sign-in; 503 
  assert.equal(runtime.status(),null);assert.equal(link.isActive(),false);assert.equal(runtime.remembered(),false);assert.equal(issued,1);assert.equal(calls,2);assert.equal(changes,2);
  await assert.rejects(runtime.request('devices'));assert.equal(calls,2);
 });
+
+test('Revoke-all requires a server receipt, stops borrowed sessions and forgets this device only after success',async()=>{
+ const config={...cfg,workspace:'all-devices'};
+ let ack=null,calls=0;
+ const fetcher=async(url,opts)=>{
+  if(url.startsWith('https://identitytoolkit.googleapis.com/'))return reply({localId:'owner-uid',idToken,refreshToken:'test-refresh',expiresIn:'3600'});
+  const path=new URL(url).pathname.split('/').slice(4).join('/');
+  if(path==='identity/device')return reply({workspaceId:config.workspace,token:token1,device:{id:'pc'}},201);
+  if(path==='me')return reply({workspaceId:config.workspace,member,deviceId:'pc',deviceExpiresAt:Date.now()+600000});
+  if(path==='devices/revoke-all'){calls++;assert.equal(opts.method,'POST');assert.equal(opts.body,'{}');return ack?reply(ack):reply({error:'route'},404);}
+  throw Error('Unexpected request '+path);
+ };
+ const runtime=createAccountRuntime({config,location,storage,fetcher,permitted:()=>true,encrypted:()=>false,locks:{request:async(_,fn)=>fn()}});
+ await runtime.signIn({email:'synthetic@example.invalid',password:'synthetic-password',deviceName:'PC',rememberLogin:true});
+ const linked=await runtime.borrowFirebase(cfg.firebase.apiKey,'owner-uid');
+ await assert.rejects(runtime.logoutEverywhere(),e=>e.status===404);
+ ack={revoked:true,revokedCount:0};
+ await assert.rejects(runtime.logoutEverywhere(),/не подтвердил/);
+ assert.equal(runtime.remembered(),true);assert.ok(linked.isActive());
+ ack={revoked:true,revokedCount:2};
+ assert.deepEqual(await runtime.logoutEverywhere(),{revokedCount:2,forgotten:true});
+ assert.equal(runtime.status(),null);assert.equal(runtime.remembered(),false);assert.equal(linked.isActive(),false);
+ assert.equal(await firebaseDeviceVault(config,config.workspace,{location}).load(),null);assert.equal(calls,3);
+});
+
+test('Synthetic remembered watch needs an unchanged local grant and never holds the account lock during the wait',async()=>{
+ const config={...cfg,origin:'https://platform-ui.example.invalid',apiOrigin:'https://platform-api.example.invalid',workspace:'remembered-watch',tidV2Lab:true,tidWatchSynthetic:true,tidRestoreSynthetic:true,tidConflictSynthetic:true,tidGradeFenceSynthetic:true,tidGradePartialSynthetic:true,firebase:{...cfg.firebase,projectId:'teachapp-synthetic'}};
+ const location=new URL(config.origin+config.appPath),markers=new Map();
+ const storage={getItem:k=>markers.get(k)??null,setItem:(k,v)=>markers.set(k,v),removeItem:k=>markers.delete(k)};
+ let row,held=0,watches=0;
+ const entered=Promise.withResolvers(),release=Promise.withResolvers();
+ const protectedStore=()=>({
+  async load(){return row&&{...row};},
+  async loadForWatch(){return row&&{...row};},
+  async remember(_b,value){row={generation:'synthetic-generation',refreshToken:value};return row.generation;},
+  async rotate(_b,generation,value){if(row?.generation!==generation)return false;row={generation,refreshToken:value};return true;}
+ });
+ const fetcher=async(url,opts)=>{
+  if(url.startsWith('https://identitytoolkit.googleapis.com/'))return reply({localId:'owner-uid',idToken,refreshToken:'test-refresh',expiresIn:'3600'});
+  const path=new URL(url).pathname.split('/').slice(4).join('/');
+  if(path==='identity/device')return reply({workspaceId:config.workspace,token:token1,device:{id:'pc'}},201);
+  assert.equal(opts.headers.Authorization,'Bearer '+token1);
+  if(path==='me')return reply({workspaceId:config.workspace,member,deviceId:'pc',deviceExpiresAt:Date.now()+600000});
+  if(path==='account-sync/v2/watch/3'){assert.equal(held,0);watches++;entered.resolve();await release.promise;return reply({revision:4});}
+  throw Error('Unexpected request '+path);
+ };
+ const locks={async request(_name,fn){assert.equal(++held,1);try{return await fn();}finally{held--;} }};
+ const runtime=createAccountRuntime({config,location,storage,fetcher,permitted:()=>true,encrypted:()=>true,protectedStore,locks});
+ assert.equal(runtime.canCaptureSyntheticGradeConflicts(),true);
+ assert.equal(runtime.canPartiallySyncSyntheticGrades(),true);
+ assert.equal(createAccountRuntime({config,location,encrypted:()=>false,locks}).canCaptureSyntheticGradeConflicts(),false);
+ const foreign={...config,origin:cfg.origin,apiOrigin:cfg.apiOrigin};
+ assert.equal(createAccountRuntime({config:foreign,location:new URL(foreign.origin+foreign.appPath),encrypted:()=>true,locks}).canCaptureSyntheticGradeConflicts(),false);
+ assert.equal(createAccountRuntime({config:foreign,location:new URL(foreign.origin+foreign.appPath),encrypted:()=>true,locks}).canPartiallySyncSyntheticGrades(),false);
+ assert.equal(createAccountRuntime({config:{...config,tidGradeFenceSynthetic:false},location,encrypted:()=>true,locks}).canPartiallySyncSyntheticGrades(),false);
+ await runtime.signIn({email:'synthetic@example.invalid',password:'synthetic-password',deviceName:'PC',rememberLogin:true});
+ assert.equal(markers.size,0);
+ const wait=runtime.waitForTidRevision(3),rejected=assert.rejects(wait,/Сохранённый вход изменился/);
+ await entered.promise;
+ try{
+  assert.equal((await runtime.request('me')).deviceId,'pc');
+  row=null; // Simulates a local removal while the response is outstanding.
+ }finally{release.resolve();}
+ await rejected;
+ await assert.rejects(runtime.waitForTidRevision(3),/Сохранённый вход изменился/);
+ assert.equal(watches,1);
+ runtime.close();
+});

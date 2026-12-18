@@ -2,7 +2,8 @@ import {coachBrand,studioIcon} from './coach-studio-design.js';
 /* app.js — точка входа: маршрутизация между табами, инициализация, service worker. */
 
 import * as store from './store.js';
-import {NATIVE_STORAGE_FENCED_EVENT,isEncryptedStorage,encryptedStorageAllowed,getAll} from './db.js';
+import {NATIVE_STORAGE_FENCED_EVENT,isEncryptedStorage,encryptedStorageAllowed,protectedTidWatchRevision,get,getAll} from './db.js';
+import {PROTECTED_TID_LOCAL_COMMIT} from './encrypted-storage.js';
 import {scrubPrivateDocument} from './vault-owner-lifecycle.js';
 import {displayClassName} from './model.js';
 import * as ui from './ui.js';
@@ -26,16 +27,16 @@ import {readNavigation,saveNavigation,coachRoutes,schoolRoutes} from './design.j
 import {animateOnce} from './motion.js';
 import {readSyncIdentity} from './device-trust.js';
 import {installPrivacyShield,screenLockEnabled} from './privacy-shield.js';
-import {openSyncSession,runPersonalSync,autoSyncStatus,syncRetryDelay,syncAttemptRuntime} from './auto-sync.js';
+import {openSyncSession,runPersonalSync,autoSyncStatus,syncRetryDelay,syncAttemptRuntime,createCommitSyncTrigger} from './auto-sync.js';
 import {accountRuntime} from './account-runtime.js';
-import {runTidSync,tidSyncStatus,tidSyncLabel,tidNeedsFirstReview,TID_INTERVAL} from './tid-sync.js';
+import {runTidSync,tidSyncStatus,tidSyncLabel,tidNeedsFirstReview,TID_INTERVAL,protectedTidRetryDelay,clearTidSyncReport} from './tid-sync.js';
 import {openTeachAppId} from './screens/teachapp-id.js';
 import {restoreLinkedPortals,recoverQueuedPortals} from './public-publisher.js';
 let restoringAccount=null;
 const accountVisible=()=>navigator.onLine!==false&&document.visibilityState!=='hidden'&&!document.body.classList.contains('privacy-covered')&&encryptedStorageAllowed();
 const restoreRememberedAccount=()=>{
  const account=accountRuntime();
- if(!account.configured||!accountVisible()||(!account.status()&&!account.remembered()))return;
+ if(!account.configured||!accountVisible()||(!account.status()&&!account.remembered()&&!account.protectedRestoreEnabled()))return;
  if(restoringAccount)return restoringAccount;
  restoringAccount=(async()=>{
   if(!account.status()||account.remembered())await account.restore();
@@ -76,10 +77,23 @@ let storageRevoked=false;
 window.addEventListener(NATIVE_STORAGE_FENCED_EVENT,()=>{
  if(storageRevoked)return;storageRevoked=true;store.revokeNativeView();scrubPrivateDocument();location.reload();
 });
-window.addEventListener('teachapp:encrypted-locked',()=>{storageRevoked=true;clearAutoRetry(true);clearResumeSync();stopForegroundSync();store.revokeNativeView();});
+window.addEventListener('teachapp:encrypted-locked',()=>{storageRevoked=true;clearAutoRetry(true);clearResumeSync();commitSync.reset();stopForegroundSync();store.revokeNativeView();});
 let syncSession=null,autoBusy=false,autoAttempt=0;
 let syncHint='',autoRetryTimer=null,autoRetryCount=0;
 let foregroundSync=null,resumeSyncTimer=null,autoSyncAfter=0;
+const syncDevice=account=>{
+ const s=account.status();
+ return s?JSON.stringify([s.uid,s.workspace,s.deviceId]):null;
+};
+let currentSyncDevice=null;
+const commitSync=createCommitSyncTrigger({
+ scope:()=>{const a=accountRuntime();return a.nativeSyncEnabled&&a.tidV2LabEnabled===true&&isEncryptedStorage()&&encryptedStorageAllowed()?syncDevice(a):null;},
+ allowed:()=>!storageRevoked&&!autoBusy&&!!syncSession&&autoRetryTimer===null&&accountVisible()&&!editingSurface(),
+ run:()=>maybeAutoSync(false,false,false,true)
+});
+function editingSurface(){
+ return ui.isCoachSurfaceOpen()||document.querySelector('.dialog-backdrop,.privacy-cover')||document.activeElement?.matches('input,textarea,select,[contenteditable=true]');
+}
 const RESUME_SYNC_GRACE=6000,AUTO_SYNC_BUDGET=10000,MANUAL_SYNC_BUDGET=30000;
 function stopForegroundSync(){foregroundSync?.abort();}
 function clearResumeSync(){if(resumeSyncTimer!==null)clearTimeout(resumeSyncTimer);resumeSyncTimer=null;}
@@ -95,25 +109,26 @@ function clearAutoRetry(reset=false){if(autoRetryTimer!==null)clearTimeout(autoR
 function updateSyncIndicator(){
  const node=appRoot.querySelector('.personal-sync-action');if(!node)return;
  const native=accountRuntime().nativeSyncEnabled,report=native?tidSyncStatus():autoSyncStatus(),problem=report.phase==='interrupted'||report.areas.some(x=>!['synced','setup'].includes(x.status)),setup=report.areas.some(x=>x.status==='setup');
- const label=native?tidSyncLabel(report):navigator.onLine===false?'Нет сети · данные сохранены локально':syncHint||(report.areas.some(x=>x.reason==='remote-unconfirmed')?'Обмен остановлен · сравните ревизии перед повторной записью':report.areas.some(x=>x.reason==='migration-binding')?'Незавершённый перенос · откройте настройки':report.areas.some(x=>x.reason==='packet-too-large')?'Пакет превышает лимит сервера · откройте настройки':report.areas.some(x=>x.reason==='newer-backup-format')?'Обновите TeachApp на всех устройствах · данные сохранены':problem?'Требуется проверка синхронизации':setup?'Нужно подтвердить первое подключение':report.at?'Последняя проверка: '+new Date(report.at).toLocaleTimeString('ru-RU',{hour:'2-digit',minute:'2-digit'}):'Синхронизировать сейчас');
+ const waiting=native&&commitSync.isDirty()&&report.phase!=='running'&&!problem&&!setup;
+ const label=native?(waiting?(navigator.onLine===false?'Нет сети · данные сохранены':'Есть изменения на устройстве · ждут отправки'):tidSyncLabel(report)):navigator.onLine===false?'Нет сети · данные сохранены локально':syncHint||(report.areas.some(x=>x.reason==='remote-unconfirmed')?'Обмен остановлен · сравните ревизии перед повторной записью':report.areas.some(x=>x.reason==='migration-binding')?'Незавершённый перенос · откройте настройки':report.areas.some(x=>x.reason==='packet-too-large')?'Пакет превышает лимит сервера · откройте настройки':report.areas.some(x=>x.reason==='newer-backup-format')?'Обновите TeachApp на всех устройствах · данные сохранены':problem?'Требуется проверка синхронизации':setup?'Нужно подтвердить первое подключение':report.at?'Последняя проверка: '+new Date(report.at).toLocaleTimeString('ru-RU',{hour:'2-digit',minute:'2-digit'}):'Синхронизировать сейчас');
  if(node.classList.contains('cs-shell-utility')){const caption=node.querySelector('span');if(caption)caption.textContent=label;}
- node.title=label;node.setAttribute('aria-label','Синхронизировать сейчас. '+label);node.dataset.status=navigator.onLine===false?'offline':problem?'review':report.at&&!setup?'ok':'idle';
+ node.title=label;node.setAttribute('aria-label','Синхронизировать сейчас. '+label);node.dataset.status=navigator.onLine===false?'offline':problem?'review':!waiting&&report.at&&!setup&&(!native||report.areas.some(x=>x.status==='synced'&&!x.pendingLocal))?'ok':'idle';
 }
 function safeAutoRoute(){
  return store.state.currentTab==='today'||store.state.currentTab==='coach'&&navigation.coach==='home';
 }
-async function maybeAutoSync(initial=false,manual=false,retry=false){
+async function maybeAutoSync(initial=false,manual=false,retry=false,committed=false){
  const account=accountRuntime(),native=account.nativeSyncEnabled;
- if(!manual&&!initial&&Date.now()<autoSyncAfter)return;
+ if(!manual&&!initial&&(Date.now()<autoSyncAfter||!retry&&native&&account.tidV2LabEnabled===true&&autoRetryTimer!==null))return;
  if(storageRevoked||!encryptedStorageAllowed()||autoBusy||document.body.classList.contains('privacy-covered'))return;
  if(native&&!account.status()){if(manual)openTeachAppId();return;}
  if(!native&&!readSyncIdentity())return;
  if(!syncSession||navigator.onLine===false||document.visibilityState==='hidden'){
   if(manual)ui.toast(navigator.onLine===false?'Нет интернета. Изменения сохранены на устройстве.':'Откройте синхронизацию в настройках для ручного обмена.');return;
  }
- if(!initial&&(ui.isCoachSurfaceOpen()||document.querySelector('.dialog-backdrop,.privacy-cover')||document.activeElement?.matches('input,textarea,select,[contenteditable=true]')||!manual&&(!native&&!safeAutoRoute()||!retry&&Date.now()-autoAttempt<TID_INTERVAL-5000)))return;
- clearAutoRetry(manual);autoBusy=true;autoAttempt=Date.now();syncHint='Синхронизация…';updateSyncIndicator();
- const oldTabbar=tabbarEl;
+ if(!initial&&(editingSurface()||!manual&&(!native&&!safeAutoRoute()||!retry&&!committed&&Date.now()-autoAttempt<TID_INTERVAL-5000)))return;
+ clearAutoRetry(manual||native&&account.tidV2LabEnabled===true&&!retry);autoBusy=true;autoAttempt=Date.now();syncHint='Синхронизация…';updateSyncIndicator();
+ const oldTabbar=tabbarEl,commitVersion=commitSync.version();
  const attempt=new AbortController();foregroundSync=attempt;
  const budget=manual?MANUAL_SYNC_BUDGET:AUTO_SYNC_BUDGET,deadline=Date.now()+budget;
  const timer=setTimeout(()=>attempt.abort(),budget);
@@ -128,16 +143,18 @@ async function maybeAutoSync(initial=false,manual=false,retry=false){
   const permitted=()=>!attempt.signal.aborted&&Date.now()<deadline&&!storageRevoked&&encryptedStorageAllowed()&&document.visibilityState!=='hidden'&&!document.body.classList.contains('privacy-covered');
   const result=await syncSession.exclusive(()=>native?runTidSync({runtime:syncAttemptRuntime(account,attempt.signal),permitted}):runPersonalSync({permitted,signal:attempt.signal}));
   if(result?.areas.some(x=>x.changed))await store.load();
+  if(!attempt.signal.aborted&&native&&result?.areas.some(x=>x.status==='synced'&&!x.pendingLocal))commitSync.settle(commitVersion);
   syncHint=attempt.signal.aborted?'Синхронизация отложена · записи на устройстве':result?'':'Другая вкладка открыта · обмен отложен';
   if(attempt.signal.aborted){if(manual&&document.visibilityState==='visible'&&!document.body.classList.contains('privacy-covered'))ui.toast('Обмен остановлен. Записи остались на устройстве.');return;}
-   const delay=native?null:syncRetryDelay(result,autoRetryCount),code=native?null:readSyncIdentity();
-   if(delay!==null&&code&&navigator.onLine!==false){
-    autoRetryCount++;syncHint='Временная ошибка · повторная проверка через '+(delay/1000)+' с';
+   const v2=native&&account.tidV2LabEnabled===true,device=v2?syncDevice(account):null;
+   const delay=v2?protectedTidRetryDelay(result,autoRetryCount):native?null:syncRetryDelay(result,autoRetryCount),code=native?null:readSyncIdentity();
+   if(delay!==null&&(code||device)&&navigator.onLine!==false){
+    autoRetryCount++;if(!native)syncHint='Временная ошибка · повторная проверка';
     autoRetryTimer=setTimeout(()=>{
      autoRetryTimer=null;syncHint='';updateSyncIndicator();
-     if(readSyncIdentity()===code)void maybeAutoSync(false,false,true);
+     if(device?syncDevice(account)===device:readSyncIdentity()===code)void maybeAutoSync(false,false,true);
     },delay);
-   }else if(result&&!result.areas.some(x=>x.retryable===true))autoRetryCount=0;
+   }else if(result&&(v2?(!retry||!result.areas.some(x=>x.retryable===true||x.pendingLocal===true||x.status==='retry')):!result.areas.some(x=>x.retryable===true)))autoRetryCount=0;
   if(manual&&native){firstReview=tidNeedsFirstReview(result);if(!firstReview)ui.toast(result?tidSyncLabel(result):'Закройте другие вкладки TeachApp.');}
   else if(manual){const needsReview=result&&(result.phase!=='finished'||result.areas.some(x=>!['synced','setup'].includes(x.status))),hasSetup=result?.areas.some(x=>x.status==='setup');ui.toast(!result?'Закройте другие вкладки TeachApp.':needsReview?'Проверьте синхронизацию в настройках.':hasSetup?'Проверьте первичное подключение контуров в настройках.':'Синхронизация завершена.');}
  }catch{syncHint='Обмен не завершён';if(manual)ui.toast(syncHint);}
@@ -469,8 +486,25 @@ async function boot() {
   window.addEventListener('teachapp:privacy-visibility',()=>{if(document.body.classList.contains('privacy-covered'))stopForegroundSync();});
   window.addEventListener('focus',refreshPeriod);
   window.addEventListener('teachapp:privacy-visibility',restoreRememberedAccount);
-  window.addEventListener('teachapp:account-changed',()=>{if(accountRuntime().status()){void restoreRememberedAccount();if(accountRuntime().nativeSyncEnabled)void maybeAutoSync();}});
+  currentSyncDevice=syncDevice(accountRuntime());
+  let pendingProtectedSignIn=null;
+  window.addEventListener('teachapp:account-changed',()=>{
+   const account=accountRuntime(),device=syncDevice(account);
+   if(device!==currentSyncDevice){
+    currentSyncDevice=device;commitSync.reset();stopForegroundSync();clearAutoRetry(true);clearTidSyncReport();autoAttempt=0;
+    pendingProtectedSignIn=device&&account.nativeSyncEnabled&&account.tidV2LabEnabled===true&&isEncryptedStorage()&&ui.isSheetOpen()?device:null;
+   }
+   if(device){void restoreRememberedAccount();if(account.nativeSyncEnabled)void maybeAutoSync();}
+  });
+  // Signing in from a sheet cannot start a foreground exchange while it is
+  // open. Reuse the normal bounded resume after dismissal, only for this login.
+  window.addEventListener('teachapp:sheet-content',()=>{
+   if(!pendingProtectedSignIn||ui.isSheetOpen())return;
+   const device=pendingProtectedSignIn;pendingProtectedSignIn=null;
+   if(device===syncDevice(accountRuntime())&&!storageRevoked&&accountVisible())deferResumeSync();
+  });
   window.addEventListener('teachapp:tid-sync-status',updateSyncIndicator);
+  window.addEventListener(PROTECTED_TID_LOCAL_COMMIT,()=>{commitSync.note();updateSyncIndicator();});
   // Offline final scores are durable even after the editor closes. Reconnect
   // only saved, previously authorized queues; active LIVE owns its own retry.
   window.addEventListener('online',restorePendingPublications);
@@ -481,6 +515,39 @@ async function boot() {
   setInterval(restorePendingPublications,TID_INTERVAL);
   if(restoring&&!resume&&accountRuntime().nativeSyncEnabled)void restoring.then(()=>maybeAutoSync());
   setInterval(()=>{refreshPeriod();const pending=restoreRememberedAccount();if(pending)void pending.then(()=>maybeAutoSync());else void maybeAutoSync();},TID_INTERVAL);
+  // A fixed minute tick can just miss its cooldown after login or a save and
+  // delay a receive by roughly two minutes. Check the deadline more often
+  // locally; maybeAutoSync still enforces the existing network cooldown.
+  if(isEncryptedStorage()&&accountRuntime().tidV2LabEnabled===true){
+   setInterval(()=>{
+    if(!storageRevoked&&currentSyncDevice&&accountVisible()&&Date.now()-autoAttempt>=TID_INTERVAL-5000)void maybeAutoSync();
+   },5000);
+  }
+
+  if(isEncryptedStorage()&&accountRuntime().tidWatchEnabled){
+   let watch=null,nextWatchAt=0;
+   const eligible=()=>!storageRevoked&&!!currentSyncDevice&&accountVisible()&&!editingSurface()&&!autoBusy&&autoRetryTimer===null&&Date.now()>=autoSyncAfter;
+   const stopWatch=()=>{watch?.abort();nextWatchAt=0;};
+   for(const name of ['pagehide','offline','teachapp:account-changed','teachapp:encrypted-locked','teachapp:privacy-visibility'])window.addEventListener(name,stopWatch);
+   document.addEventListener('visibilitychange',()=>{if(document.hidden)stopWatch();});
+   setInterval(async()=>{
+    if(watch||!eligible()||Date.now()<nextWatchAt)return;
+    const controller=new AbortController(),device=currentSyncDevice;
+    watch=controller;
+    const current=()=>!controller.signal.aborted&&eligible()&&device===currentSyncDevice;
+    try{
+     const revision=await protectedTidWatchRevision();
+     if(!current()||!Number.isSafeInteger(revision)||revision<1)return;
+     const next=await accountRuntime().waitForTidRevision(revision,controller.signal);
+     if(next>revision){
+      nextWatchAt=Date.now()+8000;
+      if(current())await maybeAutoSync(false,false,false,true);
+     }
+    }catch(error){
+     if(!controller.signal.aborted)nextWatchAt=Date.now()+Math.max(15000,(error?.retryAfter??0)*1000);
+    }finally{if(watch===controller)watch=null;}
+   },2000);
+  }
 
   // Следим за системной темой в режиме «как в системе»
   window.matchMedia('(prefers-color-scheme: dark)').addEventListener('change', () => {
@@ -500,43 +567,7 @@ async function boot() {
 
   window.addEventListener('beforeunload', () => { /* данные уже в IndexedDB */ });
 
-  registerServiceWorker();
   installReminders({load:calendarReminderEntries});
-}
-
-/** Регистрация service worker для офлайна. */
-function registerServiceWorker() {
-  if (!('serviceWorker' in navigator)) return;
-  if (location.protocol === 'file:') {
-    // SW не работает на file:// — приложение всё равно запустится, просто без кэша
-    console.info('[teachapp] file:// — service worker не регистрируется');
-    return;
-  }
-  const sw = navigator.serviceWorker;
-  let controlled = Boolean(sw.controller);
-  sw.addEventListener('controllerchange', () => {
-    if (controlled) location.reload();
-    controlled = true;
-  });
-  async function register() {
-    try {
-      const reg = await sw.register('./sw.js');
-      let banner;
-      const offer = () => {
-        if (!reg.waiting || !sw.controller || banner?.isConnected) return;
-        banner = el('div',{class:'update-banner',role:'status'},[
-          el('span',{text:'Доступна новая версия TeachApp'}),
-          el('button',{class:'btn',type:'button',text:'Обновить',onclick:() => reg.waiting?.postMessage('skipWaiting')}),
-        ]);
-        document.body.append(banner);
-      };
-      const watch = () => reg.installing?.addEventListener('statechange', offer);
-      reg.addEventListener('updatefound', watch);
-      watch(); offer();
-    } catch { /* Уже установленная версия доступна офлайн. */ }
-  }
-  if (document.readyState === 'complete') register();
-  else window.addEventListener('load', register, {once:true});
 }
 
 boot().catch((err) => {

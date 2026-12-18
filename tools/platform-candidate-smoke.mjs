@@ -2,7 +2,7 @@
  * intercepted; no cloud configuration, actual identity provider or real data. */
 import assert from 'node:assert/strict';
 import {Miniflare,Response,convertV4MiniflareOptions} from 'miniflare';
-import {readdir,readFile,mkdtemp,rm} from 'node:fs/promises';
+import {readdir,readFile,writeFile,mkdtemp,rm} from 'node:fs/promises';
 import {join,resolve} from 'node:path';
 import {tmpdir} from 'node:os';
 import {setTimeout as sleep} from 'node:timers/promises';
@@ -14,13 +14,20 @@ import {BACKUP_VERSION} from '../js/backup.js';
 import {SCHEMA} from '../js/db.js';
 import {defaultSettings} from '../js/model.js';
 import {projectTidData} from '../js/tid-sync.js';
+import {recoverTidLedger} from '../js/tid-v2-recovery.js';
 import {tidDataDigest,buildTidDelta} from './tid-delta-lab.mjs';
 import {sealTidLedgerPacket} from '../server/tid-ledger-wire-lab.mjs';
 import {verifyTidBackup} from './tid-backup-client-lab.mjs';
 import {digestToken} from '../server/cloudflare-protocol.mjs';
 import {createPairingRequest,approvePairing,receivePairing} from '../js/account-pairing.js';
 import {FIREBASE_JWKS} from '../server/platform-firebase-identity.mjs';
+import {startMigrationQaHttps} from './platform-migration-https-qa.mjs';
 import {TID82_PILOT as pilot,TID82_PRODUCTION as production} from '../server/tid-migration-lab.mjs';
+const soakMs=Number(process.env.TEACHAPP_PROTECTED_SOAK_MS??0);
+const gradeReviewQa=process.env.TEACHAPP_GRADE_REVIEW_QA==='1';
+const rollbackQa=process.env.TEACHAPP_PROTECTED_ROLLBACK_QA==='1';
+assert.ok(Number(gradeReviewQa)+Number(rollbackQa)+Number(soakMs>0)<=1,'Run grade review, rollback and soak separately');
+assert.ok(Number.isInteger(soakMs)&&(soakMs===0||soakMs===30000||soakMs===3600000),'Use the quick 30 s rehearsal or the full 60 min synthetic soak');
 const [bundle]=process.argv.slice(2),entries=(await readdir(bundle)).filter(n=>/\.(m?js)$/.test(n));assert.equal(entries.length,1);
 const script=await readFile(resolve(bundle,entries[0]),'utf8'),dir=await mkdtemp(join(tmpdir(),'teachapp-platform-candidate-'));
 const apiOrigin='https://platform-api.example.invalid',origin='https://platform-ui.example.invalid',issuer='https://identity.example.invalid/',audience='teachapp-candidate',clientId='candidate-test';
@@ -46,8 +53,11 @@ const createRuntime=()=>new Miniflare(convertV4MiniflareOptions({name:'teachapp-
   return new Response(null,{status:req.url===endpoint?201:403});
 }}));
 let mf=createRuntime();
+let closedMigrationHttps=null;
 async function call(w,path,secret,method='GET',body){
- const res=await mf.dispatchFetch(apiOrigin+'/v1/workspaces/'+w+'/'+path,{method,headers:{Origin:origin,'CF-Connecting-IP':w==='tid-migrate'?'192.0.2.11':w==='tid-ui'?'192.0.2.20':w==='tid-main'?'192.0.2.30':'192.0.2.10',Authorization:'Bearer '+secret,...(body===undefined?{}:{'Content-Type':'application/json'})},...(body===undefined?{}:{body:JSON.stringify(body)})});
+ const route='/v1/workspaces/'+w+'/'+path;
+ const init={method,headers:{Origin:origin,'CF-Connecting-IP':w==='tid-migrate'?'192.0.2.11':w==='tid-ui'?'192.0.2.20':w==='tid-main'?'192.0.2.30':'192.0.2.10',Authorization:'Bearer '+secret,...(body===undefined?{}:{'Content-Type':'application/json'})},...(body===undefined?{}:{body:JSON.stringify(body)})};
+ const res=await (w==='tid-migrate'&&closedMigrationHttps?closedMigrationHttps.fetch(route,init):mf.dispatchFetch(apiOrigin+route,init));
  return {status:res.status,...await res.json()};
 }
 try{
@@ -165,6 +175,10 @@ try{
  console.log('TID SYNC PASS: opt-in, independent devices, isolated workspace, CAS, chunked SQLite persistence after restart.');
  // Separate synthetic workspace, actual Worker routes and durable protocol fence.
  assert.equal((await call('firebase-w','account-sync/v2/status',pc.token)).status,404);
+ if(process.env.TEACHAPP_QA_CLOUDFLARED){
+  assert.equal(firebaseProject,'teachapp-synthetic');
+  closedMigrationHttps=await startMigrationQaHttps(process.env.TEACHAPP_QA_CLOUDFLARED,(route,init)=>mf.dispatchFetch(apiOrigin+route,{...init,headers:{...init.headers,Origin:origin,'CF-Connecting-IP':'192.0.2.11'}}));
+ }
  const migrationOwner=await call('tid-migrate','identity/setup',await firebaseToken('firebase-owner'),'POST',{credential:root,name:'Synthetic migration',recoveryHash:await digestToken(random())});assert.equal(migrationOwner.status,201);
  const mpc=await call('tid-migrate','identity/device',await firebaseToken('firebase-owner'),'POST',{name:'Migration PC'}),mphone=await call('tid-migrate','identity/device',await firebaseToken('firebase-owner'),'POST',{name:'Migration phone'});
  assert.equal(mpc.status,201);assert.equal(mphone.status,201);
@@ -173,13 +187,21 @@ try{
  data.classes.push({id:'one',name:'Synthetic class',gradeLevel:7});
  const oldEnvelope=await encryptBackup({app:'teachapp-tid-sync',version:1,backupVersion:BACKUP_VERSION,binding:oldKey.binding,revision:1,data},oldKey.key);
  assert.equal((await mcall('snapshot','PUT',{expectedRevision:0,envelope:oldEnvelope})).revision,1);
- const originalDigest=await tidDataDigest(data),confirm={expectedRevision:1,expectedDigest:originalDigest,confirmed:true,backupVerified:true};
+ const originalDigest=await tidDataDigest(data);
+ // Independent encrypted copy outside the Worker databases, reopened before
+ // switching. This transport fixture uses no real journal data.
+ const copyPath=join(dir,'synthetic-independent-copy.json'),copyPassword=random();
+ await writeFile(copyPath,JSON.stringify(await encryptBackup({data},copyPassword)),{flag:'wx',mode:0o600});
+ const localCopy=await decryptBackup(JSON.parse(await readFile(copyPath,'utf8')),copyPassword);
+ assert.equal(await tidDataDigest(localCopy.data),originalDigest);
+ const confirm={expectedRevision:1,expectedDigest:originalDigest,confirmed:true,backupVerified:true};
  bindings.TEACHAPP_TID_V2_LAB_ENABLED='true';await mf.dispose();mf=createRuntime();
  assert.equal((await mcall('v2/status')).mode,'v1');
  assert.equal((await mcall('v2/migrate','POST',{...confirm,backupVerified:false})).status,400);
  assert.equal((await mcall('v2/migrate','POST',{...confirm,expectedDigest:'f'.repeat(64)})).status,409);
  assert.equal((await mcall('v2/migrate','POST',confirm,'f'.repeat(64))).status,401);
  assert.equal((await mcall('v2/migrate','POST',confirm)).status,201);
+ assert.equal((await mcall('v2/watch/0')).status,404,'revision watch is disabled unless explicitly enabled for synthetic QA');
  assert.equal((await mcall('snapshot','PUT',{expectedRevision:1,envelope:oldEnvelope},mphone.token)).status,409);
  assert.equal((await mcall('key')).status,409);
  const v2=await mcall('v2/key');assert.equal(v2.status,200);assert.notEqual(v2.key,oldKey.key);
@@ -203,7 +225,17 @@ try{
  const rolled=await mcall('snapshot');assert.equal(rolled.revision,2);
  assert.equal(await tidDataDigest((await decryptBackup(rolled.envelope,oldKey.key)).data),await tidDataDigest(next));
  assert.equal((await mcall('v2/migrate','POST',confirm)).status,409);
+ const peerRolled=await mcall('snapshot','GET',undefined,mphone.token);assert.equal(peerRolled.revision,2);
+ assert.equal(await tidDataDigest((await decryptBackup(peerRolled.envelope,oldKey.key)).data),await tidDataDigest(next));
+ if(closedMigrationHttps){
+  closedMigrationHttps.close();closedMigrationHttps=null;
+  console.log('EXTERNAL HTTPS MIGRATION PASS: isolated synthetic workspace, two device sessions, legacy encryption, durable restart and rollback.');
+ }
+
  console.log('TID V2 MIGRATION LAB PASS: real bundled Worker, atomic fence, backup, delta, restart, disable fail-closed, forward rollback with latest data.');
+ if(process.env.TEACHAPP_QA_MIGRATION_ONLY==='1'){
+  assert.ok(process.env.TEACHAPP_QA_CLOUDFLARED,'Migration-only mode requires the external test gate');
+ }else{
  // Actual browser modules, independent persistent IndexedDB contexts, HTTP
  // routed into this exact bundled worker. All requests intercepted.
  const browserOwner=await call('tid-ui','identity/setup',await firebaseToken('firebase-owner'),'POST',{credential:root,name:'Synthetic TID UI',recoveryHash:await digestToken(random())});assert.equal(browserOwner.status,201);
@@ -229,81 +261,164 @@ try{
     }
     return route.abort();
    });
-   const page=await context.newPage();page.on('pageerror',e=>errors.push(e.message));page.on('console',m=>{if(m.type()==='warning'||m.type()==='error')trace.push([m.type(),m.text().slice(0,200)]);});page.on('requestfailed',r=>trace.push(['requestfailed',new URL(r.url()).pathname,r.failure()?.errorText]));
-   await page.goto(origin+'/tools/tid-ui-lab.html');await page.locator('#device').fill(name);await page.locator('#credential').fill(secret);
-   return {context,page};
-  }
-  const idle=page=>page.waitForFunction(()=>document.body.dataset.busy==='false');
-  const click=async(page,id)=>{await idle(page);await page.locator('#'+id).click();await idle(page);};
-  const status=async(page,value)=>{try{await page.waitForFunction(v=>document.querySelector('#status').textContent.includes(v),value,{timeout:10000});await idle(page);}catch(e){throw Error('Expected '+value+'; actual '+await page.locator('#status').textContent()+'; browser '+JSON.stringify({errors,trace:trace.slice(-24)}));}};
-  const preflight=await call('tid-ui','account-sync/v2/status',uiPC.token);assert.equal(preflight.status,200,JSON.stringify({status:preflight.status,error:preflight.error}));assert.equal(preflight.mode,'v1');
-  const a=await uiPage('pc',uiPC.token,'192.0.2.21',{width:1280,height:900}),b=await uiPage('phone',uiPhone.token,'192.0.2.22',{width:390,height:844});
-  await click(a.page,'connect');await status(a.page,'Протокол: v1');await click(a.page,'migration-review');await status(a.page,'Проверен снимок 8.1');
-  await a.page.locator('#backup-confirm').check();await click(a.page,'migrate');await a.page.locator('#records').getByText('Synthetic class · one').waitFor();await idle(a.page);
-  await click(b.page,'connect');await b.page.locator('#records').getByText('Synthetic class · one').waitFor();await idle(b.page);
-  await a.page.locator('#record-id').fill('new');await a.page.locator('#record-name').fill('Synthetic browser edit');await click(a.page,'add');await click(a.page,'sync');await status(a.page,'synced');
-  await click(b.page,'sync');await b.page.locator('#records').getByText('Synthetic browser edit · new').waitFor();await idle(b.page);
-  await a.page.locator('#records li').filter({hasText:'Synthetic class · one'}).getByRole('button',{name:'Удалить'}).click();await idle(a.page);
-  await click(a.page,'sync');await status(a.page,'deletion');await click(a.page,'review');await status(a.page,'review-ready');await a.page.locator('#delete-confirm').check();await click(a.page,'resolve');await status(a.page,'synced');
-  await a.page.locator('#restore-id').fill('one');await click(a.page,'restore-review');await status(a.page,'review');await click(a.page,'restore');await status(a.page,'restored');await click(a.page,'sync');await status(a.page,'synced');
-  await click(a.page,'backup');await status(a.page,'verified');await click(a.page,'compact');await status(a.page,'compacted');
-  await click(b.page,'sync');await status(b.page,'synced');assert.equal(await b.page.locator('#records li').count(),2);
-  await b.page.reload();await b.page.locator('#device').fill('phone');await b.page.locator('#credential').fill(uiPhone.token);await click(b.page,'connect');await status(b.page,'synced');assert.equal(await b.page.locator('#records li').count(),2);
-  assert.equal(await b.page.evaluate(()=>document.documentElement.scrollWidth<=innerWidth),true);
-  assert.equal(await a.page.locator('#credential').inputValue(),'');assert.deepEqual(errors,[]);
-  console.log('TID V2 BROWSER LAB PASS: real HTTP Worker, migration, independent PC and phone IndexedDB, delete review, selected restore, backup and compaction, reconnect and mobile layout.');
-  // Actual main PWA, protected v11, normal TID sign-in and the same real
-  // bundled Worker. A separate browser context and workspace contain no user data.
-  await a.context.close();await b.context.close();
-  const mainOwner=await call('tid-main','identity/setup',await firebaseToken('firebase-owner'),'POST',{credential:root,name:'Main protected UI',recoveryHash:await digestToken(random())});assert.equal(mainOwner.status,201);
-  const mainDevice=await call('tid-main','identity/device',await firebaseToken('firebase-owner'),'POST',{name:'Synthetic source'});assert.equal(mainDevice.status,201);
-  const mainCall=(path,method='GET',body)=>call('tid-main','account-sync/'+path,mainDevice.token,method,body);
-  const mainKey=await mainCall('key'),mainEnvelope=await encryptBackup({app:'teachapp-tid-sync',version:1,backupVersion:BACKUP_VERSION,binding:mainKey.binding,revision:1,data},mainKey.key);
-  assert.equal((await mainCall('snapshot','PUT',{expectedRevision:0,envelope:mainEnvelope})).revision,1);
-  assert.equal((await mainCall('v2/migrate','POST',confirm)).status,201);
-  const main=await browser.newContext({viewport:{width:390,height:844},locale:'ru-RU',serviceWorkers:'block'});
-  try{
-   const mainErrors=[],config={origin,apiOrigin,appPath:'/',workspace:'tid-main',tidSync:true,tidV2Lab:true,firebase:{projectId:firebaseProject,apiKey:'synthetic_public_key'}};
-   const mime={'.html':'text/html; charset=utf-8','.js':'text/javascript; charset=utf-8','.mjs':'text/javascript; charset=utf-8','.css':'text/css; charset=utf-8','.svg':'image/svg+xml','.json':'application/json','.webmanifest':'application/manifest+json','.png':'image/png'};
-   await main.route('**/*',async route=>{
-    const req=route.request(),u=new URL(req.url()),headers={'Access-Control-Allow-Origin':origin,'Access-Control-Allow-Methods':'GET, POST, PUT, OPTIONS','Access-Control-Allow-Headers':'Authorization, Content-Type','Content-Type':'application/json'};
-    if(u.origin===origin){
-     if(u.pathname==='/js/teachapp-id-config.js')return route.fulfill({status:200,contentType:'text/javascript',body:'export const teachappIdConfig = '+JSON.stringify(config)+';'});
-     const name=u.pathname==='/'?'/index.html':u.pathname;
-     if(!/^\/[A-Za-z0-9_./-]+$/.test(name)||name.includes('..'))return route.abort();
-     try{return route.fulfill({status:200,contentType:mime[name.slice(name.lastIndexOf('.'))]??'application/octet-stream',body:await readFile(resolve('.'+name))});}catch{return route.fulfill({status:404,body:''});}
-    }
-    if(u.origin==='https://identitytoolkit.googleapis.com'){
-     if(req.method()==='OPTIONS')return route.fulfill({status:204,headers});
-     if(u.pathname==='/v1/accounts:signInWithPassword')return route.fulfill({status:200,headers,body:JSON.stringify({localId:'firebase-owner',idToken:await firebaseToken('firebase-owner'),refreshToken:'synthetic-refresh',expiresIn:'3600'})});
+    const page=await context.newPage();page.on('pageerror',e=>errors.push(e.message));page.on('console',m=>{if(m.type()==='warning'||m.type()==='error')trace.push([m.type(),m.text().slice(0,200)]);});page.on('requestfailed',r=>trace.push(['requestfailed',new URL(r.url()).pathname,r.failure()?.errorText]));
+    await page.goto(origin+'/tools/tid-ui-lab.html');await page.locator('#device').fill(name);await page.locator('#credential').fill(secret);
+    return {context,page};
+   }
+   const idle=page=>page.waitForFunction(()=>document.body.dataset.busy==='false');
+   const click=async(page,id)=>{await idle(page);await page.locator('#'+id).click();await idle(page);};
+   const status=async(page,value)=>{try{await page.waitForFunction(v=>document.querySelector('#status').textContent.includes(v),value,{timeout:10000});await idle(page);}catch(e){throw Error('Expected '+value+'; actual '+await page.locator('#status').textContent()+'; browser '+JSON.stringify({errors,trace:trace.slice(-24)}));}};
+   const preflight=await call('tid-ui','account-sync/v2/status',uiPC.token);assert.equal(preflight.status,200,JSON.stringify({status:preflight.status,error:preflight.error}));assert.equal(preflight.mode,'v1');
+   const a=await uiPage('pc',uiPC.token,'192.0.2.21',{width:1280,height:900}),b=await uiPage('phone',uiPhone.token,'192.0.2.22',{width:390,height:844});
+   await click(a.page,'connect');await status(a.page,'Протокол: v1');await click(a.page,'migration-review');await status(a.page,'Проверен снимок 8.1');
+   await a.page.locator('#backup-confirm').check();await click(a.page,'migrate');await a.page.locator('#records').getByText('Synthetic class · one').waitFor();await idle(a.page);
+   await click(b.page,'connect');await b.page.locator('#records').getByText('Synthetic class · one').waitFor();await idle(b.page);
+   await a.page.locator('#record-id').fill('new');await a.page.locator('#record-name').fill('Synthetic browser edit');await click(a.page,'add');await click(a.page,'sync');await status(a.page,'synced');
+   await click(b.page,'sync');await b.page.locator('#records').getByText('Synthetic browser edit · new').waitFor();await idle(b.page);
+   await a.page.locator('#records li').filter({hasText:'Synthetic class · one'}).getByRole('button',{name:'Удалить'}).click();await idle(a.page);
+   await click(a.page,'sync');await status(a.page,'deletion');await click(a.page,'review');await status(a.page,'review-ready');await a.page.locator('#delete-confirm').check();await click(a.page,'resolve');await status(a.page,'synced');
+   await a.page.locator('#restore-id').fill('one');await click(a.page,'restore-review');await status(a.page,'review');await click(a.page,'restore');await status(a.page,'restored');await click(a.page,'sync');await status(a.page,'synced');
+   await click(a.page,'backup');await status(a.page,'verified');await click(a.page,'compact');await status(a.page,'compacted');
+   await click(b.page,'sync');await status(b.page,'synced');assert.equal(await b.page.locator('#records li').count(),2);
+   await b.page.reload();await b.page.locator('#device').fill('phone');await b.page.locator('#credential').fill(uiPhone.token);await click(b.page,'connect');await status(b.page,'synced');assert.equal(await b.page.locator('#records li').count(),2);
+   assert.equal(await b.page.evaluate(()=>document.documentElement.scrollWidth<=innerWidth),true);
+   assert.equal(await a.page.locator('#credential').inputValue(),'');assert.deepEqual(errors,[]);
+   console.log('TID V2 BROWSER LAB PASS: real HTTP Worker, migration, independent PC and phone IndexedDB, delete review, selected restore, backup and compaction, reconnect and mobile layout.');
+   // Actual main PWA, protected v11, normal TID sign-in and the same real
+   // bundled Worker. A separate browser context and workspace contain no user data.
+   await a.context.close();await b.context.close();
+   bindings.TEACHAPP_TID_WATCH_SYNTHETIC='true';await mf.dispose();mf=createRuntime();
+   const mainOwner=await call('tid-main','identity/setup',await firebaseToken('firebase-owner'),'POST',{credential:root,name:'Main protected UI',recoveryHash:await digestToken(random())});assert.equal(mainOwner.status,201);
+   let mainDevice=await call('tid-main','identity/device',await firebaseToken('firebase-owner'),'POST',{name:'Synthetic source'});assert.equal(mainDevice.status,201);
+   const mainCall=(path,method='GET',body)=>call('tid-main','account-sync/'+path,mainDevice.token,method,body);
+   const mainData=structuredClone(data),qaPupil='qa-pupil',qaLesson='qa-lesson',qaMark='qa-mark';
+   if(gradeReviewQa){
+    mainData.students.push({id:qaPupil,classId:'one',fullName:'Синтетический ученик'});
+    mainData.lessons.push({id:qaLesson,classId:'one',date:'2026-09-10'});
+    mainData.marks.push({id:qaMark,studentId:qaPupil,lessonId:qaLesson,value:'3',source:'manual',flag:null});
+   }
+   const mainKey=await mainCall('key'),mainEnvelope=await encryptBackup({app:'teachapp-tid-sync',version:1,backupVersion:BACKUP_VERSION,binding:mainKey.binding,revision:1,data:mainData},mainKey.key);
+   assert.equal((await mainCall('snapshot','PUT',{expectedRevision:0,envelope:mainEnvelope})).revision,1);
+   assert.equal((await mainCall('v2/migrate','POST',{...confirm,expectedDigest:await tidDataDigest(mainData)})).status,201);
+   const main=await browser.newContext({viewport:{width:390,height:844},locale:'ru-RU',serviceWorkers:'block'});
+   const peer=await browser.newContext({viewport:{width:1250,height:850},locale:'ru-RU',serviceWorkers:'block'});
+   const pendingRoutes=new Set();let closingProtected=false,dropRollbackAck=false,lostRollbackRevision=null;
+   try{
+    const mainErrors=[],recentSessionStatus=[],mainWatchReceipts=[],recentBrowserRequests=new Map(),counters={requests:0,bytes:0,renews:0,refreshes:0,passwords:0,mainRequests:0},config={origin,apiOrigin,appPath:'/',workspace:'tid-main',tidSync:true,tidV2Lab:true,tidWatchSynthetic:true,tidRestoreSynthetic:true,...(gradeReviewQa?{tidConflictSynthetic:true,tidGradeFenceSynthetic:true,tidGradePartialSynthetic:true}:{}),firebase:{projectId:firebaseProject,apiKey:'synthetic_public_key'}};
+    const mime={'.html':'text/html; charset=utf-8','.js':'text/javascript; charset=utf-8','.mjs':'text/javascript; charset=utf-8','.css':'text/css; charset=utf-8','.svg':'image/svg+xml','.json':'application/json','.webmanifest':'application/manifest+json','.png':'image/png'};
+    const routeProtected=(context,ip)=>context.route('**/*',async route=>{
+     const req=route.request(),u=new URL(req.url()),headers={'Access-Control-Allow-Origin':origin,'Access-Control-Allow-Methods':'GET, POST, PUT, OPTIONS','Access-Control-Allow-Headers':'Authorization, Content-Type','Content-Type':'application/json'};
+     if(u.origin===origin){
+      if(u.pathname==='/__qa/native-migration')return route.fulfill({status:200,contentType:'text/html',body:'<!doctype html><title>Synthetic migration driver</title>'});
+      if(u.pathname==='/js/teachapp-id-config.js')return route.fulfill({status:200,contentType:'text/javascript',body:'export const teachappIdConfig = '+JSON.stringify(config)+';'});
+      const name=u.pathname==='/'?'/index.html':u.pathname;
+      if(!/^\/[A-Za-z0-9_./-]+$/.test(name)||name.includes('..'))return route.abort();
+      try{return route.fulfill({status:200,contentType:mime[name.slice(name.lastIndexOf('.'))]??'application/octet-stream',body:await readFile(resolve('.'+name))});}catch{return route.fulfill({status:404,body:''});}
+     }
+     if(u.origin==='https://identitytoolkit.googleapis.com'){
+      if(req.method()==='OPTIONS')return route.fulfill({status:204,headers});
+      if(u.pathname==='/v1/accounts:signInWithPassword'){counters.passwords++;return route.fulfill({status:200,headers,body:JSON.stringify({localId:'firebase-owner',idToken:await firebaseToken('firebase-owner'),refreshToken:'synthetic-refresh',expiresIn:'3600'})});}
+      return route.abort();
+     }
+     if(u.origin==='https://securetoken.googleapis.com'&&u.pathname==='/v1/token'){
+      if(req.method()==='OPTIONS')return route.fulfill({status:204,headers});
+      assert.equal(req.method(),'POST');
+      const body=new URLSearchParams(req.postData());
+      assert.equal(body.get('grant_type'),'refresh_token');assert.equal(body.get('refresh_token'),'synthetic-refresh');
+      counters.refreshes++;
+      return route.fulfill({status:200,headers,body:JSON.stringify({user_id:'firebase-owner',id_token:await firebaseToken('firebase-owner'),refresh_token:'synthetic-refresh',expires_in:'3600'})});
+     }
+     if(u.origin===apiOrigin&&u.pathname.startsWith('/v1/workspaces/tid-main/')){
+      counters.requests++;if(ip==='192.0.2.31')counters.mainRequests++;
+      const received=Date.now(),recent=(recentBrowserRequests.get(ip)??[]).filter(ts=>received-ts<60000);
+      recent.push(received);recentBrowserRequests.set(ip,recent.slice(-241));
+      if(u.pathname.endsWith('/identity/device-renew')&&req.method()==='POST')counters.renews++;
+      counters.bytes+=Buffer.byteLength(req.postData()??'');
+      const h=new Headers(await req.allHeaders());h.set('Origin',origin);h.set('CF-Connecting-IP',ip);h.delete('content-length');h.delete('host');
+      const routed=(async()=>{
+       const res=await mf.dispatchFetch(req.url(),{method:req.method(),headers:Object.fromEntries(h.entries()),...(req.postData()===null?{}:{body:req.postData()})});
+       const body=Buffer.from(await res.arrayBuffer());counters.bytes+=body.length;
+       if(dropRollbackAck&&ip==='192.0.2.32'&&u.pathname.endsWith('/account-sync/v2/append')&&req.method()==='PUT'&&res.status===201){
+        dropRollbackAck=false;
+        await peer.setOffline(true);
+        await route.abort('failed');
+        lostRollbackRevision=(await mainCall('v2/head')).revision;
+        return;
+       }
+       if(u.pathname.endsWith('/session/revoke')||u.pathname.endsWith('/identity/device-renew')){
+        recentSessionStatus.push({operation:u.pathname.split('/').slice(-2).join('/'),status:res.status,retryAfter:res.headers.get('Retry-After'),browserRequests60s:recent.length});
+        if(recentSessionStatus.length>10)recentSessionStatus.shift();
+       }
+
+       if(!closingProtected){
+        await route.fulfill({status:res.status,headers:Object.fromEntries(res.headers.entries()),body});
+        if(ip==='192.0.2.31'&&req.method()==='GET'&&res.status===200&&/\/account-sync\/v2\/watch\/\d+$/.test(u.pathname)){
+         mainWatchReceipts.push({url:req.url(),revision:JSON.parse(body).revision});
+         if(mainWatchReceipts.length>16)mainWatchReceipts.shift();
+        }
+       }
+      })();
+      pendingRoutes.add(routed);
+      try{await routed;}catch(error){if(!closingProtected)throw error;}finally{pendingRoutes.delete(routed);}
+      return;
+     }
      return route.abort();
-    }
-    if(u.origin===apiOrigin&&u.pathname.startsWith('/v1/workspaces/tid-main/')){
-     const h=new Headers(await req.allHeaders());h.set('Origin',origin);h.set('CF-Connecting-IP','192.0.2.31');h.delete('content-length');h.delete('host');
-     const res=await mf.dispatchFetch(req.url(),{method:req.method(),headers:Object.fromEntries(h.entries()),...(req.postData()===null?{}:{body:req.postData()})});
-     return route.fulfill({status:res.status,headers:Object.fromEntries(res.headers.entries()),body:Buffer.from(await res.arrayBuffer())});
-    }
-    return route.abort();
+    });
+    await routeProtected(main,'192.0.2.31');await routeProtected(peer,'192.0.2.32');
+    const openProtected=async(context,deviceName)=>{
+    const page=await context.newPage();page.on('pageerror',e=>mainErrors.push(e.message));
+    await page.goto(origin+'/index.html');await page.locator('.workspace-nav').waitFor({timeout:90000});
+    const passwords={school:'synthetic-school-ui',coach:'synthetic-coach-ui',workspace:'synthetic-workspace-ui'},backupPassword='synthetic-independent-ui';
+    // The app must reload when its native connection is fenced. Drive the
+    // migration from a same-origin test document with no app reload listener,
+    // so its transaction result remains observable without swallowing errors.
+    const migration=await context.newPage();
+    try{
+     await migration.goto(origin+'/__qa/native-migration');
+     assert.equal(await migration.evaluate(async({passwords,backupPassword})=>{
+      const D=await import('/js/db.js'),M=await import('/js/model.js'),E=await import('/js/encrypted-storage.js');
+      await D.replaceAll(Object.fromEntries(Object.keys(D.SCHEMA).map(n=>[n,n==='meta'?[M.defaultSettings()]:[]])));
+      const file=await E.prepareNativeEncryptionCopy({backupPassword});
+      return E.activateNativeEncryption({passwords,backupPassword,file,confirmed:true});
+     },{passwords,backupPassword}),true);
+    }finally{await migration.close();}
+    await page.bringToFront();
+    await page.getByRole('heading',{name:'Защищённый TeachApp'}).waitFor({timeout:90000});
+    assert.equal(await page.evaluate(async()=>(await import('/js/encrypted-storage.js')).probeStorageMode()),'encrypted');
+    for(const [scope,password] of Object.entries(passwords))await page.locator('input[name='+scope+']').fill(password);
+    await page.getByRole('button',{name:'Войти',exact:true}).click();await page.locator('.workspace-nav').waitFor({timeout:90000});
+    await page.evaluate(async()=>{(await import('/js/screens/teachapp-id.js')).openTeachAppId();});
+    await page.getByLabel('Почта TeachApp ID').fill('synthetic@example.invalid');await page.getByLabel('Пароль TeachApp ID').fill('synthetic-password');await page.getByLabel('Название устройства').fill(deviceName);
+    await page.getByRole('button',{name:'Войти',exact:true}).click();await page.getByText('TeachApp ID подключён',{exact:true}).waitFor({timeout:90000});
+    return page;
+   };
+   const closeAccount=async page=>{
+    await page.evaluate(async()=>{(await import('/js/ui.js')).closeSheet();});
+    await page.locator('.sheet.show, .foreground-sync-notice').waitFor({state:'hidden'});
+   };
+   const eventually=async(read,expected,timeout,label)=>{
+    const deadline=performance.now()+timeout;
+    let actual;
+    do{
+     actual=await read();
+     if(actual===expected)return;
+     await sleep(350);
+    }while(performance.now()<deadline);
+    assert.equal(actual,expected,label);
+   };
+   const valueOn=page=>page.evaluate(async()=>{
+    const D=await import('/js/db.js');return (await D.get('classes','one'))?.name;
    });
-   const page=await main.newPage();page.on('pageerror',e=>mainErrors.push(e.message));
-   await page.goto(origin+'/index.html');await page.locator('.workspace-nav').waitFor({timeout:90000});
-   const passwords={school:'synthetic-school-ui',coach:'synthetic-coach-ui',workspace:'synthetic-workspace-ui'},backupPassword='synthetic-independent-ui';
-   await page.evaluate(async({passwords,backupPassword})=>{
-    const D=await import('/js/db.js'),M=await import('/js/model.js'),E=await import('/js/encrypted-storage.js');
-    await D.replaceAll(Object.fromEntries(Object.keys(D.SCHEMA).map(n=>[n,n==='meta'?[M.defaultSettings()]:[]])));
-    const file=await E.prepareNativeEncryptionCopy({backupPassword});
-    await E.activateNativeEncryption({passwords,backupPassword,file,confirmed:true});
-   },{passwords,backupPassword});
-   // v10 versionchange triggers the app's own reload; do not race it.
-   await page.getByRole('heading',{name:'Защищённый TeachApp'}).waitFor({timeout:90000});
-   for(const [scope,password] of Object.entries(passwords))await page.locator('input[name='+scope+']').fill(password);
-   await page.getByRole('button',{name:'Войти',exact:true}).click();await page.locator('.workspace-nav').waitFor({timeout:90000});
-   await page.evaluate(async()=>{(await import('/js/screens/teachapp-id.js')).openTeachAppId();});
-   await page.getByLabel('Почта TeachApp ID').fill('synthetic@example.invalid');await page.getByLabel('Пароль TeachApp ID').fill('synthetic-password');await page.getByLabel('Название устройства').fill('Protected phone');
-   await page.getByRole('button',{name:'Войти',exact:true}).click();await page.getByText('TeachApp ID подключён',{exact:true}).waitFor({timeout:90000});
-   await page.locator('.sheet.show').getByRole('button',{name:'Синхронизировать сейчас',exact:true}).click();
-   let adopted=false;for(let i=0;i<100&&!adopted;i++){adopted=await page.evaluate(async()=>!!(await (await import('/js/db.js')).get('meta','sync-checkpoint-tid-v2')));if(!adopted)await page.waitForTimeout(200);}
-   assert.equal(adopted,true,'blank encrypted device must adopt without pairing');
+   const classOn=(page,name,timeout=75000)=>eventually(()=>valueOn(page),name,timeout,'class must reach the protected vault');
+   const page=await openProtected(main,'Protected phone');
+   const startedJoin=performance.now();
+   await closeAccount(page);
+   await classOn(page,data.classes[0].name,20000);
+   console.log('Protected first login automatic load ms:',Math.round(performance.now()-startedJoin));
+   const revisionOn=page=>page.evaluate(async()=>{
+    const D=await import('/js/db.js');return (await D.get('meta','sync-checkpoint-tid-v2'))?.checkpoint?.revision;
+   });
+   assert.equal(await revisionOn(page),1,'blank encrypted device must adopt without pairing');
    await page.evaluate(async()=>{(await import('/js/screens/teachapp-id.js')).openTeachAppId();});
    await page.getByText('Устройство использует TID v2.',{exact:true}).waitFor();
    await page.getByText('Резервные копии и история',{exact:true}).click();
@@ -313,13 +428,353 @@ try{
    assert.equal(await page.evaluate(async()=>{const d=await (await import('/js/db.js')).dumpAll();return d.classes.some(r=>r.id==='one');}),true);
    assert.equal(await page.evaluate(()=>document.documentElement.scrollWidth<=innerWidth+1),true);
    assert.equal((await mainCall('v2/head')).revision,1);
+   assert.equal((await call('tid-main','account-sync/v2/watch/0','f'.repeat(64))).status,401);
+   assert.deepEqual(await mainCall('v2/watch/0'),{status:200,revision:1});
+   await closeAccount(page);
+   if(!soakMs){
+    await page.locator('.workspace-nav [aria-label="Ещё"]').click();
+    await page.locator(':is(.sheet.show,.cs-workspace-page.show:not(body:has(.sheet.show) *))').getByRole('button',{name:'Настройки',exact:true}).click();
+    await page.getByRole('button',{name:'Безопасность',exact:true}).click();
+    await page.getByRole('button',{name:'Сверить сохранённую копию v11',exact:true}).waitFor();
+    await main.setOffline(true);
+    try{
+     const fixtures=await page.evaluate(async()=>{
+      const D=await import('/js/db.js'),E=await import('/js/encrypted-storage.js');
+      const data=await D.dumpAll(),backupPassword='synthetic-v11-copy-check-password',before=JSON.stringify(data);
+      const older=structuredClone(data);older.classes[0].name='Synthetic earlier copy';
+      return {backupPassword,before,matching:await E.exportEncryptedRecoveryCopy({data,backupPassword}),older:await E.exportEncryptedRecoveryCopy({data:older,backupPassword})};
+     });
+     const file=page.locator('input[aria-label="Файл независимой копии v11"]');
+     for(const [text,expected] of [[fixtures.matching,/Копия совпала со снимком устройства/],[fixtures.older,/Независимая копия устройства устарела/]]){
+      await file.setInputFiles({name:'synthetic-v11-copy.json',mimeType:'application/json',buffer:Buffer.from(text)});
+      const dialog=page.locator('.dialog-backdrop.show .dialog');
+      await dialog.getByRole('heading',{name:'Независимый пароль копии',exact:true}).waitFor();
+      await dialog.locator('input[type=password]').fill(fixtures.backupPassword);
+      await dialog.getByRole('button',{name:'Сверить',exact:true}).click();
+      await page.getByText(expected).waitFor();
+     }
+     assert.equal(await page.evaluate(async()=>JSON.stringify(await (await import('/js/db.js')).dumpAll())),fixtures.before);
+     await page.locator('.dialog-backdrop.show').waitFor({state:'hidden'});
+     console.log('V11 LOCAL COPY CHECK PASS: offline Settings UI compares current and older files, with no writes.');
+    }finally{await main.setOffline(false);}
+   }
+   const otherPage=await openProtected(peer,'Protected desktop');
+   await closeAccount(otherPage);
+   await classOn(otherPage,data.classes[0].name,20000);
+   assert.equal(await revisionOn(otherPage),1);
+   console.log('Both independent protected vaults joined at revision 1.');
+   await page.bringToFront();
+   const changedClass={...data.classes[0],name:'Synthetic automatically synced class'};
+   const started=performance.now();
+   const [append]=await Promise.all([
+    page.waitForResponse(r=>r.url()===apiOrigin+'/v1/workspaces/tid-main/account-sync/v2/append'&&r.request().method()==='PUT',{timeout:25000}),
+    page.evaluate(async row=>{const D=await import('/js/db.js');await D.put('classes',row);},changedClass)
+   ]);
+   assert.equal(append.status(),201,'protected local save must append without a manual sync');
+   const {binding,key}=await mainCall('v2/key');
+   const verified=await recoverTidLedger({binding,key,getHead:async()=>{
+    const {status,...head}=await mainCall('v2/head');assert.equal(status,200);return head;
+   },getEntry:async r=>{
+    const {status,...body}=await mainCall('v2/entry/'+r);return {status,body};
+   }});
+   assert.equal(verified.revision,2);
+   assert.deepEqual(verified.data.classes,[changedClass]);
+   console.log('Protected phone write acknowledged and reconstructed at revision 2.');
+   await otherPage.bringToFront();
+   await classOn(otherPage,changedClass.name,15000);
+   assert.equal(await revisionOn(otherPage),2);
+   await otherPage.locator('.foreground-sync-notice').waitFor({state:'hidden'});
+   console.log('Protected phone to desktop automatic load ms:',Math.round(performance.now()-started));
+   await peer.setOffline(true);
+   await otherPage.waitForFunction(()=>navigator.onLine===false);
+   const offlineClass={...changedClass,name:'Synthetic desktop offline class'};
+   await otherPage.evaluate(async row=>{const D=await import('/js/db.js');await D.put('classes',row);},offlineClass);
+   await classOn(otherPage,offlineClass.name,5000);
+   assert.equal((await mainCall('v2/head')).revision,2,'offline write must stay local');
+   const recovered=performance.now();
+   await peer.setOffline(false);
+   await otherPage.waitForFunction(()=>navigator.onLine===true);
+   await eventually(()=>revisionOn(otherPage),3,25000,'reconnection must acknowledge the queued write');
+   assert.equal((await mainCall('v2/head')).revision,3);
+   await page.bringToFront();
+   await classOn(page,offlineClass.name,15000);
+   assert.equal(await revisionOn(page),3);
+   console.log('Protected desktop reconnect to phone automatic load ms:',Math.round(performance.now()-recovered));
+   if(soakMs){
+    const begun=performance.now(),cadence=soakMs===30000?15000:120000;
+    const before={...counters},latencies=[];let rounds=0,sourceRenewed=begun;
+    const cdp=await Promise.all([page,otherPage].map(p=>p.context().newCDPSession(p)));
+    const heaps=async()=>Promise.all(cdp.map(async s=>(await s.send('Runtime.getHeapUsage')).usedSize));
+    const baselineHeap=await heaps(),maxHeap=[...baselineHeap];
+    while(performance.now()-begun<soakMs){
+     const due=begun+rounds*cadence;
+     if(performance.now()<due)await sleep(Math.ceil(due-performance.now()));
+     if(performance.now()-begun>=soakMs)break;
+     if(performance.now()-sourceRenewed>480000){
+      const renewal=await call('tid-main','identity/device-renew',await firebaseToken('firebase-owner'),'POST',{credential:mainDevice.token});
+      assert.equal(renewal.status,200);mainDevice=renewal;sourceRenewed=performance.now();
+     }
+     const [from,to,ctx]=rounds%2?[otherPage,page,peer]:[page,otherPage,main];
+     // This is an active user soak, not a bypass of the five-minute
+     // vault lock. Playwright emits trusted input instead of a DOM event.
+     await page.keyboard.press('Shift');await otherPage.keyboard.press('Shift');
+     await from.bringToFront();
+     const offline=rounds%3===0,expected=4+rounds;
+     if(offline){await ctx.setOffline(true);await from.waitForFunction(()=>navigator.onLine===false);}
+     const record={...changedClass,name:'Synthetic soak '+expected};
+     const sentAt=performance.now();
+     await from.evaluate(async row=>(await import('/js/db.js')).put('classes',row),record);
+     if(offline){
+      assert.equal(await valueOn(from),record.name);
+      assert.equal((await mainCall('v2/head')).revision,expected-1);
+      await ctx.setOffline(false);await from.waitForFunction(()=>navigator.onLine===true);
+     }
+     await eventually(()=>revisionOn(from),expected,30000,'queued write must be acknowledged exactly once');
+     assert.equal((await mainCall('v2/head')).revision,expected);
+     await to.bringToFront();await classOn(to,record.name,30000);
+     assert.equal(await revisionOn(to),expected);
+     latencies.push(Math.round(performance.now()-sentAt));rounds++;
+     (await heaps()).forEach((value,i)=>{maxHeap[i]=Math.max(maxHeap[i],value);});
+     assert.deepEqual(mainErrors,[]);
+     console.log('PROTECTED SOAK CHECKPOINT',JSON.stringify({rounds,revision:expected,elapsedMs:Math.round(performance.now()-begun),offline,latencyMs:latencies.at(-1),requests:counters.requests-before.requests,payloadBytes:counters.bytes-before.bytes,maxHeap}));
+    }
+    const final=await recoverTidLedger({binding,key,getHead:async()=>{const {status,...head}=await mainCall('v2/head');assert.equal(status,200);return head;},getEntry:async r=>{const {status,...body}=await mainCall('v2/entry/'+r);return {status,body};}});
+    assert.equal(final.revision,3+rounds);assert.deepEqual(final.data.classes,[{...changedClass,name:'Synthetic soak '+final.revision}]);
+    if(soakMs===3600000){assert.ok(rounds>=25);assert.ok(counters.renews-before.renews>=2,'both active sessions must renew within the observation window');}
+    console.log('PROTECTED SOAK PASS',JSON.stringify({durationMs:Math.round(performance.now()-begun),rounds,revision:final.revision,latencies,requests:counters.requests-before.requests,payloadBytes:counters.bytes-before.bytes,deviceRenewals:counters.renews-before.renews,providerRefreshes:counters.refreshes-before.refreshes,baselineHeap,maxHeap,finalHeap:await heaps()}));
+   }
+   const observer=await call('tid-main','identity/device',await firebaseToken('firebase-owner'),'POST',{name:'Revocation watch fixture'});
+   assert.equal(observer.status,201);
+   const waiting=call('tid-main','account-sync/v2/watch/'+(await mainCall('v2/head')).revision,observer.token);
+   await sleep(350);
+   const revoked=await call('tid-main','devices/revoke',mainDevice.token,'POST',{deviceId:observer.device.id});
+   assert.equal(revoked.status,200);
+   assert.deepEqual(await waiting,{status:401,error:'unauthorized'},'a removed device cannot receive a pending revision hint');
+   if(rollbackQa){
+    const putClass=(p,row)=>p.evaluate(async row=>(await import('/js/db.js')).put('classes',row),row);
+    const markerOn=p=>p.evaluate(async()=>{
+     const D=await import('/js/db.js');
+     const v1=await D.get('meta','sync-checkpoint-tid-v1'),v2=await D.get('meta','sync-checkpoint-tid-v2');
+     return {v1:v1?.revision??null,v2:v2?.checkpoint?.revision??null,pending:Boolean(v2?.pending)};
+    });
+    const classIds=p=>p.evaluate(async()=>((await (await import('/js/db.js')).dumpAll()).classes.map(x=>x.id).sort()).join(','));
+    const acknowledged={...changedClass,id:'rollback-ack',name:'Synthetic committed point of recovery'};
+    const queued={...changedClass,id:'rollback-local',name:'Synthetic unsent edit before rollback'};
+    await otherPage.bringToFront();
+    dropRollbackAck=true;
+    await putClass(otherPage,acknowledged);
+    await eventually(()=>lostRollbackRevision,4,25000,'worker must commit the update before discarding its response');
+    assert.deepEqual(await markerOn(otherPage),{v1:null,v2:3,pending:true});
+    await putClass(otherPage,queued);
+    assert.equal(await classIds(otherPage),'one,rollback-ack,rollback-local');
+    await page.bringToFront();
+    await eventually(()=>revisionOn(page),4,25000,'operator must receive the latest confirmed journal');
+    const attempt=p=>p.evaluate(async()=>{
+     const D=await import('/js/db.js'),E=await import('/js/encrypted-storage.js');
+     const {protectedTidV2Maintenance}=await import('/js/tid-v2-runtime.js');
+     const {accountRuntime}=await import('/js/account-runtime.js'),{withSyncSession}=await import('/js/auto-sync.js');
+     const current=await D.dumpAll(),older=structuredClone(current),backupPassword='synthetic-rollback-independent';
+     older.classes.find(r=>r.id==='one').name='Synthetic earlier revision';
+     const run=async data=>{
+      const backupFile=await E.exportEncryptedRecoveryCopy({data,backupPassword});
+      return withSyncSession(()=>protectedTidV2Maintenance({runtime:accountRuntime(),enabled:true},{action:'rollback',backupFile,backupPassword,confirmed:true}));
+     };
+     let staleFailed=false;
+     try{await run(older);}catch(e){if(!/устарела/.test(e.message))throw e;staleFailed=true;}
+     if(!staleFailed)throw Error('Earlier local copy was not rejected');
+     return run(current);
+    });
+    // v1 and v2 have independent revision sequences. The fence retains
+    // v2 revision 4 while the v1 source advances from revision 1 to 2.
+    assert.deepEqual(await attempt(page),{status:'rolled-back',revision:2});
+    const fence=await mainCall('v2/status');
+    assert.equal(fence.revision,4);assert.equal(fence.rollbackRevision,2);
+    const rolled=await mainCall('snapshot');assert.equal(rolled.revision,2);
+    const committed=await decryptBackup(rolled.envelope,mainKey.key);
+    assert.deepEqual(committed.data.classes.map(x=>x.id).sort(),['one','rollback-ack']);
+    assert.deepEqual(await markerOn(page),{v1:null,v2:4,pending:false},'server rollback cannot switch the local profile automatically');
+    await peer.setOffline(false);
+    await otherPage.bringToFront();
+    await eventually(async()=>(await markerOn(otherPage)).pending,false,25000,'settle the exact receipt without writing the operation again');
+    assert.deepEqual(await markerOn(otherPage),{v1:null,v2:4,pending:false});
+    assert.equal(await classIds(otherPage),'one,rollback-ack,rollback-local');
+    const returnUi=async (p,pending=false)=>{
+     await p.bringToFront();await p.locator('.foreground-sync-notice').waitFor({state:'hidden'});
+     await p.evaluate(async()=>{(await import('/js/screens/teachapp-id.js')).openTeachAppId();});
+     await p.getByRole('button',{name:'Проверить возврат',exact:true}).click();
+     await p.getByRole('button',{name:'Проверить и применить',exact:true}).click();
+     await p.getByRole('alertdialog').getByRole('button',{name:'Применить',exact:true}).click();
+     await eventually(async()=>(await markerOn(p)).v2,null,20000,'explicit device reconciliation must remove the v2 marker');
+     if(pending){
+      await p.locator('.sheet.show').getByText('Есть изменения на устройстве · ждут отправки',{exact:true}).waitFor();
+      assert.equal((await mainCall('snapshot')).revision,2,'local confirmation must not claim a cloud write');
+     }
+     await closeAccount(p);
+    };
+    await returnUi(page);
+    await returnUi(otherPage,true);
+    const reconnect=async (ctx,p)=>{
+     await ctx.setOffline(true);await p.waitForFunction(()=>navigator.onLine===false);
+     await ctx.setOffline(false);await p.waitForFunction(()=>navigator.onLine===true);
+    };
+    await otherPage.bringToFront();
+    await reconnect(peer,otherPage);
+    await eventually(async()=>{
+     const row=await mainCall('snapshot');
+     if(row.revision!==3)return null;
+     return (await decryptBackup(row.envelope,mainKey.key)).data.classes.map(x=>x.id).sort().join(',');
+    },'one,rollback-ack,rollback-local',30000,'pending local data must reach v1 only after explicit reconciliation');
+    await page.bringToFront();
+    await reconnect(main,page);
+    await eventually(()=>classIds(page),'one,rollback-ack,rollback-local',30000,'operator must load the reconciled v1 revision');
+    assert.deepEqual(await markerOn(otherPage),{v1:3,v2:null,pending:false});
+    assert.deepEqual(await markerOn(page),{v1:3,v2:null,pending:false});
+    console.log('PROTECTED TID V2 ROLLBACK PASS: stale local copy refused, committed lost ACK recovered, unsent local record retained, both protected profiles explicitly returned to v1.');
+   }else if(!soakMs){
+    await page.bringToFront();await page.locator('.foreground-sync-notice').waitFor({state:'hidden'});
+    const runtimeStatus=p=>p.evaluate(async()=>(await import('/js/account-runtime.js')).accountRuntime().status()?.deviceId??null);
+    const logout=p=>p.evaluate(async()=>(await import('/js/account-runtime.js')).accountRuntime().logout());
+    assert.deepEqual(await logout(page),{revoked:true,forgotten:true});
+    const connectRemembered=async (target,name)=>{
+     await target.evaluate(async()=>{(await import('/js/screens/teachapp-id.js')).openTeachAppId();});
+     const remember=target.getByLabel('Запомнить вход',{exact:true});assert.equal(await remember.isChecked(),false);
+     await target.getByLabel('Почта TeachApp ID').fill('synthetic@example.invalid');
+     await target.getByLabel('Пароль TeachApp ID').fill('synthetic-password');
+     await target.getByLabel('Название устройства').fill(name);await remember.check();
+     await target.getByRole('button',{name:'Войти',exact:true}).click();
+     await target.getByText('Вход запомнен на этом устройстве',{exact:true}).waitFor();
+     const device=await runtimeStatus(target);assert.ok(device);await closeAccount(target);return device;
+    };
+    const device=await connectRemembered(page,'Protected restored device');
+    const signIns=counters.passwords,requests=counters.mainRequests;
+    const unlock=async(target=page)=>{
+     await target.getByRole('heading',{name:'Защищённый TeachApp'}).waitFor();
+     for(const [scope,password] of Object.entries({school:'synthetic-school-ui',coach:'synthetic-coach-ui',workspace:'synthetic-workspace-ui'}))await target.locator('input[name='+scope+']').fill(password);
+     await target.getByRole('button',{name:'Войти',exact:true}).click();await target.locator('.workspace-nav').waitFor();
+    };
+    await page.reload();await page.getByRole('heading',{name:'Защищённый TeachApp'}).waitFor();
+    assert.equal(counters.mainRequests,requests,'locked page must not contact TeachID');
+    await main.setOffline(true);await unlock();assert.equal(await runtimeStatus(page),null);
+    assert.equal(await valueOn(page),offlineClass.name,'offline unlock must preserve the local journal');
+    await main.setOffline(false);
+    await eventually(()=>runtimeStatus(page),device,20000,'unlock must recover the same grant after network returns');
+    assert.equal(counters.passwords,signIns,'restoring an authorized grant must not send a password');
+    // Two genuinely separate protected profiles, both restored from their
+    // own local credential after a reload. Only the server broadcasts a hint.
+    await otherPage.bringToFront();
+    assert.deepEqual(await logout(otherPage),{revoked:true,forgotten:true});
+    const peerRemembered=await connectRemembered(otherPage,'Protected remembered desktop');
+    const passwordBaseline=counters.passwords;
+    await otherPage.reload();await unlock(otherPage);
+    await eventually(()=>runtimeStatus(otherPage),peerRemembered,20000,'desktop must restore its own grant');
+    await page.bringToFront();
+    const known=(await mainCall('v2/head')).revision,watchUrl=apiOrigin+'/v1/workspaces/tid-main/account-sync/v2/watch/'+known;
+    const fresh={...offlineClass,name:'Synthetic edit across restarted remembered profiles'};
+    // Retain the actual routed watch receipt before the browser discards its
+    // response body during navigation. Polling alone cannot satisfy this check.
+    mainWatchReceipts.length=0;
+    const append=otherPage.waitForResponse(r=>r.url()===apiOrigin+'/v1/workspaces/tid-main/account-sync/v2/append'&&r.status()===201,{timeout:20000});
+    assert.equal(await page.evaluate(()=>document.visibilityState),'visible');
+    assert.equal(await otherPage.evaluate(()=>document.visibilityState),'visible');
+    const started=performance.now();
+    await otherPage.evaluate(async row=>(await import('/js/db.js')).put('classes',row),fresh);
+    await append;
+    await eventually(()=>mainWatchReceipts.some(r=>r.url===watchUrl&&r.revision===known+1),true,25000,'browser must receive the new revision from its watch request');
+    await classOn(page,fresh.name,6000);
+    assert.equal(await revisionOn(page),known+1);assert.equal(counters.passwords,passwordBaseline);
+    console.log('PROTECTED REMEMBERED WATCH PASS: separate reloaded sessions; automatic delivery ms:',Math.round(performance.now()-started));
+    if(gradeReviewQa){
+     const readGrade=p=>p.evaluate(async id=>(await (await import('/js/db.js')).get('marks',id))?.value,qaMark);
+     const editGrade=(p,value)=>p.evaluate(async({id,studentId,lessonId,value})=>{
+      const db=await import('/js/db.js'),{appendGradeHistory,gradeState}=await import('/js/grade-history.js');
+      await db.transaction(['marks','workRecords'],'readwrite',async stores=>{
+       const before=await stores.marks.get(id),after={...before,value};
+       await stores.marks.put(after);await appendGradeHistory(stores.workRecords,{scope:'lesson',studentId,lessonId},gradeState(before),gradeState(after));
+      });
+     },{id:qaMark,studentId:qaPupil,lessonId:qaLesson,value});
+     const peerGrade=async value=>{
+      await otherPage.bringToFront();
+      const prior=(await mainCall('v2/head')).revision;
+      await editGrade(otherPage,value);
+      await eventually(()=>revisionOn(otherPage),prior+1,20000,'peer grade must reach the isolated worker');
+     };
+     const openArchive=()=>page.evaluate(async()=>Boolean((await (await import('/js/db.js')).get('meta','sync-checkpoint-tid-grade-conflicts'))?.open));
+     assert.equal(await readGrade(page),'3');assert.equal(await readGrade(otherPage),'3');
+     await main.setOffline(true);await editGrade(page,'4');await peerGrade('5');await main.setOffline(false);
+     await page.bringToFront();await eventually(openArchive,true,20000,'initial conflict must open without changing either grade');
+     await peerGrade('2');
+     await page.bringToFront();
+     await page.evaluate(async()=>{(await import('/js/screens/teachapp-id.js')).openTeachAppId();});
+     const review=page.getByRole('button',{name:'Проверить расхождения и удаления',exact:true});
+     await review.click();
+     const entry=page.locator('[data-sync-grade-review]');await entry.waitFor();
+     assert.equal(await entry.count(),1);
+     assert.match(await entry.innerText(),/На этом устройстве: 4/);
+     assert.match(await entry.innerText(),/В облаке: 2/);
+     const select=entry.getByRole('combobox');assert.equal(await select.count(),1);assert.equal(await select.inputValue(),'');
+     const apply=page.getByRole('button',{name:'Проверить и применить',exact:true});
+     await apply.click();await page.getByText('Выберите версию каждой записи',{exact:true}).waitFor();
+     assert.equal(await readGrade(page),'4');
+     await select.selectOption('remote');
+     await peerGrade('1');await page.bringToFront();
+     await apply.click();await page.getByText('Данные изменились или выбор не согласован. Проверьте заново.',{exact:true}).waitFor();
+     assert.equal(await readGrade(page),'4');
+     await review.click();await entry.getByText(/В облаке: 1/).waitFor();
+     assert.equal(await select.inputValue(),'');await select.selectOption('remote');
+     const revision=(await mainCall('v2/head')).revision;
+     await apply.click();
+     await page.getByRole('alertdialog').getByRole('button',{name:'Применить',exact:true}).click();
+     await eventually(()=>readGrade(page),'1',10000,'confirmed cloud grade must be applied locally');
+     await eventually(openArchive,false,10000,'explicit choice closes the open dispute');
+     assert.equal((await mainCall('v2/head')).revision,revision,'choice of cloud copy must not create another write');
+     assert.ok(await page.evaluate(()=>document.documentElement.scrollWidth<=innerWidth+1));
+     await closeAccount(page);
+     console.log('PROTECTED TEACHID GRADE UI PASS: paired choice, no default, stale review refusal, refreshed confirmation and no extra revision.');
+    }
+    await page.bringToFront();
+    assert.equal(await page.evaluate(()=>document.visibilityState),'visible');
+    assert.equal(await runtimeStatus(page),device,'account must still be connected after closing the review');
+    const logoutAfterReview=await logout(page);
+    assert.deepEqual(logoutAfterReview,{revoked:true,forgotten:true},
+      'Connected logout must revoke the server session: '+JSON.stringify(recentSessionStatus));
+    await page.reload();await unlock();assert.equal(await runtimeStatus(page),null);
+    assert.equal(counters.passwords,passwordBaseline);
+    console.log('PROTECTED TEACHID RESUME PASS: opt-in, no TeachID calls before unlock, offline journal opens, same grant after reconnect without password, logout clears grant.');
+    const revokedDevice=await connectRemembered(page,'Protected revoked offline device');
+    const beforeRevocation=(await mainCall('v2/head')).revision, passwordCount=counters.passwords;
+    const queued={...offlineClass,name:'Synthetic edit on revoked device'};
+    await main.setOffline(true);await page.waitForFunction(()=>navigator.onLine===false);
+    await page.evaluate(async row=>(await import('/js/db.js')).put('classes',row),queued);
+    assert.equal(await valueOn(page),queued.name);
+    assert.equal((await call('tid-main','devices/revoke',mainDevice.token,'POST',{deviceId:revokedDevice})).status,200);
+    await main.setOffline(false);
+    // The device is already revoked. Reopen locked first, then unlock the
+    // local journal while offline and only then allow the server check.
+    await page.reload();await page.getByRole('heading',{name:'Защищённый TeachApp'}).waitFor();
+    await main.setOffline(true);await unlock();assert.equal(await valueOn(page),queued.name);
+    assert.equal(await runtimeStatus(page),null);
+    const denied=page.waitForResponse(r=>r.url()===apiOrigin+'/v1/workspaces/tid-main/identity/device-renew'&&r.status()===401,{timeout:20000});
+    await main.setOffline(false);await denied;
+    assert.equal(await runtimeStatus(page),null);assert.equal(counters.passwords,passwordCount);
+    assert.equal(await valueOn(page),queued.name);
+    assert.equal((await mainCall('v2/head')).revision,beforeRevocation,'revoked local edit must not reach the server');
+    assert.deepEqual(await logout(page),{revoked:false,forgotten:true});
+    assert.equal(await valueOn(page),queued.name,'forgetting denied grant must not delete queued local data');
+    console.log('PROTECTED TEACHID REVOKED RESTART PASS: the server denies the revoked grant after unlock, no new sign-in, offline edit stays durable and unuploaded.');
+   }
    assert.deepEqual(mainErrors,[]);
    console.log('TID V2 PROTECTED MAIN PWA PASS: actual encrypted vault, account login, blank-device adoption, history and verified backup UI against bundled Worker.');
-  }finally{await main.close();}
+  }finally{
+   closingProtected=true;
+   await Promise.all([main.close(),peer.close()]);
+   // Let held synthetic requests finish before a later step replaces workerd.
+   await Promise.allSettled([...pendingRoutes]);
+  }
 
  }finally{await browser.close();}
 
 
+ if(!soakMs){
  const pcMe=await call('firebase-w','me',pc.token),phoneMe=await call('firebase-w','me',phone.token);
  assert.equal(pcMe.member.id,phoneMe.member.id);assert.notEqual(pcMe.deviceId,phoneMe.deviceId);assert.equal((await call('firebase-w','members',phone.token)).members.length,1);
  assert.equal((await call('firebase-w','devices',pc.token)).devices.length,2);
@@ -329,10 +784,16 @@ try{
  assert.equal(lease.match.lease.holderDeviceId,pc.device.id);
  assert.equal((await call('firebase-w','matches/device-match/acquire',phone.token,'POST',{expectedRevision:0})).status,409);
  assert.equal((await call('firebase-w','matches/device-match/score',phone.token,'POST',{generation:lease.match.generation,expectedRevision:0,opId:'phone-blocked',side:'ours'})).status,409);
+ const pcScore={generation:lease.match.generation,expectedRevision:0,opId:'pc-score',side:'ours'};
+ const scored=await call('firebase-w','matches/device-match/score',pc.token,'POST',pcScore);
+ assert.equal(scored.status,200);assert.equal(scored.appliedRevision,1);assert.equal(scored.replayed,false);
+ const wrongDevice=await call('firebase-w','matches/device-match/score',phone.token,'POST',pcScore);
+ assert.equal(wrongDevice.status,409);assert.equal(wrongDevice.error,'op-conflict');
  const renewedPC=await call('firebase-w','identity/device-renew',await firebaseToken('firebase-owner'),'POST',{credential:pc.token});assert.equal(renewedPC.status,200);assert.equal(renewedPC.device.id,pc.device.id);
  assert.equal((await call('firebase-w','me',pc.token)).status,401);assert.equal((await call('firebase-w','me',phone.token)).status,200);
  assert.equal((await call('firebase-w','identity/device-renew',await firebaseToken('firebase-owner'),'POST',{credential:pc.token})).status,401);
- assert.equal((await call('firebase-w','matches/device-match/score',renewedPC.token,'POST',{generation:lease.match.generation,expectedRevision:0,opId:'pc-score',side:'ours'})).status,200);
+ const replay=await call('firebase-w','matches/device-match/score',renewedPC.token,'POST',pcScore);
+ assert.equal(replay.status,200);assert.equal(replay.replayed,true);assert.equal(replay.appliedRevision,1);assert.equal(replay.match.score.ours,1);
  const accountApi=secret=>({async request(path,method='GET',body){const result=await call('firebase-w',path,secret,method,body);if(result.status>=400)throw Object.assign(Error(result.error),{status:result.status});return result;}});
  const source=accountApi(renewedPC.token),target=accountApi(phone.token);
  const localPair=await createPairingRequest(target,'firebase-w',phone.device.id,pc.device.id);
@@ -355,6 +816,10 @@ try{
  const handoff=await call('firebase-w','matches/device-match/acquire',phone.token,'POST',{expectedRevision:1});assert.equal(handoff.status,200);assert.equal(handoff.match.lease.holderDeviceId,phone.device.id);
  await mf.dispose();mf=createRuntime();
  assert.equal((await call('firebase-w','me',phone.token)).status,200);
+ const previousDeviceReceipt=await call('firebase-w','matches/device-match/score',phone.token,'POST',pcScore);
+ assert.equal(previousDeviceReceipt.status,409);assert.equal(previousDeviceReceipt.error,'op-conflict');
+ const nextScore=await call('firebase-w','matches/device-match/score',phone.token,'POST',{generation:handoff.match.generation,expectedRevision:1,opId:'phone-score',side:'ours'});
+ assert.equal(nextScore.status,200);assert.equal(nextScore.match.score.ours,2);
  assert.equal((await call('firebase-w','me',renewedPC.token)).status,401);
  assert.equal((await call('firebase-w','session/revoke',phone.token,'POST',{})).status,200);
  assert.equal((await call('firebase-w','identity/device-renew',await firebaseToken('firebase-owner'),'POST',{credential:phone.token})).status,401);
@@ -405,7 +870,7 @@ try{
  assert.equal((await prodCall()).error,'tid-v2-disabled');
  console.log('TID 8.2 PRODUCTION GATE PASS: explicit digest, exact workspace/origin, preview and default-disabled isolation; synthetic Worker only.');
 
+ }
 
-
-
-}finally{await mf.dispose();await rm(dir,{recursive:true,force:true});}
+ }
+}finally{closedMigrationHttps?.close();await mf.dispose();await rm(dir,{recursive:true,force:true});}

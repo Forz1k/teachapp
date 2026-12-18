@@ -118,3 +118,29 @@ test('TID backup LAB lost response can verify existing copy, wrong key and misma
  await assert.rejects(verifyTidBackup(row,{...f.k,key:'f'.repeat(64)}));
  await assert.rejects(verifyTidBackup({...row,revision:2},f.k),/metadata/);
 });
+
+test('TID backup authenticates a retained checkpoint and only reads the suffix instead of the full history',async t=>{
+ const f=await seeded(t);
+ for(let i=2;i<=16;i++){
+  await f.a.edit(data=>data.classes.push(cls('fixture-'+i)));
+  assert.equal((await f.x()).revision,i);
+ }
+ const checkpoint=await recoverTidLedger({...f.k,...f.ledger});
+ for(let i=17;i<=19;i++){
+  await f.a.edit(data=>data.classes.push(cls('fixture-'+i)));
+  assert.equal((await f.x()).revision,i);
+ }
+ const reads=[],wrong={...checkpoint,digest:'f'.repeat(64)};
+ const ledger={...f.ledger,getEntry:async r=>{reads.push(r);return f.ledger.getEntry(r);}};
+ await assert.rejects(f.makeBackup({ledger,checkpoint:wrong,manual:true}),/checkpoint digest mismatch/);
+ assert.equal((await f.transport.list()).body.copies.length,0);
+ const unreadable={...ledger,getEntry:async r=>r===checkpoint.revision?{status:404,body:{}}:ledger.getEntry(r)};
+ await assert.rejects(f.makeBackup({ledger:unreadable,checkpoint,manual:true}),/checkpoint entry mismatch/);
+ assert.equal((await f.transport.list()).body.copies.length,0);
+ const copy=await f.makeBackup({ledger,checkpoint,manual:true});
+ assert.equal(copy.status,'verified');assert.deepEqual(reads,[16,17,18,19]);assert.equal(copy.revision,19);
+ const expected=await recoverTidLedger({...f.k,...f.ledger}),result=await verifyTidBackup((await f.transport.copy(copy.id)).body,f.k);
+ assert.equal(result.digest,expected.digest);assert.deepEqual(result.data,expected.data);
+ const wrongAnchor={...f.ledger,getEntry:async()=>({status:404,body:{}})};
+ await assert.rejects(f.makeBackup({ledger:wrongAnchor,manual:true}),/history changed/);
+});

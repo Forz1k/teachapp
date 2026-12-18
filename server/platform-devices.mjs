@@ -37,6 +37,15 @@ export function revokeDevice(s,m,deviceId,now,epoch){
  return {status:200,body:{revoked:true},changed:true};
 }
 
+// Atomic workspace-scoped revocation, including expired-but-renewable grants.
+export function revokeAllDevices(s,m){
+ const devices=rows(m);
+ for(const d of devices)releaseDeviceLeases(s,m.id,d.id);
+ m.deviceSessions=[];
+ delete m.syncPairing;
+ return devices.length;
+}
+
 /** A fresh signed account token plus the previously issued device secret
  * is required to renew even after bearer expiry. Revocation removes this grant. */
 export function renewDevice(s,m,{credentialHash,issued,now,epoch,expiresAt,rootHash}){

@@ -3,7 +3,7 @@ import {IDBFactory} from 'fake-indexeddb';
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import * as D from '../js/db.js';
-import {probeStorageMode,prepareNativeEncryptionCopy,activateNativeEncryption,openEncryptedStorage,exportEncryptedRecoveryCopy,inspectEncryptedRecoveryCopy,inspectNativeRecoveryCopy,recoverIntoEmptyEncryptedStorage,rotateEncryptedStorage} from '../js/encrypted-storage.js';
+import {probeStorageMode,prepareNativeEncryptionCopy,activateNativeEncryption,openEncryptedStorage,exportEncryptedRecoveryCopy,verifyCurrentEncryptedRecoveryCopy,inspectEncryptedRecoveryCopy,inspectNativeRecoveryCopy,recoverIntoEmptyEncryptedStorage,rotateEncryptedStorage} from '../js/encrypted-storage.js';
 import {createVaultCipher,storageCipher} from '../js/vault-cipher.js';
 import {BACKUP_VERSION} from '../js/backup.js';
 import {encryptBackup} from '../js/privacy.js';
@@ -79,4 +79,97 @@ test('Actual v10 → v11 requires verified independent file and checkpoint passw
  globalThis.indexedDB=original;assert.equal(await probeStorageMode(),'encrypted');
  globalThis.indexedDB=new IDBFactory();await assert.rejects(probeStorageMode(),/fallback/);
  const freshModule=await import('../js/db.js?lost-vault-marker');await assert.rejects(freshModule.open(),{name:'NativeStorageFencedError'});
+});
+
+test('Protected TeachID grant survives reopening and vault rekey, never enters recovery or normal DB snapshots',async t=>{
+ setupGlobals(t);
+ const data=await fixture();await seed(data);
+ const file=await prepareNativeEncryptionCopy({backupPassword});
+ const args={passwords,backupPassword,file,checkpointPasswords:{school:syncPassword},confirmed:true};
+ await activateNativeEncryption(args);
+ const binding='https://synthetic.invalid/teachid/workspace',other='synthetic-other',value='synthetic-device-token',renewed='synthetic-renewed-token';
+ const a=await openEncryptedStorage({passwords});
+ assert.equal(await a.loadLogin(binding),null);
+ const generation=await a.writeLogin(binding,null,value);assert.ok(generation);
+ assert.equal(await a.writeLogin(other,null,value),null);
+ assert.equal(await a.loadLogin(other),null);
+ assert.equal(await a.writeLogin(other,generation,value),null);
+ assert.equal(await a.writeLogin(binding,crypto.randomUUID(),null),null);
+ await a.syncTransaction(['classes'],'readwrite',s=>s.classes.put({...data.classes[0],name:'Changed after enabling login'}));
+ const snapshot=await a.transaction(Object.keys(D.SCHEMA),'readonly',async stores=>Object.fromEntries(await Promise.all(Object.keys(D.SCHEMA).map(async name=>[name,await stores[name].getAll()]))));
+ assert.doesNotMatch(JSON.stringify(snapshot),/synthetic-device-token|teachid-device-login/);
+ const copy=await exportEncryptedRecoveryCopy({data:snapshot,backupPassword});
+ a.close();await assert.rejects(a.loadLogin(binding),/закрыт/);
+ const reopened=await openEncryptedStorage({passwords});
+ assert.deepEqual(await reopened.loadLogin(binding),{generation,value});
+ assert.equal(await reopened.writeLogin(binding,generation,renewed),generation);
+ reopened.close();
+ await rotateEncryptedStorage({...args,file:copy,newPasswords:next});
+ const rotated=await openEncryptedStorage({passwords:next});
+ assert.deepEqual(await rotated.loadLogin(binding),{generation,value:renewed});
+ const original={indexedDB,localStorage};
+ try{
+  globalThis.indexedDB=new IDBFactory();globalThis.localStorage=storage();
+  await recoverIntoEmptyEncryptedStorage({...args,file:copy,passwords:next});
+  const recovered=await openEncryptedStorage({passwords:next});
+  assert.equal(await recovered.loadLogin(binding),null);
+  assert.equal((await read(recovered,'classes'))[0].name,'Changed after enabling login');recovered.close();
+ }finally{Object.assign(globalThis,original);}
+ assert.equal(await rotated.writeLogin(binding,generation,null),generation);
+ assert.equal(await rotated.loadLogin(binding),null);rotated.close();
+});
+
+test('Synthetic hint reads only authenticated owner metadata, rechecks new revisions and never returns another binding',async t=>{
+ setupGlobals(t);
+ const data=await fixture();await seed(data);
+ const file=await prepareNativeEncryptionCopy({backupPassword});
+ await activateNativeEncryption({passwords,backupPassword,file,checkpointPasswords:{school:syncPassword},confirmed:true});
+ const db=await openEncryptedStorage({passwords});
+ const binding='synthetic-binding',value='synthetic-local-grant';
+ try{
+  assert.deepEqual(await db.readTidWatchState(binding),{revision:null,login:null});
+  const generation=await db.writeLogin(binding,null,value);
+  assert.ok(generation);
+  const {projectTidData}=await import('../js/tid-sync.js'),{tidDataDigest}=await import('../js/tid-v2-delta.js');
+  const view=projectTidData(data),digest=await tidDataDigest(view),key='b'.repeat(64),source={kind:'new',binding:'a'.repeat(64),revision:1,digest};
+  const update=revision=>db.syncTransaction('meta','readwrite',s=>s.meta.put({id:'sync-checkpoint-tid-v2',phase:'active',binding:key,generation:revision,source,checkpoint:{binding:key,revision,data:view,digest},pending:null}));
+  await update(3);
+  const getAll=IDBObjectStore.prototype.getAll,stores=[];
+  IDBObjectStore.prototype.getAll=function(...args){stores.push(this.name);return getAll.apply(this,args);};
+  try{
+   assert.deepEqual(await db.readTidWatchState(),{revision:3,login:null});
+   assert.deepEqual(await db.readTidWatchState('other'),{revision:3,login:null});
+   assert.deepEqual(await db.readTidWatchState(binding),{revision:3,login:{generation,value}});
+   assert.deepEqual(stores,['workspace','workspace','workspace']);
+  }finally{IDBObjectStore.prototype.getAll=getAll;}
+  assert.equal(await db.writeLogin(binding,generation,null),generation);
+  await update(4);
+  assert.deepEqual(await db.readTidWatchState(binding),{revision:4,login:null});
+  // A hint cannot authorize a malformed school snapshot. Tamper only with
+  // this isolated fixture and prove the ordinary account path still refuses.
+  const opened=indexedDB.open('teachapp',11),raw=await new Promise((ok,no)=>{opened.onsuccess=()=>ok(opened.result);opened.onerror=()=>no(opened.error);});
+  try{await new Promise((ok,no)=>{
+   const tx=raw.transaction('school','readwrite');tx.objectStore('school').delete('manifest');
+   tx.oncomplete=ok;tx.onabort=()=>no(tx.error);
+  });}finally{raw.close();}
+  assert.deepEqual(await db.readTidWatchState(),{revision:4,login:null});
+  await assert.rejects(db.loadLogin(binding));
+  assert.equal(db.isClosed(),true);
+ }finally{db.close();}
+ await assert.rejects(db.readTidWatchState(binding),/закрыт/);
+});
+
+test('v11 copy authenticates before reading the current snapshot and refuses old or interrupted comparisons',async t=>{
+ setupGlobals(t);
+ const original=await fixture(),file=await exportEncryptedRecoveryCopy({data:original,backupPassword});
+ const latest=structuredClone(original);latest.classes[0].name='Synthetic newer class';
+ let reads=0,active=true;
+ const compare=(loadCurrent,extra={})=>verifyCurrentEncryptedRecoveryCopy({file,backupPassword,loadCurrent:async()=>{reads++;return loadCurrent();},stillAllowed:()=>active,...extra});
+ await assert.rejects(compare(()=>original,{backupPassword:'incorrect-independent-password'}));
+ assert.equal(reads,0);
+ assert.equal(await compare(()=>original),true);assert.equal(reads,1);
+ await assert.rejects(compare(()=>latest),/устарела/);assert.equal(reads,2);
+ await assert.rejects(compare(()=>{active=false;return original;}),/отменена/);assert.equal(reads,3);
+ await assert.rejects(compare(()=>original),/отменена/);assert.equal(reads,3);
+ assert.equal(await probeStorageMode(),'empty','comparison must not create or restore IndexedDB');
 });

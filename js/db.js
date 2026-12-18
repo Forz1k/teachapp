@@ -105,6 +105,24 @@ export function configureEncryptedStorage(route){
  if(nativeStarted||nativeFenced||encryptedRoute||!route||typeof route.transaction!=='function'||typeof route.syncTransaction!=='function'||typeof route.isUnlocked!=='function')throw Error('Маршрут хранилища уже выбран или некорректен');
  encryptedRoute=Object.freeze(route);
 }
+// Credential operations are deliberately separate from dump/export/sync.
+export function protectedAccountStorage(){
+ const route=encryptedRoute;
+ if(!route?.isUnlocked()||typeof route.loadLogin!=='function'||typeof route.writeLogin!=='function')return null;
+ const key=b=>JSON.stringify([b.id,b.origin,b.apiKey,b.uid,b.slug]);
+ return {
+  async load(b){const row=await route.loadLogin(key(b));return row?{generation:row.generation,refreshToken:row.value}:null;},
+  async loadForWatch(b){const {login}=await route.readTidWatchState(key(b));return login?{generation:login.generation,refreshToken:login.value}:null;},
+  async remember(b,value){const generation=await route.writeLogin(key(b),null,value);if(!generation)throw Error('Локальный вход уже сохранён');return generation;},
+  async rotate(b,generation,value){return !!await route.writeLogin(key(b),generation,value);},
+  async forget(_id,generation,b){if(!generation)return false;return !!await route.writeLogin(key(b),generation,null);}
+ };
+}
+export async function protectedTidWatchRevision(){
+ const route=encryptedRoute;
+ if(!route?.isUnlocked()||typeof route.readTidWatchState!=='function')return null;
+ return (await route.readTidWatchState()).revision;
+}
 export const ENCRYPTED_STORAGE_MARKER='teachapp.encrypted-storage.v11';
 export const NATIVE_STORAGE_FENCED_EVENT='teachapp:native-storage-fenced';
 const fencedError=()=>new DOMException('Версия локального хранилища изменилась. Повторный доступ в этом документе запрещён.','NativeStorageFencedError');

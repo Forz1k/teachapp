@@ -7,6 +7,7 @@ import {recoverTidLedger} from './tid-v2-recovery.js';
 import {TID_LEDGER_LIMITS as ledgerLimits,TID_KEY_EPOCH_SIZE,TID_KEY_EPOCHS,tidEpochBoundary} from './tid-v2-wire.js';
 import {TID_BACKUP_LIMITS as backupLimits} from './tid-v2-backup-wire.js';
 import {verifyCurrentEncryptedRecoveryCopy} from './encrypted-storage.js';
+import {TID_GRADE_CONFLICTS} from './device-checkpoint-migration.js';
 import {tidV2PilotClientAllowed,tidV2ProductionClientAllowed} from './rollout-policy.js';
 const check=(ok,msg)=>{if(!ok)throw Error(msg);};
 const hash=x=>typeof x==='string'&&/^[a-f0-9]{64}$/.test(x);
@@ -17,25 +18,34 @@ export async function runProtectedTidV2({runtime,access=db,permitted=()=>true,op
  const allowed=()=>{const a=runtime.status();return permitted()&&access.encryptedStorageAllowed()&&a?.uid===actor.uid&&a?.workspace===actor.workspace&&a?.deviceId===actor.deviceId&&a?.member?.role==='owner';};
  check(allowed(),'Сеанс закрыт');const data=await access.dumpAll();check(allowed(),'Сеанс закрыт');
  const marker=data.meta.find(r=>r.id===TID_V2_CHECKPOINT);check(marker?.phase==='active','Устройство не перенесено');
- const state=await runtime.request('account-sync/v2/status');check(allowed(),'Сеанс закрыт');
- const rolledBack=state.mode==='rolled-back';
- if(rolledBack){
+ // The server exposes the ordinary key only while v2 is active. The
+ // successful key read already checks the same fence as a separate status
+ // request. On an inactive response, verify rollback before doing anything.
+ let info,rolledBack=false;
+ try{info=await runtime.request('account-sync/v2/key');}
+ catch(error){
+  if(error?.status!==409||error.code!=='tid-v2-inactive')throw error;
+  check(allowed(),'Сеанс закрыт');
+  const state=await runtime.request('account-sync/v2/status');check(allowed(),'Сеанс закрыт');
+  if(state.mode!=='rolled-back')throw error;
+  if(data.meta.find(r=>r.id===TID_GRADE_CONFLICTS)?.open)return {status:'review',reason:'open-grade-rollback'};
   check(state.sourceBinding===marker.source.binding&&state.revision>=marker.checkpoint.revision,'Серверный откат не подтверждён');
   if(!marker.pending)return finishProtectedTidV2Rollback({runtime,access,permitted:allowed,review:options.review,resolution:options.resolution});
+  rolledBack=true;info=await runtime.request('account-sync/v2/rollback-key');check(info.revision===state.revision,'Серверный откат изменился');
  }
- const info=await runtime.request('account-sync/v2/'+(rolledBack?'rollback-key':'key'));check(allowed()&&hash(info.key)&&info.binding===marker.binding&&(!rolledBack||info.revision===state.revision),'Другая привязка TID');
+ check(allowed()&&hash(info?.key)&&info.binding===marker.binding,'Другая привязка TID');
  async function request(path,method='GET',body){
   check(allowed(),'Сеанс закрыт');
   try{const value=await runtime.request('account-sync/v2/'+path,method,body);check(allowed(),'Сеанс закрыт');return {status:path==='append'?(value.replayed?200:201):200,body:value};}
   catch(e){check(allowed(),'Сеанс закрыт');if(e.status===409&&e.code==='revision')return {status:409,body:{error:'revision'}};if(e.status===410)return {status:410,body:{error:'compacted'}};if(e.status===507&&['ledger-full','epoch-rotation-required','receipt-limit'].includes(e.code))return {status:507,body:{error:e.code}};throw e;}
  }
  const transport=rolledBack?{receipt:p=>request('rollback-receipt','POST',p)}:{head:()=>request('head'),entry:r=>request('entry/'+r),append:p=>request('append','PUT',p)};
- const run=createTidClientLab({store:createProtectedTidV2Store({access,binding:info.binding,permitted:allowed}),transport,binding:info.binding,key:info.key,permitted:allowed,online:()=>globalThis.navigator?.onLine!==false,receiptOnly:rolledBack});
+ const run=createTidClientLab({store:createProtectedTidV2Store({access,binding:info.binding,permitted:allowed}),transport,binding:info.binding,key:info.key,permitted:allowed,online:()=>globalThis.navigator?.onLine!==false,receiptOnly:rolledBack,captureGradeConflicts:!rolledBack&&runtime.canCaptureSyntheticGradeConflicts?.()===true,fenceGradeConflicts:!rolledBack&&runtime.canFenceSyntheticGradeConflicts?.()===true,partiallySyncGrades:!rolledBack&&runtime.canPartiallySyncSyntheticGrades?.()===true});
  const result=await run(options);
  // Receipt resolution is not the rollback itself: require a new explicit
  // review against the current v1 snapshot after the pending packet is settled.
- if(rolledBack&&(result.status==='synced'||result.status==='retry'&&result.reason==='remote-changed'))return {status:'review',reason:'v2-rollback-review',changed:result.status==='synced'};
- if(!rolledBack&&result.status==='synced'&&!options.review&&!options.resolution&&options.maintenance!==false){
+ if(rolledBack&&(result.status==='synced'||result.status==='retry'&&result.reason==='remote-changed'))return {status:'review',reason:'v2-rollback-review',changed:result.changed===true};
+ if(!rolledBack&&result.status==='synced'&&!result.pendingLocal&&!options.review&&!options.resolution&&options.maintenance!==false){
   // Backup failures never turn a confirmed sync into a failed sync. A bounded
   // foreground throttle avoids fetching the archive index every minute.
   try{const maintenance=await automaticMaintenance({runtime,access,permitted:allowed,enabled});if(maintenance)return {...result,maintenance};}
@@ -77,10 +87,11 @@ async function maintenanceContext({runtime,access=db,permitted=()=>true,enabled=
 }
 export async function protectedTidV2Maintenance(args,{action='history',copyId,selection,confirm,backupFile,backupPassword,confirmed=false,manual=true,now=Date.now()}={}){
  const c=await maintenanceContext(args);const {binding,key,guard,allowed,transport,ledger,request,store}=c;
+ if(['restore','compact','rollback'].includes(action))check(!c.current.meta.find(r=>r.id===TID_GRADE_CONFLICTS)?.open,'Сначала завершите сверку спорной оценки');
  const history=async()=>{const head=await ledger.getHead(),r=await transport.list();guard();check(r.status===200&&r.body.binding===binding,'История недоступна');return {head,copies:r.body.copies,capacity:tidV2Capacity(head,r.body.copies)};};
  if(action==='history')return history();
  if(action==='backup'){
-  const backup=await createTidBackupLab({binding,key,transport,ledger,manual,now,permitted:allowed});
+  const backup=await createTidBackupLab({binding,key,transport,ledger,checkpoint:c.marker.checkpoint,manual,now,permitted:allowed});
   return {...backup,...await history()};
  }
  check(typeof copyId==='string'&&/^[a-f0-9]{32}$/.test(copyId)||['compact','rollback'].includes(action),'Некорректная резервная копия');
@@ -106,7 +117,7 @@ export async function protectedTidV2Maintenance(args,{action='history',copyId,se
   // are not pushed, overwritten or cleared; independent local copy covers them.
   // A subsequent ordinary sync / explicit rollback review reconciles them.
   if(action==='compact')check(remote.revision<ledgerLimits.receipts,'Достигнут общий предел журнала: нужен согласованный возврат на 8.1');
-  const backup=await createTidBackupLab({binding,key,transport,ledger,manual:true,permitted:allowed});
+  const backup=await createTidBackupLab({binding,key,transport,ledger,checkpoint:remote,manual:true,permitted:allowed});
   check(backup.status==='verified'&&backup.revision===remote.revision,'Нужна проверенная облачная копия текущей ревизии');guard();
   const r=await request(action,'POST',{expectedRevision:remote.revision,expectedDigest:remote.digest,confirmed:true,backupVerified:true});
   if(action==='rollback'){
@@ -119,9 +130,11 @@ export async function protectedTidV2Maintenance(args,{action='history',copyId,se
  throw Error('Неизвестная операция TID');
 }
 async function automaticMaintenance(args){
- const now=Date.now(),actor=args.runtime.status(),id=JSON.stringify([actor.uid,actor.workspace,actor.deviceId]),prior=lastMaintenance.get(args.runtime);
+ // Abortable transports wrap the runtime on every attempt but retain its
+ // status function, so account-scoped maintenance throttling survives retries.
+ const scope=args.runtime.status,now=Date.now(),actor=scope(),id=JSON.stringify([actor.uid,actor.workspace,actor.deviceId]),prior=lastMaintenance.get(scope);
  if(prior?.id===id&&now>=prior.at&&now-prior.at<300000)return null;
- lastMaintenance.set(args.runtime,{id,at:now});
+ lastMaintenance.set(scope,{id,at:now});
  const r=await protectedTidV2Maintenance(args,{action:'backup',manual:false,now});
  return {status:r.status,reason:r.reason,capacity:r.capacity};
 }

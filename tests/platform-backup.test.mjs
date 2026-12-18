@@ -46,3 +46,16 @@ test('encrypted recovery preserves recorded attendance and legacy unmarked sessi
  const data=await openWorkspaceBackup(packet,key,'source');
  assert.deepEqual(data.athletes[0].schedule,state.athletes[0].schedule);
 });
+
+test('candidate backup retains scores but omits private receipt device bindings', async () => {
+ const {state}=fixture();
+ const receipt=state.matches[0].ops[0];
+ receipt.actorDeviceId='synthetic-controller';
+ const packet=await sealWorkspaceBackup(state,key,now);
+ const data=await openWorkspaceBackup(packet,key,'source');
+ const {actorDeviceId,...portable}=receipt;
+ assert.deepEqual(data.matches[0].ops,[portable]);
+ assert.equal(receipt.actorDeviceId,'synthetic-controller');
+ assert.equal(data.matches[0].revision,1);
+ assert.equal(data.matches[0].score.ours,1);
+});

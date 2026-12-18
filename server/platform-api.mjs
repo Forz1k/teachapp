@@ -1,7 +1,7 @@
 /* Isolated synthetic workspace service. State and authorization decisions live
  * inside one workspace transaction. No access to the personal relay or Firebase. */
 import {dispatchAccountPairing} from './platform-pairing.mjs';
-import {OWNER_MEMBERSHIP_UNTIL,deviceByHash,issueDevice,listDevices,revokeDevice,renewDevice,releaseDeviceLeases} from './platform-devices.mjs';
+import {OWNER_MEMBERSHIP_UNTIL,deviceByHash,issueDevice,listDevices,revokeDevice,revokeAllDevices,renewDevice,releaseDeviceLeases} from './platform-devices.mjs';
 import {authorizeWorkspace,assistantProjection,athleteProjection,validAthleteSessionFields} from './workspace-policy.mjs';
 import {notificationLabState,changeNotificationLab,queueAthleteNoticeLab,notificationInboxLab,acknowledgeNoticeLab,claimNoticeDeliveryLab,finishNoticeDeliveryLab,noticeDeliveryCurrentLab} from './platform-notification-lab.mjs';
 export const BODY_LIMIT=64*1024, STATE_LIMIT=512*1024;
@@ -43,7 +43,7 @@ export function workspaceRatePolicy(s,{auth,rootHash,method,path,now}){
  if(method==='POST'&&path==='recover'&&hash(s.recoveryHash)&&auth===s.recoveryHash&&auth!==rootHash)return {key:'recovery',limit:6};
  if(method==='POST'&&path==='redeem'&&s.invites.some(i=>i.hash===auth&&i.usedAt===null&&i.expiresAt>now))return {key:'redeem',limit:64};
  const actor=memberByHash(s,auth,now);if(!actor)return null;
- const kind=method==='GET'?(path==='workspace/backup'?'access':'read'):/^(owner\/recovery|invite|invites\/cancel|revoke|members\/prune|session\/(?:revoke|rotate|identity-refresh|device-issue|device-renew)|devices\/revoke|notification-lab|notification-lab\/ack|notification-lab\/delivery\/(?:claim|finish|check))$/.test(path)?'access':'write';
+ const kind=method==='GET'?(path==='workspace/backup'?'access':'read'):/^(owner\/recovery|invite|invites\/cancel|revoke|members\/prune|session\/(?:revoke|rotate|identity-refresh|device-issue|device-renew)|devices\/(?:revoke|revoke-all)|notification-lab|notification-lab\/ack|notification-lab\/delivery\/(?:claim|finish|check))$/.test(path)?'access':'write';
  return {key:'member:'+actor.id+':'+kind,limit:kind==='read'?240:kind==='access'?24:180};
 }
 /** Rolling fixed-minute windows, bounded retry interval; a clock regression
@@ -151,10 +151,17 @@ export function dispatchWorkspace(current,{workspaceId,method,path,auth,rootHash
     return dispatchAccountPairing(s,actor,device,{path,method,body,now,epoch,issued,identityProvider});
    }
    if(method==='GET'&&path==='devices'){
-    require(candidate===true&&hash(epoch)&&hash(actor.identityHash)&&['owner','coach'].includes(actor.role),403,'forbidden');return ok({devices:listDevices(actor,now,epoch,deviceId)});
+    require(candidate===true&&hash(epoch)&&hash(actor.identityHash)&&['owner','coach'].includes(actor.role),403,'forbidden');return ok({devices:listDevices(actor,now,epoch,deviceId),...(deviceId?{canRevokeAll:true}:{})});
    }
    if(method==='POST'&&path==='devices/revoke'){
     require(candidate===true&&hash(epoch)&&hash(actor.identityHash)&&['owner','coach'].includes(actor.role),403,'forbidden');require(exact(body,['deviceId'])&&id(body.deviceId),400,'packet');return revokeDevice(s,actor,body.deviceId,now,epoch);
+   }
+   if(method==='POST'&&path==='devices/revoke-all'){
+    require(candidate===true&&hash(epoch)&&hash(actor.identityHash)&&['owner','coach'].includes(actor.role)&&deviceId,403,'forbidden');
+    require(exact(body,[]),400,'packet');
+    const revokedCount=revokeAllDevices(s,actor);
+    audit(s,actor,'devices.revoke-all',actor.id,now);
+    return ok({revoked:true,revokedCount},200,true);
    }
    if(method==='GET'&&path==='owner/recovery'){owner();return ok({configured:hash(s.recoveryHash),version:s.recoveryVersion??0});}
    if(method==='POST'&&path==='owner/recovery'){
@@ -267,9 +274,14 @@ export function dispatchWorkspace(current,{workspaceId,method,path,auth,rootHash
     if(['score','next','finish'].includes(op)){
      require(exact(body,op==='score'?['generation','expectedRevision','opId','side']:['generation','expectedRevision','opId'])&&id(body.opId)&&int(body.generation)&&int(body.expectedRevision)&&(op!=='score'||['ours','theirs'].includes(body.side)),400,'packet');
      if(op==='finish')require(allowed(s,actor,'match.confirm',ref),403,'forbidden');
-     // Retry acknowledgement is scoped to the exact actor, generation and operation.
-     const prior= m.ops.find(x=>x.id===body.opId);
-     if(prior){require(prior.actorId===actor.id&&prior.generation===body.generation&&prior.expectedRevision===body.expectedRevision&&prior.op===op&&prior.side===(body.side??null),409,'op-conflict');return ok({match:publicMatch(m,now),appliedRevision:prior.revision,replayed:true});}
+     // Key rotation preserves a device ID; a second device under the same
+     // account must not acknowledge or clear the controlling device's queue.
+     const prior=m.ops.find(x=>x.id===body.opId);
+     if(prior){
+      const sameDevice=Object.hasOwn(prior,'actorDeviceId')?prior.actorDeviceId===deviceId:candidate!==true&&deviceId===null;
+      require(sameDevice&&prior.actorId===actor.id&&prior.generation===body.generation&&prior.expectedRevision===body.expectedRevision&&prior.op===op&&prior.side===(body.side??null),409,'op-conflict');
+      return ok({match:publicMatch(m,now),appliedRevision:prior.revision,replayed:true});
+     }
      leaseFor(m,actor,body,now,deviceId);exactRevision(m,body.expectedRevision);require(m.ops.length<5000,409,'operation-limit');
      const ended=validateSetScore(m),wins=m.sets.filter(x=>x.ours>x.theirs).length,losses=m.sets.length-wins,needed=(m.bestOf+1)/2;
      if(op==='score'){require(!ended,409,'set-ended');require(m.score[body.side]<999,409,'score-limit');m.score[body.side]++;}
@@ -283,7 +295,7 @@ export function dispatchWorkspace(current,{workspaceId,method,path,auth,rootHash
        s.invites=s.invites.filter(i=>!(i.scope.role==='assistant'&&i.scope.matchIds.includes(m.id)));
       }else{m.set++;m.score={ours:0,theirs:0};}
      }
-     m.revision++;m.ops.push({id:body.opId,actorId:actor.id,generation:body.generation,expectedRevision:body.expectedRevision,op,side:body.side??null,revision:m.revision});audit(s,actor,'match.'+op,m.id,now);return ok({match:publicMatch(m,now),appliedRevision:m.revision,replayed:false},200,true);
+     m.revision++;m.ops.push({id:body.opId,actorId:actor.id,...(candidate===true?{actorDeviceId:deviceId}:{}),generation:body.generation,expectedRevision:body.expectedRevision,op,side:body.side??null,revision:m.revision});audit(s,actor,'match.'+op,m.id,now);return ok({match:publicMatch(m,now),appliedRevision:m.revision,replayed:false},200,true);
     }
    }
    return err(404,'route');

@@ -27,12 +27,12 @@ def zipped(items):
 
 def synthetic(version="8.0.0-rc.8"):
     files = {p: b"synthetic" for p in R.REQUIRED}
-    if version.startswith(("10.7.", "10.8.", "10.9.", "11.0.", "11.1.", "11.2.", "11.3.", "11.4.", "11.5.", "11.6.", "11.8.", "12.0.", "12.9.")):
+    if version.startswith(("10.7.", "10.8.", "10.9.", "11.0.", "11.1.", "11.2.", "11.3.", "11.4.", "11.5.", "11.6.", "11.8.", "12.0.", "12.9.", "13.0.")):
         files.update({p: b"synthetic viewer" for p in R.VIEWER_FILES})
         files["fan-sw.js"] = ("const VERSION = 'v" + version + "';").encode()
     admin = {"live/admin/index.html", "css/public-admin.css", "css/public-admin-tournaments.css",
              "js/public-admin.js", "js/public-admin-service.js", "js/public-admin-tournaments.js",
-             "js/public-tournament-edit.js"} if version == "12.9.2" else set()
+             "js/public-tournament-edit.js"} if version in ("12.9.2", "13.0.0-rc.1") else set()
     files[".nojekyll"] = b""
     files["js/version.js"] = ("export const APP_VERSION = '" + version + "';\n").encode()
     files["sw.js"] = ("const VERSION = 'v" + version + "';\nconst PRECACHE = [" +
@@ -116,6 +116,28 @@ class ReviewTests(unittest.TestCase):
             review, paths = self.check()
             with self.assertRaisesRegex(ValueError, "Manifest"):
                 R.verify_archives(review, SHA, paths)
+
+    def test_13_closed_candidate_retains_admin_and_viewer_guards_without_release_approval(self):
+        version = "13.0.0-rc.1"
+        self.files, self.manifest = synthetic(version)
+        review, paths = self.check()
+        report = R.verify_archives(review, SHA, paths)
+        self.assertEqual(report["version"], version)
+        self.assertFalse(report["releaseAuthorized"])
+        for missing in ("fan-sw.js", "live/admin/index.html"):
+            with self.subTest(missing=missing):
+                self.files, _ = synthetic(version)
+                del self.files[missing]
+                self.manifest = make_manifest(self.files, version, SHA)
+                review, paths = self.check()
+                with self.assertRaises(ValueError):
+                    R.verify_archives(review, SHA, paths)
+        for not_approved in ("13.0.0", "13.0.0-rc.0", "13.0.0-rc.2"):
+            with self.subTest(not_approved=not_approved):
+                self.files, self.manifest = synthetic(not_approved)
+                review, paths = self.check()
+                with self.assertRaisesRegex(ValueError, "Manifest"):
+                    R.verify_archives(review, SHA, paths)
 
     def test_reviewed_arena_is_in_package_but_not_in_either_precache(self):
         def setup():

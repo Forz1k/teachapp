@@ -1,6 +1,7 @@
 import {validAthleteSessionFields} from './workspace-policy.mjs';
 /* Operator recovery rehearsal: authenticated encrypted data-only workspace
  * package, never copies bearer hashes, identities, invitations or push keys.
+ * Strip device bindings from receipts and fence old control generations.
  * Restore only into an explicitly named empty workspace. */
 const enc=new TextEncoder(),dec=new TextDecoder('utf-8',{fatal:true}),FORMAT='teachapp-platform-backup-v1';
 const id=x=>typeof x==='string'&&/^[A-Za-z0-9_-]{1,64}$/.test(x);
@@ -16,7 +17,7 @@ async function key(raw){
 const aad=(source,createdAt)=>enc.encode(JSON.stringify([FORMAT,source,createdAt]));
 export function workspaceBackupData(state){
  if(!state||!id(state.id))throw Error('workspace');
- return structuredClone({name:state.name,teams:state.teams,athletes:state.athletes,matches:state.matches.map(m=>({...m,lease:null,generation:m.generation+1})),audit:state.audit});
+ return structuredClone({name:state.name,teams:state.teams,athletes:state.athletes,matches:state.matches.map(m=>({...m,lease:null,generation:m.generation+1,ops:m.ops.map(({actorDeviceId,...op})=>op)})),audit:state.audit});
 }
 function valid(data){
  if(!exact(data,['name','teams','athletes','matches','audit'])||typeof data.name!=='string'||!data.name||data.name.length>100||!Array.isArray(data.teams)||data.teams.length>12||!Array.isArray(data.athletes)||data.athletes.length>768||!Array.isArray(data.matches)||data.matches.length>32||!Array.isArray(data.audit)||data.audit.length>200)return false;

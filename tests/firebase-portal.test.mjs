@@ -173,7 +173,7 @@ test('all archive mutations share one in-tab lock, cancellation and failure rele
  }finally{P.disconnectPortal(id);if(previous)Object.defineProperty(globalThis,'localStorage',previous);else delete globalThis.localStorage;}
 });
 
-test('LIVE retries a lost acknowledged PUT without conflict or extra point, then respects pause',async()=>{
+test('LIVE reconciles a lost acknowledgement without a repeat PUT, then respects pause',async()=>{
  server=null;const map=new Map();globalThis.localStorage={getItem:k=>map.get(k)||null,setItem:(k,v)=>map.set(k,v)};
  const id='lost-live-ack',start=new Date('2026-11-27T12:00:00Z').getTime(),players=Array.from({length:6},(_,i)=>({id:'a'+i,number:i+1,name:'Player '+i}));
  let lose=false;const flaky=async(url,opts={})=>{const response=await fake(url,opts);if(lose&&opts.method==='PUT'){lose=false;throw Error('connection dropped after commit');}return response;};
@@ -183,9 +183,17 @@ test('LIVE retries a lost acknowledged PUT without conflict or extra point, then
   P.syncPortalMatch(d,{start:true});await wait(()=>server?.match?.score.ours===0&&!P.portalInfo(id).data.pendingWrite);
   const {detailEvent}=await import('../js/match-protocol.js');d=detailEvent(d,{type:'rally',side:'ours',kind:'point'});lose=true;P.syncPortalMatch(d);
   await wait(()=>server?.match?.score.ours===1&&P.portalInfo(id).dirty&&P.portalInfo(id).data.pendingWrite);
+  const acceptedWrites=calls.filter(c=>c.method==='PUT').length;
   assert.equal(P.heartbeatPortal(id,d.id),true);
   await wait(()=>!P.portalInfo(id).dirty&&!P.portalInfo(id).data.pendingWrite);
+  assert.equal(calls.filter(c=>c.method==='PUT').length,acceptedWrites);
   assert.equal(server.match.score.ours,1);assert.equal(server.match.events.length,1);assert.equal(P.portalInfo(id).conflict,false);
+  d=detailEvent(d,{type:'rally',side:'theirs',kind:'point'});lose=true;P.syncPortalMatch(d);
+  await wait(()=>server?.match?.score.theirs===1&&P.portalInfo(id).dirty&&P.portalInfo(id).data.pendingWrite);
+  d=detailEvent(d,{type:'rally',side:'ours',kind:'point'});P.syncPortalMatch(d);
+  await wait(()=>!P.portalInfo(id).dirty&&!P.portalInfo(id).data.pendingWrite);
+  assert.deepEqual(server.match.score,{ours:2,theirs:1});assert.equal(server.match.events.length,3);
+  assert.equal(calls.filter(c=>c.method==='PUT').length,acceptedWrites+2);
   P.pausePortalPublisher(id);const n=calls.length;assert.equal(P.heartbeatPortal(id,d.id),false);assert.equal(calls.length,n);
  }finally{P.disconnectPortal(id);}
 });

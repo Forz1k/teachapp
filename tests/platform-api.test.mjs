@@ -1,5 +1,5 @@
 import test from 'node:test';import assert from 'node:assert/strict';import {dispatchWorkspace} from '../server/platform-api.mjs';
-const root='a'.repeat(64);let seq=0;function fixture(){const work=new Map();let now=10000000;return {clock:n=>now+=n,call:(workspaceId,method,path,auth,body={})=>{const n=++seq,secret=n.toString(16).padStart(64,'0'),issued={id:'member-'+n,secret,hash:secret};const r=dispatchWorkspace(work.get(workspaceId),{workspaceId,method,path,auth,rootHash:root,body,issued,now});if(r.changed)work.set(workspaceId,r.state);return r;}};}
+const root='a'.repeat(64);let seq=0;function fixture(){const work=new Map();let now=10000000;return {clock:n=>now+=n,call:(workspaceId,method,path,auth,body={},options={})=>{const n=++seq,secret=n.toString(16).padStart(64,'0'),issued={id:'member-'+n,secret,hash:secret};const r=dispatchWorkspace(work.get(workspaceId),{workspaceId,method,path,auth,rootHash:root,body,issued,now,...options});if(r.changed)work.set(workspaceId,r.state);return r;}};}
 test('workspace isolation, server-bound roles, single-use invitations and private projections',()=>{const f=fixture(),c=f.call,owner=c('w','POST','bootstrap',root,{name:'Synthetic'}).body.token;assert.equal(c('other','GET','me',owner).status,401);assert.equal(c('w','GET','me',root).status,401);assert.equal(c('w','POST','teams',owner,{id:'t',name:'Team',players:[{id:'p',name:'Player',number:1},{id:'q',name:'Other',number:2}]}).status,201);assert.equal(c('w','POST','teams',owner,{id:'bad',name:'Team',players:[{id:'x',name:'Name',number:1,health:'PRIVATE'}]}).status,400);
 const a=c('w','POST','invite',owner,{role:'athlete',teamId:'t',athleteId:'p',matchId:null}).body.invite;assert.equal(c('other','POST','redeem',a).status,401);const p=c('w','POST','redeem',a).body;assert.equal(c('w','POST','redeem',a).status,401);assert.equal(c('w','GET','teams/t/roster',p.token).status,403);assert.equal(c('w','GET','teams/t/athletes/q',p.token).status,403);
 const record={expectedRevision:0,goals:[{id:'g',name:'Goal',status:'active',to:'2026-12-01'}],assignments:[{id:'a',name:'Assignment',due:'2026-12-01',status:'open'}],schedule:[]};assert.equal(c('w','PUT','teams/t/athletes/p',owner,record).status,200);assert.equal(c('w','PUT','teams/t/athletes/p',p.token,record).status,403);assert.equal(c('w','PUT','teams/t/athletes/p',owner,record).status,409);assert.equal(c('w','GET','teams/t/athletes/missing',p.token).status,403);assert.equal(c('w','GET','teams/t/athletes/p',p.token).body.record.goals[0].id,'g');assert.equal(c('w','POST','teams/t/athletes/p/respond',p.token,{assignmentId:'a',response:'ready',expectedRevision:1}).status,200);assert.equal(c('w','PUT','teams/t/athletes/p',owner,{...record,expectedRevision:1}).status,409);assert.equal(c('w','GET','teams',p.token).status,403);assert.equal(c('w','GET','members',p.token).status,403);assert.equal(c('w','POST','revoke',owner,{memberId:p.member.id}).status,200);assert.equal(c('w','GET','me',p.token).status,401);assert.ok(!JSON.stringify(c('w','GET','audit',owner).body).includes(p.token));});
@@ -227,4 +227,24 @@ test('attendance for a full schedule is revision-bound and visible only to the a
  const invalid={...packet,expectedRevision:1,schedule:[{...schedule[0],attendance:'unreviewed'}]};
  assert.equal(call('w','PUT',path,owner,invalid).status,400);
  assert.deepEqual(call('w','GET',path,alice).body.record.schedule,schedule);
+});
+
+
+test('candidate blocks ambiguous pre-device receipts without changing score',()=>{
+ const {call:c}=fixture(),owner=c('w','POST','bootstrap',root,{name:'Synthetic'}).body.token;
+ c('w','POST','teams',owner,{id:'t',name:'Team',players:[]});
+ c('w','POST','matches',owner,{id:'m',teamId:'t',opponent:'Guest',bestOf:3,target:15,decider:15});
+ const path='matches/m/',lease=c('w','POST',path+'acquire',owner,{expectedRevision:0}).body.match;
+ const first={generation:lease.generation,expectedRevision:0,opId:'legacy-point',side:'ours'};
+ assert.equal(c('w','POST',path+'score',owner,first).status,200);
+
+ const current={candidate:true};
+ const ambiguous=c('w','POST',path+'score',owner,first,current);
+ assert.deepEqual(ambiguous,{status:409,body:{error:'op-conflict'}});
+ assert.equal(c('w','GET','matches/m',owner,{},current).body.match.revision,1);
+
+ const second={...first,expectedRevision:1,opId:'candidate-point'};
+ assert.equal(c('w','POST',path+'score',owner,second,current).body.match.score.ours,2);
+ const retry=c('w','POST',path+'score',owner,second,current);
+ assert.equal(retry.body.replayed,true);assert.equal(retry.body.match.revision,2);
 });

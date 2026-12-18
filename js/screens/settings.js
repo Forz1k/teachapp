@@ -8,7 +8,7 @@ import { validateBackup } from '../backup.js';
 import {verifyProtectedBackup} from '../backup-verify.js';
 import {inspectLocalMigration} from '../migration-preflight.js';
 import {isEncryptedStorage,dumpAll,encryptedStorageAllowed} from '../db.js';
-import {exportEncryptedRecoveryCopy,rotateEncryptedStorage,migrationFileLimit} from '../encrypted-storage.js';
+import {exportEncryptedRecoveryCopy,verifyCurrentEncryptedRecoveryCopy,rotateEncryptedStorage,migrationFileLimit} from '../encrypted-storage.js';
 /* screens/settings.js — настройки, импорт, экспорт, резервные копии, управление классами. */
 
 import { APP_VERSION } from '../version.js';
@@ -325,7 +325,34 @@ export function renderSettings(root, ctx = {}) {
   const secured=isEncryptedStorage(),lab=migrationLabAllowed();
   const securePanel=el('div',{class:'card-block'},[el('div',{class:'head',text:'Шифрование локальной базы · RC3'}),el('p',{text:secured?'Записи IndexedDB зашифрованы. Коды синхронизации действуют только в сеансе. Отдельные браузерные настройки и данные публичного портала не входят в это хранилище.':lab?'Перенос экспериментальный; используйте только после независимой приёмки и сохранения проверенной копии.':'В публичной предварительной версии перенос v11 отключён. Обычные данные не переносятся автоматически.'}),...(secured||lab?[el('button',{class:'btn wide',type:'button',text:secured?'Заблокировать защищённый сеанс':'Подготовить перенос в v11',onclick:()=>{if(secured)window.dispatchEvent(new Event('teachapp:lock-encrypted'));else{const u=new URL(location.href);u.searchParams.set('secure-migration','1');location.assign(u.href);}}})]:[])]);
   if(secured)securePanel.append(el('button',{class:'btn wide',type:'button',text:'Независимая копия v11',onclick:async()=>{let password=await ui.promptDialog({title:'Независимый пароль копии',text:'Отдельный пароль от 12 символов. Копия содержит локальные контрольные точки; восстановление только в новый профиль.',password:true,ok:'Создать'});if(password===null)return;try{const file=await exportEncryptedRecoveryCopy({data:await dumpAll(),backupPassword:password});if(encryptedStorageAllowed())ui.downloadBlob(new Blob([file],{type:'application/json'}),'teachapp-v11-recovery.json');}catch(e){if(encryptedStorageAllowed())ui.toast(e.message);}finally{password=undefined;}}}));
-  if(secured)securePanel.append(el('button',{class:'btn wide',type:'button',text:'Сменить три ключа хранилища',onclick:openEncryptedKeyRotation}));
+  if(secured){
+   const exactInput=el('input',{type:'file',accept:'.json,application/json',hidden:true,'aria-label':'Файл независимой копии v11'});
+   const exactStatus=el('p',{role:'status',text:'Сверка v11 сравнит сохранённый файл с актуальным снимком устройства без загрузки в облако.'});
+   const exactButton=el('button',{class:'btn wide',type:'button',text:'Сверить сохранённую копию v11',onclick:()=>exactInput.click()});
+   exactInput.onchange=async()=>{
+    const file=exactInput.files?.[0];exactInput.value='';if(!file||exactButton.disabled)return;
+    let interrupted=false,password=null;exactButton.disabled=true;
+    const active=()=>!interrupted&&exactStatus.isConnected&&encryptedStorageAllowed()&&document.visibilityState==='visible'&&!document.body.classList.contains('privacy-covered');
+    const invalidate=()=>{interrupted=true;if(exactStatus.isConnected)exactStatus.textContent='Сверка прервана. Данные не изменены.';};
+    const visibility=()=>{if(document.visibilityState!=='visible')invalidate();};
+    window.addEventListener(PRIVACY_VISIBILITY_EVENT,invalidate);window.addEventListener('pagehide',invalidate);document.addEventListener('visibilitychange',visibility);
+    try{
+     if(file.size===0||file.size>migrationFileLimit){if(active())exactStatus.textContent='Выберите допустимый файл независимой копии v11.';return;}
+     if(!active())return;
+     password=await ui.promptDialog({title:'Независимый пароль копии',text:'Только сверка файла с локальной базой. Восстановление не запускается.',password:true,ok:'Сверить'});
+     if(password===null||!active())return;
+     exactStatus.textContent='Сверяю копию с текущей базой…';
+     const content=await file.text();if(!active())return;
+     await verifyCurrentEncryptedRecoveryCopy({file:content,backupPassword:password,loadCurrent:dumpAll,stillAllowed:active});
+     if(active())exactStatus.textContent='Копия совпала со снимком устройства, включая контрольные точки. Восстановление и доступ к серверу не проверялись.';
+    }catch(error){
+     if(active())exactStatus.textContent=error?.message==='Независимая копия устройства устарела. Создайте новую.'?error.message:'Не удалось подтвердить копию. Проверьте пароль и формат. Данные не изменены.';
+    }finally{
+     password=null;window.removeEventListener(PRIVACY_VISIBILITY_EVENT,invalidate);window.removeEventListener('pagehide',invalidate);document.removeEventListener('visibilitychange',visibility);exactButton.disabled=false;
+    }
+   };
+   securePanel.append(exactInput,exactButton,exactStatus,el('button',{class:'btn wide',type:'button',text:'Сменить три ключа хранилища',onclick:openEncryptedKeyRotation}));
+  }
   body.append(securePanel);
   const migrationStatus=el('p',{role:'status',text:'Предварительная локальная проверка. Не запускает шифрование, перенос или восстановление.'});
   const migrationLabels={schema:'неполная схема',integrity:'нарушение связей','active-delta-migration':'незавершённый Delta-перенос','non-json':'неподдерживаемые значения','record-limit':'выше лимита записей LAB','byte-limit':'выше лимита размера LAB','crypto-unavailable':'Web Crypto недоступен','locks-unavailable':'Web Locks недоступен','device-checkpoints':'обнаружены контрольные точки синхронизации','unmigrated-device-checkpoints':'потребуется аутентификация существующих контрольных точек при переносе','checkpoint-invalid':'некорректная или неизвестная контрольная точка устройства','partition-roundtrip':'не удалось без потерь разделить и собрать три области','quota-unknown':'квота неизвестна','low-estimated-space':'мало оценочного свободного места','snapshot-not-loaded':'снимок не загружен из-за лимита; связи и контрольные точки не проверены'};

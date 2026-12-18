@@ -43,6 +43,14 @@ function snapshotIdentity(data){
  return canonical(Object.fromEntries(names.map(n=>[n,[...data[n]].sort((a,b)=>indexedDB.cmp(a.id,b.id))])));
 }
 
+// Protected checkpoint only: callers compare this locally and never transmit
+// the digest, a password, or the independent recovery file.
+export async function encryptedRecoverySnapshotDigest(data){
+ const bytes=new TextEncoder().encode(snapshotIdentity(data));
+ try{return Array.from(new Uint8Array(await crypto.subtle.digest('SHA-256',bytes)),b=>b.toString(16).padStart(2,'0')).join('');}
+ finally{bytes.fill(0);}
+}
+
 const exact=(a,keys)=>a&&typeof a==='object'&&!Array.isArray(a)&&Object.keys(a).length===keys.length&&keys.every(k=>Object.hasOwn(a,k));
 const validPasswords=p=>exact(p,scopes)&&scopes.every(s=>typeof p[s]==='string'&&p[s].length>=12&&p[s].length<=1024)&&new Set(scopes.map(s=>p[s])).size===3;
 const independent=(p,backup)=>validPasswords(p)&&typeof backup==='string'&&backup.length>=12&&backup.length<=1024&&!scopes.some(s=>p[s]===backup);
@@ -69,9 +77,9 @@ export function probeStorageMode(){
  });
 }
 const using=async(version,fn)=>{const db=await openExisting(version);try{return await fn(db);}finally{db.close();}};
-const current=()=>using(VERSION,async db=>{
- const t=db.transaction(stores,'readonly');for(const n of stores){const s=t.objectStore(n);check(s.keyPath==='id'&&!s.autoIncrement&&s.indexNames.length===0,'Повреждена структура защищённой базы');}
- return requireActive(await readSlices(db,scopes),scopes);
+const current=(selected=scopes)=>using(VERSION,async db=>{
+ const names=['state',...selected],t=db.transaction(names,'readonly');for(const n of names){const s=t.objectStore(n);check(s.keyPath==='id'&&!s.autoIncrement&&s.indexNames.length===0,'Повреждена структура защищённой базы');}
+ return requireActive(await readSlices(db,selected),selected);
 });
 function commitRotation(db,expected,after,selected=scopes,guard=()=>{}){
  return new Promise((resolve,reject)=>{
@@ -94,9 +102,23 @@ function partsFor(data){
  const {portable,device}=splitDeviceSnapshot(data);verifyVaultLayoutRoundtrip(portable);
  const parts=splitSchoolVaultLayout(portable);parts.workspace.deviceMeta=device;return parts;
 }
+// A single local TeachID slot in the encrypted owner partition. Never merge
+// it into the application snapshot, including the independent recovery copy.
+const loginId='teachid-device-login-v1';
+const validLoginBinding=value=>typeof value==='string'&&value.length>0&&value.length<=2048;
+function readDeviceLogin(rows){
+ if(rows===undefined)return null; // original v11 data, before a local grant
+ const row=rows?.[0];
+ check(Array.isArray(rows)&&rows.length===1&&exact(row,['id','binding','generation','value'])&&
+  row.id===loginId&&validLoginBinding(row.binding)&&typeof row.generation==='string'&&uuid.test(row.generation)&&
+  typeof row.value==='string'&&row.value.length>0&&row.value.length<=16384,'Повреждён локальный вход TeachID');
+ return row;
+}
 function mergeParts(parts){
- const {deviceMeta,...owner}=parts.workspace;
- check(Object.hasOwn(parts.workspace,'deviceMeta')&&!Object.hasOwn(parts.school,'deviceMeta')&&!Object.hasOwn(parts.coach,'deviceMeta'),'Повреждена область устройства');
+ const {deviceMeta,deviceLogin,...owner}=parts.workspace;
+ readDeviceLogin(deviceLogin);
+ check(Object.hasOwn(parts.workspace,'deviceMeta')&&!Object.hasOwn(parts.school,'deviceMeta')&&!Object.hasOwn(parts.coach,'deviceMeta')&&
+  !Object.hasOwn(parts.school,'deviceLogin')&&!Object.hasOwn(parts.coach,'deviceLogin'),'Повреждена область устройства');
  return joinDeviceSnapshot(joinSchoolVaultLayout({...parts,workspace:owner}),validateDeviceCheckpoints(deviceMeta));
 }
 async function sourceData(){
@@ -148,9 +170,15 @@ async function readRecovery(file,password){
  check(typeof file==='string'&&file.length<=migrationFileLimit,'Некорректный размер копии');
  const copy=await decryptBackup(JSON.parse(file),password);check(exact(copy,['app','version','data'])&&copy.app==='teachapp-native-encryption-recovery'&&copy.version===1,'Неверный формат независимой копии');checkSource(copy.data);return copy.data;
 }
-export async function verifyCurrentEncryptedRecoveryCopy({data,file,backupPassword}){
+export async function verifyCurrentEncryptedRecoveryCopy({data,file,backupPassword,loadCurrent,stillAllowed=()=>true}){
+ const guard=()=>check(stillAllowed(),'Проверка копии отменена');guard();
+ check((data===undefined&&typeof loadCurrent==='function')||(data!==undefined&&loadCurrent===undefined),'Нужен один способ чтения текущей базы');
  check(typeof backupPassword==='string'&&backupPassword.length>=12&&backupPassword.length<=1024,'Независимый пароль копии от 12 символов');
- const actual=await readRecovery(file,backupPassword);check(snapshotIdentity(actual)===snapshotIdentity(data),'Независимая копия устройства устарела. Создайте новую.');return true;
+ const actual=await readRecovery(file,backupPassword);guard();
+ // Interactive verification reads the local database only after the selected
+ // file and password have been authenticated, and never needs network keys.
+ const current=loadCurrent?await loadCurrent():data;guard();
+ check(snapshotIdentity(actual)===snapshotIdentity(current),'Независимая копия устройства устарела. Создайте новую.');return true;
 }
 /** Read-only authenticated recovery screening. No plaintext, endpoint, IDs or
  * credentials in the returned aggregate. The actual activation repeats all checks. */
@@ -220,6 +248,17 @@ export async function activateNativeEncryption({passwords,backupPassword,file,ch
   guard();const result=await upgrade(expected,pointer,rows,guard);markEncrypted();return result;
  });
 }
+// A payload-free foreground hint; the authenticated delta checkpoint is
+// still the sole source of truth for changes and is never mutated here.
+export const PROTECTED_TID_LOCAL_COMMIT='teachapp:protected-tid-local-commit';
+function notifyProtectedTidCommit(before,prepared,parts,next,selected){
+ if(!before.meta.some(r=>r.id==='sync-checkpoint-tid-v2'&&r.phase==='active')||prepared.coachLive.length)return;
+ const coachRows=({coachLive,...rest})=>rest;
+ const changed=selected.includes('school')||
+  selected.includes('coach')&&!samePart(coachRows(parts.coach),coachRows(next.coach))||
+  selected.includes('workspace')&&!samePart({records:parts.workspace.workRecords},{records:next.workspace.workRecords});
+ if(changed)globalThis.window?.dispatchEvent(new Event(PROTECTED_TID_LOCAL_COMMIT));
+}
 export async function openEncryptedStorage({passwords,stillAllowed=()=>true}){
  check(validPasswords(passwords),'Требуются три независимых пароля от 12 символов');noPersistentSyncCredentials();
  let closed=false,bundleId;const keys={};
@@ -238,15 +277,57 @@ export async function openEncryptedStorage({passwords,stillAllowed=()=>true}){
   if(mode==='readwrite'){
    checkRecoverable(prepared.data);
    const next=partsFor(prepared.data);
+   if(parts.workspace.deviceLogin!==undefined)next.workspace.deviceLogin=parts.workspace.deviceLogin;
    if(!sync)check(samePart({device:next.workspace.deviceMeta},{device:parts.workspace.deviceMeta}),'Изменение контрольных точек через общий интерфейс запрещено');
    const selected=scopes.filter(s=>!samePart(next[s],parts[s])),after={};
    for(const s of selected){guard();after[s]=await keys[s].seal(withMeta(s,bundleId,next[s]));}
    guard();await using(VERSION,db=>commitRotation(db,snapshot,after,selected,guard));guard();
+   if(!sync&&selected.length)notifyProtectedTidCommit(data,prepared.data,parts,next,selected);
   }
   return prepared.result;
  }
+ // Separate guarded methods: ordinary journal/sync transactions never
+ // receive bearer or refresh credentials. Writes reuse the vault-wide CAS.
+ async function loadLogin(binding){
+  check(validLoginBinding(binding),'Некорректная привязка входа TeachID');
+  const {parts}=await read();guard();
+  return matchingLogin(parts.workspace,binding);
+ }
+ function matchingLogin(workspace,binding){
+  const row=readDeviceLogin(workspace.deviceLogin);
+  return row?.binding===binding?{generation:row.generation,value:row.value}:null;
+ }
+ // Only for the synthetic, payload-free revision hint. Read the current
+ // authenticated owner area; normal account actions and every applied sync
+ // still do full vault validation and retain the original commit CAS.
+ async function readTidWatchState(binding=null){
+  check(binding===null||validLoginBinding(binding),'Некорректная привязка входа TeachID');
+  try{
+   guard();const snapshot=await current(['workspace']);
+   check(snapshot.pointer.bundleId===bundleId,'Защищённый набор изменился');
+   const {data}=await keys.workspace.read(snapshot.rows.workspace);
+   guard();
+   const marker=validateDeviceCheckpoints(data.deviceMeta).find(row=>row.id==='sync-checkpoint-tid-v2');
+   return {revision:marker?.phase==='active'?marker.checkpoint.revision:null,login:binding===null?null:matchingLogin(data,binding)};
+  }catch(error){close();throw error;}
+ }
+ async function writeLogin(binding,generation,value){
+  check(validLoginBinding(binding)&&
+   (generation===null||typeof generation==='string'&&uuid.test(generation))&&
+   (value===null||typeof value==='string'&&value.length>0&&value.length<=16384)&&
+   (generation!==null||value!==null),'Некорректная запись входа TeachID');
+  const {snapshot,parts}=await read();guard();
+  const workspace=parts.workspace,current=readDeviceLogin(workspace.deviceLogin);
+  if(generation===null?current!==null:current?.binding!==binding||current.generation!==generation)return null;
+  const next=generation??crypto.randomUUID();
+  if(value===null)delete workspace.deviceLogin;
+  else workspace.deviceLogin=[{id:loginId,binding,generation:next,value}];
+  const rows=await keys.workspace.seal(withMeta('workspace',bundleId,workspace));guard();
+  await using(VERSION,db=>commitRotation(db,snapshot,{workspace:rows},['workspace'],guard));guard();
+  return next;
+ }
  try{await read();}catch(e){close();throw e;}
- return Object.freeze({transaction:(n,m,fn)=>run(n,m,fn),syncTransaction:(n,m,fn)=>run(n,m,fn,true),close,isClosed:()=>closed});
+ return Object.freeze({transaction:(n,m,fn)=>run(n,m,fn),syncTransaction:(n,m,fn)=>run(n,m,fn,true),loadLogin,writeLogin,readTidWatchState,close,isClosed:()=>closed});
 }
 
 /** Rotate all three partitions only after opening the exact current copy and

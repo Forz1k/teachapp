@@ -12,10 +12,16 @@ on:
       - 'server/platform-*.mjs'
       - 'server/workspace-policy.mjs'
       - 'js/platform-client.js'
+      - 'js/account-runtime.js'
+      - 'js/screens/teachapp-id.js'
+      - 'js/tid-v2-client.js'
+      - 'js/tid-v2-storage.js'
+      - 'js/tid-v2-runtime.js'
       - 'platform-dev/**'
       - 'platform-candidate/**'
       - 'wrangler.platform-candidate.jsonc'
       - 'tools/platform-candidate-smoke.mjs'
+      - 'tools/platform-migration-https-qa.mjs'
       - 'tools/prototypes/push-transport-lab.mjs'
       - 'wrangler.platform-dev.jsonc'
       - 'tools/platform-smoke.mjs'
@@ -40,3 +46,38 @@ jobs:
       - run: node tools/platform-smoke.mjs
       - run: npx --yes wrangler@4.161.0 deploy --config wrangler.platform-candidate.jsonc --dry-run --outdir "${RUNNER_TEMP}/platform-candidate-build"
       - run: node tools/platform-candidate-smoke.mjs "$RUNNER_TEMP/platform-candidate-build"
+        env:
+          TEACHAPP_GRADE_REVIEW_QA: '1'
+      - run: node tools/platform-candidate-smoke.mjs "$RUNNER_TEMP/platform-candidate-build"
+        env:
+          TEACHAPP_PROTECTED_ROLLBACK_QA: '1'
+
+  closed-migration-https:
+    # Single authorized PR; never opens a tunnel on main, forks or deployment.
+    if: github.event_name == 'pull_request' && github.event.pull_request.number == 330 && github.event.pull_request.head.repo.full_name == github.repository && github.head_ref == 'feature/connected-ecosystem-130'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 8
+    env:
+      WRANGLER_SEND_METRICS: 'false'
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '24'
+      - run: npm ci
+      - run: npm install --no-save --package-lock=false playwright@1.65.1 wrangler@4.161.0
+      - name: Verify the isolated test gate
+        run: node --test tests/platform-migration-https-qa.test.mjs
+      - name: Download pinned Cloudflare test connector
+        run: |
+          set -euo pipefail
+          curl --proto '=https' --tlsv1.2 --fail --silent --show-error --location --max-time 40 https://github.com/cloudflare/cloudflared/releases/download/2026.12.2/cloudflared-linux-amd64 --output "$RUNNER_TEMP/qa-cloudflared"
+          printf '%s  %s\n' 758796d8fdea3c095a6899865e50a7a80b99d12d63a6e0e881ac14dcb1da51c2 "$RUNNER_TEMP/qa-cloudflared" | sha256sum --check
+          chmod 700 "$RUNNER_TEMP/qa-cloudflared"
+      - name: Build candidate without deploying
+        run: npx --yes wrangler@4.161.0 deploy --config wrangler.platform-candidate.jsonc --dry-run --outdir "$RUNNER_TEMP/platform-candidate-build"
+      - name: Rehearse migration and rollback over external HTTPS
+        run: |
+          TEACHAPP_QA_CLOUDFLARED="$RUNNER_TEMP/qa-cloudflared" TEACHAPP_QA_MIGRATION_ONLY=1 node tools/platform-candidate-smoke.mjs "$RUNNER_TEMP/platform-candidate-build"

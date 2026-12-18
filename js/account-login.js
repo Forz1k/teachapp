@@ -51,11 +51,13 @@ export function firebaseDeviceVault(config,workspace,{location=globalThis.locati
   if(!value||typeof value.uid!=='string'||!value.uid||typeof value.refreshToken!=='string'||!value.refreshToken||!code(value.token)||!id(value.deviceId))throw Error('Запомненный вход повреждён');
   return value;
  }
+ const parse=row=>row?{generation:row.generation,value:validate(JSON.parse(row.refreshToken))}:null;
  return {
-  async load(){const row=await store.load(binding);return row?{generation:row.generation,value:validate(JSON.parse(row.refreshToken))}:null;},
+  async load(){return parse(await store.load(binding));},
+  async loadForWatch(){return parse(await store.loadForWatch(binding));},
   remember(value){return store.remember(binding,JSON.stringify(validate(value)));},
   rotate(generation,value){return store.rotate(binding,generation,JSON.stringify(validate(value)));},
-  forget(generation){return store.forget(binding.id,generation);}
+  forget(generation){return store.forget(binding.id,generation,binding);}
  };
 }
 export async function openFirebaseDevice({config,workspace,email,password,googleCredential,deviceName,remember=false,restore=false,renewBefore=60000,retainProvider=false,location=globalThis.location,fetcher=globalThis.fetch,storageFactory=portalSessionStorage,permitted=()=>true}){

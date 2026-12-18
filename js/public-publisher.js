@@ -271,30 +271,36 @@ async function flush(e){
      // Keep the exact outgoing projection before network I/O. If the tab
      // closes before acknowledgement, reconnect can recognize this write.
      const prior=e.data.pendingWrite;
+     let result,preMatchRejected=false;
      if(prior&&prior.expected===expected){
       const version=await client.readVersion();
       if(e.epoch!==epoch||isPaused(e))return;
-      if(samePortalContent(version.data,prior.data)){e.data.confirmedEtag=version.etag;e.data.confirmedAt=version.data?.updatedAt??null;e.data.pendingWrite=null;}
+      if(samePortalContent(version.data,prior.data)){
+       e.data.confirmedEtag=version.etag;e.data.confirmedAt=version.data?.updatedAt??null;e.data.pendingWrite=null;
+       // An exact readback confirms the lost acknowledgement. New local content still needs CAS.
+       if(samePortalContent(version.data,desired))result=version;
+      }
       else if(version.etag!==expected)throw Object.assign(Error('Конфликт публикации'),{status:412});
      }
-     e.data.pendingWrite={expected:e.data.confirmedEtag,data:desired};
-     if(!save(e))throw Error('Не удалось сохранить контрольную точку публикации');
-     if(isPaused(e))return;
-     const checkpoint=body=>{if(e.epoch!==epoch||isPaused(e))throw Error('Отправка остановлена');e.data.pendingWrite={expected:e.data.confirmedEtag,data:body};if(!save(e))throw Error('Не удалось сохранить контрольную точку публикации');};
-     let result,preMatchRejected=false;
-     if(desired===null)result=await client.remove(e.data.confirmedEtag);
-     else try{result=await writeLiveCourtCompatible(client,desired,e.data.confirmedEtag,checkpoint,()=>blockLiveCourt(e,client));}
-     catch(error){
-      if(![401,403].includes(error.status)||!desired.preMatch||e.epoch!==epoch||isPaused(e))throw error;
-      // The optional rules may not yet be installed or may have been rolled back.
-      // Keep using the same ETag, so this cannot overwrite another coach's work.
-      const {preMatch:rejected,...legacy}=desired;
-      checkpoint(legacy);
-      result=await writeLiveCourtCompatible(client,legacy,e.data.confirmedEtag,checkpoint,()=>blockLiveCourt(e,client));
-      if(e.epoch!==epoch)return;
-      const current=e.data.preMatch;
-      if(samePreMatch(current,rejected)&&current.state===rejected.state&&current.expiresAt===rejected.expiresAt)e.data.preMatch=null;
-      preMatchRejected=true;
+     if(!result){
+      e.data.pendingWrite={expected:e.data.confirmedEtag,data:desired};
+      if(!save(e))throw Error('Не удалось сохранить контрольную точку публикации');
+      if(isPaused(e))return;
+      const checkpoint=body=>{if(e.epoch!==epoch||isPaused(e))throw Error('Отправка остановлена');e.data.pendingWrite={expected:e.data.confirmedEtag,data:body};if(!save(e))throw Error('Не удалось сохранить контрольную точку публикации');};
+      if(desired===null)result=await client.remove(e.data.confirmedEtag);
+      else try{result=await writeLiveCourtCompatible(client,desired,e.data.confirmedEtag,checkpoint,()=>blockLiveCourt(e,client));}
+      catch(error){
+       if(![401,403].includes(error.status)||!desired.preMatch||e.epoch!==epoch||isPaused(e))throw error;
+       // The optional rules may not yet be installed or may have been rolled back.
+       // Keep using the same ETag, so this cannot overwrite another coach's work.
+       const {preMatch:rejected,...legacy}=desired;
+       checkpoint(legacy);
+       result=await writeLiveCourtCompatible(client,legacy,e.data.confirmedEtag,checkpoint,()=>blockLiveCourt(e,client));
+       if(e.epoch!==epoch)return;
+       const current=e.data.preMatch;
+       if(samePreMatch(current,rejected)&&current.state===rejected.state&&current.expiresAt===rejected.expiresAt)e.data.preMatch=null;
+       preMatchRejected=true;
+      }
      }
      if(e.epoch!==epoch)return;isPaused(e);e.data.confirmedEtag=result.etag;e.data.confirmedAt=result.data?.updatedAt??null;e.data.pendingWrite=null;
      if(desired===null)e.data.pendingDelete=false;

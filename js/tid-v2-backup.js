@@ -1,6 +1,7 @@
 /* 8.2.5 LAB, no real cloud/DB integration. Restore is an additive local edit,
  * not a rollback of remote revision. Existing entries are never overwritten. */
 import {SCHEMA} from './db.js';
+import {gradeState,lessonHistoryKey} from './grade-history.js';
 import {syncValuesEqual as same} from './sync.js';
 import {checkedTidProjection,tidDataDigest} from './tid-v2-delta.js';
 import {recoverTidLedger} from './tid-v2-recovery.js';
@@ -18,12 +19,15 @@ export async function verifyTidBackup(row,{binding,key}){
  check(await tidDataDigest(data)===value.digest,'backup digest mismatch');
  return {id:row.id,binding,revision:row.revision,digest:value.digest,data};
 }
-export async function createTidBackupLab({binding,key,transport,ledger,now=Date.now(),manual=false,permitted=()=>true,requestId=randomId}){
+export async function createTidBackupLab({binding,key,transport,ledger,checkpoint=null,now=Date.now(),manual=false,permitted=()=>true,requestId=randomId}){
  const guard=()=>check(permitted(),'backup interrupted');guard();
  const listed=await transport.list();guard();check(listed?.status===200&&listed.body?.binding===binding&&Array.isArray(listed.body.copies),'backup list denied');
  const newest=listed.body.copies[0];
  if(newest&&!manual&&now-newest.createdAt<L.interval)return {status:'not-due'};
- const current=await recoverTidLedger({...ledger,binding,key});guard();
+ // A protected local checkpoint still has to authenticate its retained
+ // entry and the final head. It saves refetching old encrypted packets,
+ // not validating the prefix against the server's committed digest.
+ const current=await recoverTidLedger({...ledger,binding,key,checkpoint,incremental:checkpoint!==null});guard();
  if(!current.revision)return {status:'empty'};
  if(newest?.revision===current.revision){
   const existing=await transport.copy(newest.id);guard();check(existing.status===200,'backup read denied');
@@ -47,14 +51,47 @@ async function restorePlan(row,copy,selection){
  check(await tidDataDigest(copy.data)===copy.digest,'invalid verified copy');
  const data=checkedTidProjection(row.local);
  check(Array.isArray(selection)&&selection.length>0&&selection.length<=1000,'invalid restore selection');
- const seen=new Set(),added=[],skipped=[],conflicts=[];
+ const seen=new Set(),planned=new Set(),added=[],skipped=[],conflicts=[];
+ const indexes=Object.fromEntries(Object.keys(data).map(store=>[store,new Map(data[store].map(row=>[row.id,row]))]));
+ const sourceIndexes=Object.fromEntries(Object.keys(copy.data).map(store=>[store,new Map(copy.data[store].map(row=>[row.id,row]))]));
+ function add(store,source,{dependency=false,compatible=same}={}){
+  const id=source.id,k=JSON.stringify([store,id]);if(planned.has(k))return;
+  const existing=indexes[store].get(id);
+  if(existing){if(!compatible(existing,source))conflicts.push({store,id});else if(!dependency)skipped.push({store,id});return;}
+  check(added.length<1000,'Слишком много связанных записей. Восстановите их меньшими группами.');
+  planned.add(k);indexes[store].set(id,source);data[store].push(structuredClone(source));added.push({store,id});
+ }
+ function bringLessonContext(mark){
+  const pupil=sourceIndexes.students.get(mark.studentId),lesson=sourceIndexes.lessons.get(mark.lessonId);
+  const contextualClass=sourceIndexes.classes.get(pupil?.classId);
+  check(pupil&&lesson&&contextualClass&&pupil.classId===lesson.classId,'invalid lesson context in copy');
+  // Do not change existing rows to old names/content. A moved pupil or a
+  // different lesson in the same slot requires a separate explicit review.
+  add('classes',contextualClass,{dependency:true,compatible:(live,old)=>live.gradeLevel===old.gradeLevel});
+  add('students',pupil,{dependency:true,compatible:(live,old)=>live.classId===old.classId&&(live.lineageId??live.id)===(old.lineageId??old.id)});
+  add('lessons',lesson,{dependency:true,compatible:(live,old)=>live.classId===old.classId&&live.date===old.date&&(live.slot??null)===(old.slot??null)});
+  const id=lessonHistoryKey(mark.studentId,mark.lessonId),history=sourceIndexes.workRecords.get(id),current=indexes.workRecords.get(id);
+  // A stale archive must not reattach an old grade to a newer history head.
+  if(history){
+   if(!same(history.events.at(-1)?.after,gradeState(mark)))conflicts.push({store:'workRecords',id});
+   else add('workRecords',history,{dependency:true});
+  }else if(current&&!same(current.events.at(-1)?.after,gradeState(mark)))conflicts.push({store:'workRecords',id});
+ }
+
  for(const item of selection){
   check(exact(item,['store','id'])&&allowed.has(item.store)&&typeof item.id==='string'&&item.id.length>0,'invalid restore item');
   const {store,id}=item,k=JSON.stringify([store,id]);check(!seen.has(k),'duplicate restore item');seen.add(k);
-  const source=copy.data[store].find(r=>r.id===id);check(source,'record not in copy');
-  const existing=data[store].find(r=>r.id===id);
-  if(existing){(same(existing,source)?skipped:conflicts).push({store,id});continue;}
-  data[store].push(structuredClone(source));added.push({store,id});
+  const source=sourceIndexes[store].get(id);check(source,'record not in copy');
+  const existing=indexes[store].get(id);
+  // Only ordinary missing numerical grades. Participation, assessments with
+  // extra evidence and other entity graphs keep their existing restore rules.
+  if(store==='marks'&&!existing&&['1','2','3','4','5'].includes(source.value)&&!source.flag&&source.source==='manual'&&
+     Object.keys(source).every(k=>['id','studentId','lessonId','value','flag','weight','source'].includes(k))){
+   const duplicate=data.marks.find(r=>r.studentId===source.studentId&&r.lessonId===source.lessonId);
+   if(duplicate){conflicts.push({store,id:duplicate.id});continue;}
+   bringLessonContext(source);
+  }
+  add(store,source);
  }
  if(conflicts.length)return {status:'conflict',conflicts,added:[],skipped};
  const next=checkedTidProjection(data);

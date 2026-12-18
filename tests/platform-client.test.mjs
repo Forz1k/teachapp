@@ -14,3 +14,12 @@ test('Closing while decoding a response discards the old session payload',async(
  let resolveBody,signal;const api=platformClient('http://127.0.0.1:8788','demo',secret,{location:local,fetcher:async(_url,options)=>{signal=options.signal;return {ok:true,json:()=>new Promise(resolve=>{resolveBody=resolve;})};}});
  const request=api.request('me');const checked=assert.rejects(request,/Сессия закрыта/);await Promise.resolve();assert.equal(typeof resolveBody,'function');api.close();assert.equal(signal.aborted,true);resolveBody({member:{id:'old-session'}});await checked;
 });
+
+test('TeachID migration reports an incompatible server without retrying the write',async()=>{
+ let calls=0;
+ const api=platformClient('http://127.0.0.1:8788','demo',secret,{location:local,fetcher:async()=>{
+  calls++;return new Response(JSON.stringify({error:'tid-legacy-crypto-unavailable'}),{status:503});
+ }});
+ await assert.rejects(api.request('account-sync/v2/migrate','POST',{}),e=>e.status===503&&e.code==='tid-legacy-crypto-unavailable'&&e.message.includes('Режим облака не изменён'));
+ assert.equal(calls,1);
+});

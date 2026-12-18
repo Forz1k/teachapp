@@ -6,12 +6,14 @@ import {validateBackup,BACKUP_VERSION} from './backup.js';
 import {defaultSettings} from './model.js';
 import {projectTidData,TID_CHECKPOINT} from './tid-sync.js';
 import {checkedTidProjection,tidDataDigest} from './tid-v2-delta.js';
+import {gradeState,lessonHistoryKey} from './grade-history.js';
 import {syncValuesEqual as same} from './sync.js';
-import {verifyCurrentEncryptedRecoveryCopy} from './encrypted-storage.js';
+import {verifyCurrentEncryptedRecoveryCopy,encryptedRecoverySnapshotDigest} from './encrypted-storage.js';
 import {decryptBackup} from './privacy.js';
 import {verifyTidBackup} from './tid-v2-backup.js';
 import {recoverTidLedger} from './tid-v2-recovery.js';
 import {reviewTidV2Merge} from './tid-v2-client.js';
+import {TID_GRADE_CONFLICTS,tidGradeConflictLimit,validateTidGradeConflictArchive} from './device-checkpoint-migration.js';
 export const TID_V2_CHECKPOINT='sync-checkpoint-tid-v2';
 const names=Object.keys(db.SCHEMA),check=(ok,msg)=>{if(!ok)throw Error(msg);};
 const hash=x=>typeof x==='string'&&/^[a-f0-9]{64}$/.test(x);
@@ -48,7 +50,8 @@ export async function prepareProtectedTidV2({runtime,access=db,backupFile,backup
  const payload=await decryptBackup(cp.envelope,key.key);guard();
  check(payload.app==='teachapp-tid-sync'&&payload.version===1&&payload.backupVersion===BACKUP_VERSION&&payload.binding===cp.binding&&payload.revision===cp.revision,'Некорректная контрольная точка 8.1');
  const data=checkedTidProjection(payload.data),digest=await tidDataDigest(data);guard();
- const marker={id:TID_V2_CHECKPOINT,phase:'prepared',binding:null,generation:0,source:{binding:cp.binding,revision:cp.revision,digest},checkpoint:null,pending:null};
+ const localBackupDigest=await encryptedRecoverySnapshotDigest(current);guard();
+ const marker={id:TID_V2_CHECKPOINT,phase:'prepared',binding:null,generation:0,source:{binding:cp.binding,revision:cp.revision,digest},checkpoint:null,pending:null,localBackupDigest};
  await writeMarker(access,current,marker,guard);
  return {expectedRevision:cp.revision,expectedDigest:digest,confirmed:true,backupVerified:true};
 }
@@ -61,6 +64,13 @@ export async function migratePreparedTidV2({runtime,access=db,confirmed=false,pe
  const status=await runtime.request('account-sync/v2/status');guard();
  check(status.sourceBinding===marker.source.binding&&status.sourceRevision===marker.source.revision,'Исходная привязка изменилась');
  if(status.mode==='v1'){
+  // The user can keep editing after preparing a copy. Do not send the switch
+  // request until the independent copy still covers the latest local state.
+  // Local writes after dispatch remain local; adoption never overwrites them.
+  const latest=await access.dumpAll();guard();eligible(latest);
+  check(same(meta(latest,TID_V2_CHECKPOINT),marker),'Подготовка устройства изменилась');
+  const beforeMarker={...latest,meta:latest.meta.filter(r=>r.id!==TID_V2_CHECKPOINT)};
+  check(hash(marker.localBackupDigest)&&await encryptedRecoverySnapshotDigest(beforeMarker)===marker.localBackupDigest,'Копия после подготовки устарела. Отмените подготовку, сохраните новую копию и подготовьте переход снова.');guard();
   await runtime.request('account-sync/v2/migrate','POST',{expectedRevision:marker.source.revision,expectedDigest:marker.source.digest,confirmed:true,backupVerified:true});guard();
  }else check(status.mode==='v2','Переход уже завершён или отменён');
  return adoptProtectedTidV2({runtime,access,permitted:allowed});
@@ -86,7 +96,8 @@ export async function adoptProtectedTidV2({runtime,access=db,permitted=()=>true}
  const first=list.copies.find(c=>c.revision===1);check(first,'Исходная копия недоступна');
  const row=await runtime.request('account-sync/v2/backup/'+first.id);guard();
  const verified=await verifyTidBackup(row,key);guard();check(verified.id===first.id&&verified.revision===1&&verified.digest===marker.source.digest,'Исходная копия не совпадает');
- const next={...marker,phase:'active',binding:key.binding,generation:1,checkpoint:{binding:key.binding,revision:1,digest:verified.digest,data:verified.data}};
+ const {localBackupDigest:_,...prepared}=marker;
+ const next={...prepared,phase:'active',binding:key.binding,generation:1,checkpoint:{binding:key.binding,revision:1,digest:verified.digest,data:verified.data}};
  await writeMarker(access,current,next,guard);
  return {binding:key.binding,revision:1};
 }
@@ -211,13 +222,49 @@ export async function finishProtectedTidV2Rollback({runtime,access=db,permitted=
  if(!resolution)return {status:'review',reason:'v2-rollback-review'};
  const v1={id:TID_CHECKPOINT,binding:info.binding,revision:remote.revision,envelope:remote.envelope,successfulAt:new Date().toISOString()};
  await replaceProtected(access,current,merged.next,guard,{v1,removeV2:true});
- return {status:'synced',revision:remote.revision,changed:true};
+ // Returning the local profile does not send its unconfirmed changes.
+ // Keep the indicator pending until v1 acknowledges the merged snapshot.
+ return {status:'synced',revision:remote.revision,changed:true,pendingLocal:!same(merged.next,cloud)};
 }
 export function createProtectedTidV2Store({access=db,binding,permitted=()=>true}){
  check(hash(binding),'Некорректная привязка TID');const guard=protectedGuard(access,permitted);let captured=null;
- function view(d){eligible(d);const m=meta(d,TID_V2_CHECKPOINT);check(m?.phase==='active'&&m.binding===binding,'Устройство не подготовлено для TID v2');return {binding,generation:m.generation,local:projectTidData(d),checkpoint:structuredClone(m.checkpoint),pending:structuredClone(m.pending)};}
+ function view(d){
+  eligible(d);const m=meta(d,TID_V2_CHECKPOINT),archive=meta(d,TID_GRADE_CONFLICTS);
+  check(m?.phase==='active'&&m.binding===binding,'Устройство не подготовлено для TID v2');
+  const openGrade=archive?.open?{...archive.open,entry:archive.entries.find(r=>r.id===archive.open.entryId)}:null;
+  return {binding,generation:m.generation,local:projectTidData(d),checkpoint:structuredClone(m.checkpoint),pending:structuredClone(m.pending),...(openGrade?{openGrade:structuredClone(openGrade)}:{})};
+ }
  return {
   async read(){guard();const data=await access.dumpAll();guard();const row=view(data);captured={row:structuredClone(row),marker:structuredClone(meta(data,TID_V2_CHECKPOINT))};return row;},
+  async captureGradeConflicts(generation,entries,allowed=()=>true,open=null,refreshId=null){
+   guard();const old=captured;
+   if(!old||old.row.generation!==generation)return false;
+   check(entries.length>0&&entries.length<=tidGradeConflictLimit,'Слишком много конфликтов для локального архива');
+   const from=(projection,{studentId,lessonId})=>({
+    grade:gradeState(projection.marks.find(r=>r.studentId===studentId&&r.lessonId===lessonId)),
+    history:projection.workRecords.find(r=>r.id===lessonHistoryKey(studentId,lessonId))??null
+   });
+   const refreshed=refreshId===null?null:old.row.openGrade;
+   if(refreshId!==null)check(!open&&refreshed?.entryId===refreshId&&entries.length===1,'Открытый спор изменился');
+   check(old.row.checkpoint&&entries.every(entry=>{
+    const ancestor=refreshed?.entry;
+    return (ancestor?entry.studentId===ancestor.studentId&&entry.lessonId===ancestor.lessonId&&entry.baseRevision===ancestor.baseRevision&&same(entry.base,ancestor.base):
+     entry.baseRevision===old.row.checkpoint.revision&&same(entry.base,from(old.row.checkpoint.data,entry)))&&same(entry.local,from(old.row.local,entry));
+   }),'Основание конфликта изменилось');
+   return access.syncTransaction(names,'readwrite',async stores=>{
+    guard();check(allowed(),'Обмен прерван');const latest=await load(stores),row=view(latest);
+    if(!same(row,old.row)||!same(meta(latest,TID_V2_CHECKPOINT),old.marker))return false;
+    const previous=meta(latest,TID_GRADE_CONFLICTS);
+    if(previous)check(previous.binding===binding,'Архив конфликтов привязан к другой базе');
+    const seen=new Set(previous?.entries.map(x=>x.id)??[]),fresh=entries.filter(x=>!seen.has(x.id));
+    if(open){
+     check(!row.pending&&!previous?.open&&entries.some(e=>e.id===open.entryId)&&same(row.checkpoint.data.marks.find(r=>r.id===open.baseMark.id),open.baseMark),'Нельзя открыть спор с изменённой базой');
+    }
+    if(!fresh.length&&!open)return true;
+    const archive=validateTidGradeConflictArchive({id:TID_GRADE_CONFLICTS,binding,entries:[...(previous?.entries??[]),...fresh],...(open?{open}:previous?.open?{open:previous.open}:{})});
+    await stores.meta.put(archive);guard();check(allowed(),'Обмен прерван');return true;
+   });
+  },
   async compareAndSwap(generation,next,allowed=()=>true){
    guard();const old=captured;check(old&&next.binding===binding&&rev(generation)&&rev(generation+1),'Некорректная запись TID');
    if(old.row.generation!==generation)return false;
@@ -227,7 +274,14 @@ export function createProtectedTidV2Store({access=db,binding,permitted=()=>true}
     if(!same(row,old.row)||!same(meta(latest,TID_V2_CHECKPOINT),old.marker))return false;
     const settings={...(meta(latest,'settings')??defaultSettings())};for(const k of fields)delete settings[k];Object.assign(settings,local.meta[0]);
     const marker={...old.marker,generation:generation+1,checkpoint:structuredClone(next.checkpoint),pending:structuredClone(next.pending)};
-    const final={...local,coachLive:latest.coachLive,meta:latest.meta.filter(r=>!['settings',TID_V2_CHECKPOINT].includes(r.id)).concat(settings,marker)};
+    const closeGrade=next.closeOpenGrade??null;
+    if(closeGrade!==null)check(row.openGrade?.entryId===closeGrade&&!next.pending&&(!row.pending||row.pending.acked&&row.pending.openGradeResolution===closeGrade),'Спор нельзя закрыть до проверки записи');
+    if(row.openGrade&&next.pending)check((next.pending.openGradeResolution??next.pending.openGradeBatch)===row.openGrade.entryId,'Очередь не привязана к спору');
+    const extras=latest.meta.filter(r=>!['settings',TID_V2_CHECKPOINT].includes(r.id)).map(r=>{
+     if(!closeGrade||r.id!==TID_GRADE_CONFLICTS)return r;
+     const {open,...archived}=r;return archived;
+    });
+    const final={...local,coachLive:latest.coachLive,meta:extras.concat(settings,marker)};
     validateBackup({app:'teachapp',version:BACKUP_VERSION,data:final});
     for(const n of names){const a=new Map(latest[n].map(r=>[r.id,r])),b=new Map(final[n].map(r=>[r.id,r]));for(const [id,r] of a)if(!b.has(id)||!same(r,b.get(id)))await stores[n].delete(id);for(const [id,r] of b)if(!a.has(id)||!same(r,a.get(id)))await stores[n].put(r);}
     guard();check(allowed(),'Обмен прерван');return true;

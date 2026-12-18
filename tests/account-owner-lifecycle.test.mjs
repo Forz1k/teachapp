@@ -75,3 +75,34 @@ test('Coach membership does not gain owner persistence and revoked owner cannot 
  assert.equal(f.call('session/revoke',{auth:ownerAgain.token}).status,200);
  assert.equal(f.call('identity/device',{body:{name:'Blocked'}}).status,401);
 });
+
+test('TeachID revoke-all removes only this member’s device grants, pairing and device match leases',()=>{
+ const f=fixture(),owner=f.call('identity/setup',{body:{credentialHash:root,name:'Demo',recoveryHash:recovery}}).body;
+ const req=(path,auth,body={},method='POST')=>f.call(path,{auth,body,method});
+ assert.equal(req('teams',owner.token,{id:'t',name:'Team',players:[]}).status,201);
+ const inv=req('invite',owner.token,{role:'coach',teamId:'t',athleteId:null,matchId:null}).body.invite;
+ const coachSubject='e'.repeat(64);
+ const coach=f.call('identity/redeem',{who:coachSubject,body:{credentialHash:inv}}).body;
+ const peer=f.call('identity/device',{who:coachSubject,body:{name:'Coach'}}).body;
+ const pc=f.call('identity/device',{body:{name:'PC'}}).body;
+ f.advance(16*60000);
+ const phone=f.call('identity/device',{body:{name:'Phone'}}).body;
+ const match={id:'match',teamId:'t',opponent:'Guest',bestOf:5,target:25,decider:15};
+ assert.equal(req('matches',phone.token,match).status,201);
+ const held=req('matches/match/acquire',phone.token,{expectedRevision:0}).body.match;
+ assert.equal(req('matches/match/score',phone.token,{expectedRevision:0,generation:held.generation,opId:'point',side:'ours'}).status,200);
+ const key={kty:'EC',crv:'P-256',x:'a'.repeat(43),y:'b'.repeat(43)};
+ assert.equal(req('sync-pairing/request',phone.token,{source:pc.device.id,key}).status,201);
+ assert.equal(req('devices',phone.token,{},'GET').body.canRevokeAll,true);
+ assert.equal(req('devices/revoke-all',owner.token).status,403);
+ assert.equal(req('devices/revoke-all',phone.token,{memberId:coach.member.id}).status,400);
+ assert.deepEqual(req('devices/revoke-all',phone.token).body,{revoked:true,revokedCount:2});
+ assert.equal(req('me',phone.token,{},'GET').status,401);
+ for(const d of [pc,phone])assert.equal(f.call('identity/device-renew',{body:{credentialHash:d.token}}).status,401);
+ const after=req('matches/match',owner.token,{},'GET').body.match;
+ assert.deepEqual(after.score,{ours:1,theirs:0});assert.equal(after.revision,1);assert.equal(after.lease,null);
+ assert.equal(after.generation,held.generation+1);
+ assert.equal(f.state.members.find(m=>m.id===owner.member.id).syncPairing,undefined);
+ assert.ok(f.state.members.find(m=>m.id===coach.member.id).deviceSessions.some(d=>d.id===peer.device.id));
+ assert.equal(f.call('identity/device',{body:{name:'Explicit new login'}}).status,201);
+});

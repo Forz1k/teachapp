@@ -9,6 +9,32 @@ const el=(tag,text,attrs={})=>{const n=document.createElement(tag);if(text)n.tex
 const button=(text,fn)=>{const n=el('button',text,{type:'button',class:'btn wide'});n.onclick=fn;return n;};
 const panel=(title,text)=>{const n=el('main',null,{class:'card-block'});n.style.cssText='max-width:520px;margin:24px auto;padding:16px';n.append(el('h1',title),el('p',text));root.replaceChildren(n);return n;};
 function secret(parent,label,name){const input=el('input',null,{type:'password',name,autocomplete:'off',maxlength:'1024'}),field=el('label',label,{class:'field'});field.append(input);parent.append(field);return input;}
+// A compatible update must be reachable before opening the protected
+// database. Registration and the banner never request or mutate its data.
+function registerServiceWorker(){
+ if(!('serviceWorker' in navigator)||location.protocol==='file:')return;
+ const sw=navigator.serviceWorker;
+ let controlled=Boolean(sw.controller);
+ sw.addEventListener('controllerchange',()=>{if(controlled)location.reload();controlled=true;});
+ const register=async()=>{
+  try{
+   const reg=await sw.register('./sw.js');let banner;
+   const offer=()=>{
+    if(!reg.waiting||!sw.controller||banner?.isConnected)return;
+    const update=el('button','Обновить',{class:'btn',type:'button'});
+    update.onclick=()=>reg.waiting?.postMessage('skipWaiting');
+    banner=el('div',null,{class:'update-banner',role:'status'});
+    banner.append(el('span','Доступна новая версия TeachApp'),update);document.body.append(banner);
+   };
+   const watch=()=>reg.installing?.addEventListener('statechange',offer);
+   reg.addEventListener('updatefound',watch);watch();offer();
+  }catch{/* Existing offline shell is still available. */}
+ };
+ if(document.readyState==='complete')register();
+ else window.addEventListener('load',register,{once:true});
+}
+let updatesRegistered=false;
+function offerCompatibleUpdates(){if(!updatesRegistered){updatesRegistered=true;registerServiceWorker();}}
 const scopes=[['school','Школа'],['coach','Тренер'],['workspace','Владелец']];
 function values(fields){const result=Object.fromEntries(Object.entries(fields).map(([k,input])=>[k,input.value]));Object.values(fields).forEach(i=>{i.value='';});return result;}
 function clearSecrets(v){if(v)for(const k of Object.keys(v))v[k]=undefined;}
@@ -46,6 +72,7 @@ function migrationScreen(recovery=false){
  n.append(activate,button('Вернуться без изменений',()=>{if(!busy)resetURL();}));
 }
 async function encryptedScreen(){
+ offerCompatibleUpdates();
  const n=panel('Защищённый TeachApp','Введите три независимых пароля. Ключи не сохраняются. При скрытии страницы потребуется повторный вход.');
  if(hasPersistentSyncCredentials()){
   n.append(el('p','Обнаружены прежние незашифрованные коды синхронизации. Сохраните код отдельно, затем явно забудьте его на этом устройстве. Контрольные точки и записи останутся.'),button('Забыть прежние локальные коды',()=>{if(window.confirm('Удалить только сохранённые коды синхронизации? Данные и ревизии останутся.')){forgetLegacySyncCredentials(true);location.reload();}}));return;
@@ -77,6 +104,7 @@ async function boot(){
   return migrationScreen(true);
  }
  if(query.get('secure-migration')==='1')return migrationScreen();
+ offerCompatibleUpdates();
  await import('./app.js');
 }
-boot().catch(()=>{const n=panel('Не удалось определить формат базы','Не очищайте данные браузера. Закройте другие вкладки, проверьте резервную копию и повторите запуск.');n.append(button('Повторить',()=>location.reload()));});
+boot().catch(()=>{offerCompatibleUpdates();const n=panel('Не удалось определить формат базы','Не очищайте данные браузера. Закройте другие вкладки, проверьте резервную копию и повторите запуск.');n.append(button('Повторить',()=>location.reload()));});
