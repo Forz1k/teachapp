@@ -2,7 +2,7 @@
  * intercepted; no cloud configuration, actual identity provider or real data. */
 import assert from 'node:assert/strict';
 import {Miniflare,Response,convertV4MiniflareOptions} from 'miniflare';
-import {readdir,readFile,mkdtemp,rm} from 'node:fs/promises';
+import {readdir,readFile,writeFile,mkdtemp,rm} from 'node:fs/promises';
 import {join,resolve} from 'node:path';
 import {tmpdir} from 'node:os';
 import {setTimeout as sleep} from 'node:timers/promises';
@@ -21,6 +21,7 @@ import {verifyTidBackup} from './tid-backup-client-lab.mjs';
 import {digestToken} from '../server/cloudflare-protocol.mjs';
 import {createPairingRequest,approvePairing,receivePairing} from '../js/account-pairing.js';
 import {FIREBASE_JWKS} from '../server/platform-firebase-identity.mjs';
+import {startMigrationQaHttps} from './platform-migration-https-qa.mjs';
 import {TID82_PILOT as pilot,TID82_PRODUCTION as production} from '../server/tid-migration-lab.mjs';
 const soakMs=Number(process.env.TEACHAPP_PROTECTED_SOAK_MS??0);
 const gradeReviewQa=process.env.TEACHAPP_GRADE_REVIEW_QA==='1';
@@ -52,8 +53,11 @@ const createRuntime=()=>new Miniflare(convertV4MiniflareOptions({name:'teachapp-
   return new Response(null,{status:req.url===endpoint?201:403});
 }}));
 let mf=createRuntime();
+let closedMigrationHttps=null;
 async function call(w,path,secret,method='GET',body){
- const res=await mf.dispatchFetch(apiOrigin+'/v1/workspaces/'+w+'/'+path,{method,headers:{Origin:origin,'CF-Connecting-IP':w==='tid-migrate'?'192.0.2.11':w==='tid-ui'?'192.0.2.20':w==='tid-main'?'192.0.2.30':'192.0.2.10',Authorization:'Bearer '+secret,...(body===undefined?{}:{'Content-Type':'application/json'})},...(body===undefined?{}:{body:JSON.stringify(body)})});
+ const route='/v1/workspaces/'+w+'/'+path;
+ const init={method,headers:{Origin:origin,'CF-Connecting-IP':w==='tid-migrate'?'192.0.2.11':w==='tid-ui'?'192.0.2.20':w==='tid-main'?'192.0.2.30':'192.0.2.10',Authorization:'Bearer '+secret,...(body===undefined?{}:{'Content-Type':'application/json'})},...(body===undefined?{}:{body:JSON.stringify(body)})};
+ const res=await (w==='tid-migrate'&&closedMigrationHttps?closedMigrationHttps.fetch(route,init):mf.dispatchFetch(apiOrigin+route,init));
  return {status:res.status,...await res.json()};
 }
 try{
@@ -171,6 +175,10 @@ try{
  console.log('TID SYNC PASS: opt-in, independent devices, isolated workspace, CAS, chunked SQLite persistence after restart.');
  // Separate synthetic workspace, actual Worker routes and durable protocol fence.
  assert.equal((await call('firebase-w','account-sync/v2/status',pc.token)).status,404);
+ if(process.env.TEACHAPP_QA_CLOUDFLARED){
+  assert.equal(firebaseProject,'teachapp-synthetic');
+  closedMigrationHttps=await startMigrationQaHttps(process.env.TEACHAPP_QA_CLOUDFLARED,(route,init)=>mf.dispatchFetch(apiOrigin+route,{...init,headers:{...init.headers,Origin:origin,'CF-Connecting-IP':'192.0.2.11'}}));
+ }
  const migrationOwner=await call('tid-migrate','identity/setup',await firebaseToken('firebase-owner'),'POST',{credential:root,name:'Synthetic migration',recoveryHash:await digestToken(random())});assert.equal(migrationOwner.status,201);
  const mpc=await call('tid-migrate','identity/device',await firebaseToken('firebase-owner'),'POST',{name:'Migration PC'}),mphone=await call('tid-migrate','identity/device',await firebaseToken('firebase-owner'),'POST',{name:'Migration phone'});
  assert.equal(mpc.status,201);assert.equal(mphone.status,201);
@@ -179,7 +187,14 @@ try{
  data.classes.push({id:'one',name:'Synthetic class',gradeLevel:7});
  const oldEnvelope=await encryptBackup({app:'teachapp-tid-sync',version:1,backupVersion:BACKUP_VERSION,binding:oldKey.binding,revision:1,data},oldKey.key);
  assert.equal((await mcall('snapshot','PUT',{expectedRevision:0,envelope:oldEnvelope})).revision,1);
- const originalDigest=await tidDataDigest(data),confirm={expectedRevision:1,expectedDigest:originalDigest,confirmed:true,backupVerified:true};
+ const originalDigest=await tidDataDigest(data);
+ // Independent encrypted copy outside the Worker databases, reopened before
+ // switching. This transport fixture uses no real journal data.
+ const copyPath=join(dir,'synthetic-independent-copy.json'),copyPassword=random();
+ await writeFile(copyPath,JSON.stringify(await encryptBackup({data},copyPassword)),{flag:'wx',mode:0o600});
+ const localCopy=await decryptBackup(JSON.parse(await readFile(copyPath,'utf8')),copyPassword);
+ assert.equal(await tidDataDigest(localCopy.data),originalDigest);
+ const confirm={expectedRevision:1,expectedDigest:originalDigest,confirmed:true,backupVerified:true};
  bindings.TEACHAPP_TID_V2_LAB_ENABLED='true';await mf.dispose();mf=createRuntime();
  assert.equal((await mcall('v2/status')).mode,'v1');
  assert.equal((await mcall('v2/migrate','POST',{...confirm,backupVerified:false})).status,400);
@@ -210,7 +225,17 @@ try{
  const rolled=await mcall('snapshot');assert.equal(rolled.revision,2);
  assert.equal(await tidDataDigest((await decryptBackup(rolled.envelope,oldKey.key)).data),await tidDataDigest(next));
  assert.equal((await mcall('v2/migrate','POST',confirm)).status,409);
+ const peerRolled=await mcall('snapshot','GET',undefined,mphone.token);assert.equal(peerRolled.revision,2);
+ assert.equal(await tidDataDigest((await decryptBackup(peerRolled.envelope,oldKey.key)).data),await tidDataDigest(next));
+ if(closedMigrationHttps){
+  closedMigrationHttps.close();closedMigrationHttps=null;
+  console.log('EXTERNAL HTTPS MIGRATION PASS: isolated synthetic workspace, two device sessions, legacy encryption, durable restart and rollback.');
+ }
+
  console.log('TID V2 MIGRATION LAB PASS: real bundled Worker, atomic fence, backup, delta, restart, disable fail-closed, forward rollback with latest data.');
+ if(process.env.TEACHAPP_QA_MIGRATION_ONLY==='1'){
+  assert.ok(process.env.TEACHAPP_QA_CLOUDFLARED,'Migration-only mode requires the external test gate');
+ }else{
  // Actual browser modules, independent persistent IndexedDB contexts, HTTP
  // routed into this exact bundled worker. All requests intercepted.
  const browserOwner=await call('tid-ui','identity/setup',await firebaseToken('firebase-owner'),'POST',{credential:root,name:'Synthetic TID UI',recoveryHash:await digestToken(random())});assert.equal(browserOwner.status,201);
@@ -847,4 +872,5 @@ try{
 
  }
 
-}finally{await mf.dispose();await rm(dir,{recursive:true,force:true});}
+ }
+}finally{closedMigrationHttps?.close();await mf.dispose();await rm(dir,{recursive:true,force:true});}
