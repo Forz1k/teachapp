@@ -77,7 +77,24 @@ const sameHead=(a,b)=>a&&b&&['binding','revision','anchorRevision','count','byte
 // prepared result is server-local, never accepted from an HTTP request.
 // Every state/read precondition is rechecked by dispatchTidProtocol in its
 // final synchronous transaction, so a concurrent old/new client cannot fork.
-export async function prepareTidProtocolTransition({input,keys,access,readState,transaction,now}){
+// Only public, synthetic bytes are used; never send account keys or snapshot
+// contents to another service. The same legacy codec is used for rollback.
+// Cache the completed result per isolate. Do not share an in-flight crypto
+// promise between requests; Workers isolate async work by request.
+export function createTidLegacyCryptoCheck({seal=encryptBackup,open=decryptBackup}={}){
+ let result;
+ return async()=>{
+  if(result!==undefined)return result;
+  try{
+   const password='tid-v1-compatibility-public-probe',marker='legacy-rollback-readiness-v1';
+   const packet=await seal({marker},password);
+   result=Boolean(tidEnvelopeValid(packet)&&(await open(packet,password))?.marker===marker);
+  }catch{result=false;}
+  return result;
+ };
+}
+const legacyCryptoReady=createTidLegacyCryptoCheck();
+export async function prepareTidProtocolTransition({input,keys,access,readState,transaction,now,checkLegacyCrypto=legacyCryptoReady}){
  const path=input.path;
  if(!['account-sync/v2/migrate','account-sync/v2/rollback','account-sync/v2/compact'].includes(path)||input.method!=='POST')return null;
  if(!input.tidV2Lab||!keys.v1||!keys.v2)return {error:bad(404,'tid-v2-disabled')};
@@ -104,6 +121,8 @@ export async function prepareTidProtocolTransition({input,keys,access,readState,
   return {scope,source,marker,head:h,entries,backup};
  });
  if(captured.error)return captured;
+ // A switch must not open v2 if this runtime cannot write and read v1 again.
+ if(!path.endsWith('/compact')&&!await checkLegacyCrypto())return {error:bad(503,'tid-legacy-crypto-unavailable')};
  try{
   if(path.endsWith('/migrate')){
    const data=await openTidV1MigrationSnapshot(captured.source,keys.v1),digest=await tidDataDigest(data);

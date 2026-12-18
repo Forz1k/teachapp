@@ -9,7 +9,7 @@ import {encryptBackup,decryptBackup} from '../js/privacy.js';
 import {tidSyncKey,tidSqlStorage} from '../server/tid-sync.mjs';
 import {tidLedgerSqlStorage,deriveTidLedgerKey,sealTidLedgerPacket} from '../server/tid-ledger-lab.mjs';
 import {tidBackupSqlStorage} from '../server/tid-backup-lab.mjs';
-import {tidMigrationSqlStorage,tidV2LabAllowed,tidV2PilotAllowed,tidV2PilotWorkspaceAllowed,TID82_PILOT,prepareTidProtocolTransition,dispatchTidProtocol} from '../server/tid-migration-lab.mjs';
+import {tidMigrationSqlStorage,tidV2LabAllowed,tidV2PilotAllowed,tidV2PilotWorkspaceAllowed,TID82_PILOT,createTidLegacyCryptoCheck,prepareTidProtocolTransition,dispatchTidProtocol} from '../server/tid-migration-lab.mjs';
 import {tidDataDigest,buildTidDelta} from '../tools/tid-delta-lab.mjs';
 const identity='a'.repeat(64),auth='b'.repeat(64),epoch='c'.repeat(64),phone='d'.repeat(64),secret='e'.repeat(64),now=1000;
 const blank=()=>projectTidData(Object.fromEntries(Object.keys(SCHEMA).map(n=>[n,n==='meta'?[defaultSettings()]:[]])));
@@ -22,7 +22,7 @@ async function fixture(t){
  const keys={v1:await tidSyncKey(secret,'demo',identity),v2:await deriveTidLedgerKey(secret,'demo',identity)};
  const input={workspaceId:'demo',candidate:true,accountSync:true,tidV2Lab:true,identityProvider:'firebase',operatorIdentity:identity,auth,epoch,path:'account-sync/snapshot',method:'GET'};
  const run=(patch={},prepared=null)=>tx(()=>dispatchTidProtocol({state,input:{...input,...patch},keys,access,prepared,now}));
- const prepare=patch=>prepareTidProtocolTransition({input:{...input,...patch},keys,access,readState:()=>state,transaction:tx,now});
+ const prepare=(patch,checkLegacyCrypto)=>prepareTidProtocolTransition({input:{...input,...patch},keys,access,readState:()=>state,transaction:tx,now,checkLegacyCrypto});
  const data=blank();data.classes.push({id:'one',name:'Synthetic',gradeLevel:7});
  const envelope=(data,revision)=>encryptBackup({app:'teachapp-tid-sync',version:1,backupVersion:BACKUP_VERSION,binding:keys.v1.tag,revision,data},keys.v1.key);
  assert.equal(run({method:'PUT',body:{expectedRevision:0,envelope:await envelope(data,1)}}).status,200);
@@ -83,4 +83,35 @@ test('8.2 physical pilot pins both origins, Firebase project and single workspac
  assert.equal(tidV2PilotAllowed({TEACHAPP_TID_V2_PILOT_ENABLED:'true'},settings,p.origin,p.workspace),false);
  assert.equal(tidV2PilotAllowed(env,settings,'https://forz1k.github.io',p.workspace),false);
  assert.equal(tidV2PilotWorkspaceAllowed({TEACHAPP_PLATFORM_ORIGIN:'https://forz1k.github.io'},settings,'teachapp'),true);
+});
+
+test('legacy crypto check uses unchanged envelope and shares one result per isolate',async()=>{
+ let invocations=0;
+ const compatible=createTidLegacyCryptoCheck({seal:(...args)=>{invocations++;return encryptBackup(...args);}});
+ assert.equal(await compatible(),true);
+ assert.equal(await compatible(),true);
+ assert.equal(invocations,1);
+ const noRead=createTidLegacyCryptoCheck({open:async()=>{throw Error('PBKDF2 unsupported');}});
+ assert.equal(await noRead(),false);
+ const noWrite=createTidLegacyCryptoCheck({seal:async()=>{throw Error('PBKDF2 unsupported');}});
+ assert.equal(await noWrite(),false);
+});
+
+test('unsupported legacy crypto cannot switch or roll back the workspace',async t=>{
+ const f=await fixture(t);let checks=0;
+ const failClosed=async()=>{checks++;return false;};
+ const denied=await f.prepare({...f.request,auth:'f'.repeat(64)},failClosed);
+ assert.equal(denied.error.status,401);
+ assert.equal(checks,0);
+ const unsupported=await f.prepare(f.request,failClosed);
+ assert.deepEqual(f.run(f.request,unsupported),{status:503,body:{error:'tid-legacy-crypto-unavailable'}});
+ assert.equal(checks,1);
+ assert.equal(f.run().body.revision,1);
+ assert.equal(f.db.prepare('SELECT COUNT(*) n FROM tid_migration_lab').get().n,0);
+ assert.equal(f.run(f.request,await f.prepare(f.request)).status,201);
+ const rollback={...f.request,path:'account-sync/v2/rollback'};
+ assert.equal(f.run(rollback,await f.prepare(rollback,failClosed)).status,503);
+ assert.equal(f.run({path:'account-sync/v2/status'}).body.mode,'v2');
+ assert.equal(f.run({path:'account-sync/v2/head'}).body.revision,1);
+ assert.equal(f.run().status,409);
 });
