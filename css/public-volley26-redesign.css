@@ -1723,12 +1723,12 @@ body.spectator-v2[data-identity=volley26][data-volley-redesign] .sport-dashboard
  .spectator-v2[data-volley-redesign] .v26-v4-banner-art[data-variant=teams] .v26-v4-banner-object{background-position:right -16px center}
  .spectator-v2[data-volley-redesign] .v26-v4-banner-art[data-variant=tournaments] .v26-v4-banner-object{background-position:right -30px center}
 }
-@media(max-width:700px){
- .spectator-v2[data-volley-redesign] .v26-home-live-rail .v26-rail-match{
-  grid-template-columns:30px minmax(0,1fr);grid-template-areas:"badge name" "badge date";
-  row-gap:3px;padding-block:6px;
- }
- .spectator-v2[data-volley-redesign] .v26-home-live-rail .v26-rail-match .team-icon{grid-area:badge}
- .spectator-v2[data-volley-redesign] .v26-home-live-rail .v26-rail-match strong{grid-area:name}
- .spectator-v2[data-volley-redesign] .v26-home-live-rail .v26-rail-match small{grid-area:date;text-align:left}
+/* The right rail itself can be narrow even on a desktop. The date never
+   competes with the team name for the same horizontal line. */
+.spectator-v2[data-volley-redesign] .v26-home-live-rail .v26-rail-match{
+ grid-template-columns:30px minmax(0,1fr);grid-template-areas:"badge name" "badge date";
+ row-gap:3px;padding-block:6px;
 }
+.spectator-v2[data-volley-redesign] .v26-home-live-rail .v26-rail-match .team-icon{grid-area:badge}
+.spectator-v2[data-volley-redesign] .v26-home-live-rail .v26-rail-match strong{grid-area:name}
+.spectator-v2[data-volley-redesign] .v26-home-live-rail .v26-rail-match small{grid-area:date;text-align:left}
