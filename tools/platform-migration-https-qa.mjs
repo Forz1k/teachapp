@@ -6,7 +6,7 @@ import {once} from 'node:events';
 import {setTimeout as sleep} from 'node:timers/promises';
 
 const pathRoot='/v1/workspaces/tid-migrate/';
-const span=120_000,maxBytes=128*1024;
+const span=180_000,maxBytes=128*1024;
 const tokenHeader='x-teachapp-qa-guard';
 const routes={
  GET:/^(?:account-sync\/(?:key|snapshot|v2\/(?:status|key|head|backups|backup\/[a-f0-9]{32}|watch\/0)))$/,
@@ -52,30 +52,33 @@ export async function createMigrationQaGate(dispatch,{milliseconds=span}={}){
 
 export async function startMigrationQaHttps(executable,dispatch){
  const gate=await createMigrationQaGate(dispatch);
- let egress,log='',httpsOrigin=null,dead=false;
+ let egress,log='',httpsOrigin=null,dead=false,registered=false,providerError=false,lastStatus=null,lastFailure=null;
  const close=()=>{gate.close();egress?.kill('SIGTERM');};
  try{
-  egress=spawn(executable,['tunnel','--url',gate.base,'--protocol','http2','--no-autoupdate'],{stdio:['ignore','pipe','pipe']});
+  egress=spawn(executable,['tunnel','--url',gate.base,'--no-autoupdate'],{stdio:['ignore','pipe','pipe']});
   egress.once('error',()=>{dead=true;});egress.once('exit',()=>{dead=true;});
   for(const s of [egress.stdout,egress.stderr])s.on('data',data=>{
    log=(log+data.toString()).slice(-8192);
+   registered ||= /Registered tunnel connection/i.test(log);
+   providerError ||= /ERR |failed to|timeout|refused/i.test(log);
    httpsOrigin??=log.match(/https:\/\/[a-z0-9-]+\.trycloudflare\.com\b/)?.[0]??null;
   });
   const raw=(url,init={})=>fetch(url,{...init,redirect:'error',signal:AbortSignal.timeout(8000)});
-  const until=Date.now()+35000;
+  const until=Date.now()+60000;
   let ready=false;
   while(Date.now()<until&&!dead){
    if(httpsOrigin){
     try{
      const r=await raw(httpsOrigin+pathRoot+'account-sync/v2/status');
+     lastStatus=r.status;
      ready=r.status===401&&r.headers.get('x-robots-tag')==='noindex, nofollow';
      await r.body?.cancel();
      if(ready)break;
-    }catch{}
+    }catch(e){lastFailure=e.name==='TimeoutError'?'timeout':'network';}
    }
    await sleep(350);
   }
-  if(!ready)throw Error('Closed external HTTPS test endpoint did not become reachable');
+  if(!ready)throw Error('Closed external HTTPS test endpoint did not become reachable: '+JSON.stringify({assigned:!!httpsOrigin,registered,providerError,processExited:dead,lastStatus,lastFailure}));
   const fetchQa=(path,{headers,...init})=>raw(httpsOrigin+path,{...init,headers:{...headers,[tokenHeader]:gate.secret}});
   const denied=await fetchQa('/v1/workspaces/foreign/account-sync/v2/status',{method:'GET'});
   if(denied.status!==404||denied.headers.get('x-robots-tag')!=='noindex, nofollow')throw Error('Unexpected response outside the synthetic workspace');
