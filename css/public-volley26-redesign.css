@@ -1772,7 +1772,7 @@ body.spectator-v2[data-identity=volley26][data-volley-redesign] .sport-dashboard
  }
  .spectator-v2[data-volley-redesign] .top #connection{
   grid-area:status;position:static;inset:auto;justify-self:stretch;justify-content:end;
-  max-width:none;min-width:0;padding:0 1px;color:#ded0d8;font-size:.72rem;line-height:1.17;
+  max-width:none;min-width:0;padding:0 1px;color:#ded0d8;font-size:.875rem;line-height:1.17;
   overflow-wrap:break-word;text-align:right;
  }
  .spectator-v2[data-volley-redesign] .top .top-actions :is(#volley26-support,#share):not([hidden]){
