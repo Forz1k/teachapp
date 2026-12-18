@@ -106,16 +106,106 @@ const staffText=v=>{
  if(/[\x00-\x1f\x7f]/.test(v)||!/^[A-Za-zÀ-ÖØ-öø-ÿĀ-žА-яЁёӘәӨөҮүҖҗҢңҺһ0-9 .,'’()—–-]{1,80}$/u.test(value))throw Error('Имя и должность должны быть однострочными; используйте обычные знаки названия.');
  return value;
 };
+const coachPhotoMaxBase64=32768,coachPhotoMaxDimension=256,coachPhotoMinDimension=48;
+const photoError=()=>Error('Некорректная миниатюра тренера.');
+const bytesText=(v,offset,len)=>String.fromCharCode(...v.subarray(offset,offset+len));
+const little32=(v,i)=>v[i]+v[i+1]*256+v[i+2]*65536+v[i+3]*16777216;
+function coachPhotoBase64(value){
+ if(typeof value!=='string'||value.length<48||value.length>coachPhotoMaxBase64||!/^UklGR[A-Za-z0-9+/]+={0,2}$/.test(value)||value.length%4)throw photoError();
+ const binary=atob(value),v=Uint8Array.from(binary,c=>c.charCodeAt(0)),length=little32(v,16);
+ if(btoa(binary)!==value||bytesText(v,0,4)!=='RIFF'||bytesText(v,8,8)!=='WEBPVP8 '||little32(v,4)!==v.length-8||length<10||20+length+length%2!==v.length||v[20]&1||bytesText(v,23,3)!=='\x9d\x01\x2a')throw photoError();
+ const dimensions=[(v[26]+v[27]*256)&16383,(v[28]+v[29]*256)&16383];
+ if(dimensions.some(n=>n<coachPhotoMinDimension||n>coachPhotoMaxDimension))throw photoError();
+ return value;
+}
+export function coachPhotoUrl(photo){
+ try{return photo?.consentConfirmed===true?'data:image/webp;base64,'+coachPhotoBase64(photo.webp):'';}catch{return '';}
+}
+function simpleCoachWebp(source){
+ const v=Uint8Array.from(atob(source),c=>c.charCodeAt(0));
+ if(bytesText(v,0,4)!=='RIFF'||bytesText(v,8,4)!=='WEBP'||little32(v,4)!==v.length-8)throw photoError();
+ // Browsers may add an ICC profile container even to a newly drawn opaque canvas.
+ // Retain just the lossy bitmap chunk, dropping every metadata/extended chunk.
+ for(let start=12;start+8<=v.length;){
+  const length=little32(v,start+4),end=start+8+length+length%2;
+  if(end>v.length)throw photoError();
+  if(bytesText(v,start,4)==='VP8 '){
+   const image=new Uint8Array(12+end-start),riffSize=image.length-8;
+   if(image.length>24576)throw photoError();
+   image.set(v.subarray(0,12));image.set(v.subarray(start,end),12);
+   new DataView(image.buffer).setUint32(4,riffSize,true);
+   return coachPhotoBase64(btoa(String.fromCharCode(...image)));
+  }
+  start=end;
+ }
+ throw photoError();
+}
+function inputPhotoDimensions(bytes,format){
+ const view=new DataView(bytes.buffer,bytes.byteOffset,bytes.byteLength);
+ if(format==='image/png'&&bytes.length>=24&&bytesText(bytes,12,4)==='IHDR')
+  return [view.getUint32(16),view.getUint32(20)];
+ if(format==='image/webp'&&bytes.length>=30){
+  const formatCode=bytesText(bytes,12,4);
+  if(formatCode==='VP8X')return [24,27].map(i=>1+bytes[i]+256*bytes[i+1]+65536*bytes[i+2]);
+  if(formatCode==='VP8 '&&bytesText(bytes,23,3)==='\x9d\x01\x2a')return [view.getUint16(26,true)&16383,view.getUint16(28,true)&16383];
+  if(formatCode==='VP8L'&&bytes[20]===47){const packed=view.getUint32(21,true);return [1+(packed&16383),1+((packed>>>14)&16383)];}
+ }
+ if(format==='image/jpeg'){
+  for(let i=2;i+4<bytes.length;){
+   if(bytes[i++]!==255)break;
+   while(bytes[i]===255)i++;
+   const marker=bytes[i++];
+   if(marker===0xda||marker===0xd9||i+1>=bytes.length)break;
+   const length=view.getUint16(i);
+   if(length<2||i+length>bytes.length)break;
+   if([0xc0,0xc1,0xc2,0xc3,0xc5,0xc6,0xc7,0xc9,0xca,0xcb,0xcd,0xce,0xcf].includes(marker)&&length>=8)
+    return [view.getUint16(i+5),view.getUint16(i+3)];
+   i+=length;
+  }
+ }
+ return [];
+}
+const coachSourceSize=(w,h)=>Number.isInteger(w)&&Number.isInteger(h)&&Math.min(w,h)>=coachPhotoMinDimension&&w*h<=24000000;
+export async function prepareCoachPhoto(file,{doc=document,decode=globalThis.createImageBitmap}={}){
+ if(!file||!Number.isInteger(file.size)||file.size<16||file.size>6*1024*1024)throw Error('Выберите JPG, PNG или WebP размером до 6 МБ.');
+ const header=new Uint8Array(await file.arrayBuffer()),signature=bytesText(header,0,4);
+ const format=header[0]===255&&header[1]===216&&header[2]===255?'image/jpeg':signature==='\x89PNG'&&bytesText(header,4,4)==='\r\n\x1a\n'?'image/png':signature==='RIFF'&&bytesText(header,8,4)==='WEBP'?'image/webp':'';
+ if(!format||(file.type&&file.type!==format))throw Error('Содержимое файла не соответствует формату JPG, PNG или WebP.');
+ if(!coachSourceSize(...inputPhotoDimensions(header,format)))throw Error('Фото должно быть не меньше 48×48 и не больше 24 мегапикселей.');
+ if(typeof decode!=='function')throw Error('Для подготовки фото нужен актуальный браузер.');
+ let image;try{image=await decode(file);}catch{throw Error('Не удалось прочитать изображение.');}
+ const canvas=doc.createElement('canvas');
+ try{
+  if(!coachSourceSize(image.width,image.height))throw Error('Фото должно быть не меньше 48×48 и не больше 24 мегапикселей.');
+  const crop=Math.min(image.width,image.height),side=Math.min(coachPhotoMaxDimension,crop);
+  canvas.width=canvas.height=side;
+  const ctx=canvas.getContext('2d',{alpha:false});
+  if(!ctx)throw photoError();
+  ctx.fillStyle='#2c1a28';ctx.fillRect(0,0,side,side);
+  ctx.drawImage(image,(image.width-crop)/2,(image.height-crop)/2,crop,crop,0,0,side,side);
+  for(const quality of [.84,.72,.56,.42]){
+   const encoded=canvas.toDataURL('image/webp',quality);
+   if(!encoded.startsWith('data:image/webp;base64,'))break;
+   try{return simpleCoachWebp(encoded.slice('data:image/webp;base64,'.length));}catch{}
+  }
+  throw Error('Не удалось подготовить WebP до 24 КБ. Попробуйте другое фото или актуальный Chromium.');
+ }finally{image?.close?.();canvas.width=canvas.height=0;}
+}
+function coachPhotoProjection(photo){
+ wireFields(photo,['consentConfirmed','webp']);
+ if(photo.consentConfirmed!==true)throw photoError();
+ return {consentConfirmed:true,webp:coachPhotoBase64(photo.webp)};
+}
 function coachProjection(r){
  if(!r||!staffId(r.publicId)||r.consentConfirmed!==true)throw Error('Проверьте карточку и согласие на её публикацию.');
- return {publicId:r.publicId,name:staffText(r.name),role:staffText(r.role),publishedOn:date(r.publishedOn),consentConfirmed:true};
+ return {publicId:r.publicId,name:staffText(r.name),role:staffText(r.role),publishedOn:date(r.publishedOn),consentConfirmed:true,...(Object.hasOwn(r,'photo')?{photo:coachPhotoProjection(r.photo)}:{})};
 }
 export function readCoachingStaff(raw){
  if(raw==null)return {schema:1,coaches:[]};
  wireFields(raw,['schema'],['coaches']);
  if(raw.schema!==1)throw Error('Неизвестная версия списка тренеров.');
  const coaches=Object.hasOwn(raw,'coaches')?wireArray(raw.coaches,8).map(r=>{
-  wireFields(r,['publicId','name','role','publishedOn','consentConfirmed']);
+  wireFields(r,['publicId','name','role','publishedOn','consentConfirmed'],['photo']);
   return coachProjection(r);
  }):[];
  if(new Set(coaches.map(r=>r.publicId)).size!==coaches.length)throw Error('Повтор карточки тренера.');
@@ -142,7 +232,13 @@ function checkedStaffTarget(target,token=null){
 }
 export async function fetchPublicCoachingStaff(target,fetcher=fetch){
  const {value}=await request(checkedStaffTarget(target),{credentials:'omit',redirect:'error'},fetcher);
- return readCoachingStaff(value).coaches.map(({name,role})=>({name,role}));
+ // Invalid or revoked portrait never hides valid textual cards.
+ const projected=value?.coaches&&typeof value.coaches==='object'?Object.fromEntries(Object.entries(value.coaches).map(([id,row])=>{
+  if(!row||!Object.hasOwn(row,'photo'))return [id,row];
+  const {photo,...rest}=row,photoUrl=coachPhotoUrl(photo),safe=photoUrl&&Object.keys(photo).length===2;
+  return [id,safe?row:rest];
+ })):null;
+ return readCoachingStaff(projected?{...value,coaches:projected}:value).coaches.map(({name,role,photo})=>({name,role,...(photo?{photoUrl:coachPhotoUrl(photo)}:{})}));
 }
 export async function readCoachingStaffVersion(target,token,fetcher=fetch){
  if(typeof token!=='string'||!token)throw Error('Нужна авторизация владельца.');

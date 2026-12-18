@@ -1,4 +1,5 @@
 import './firebase-portal-emulator.mjs';
+import {sampleCoachPhoto} from '../tests/coach-photo-fixture.mjs';
 import assert from 'node:assert/strict';
 import {readMediaVersion,writePublicMedia,removePublicMedia,fetchPublicMedia} from '../js/public-media.js';
 const user=async()=>{const r=await fetch('http://127.0.0.1:9099/identitytoolkit.googleapis.com/v1/accounts:signUp?key=demo',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({email:crypto.randomUUID()+'@example.test',password:crypto.randomUUID(),returnSecureToken:true})});assert.equal(r.status,200);return r.json();};
@@ -43,6 +44,19 @@ for(const value of [
 await call('PUT',staff,staffProjection,owner.idToken,200,{}, {'If-Match':staffVersion.etag});
 assert.deepEqual((await call('GET',staff,undefined,null,200)).data,staffProjection);
 assert.ok(!(await call('GET',media,undefined,null,200)).data.news.some(row=>row.publicId===coach.publicId));
+const consentPhoto={consentConfirmed:true,webp:sampleCoachPhoto};
+const withPhoto={schema:1,coaches:[{...coach,photo:consentPhoto}]};
+for(const photo of [
+ {...consentPhoto,consentConfirmed:false}, {...consentPhoto,url:'https://example.invalid/original.png'},
+ {...consentPhoto,webp:'https://example.invalid/original.png'}, {...consentPhoto,webp:'UklGR'+'A'.repeat(32768)},
+])await call('PUT',staff,{schema:1,coaches:[{...coach,photo}]},owner.idToken,401);
+const priorPhoto=await call('GET',staff,undefined,null,200,{}, {'X-Firebase-ETag':'true'});
+await call('PUT',staff,withPhoto,owner.idToken,200,{}, {'If-Match':priorPhoto.etag});
+assert.deepEqual((await call('GET',staff,undefined,null,200)).data,withPhoto);
+const publishedPhoto=await call('GET',staff,undefined,null,200,{}, {'X-Firebase-ETag':'true'});
+await call('PUT',staff,staffProjection,owner.idToken,200,{}, {'If-Match':publishedPhoto.etag});
+assert.deepEqual((await call('GET',staff,undefined,null,200)).data,staffProjection);
+await call('PUT',staff,withPhoto,owner.idToken,412,{}, {'If-Match':publishedPhoto.etag});
 await call('PUT',staff,{schema:1},owner.idToken,412,{}, {'If-Match':staffVersion.etag});
 const nextStaff=await call('GET',staff,undefined,null,200,{}, {'X-Firebase-ETag':'true'});
 await call('PUT',staff,{schema:1},owner.idToken,200,{}, {'If-Match':nextStaff.etag});

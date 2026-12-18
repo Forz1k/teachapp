@@ -1,6 +1,6 @@
 import {firebaseSignIn,firebasePublisher} from './firebase-portal.js';
 import {MAX_SCHEDULE,primaryPortal,portalAddress,scheduleItem,readPortal,readPreMatch} from './public-portal.js';
-import {mediaTarget,mediaProjection,readMediaVersion,writePublicMedia,coachingStaffTarget,readCoachingStaff,readCoachingStaffVersion,writeCoachingStaff} from './public-media.js?editor=12.9.2-1';
+import {mediaTarget,mediaProjection,readMediaVersion,writePublicMedia,coachingStaffTarget,readCoachingStaff,readCoachingStaffVersion,writeCoachingStaff} from './public-media.js?editor=12.9.2-3';
 
 export const publicAdminZone='Asia/Yekaterinburg';
 const id=v=>typeof v==='string'&&/^[A-Za-z0-9_-]{1,100}$/.test(v);

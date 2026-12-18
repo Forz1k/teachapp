@@ -83,3 +83,23 @@ test('pre-match workflow plans only the scoped rule and preserves every other ru
  assert.deepEqual(await applyReviewedRules({operation:'prematch',token:'test-token',expectedBefore:a,expectedAfter:a,request:s.request}),{changed:false,sha256:a});
  assert.deepEqual(s.calls,['GET','GET','PUT','GET','GET']);
 });
+
+test('coaching staff apply and rollback touch exact dedicated subtree and refuse unknown drift',async()=>{
+ const {prepareCoachingStaffRules}=await import('../tools/firebase-rules-deploy.mjs');
+ const reference=JSON.parse(await readFile(new URL("../firebase-portal.rules.json",import.meta.url),"utf8"));
+ const current=structuredClone(reference);
+ delete current.rules.publicCoachingStaff;
+ const plan=prepareCoachingStaffRules(current,reference);
+ const candidate=structuredClone(plan.document);
+ delete candidate.rules.publicCoachingStaff;
+ assert.deepEqual(candidate,current);
+ assert.equal(prepareCoachingStaffRules(plan.document,reference).changed,false);
+ const legacy=structuredClone(plan.document);
+ delete legacy.rules.publicCoachingStaff.$uid.$slug.coaches.$i.photo;
+ assert.deepEqual(prepareCoachingStaffRules(legacy,reference).document,plan.document);
+ const rolled=prepareCoachingStaffRules(plan.document,reference,{rollback:true});
+ assert.deepEqual(rolled.document.rules.publicCoachingStaff,{'.read':false,'.write':false});
+ assert.deepEqual(prepareCoachingStaffRules(rolled.document,reference).document,plan.document);
+ const drift=structuredClone(plan.document);drift.rules.publicCoachingStaff.$uid.$slug['.read']=true;
+ assert.throws(()=>prepareCoachingStaffRules(drift,reference),/differs/);
+});

@@ -1,5 +1,6 @@
 // Viewer art: volley26-v4-official
 // Viewer font delivery: gateway-icon-path
+// Static admin revision: coach-photo-consent-v1
 const VERSION = 'v12.9.2';
 const PREFIX = `teachapp:${self.registration.scope}:`;
 const CACHE = PREFIX + VERSION;
