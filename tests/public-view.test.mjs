@@ -149,6 +149,28 @@ test('Зрительская страница различает загрузк�
  globalThis.EventSource=class{constructor(){stream=this;this.listeners={};}addEventListener(k,f){this.listeners[k]=f;}close(){}emit(data){this.listeners.put({type:'put',data:JSON.stringify({path:'/',data})});}};
  try{await import('../js/public-view.js?states-91');const heading=()=>document.querySelector('#portal h1').textContent;assert.equal(heading(),'Матч-центр');stream.onerror();assert.equal(heading(),'Страница недоступна');assert.ok(document.querySelector('.board-actions button'));stream.onopen();assert.equal(heading(),'Матч-центр');stream.emit(null);assert.equal(heading(),'Страница пока не опубликована');assert.equal(document.querySelector('#connection').textContent,'На связи');stream.emit({schema:1,team:'Команда',updatedAt:Date.now(),schedule:[],archive:[]});assert.equal(heading(),'Болей за своих');assert.equal(document.getElementById('brand-team').textContent,'VOLLEY26');assert.equal(document.querySelectorAll('#portal h1').length,1);stream.listeners.auth_revoked();assert.equal(heading(),'Страница недоступна');assert.match(document.querySelector('#portal').textContent,/Доступ отозван/);assert.equal(document.querySelector('#portal-nav').hidden,true);}finally{w.dispatchEvent(new w.Event('pagehide'));w.close();}
 });
+test('Главная Volley26 показывает одно предматчевое табло, не теряя календарь и обратный отсчёт',async()=>{
+ const html=readFileSync(new URL('../live/index.html',import.meta.url),'utf8');
+ const dom=new JSDOM(html,{url:'https://example.com/live/'}),w=dom.window;
+ Object.assign(globalThis,{document:w.document,window:w,location:w.location});let stream;
+ globalThis.EventSource=class{constructor(){stream=this;this.listeners={};}addEventListener(k,f){this.listeners[k]=f;}close(){}};
+ try{
+  await import('../js/public-view.js?single-volley-ticket');stream.onopen();
+  const now=Date.now();
+  stream.listeners.put({type:'put',data:JSON.stringify({path:'/',data:{schema:1,team:'Команда',updatedAt:now,schedule:[{id:'one-ticket',startAt:now+3600000,opponent:'Команда Рубеж'}],archive:[]}})});
+  const ticket=document.querySelector('.v26-design-next');
+  assert.match(ticket.textContent,/Команда Рубеж/);
+  assert.equal(document.querySelectorAll('.countdown-row').length,1);
+  assert.equal(ticket.querySelectorAll('.clock strong').length,4);
+  assert.match(ticket.querySelector('.board-actions').textContent,/календарь/iu);
+  assert.equal(new URL(ticket.querySelector('.v26-design-cta').href).searchParams.get('fixture'),'one-ticket');
+  const menu=document.getElementById('volley26-menu');menu.click();
+  assert.equal(menu.getAttribute('aria-expanded'),'true');
+  document.querySelector('#portal-nav [data-tab=matches]').click();
+  assert.equal(menu.getAttribute('aria-expanded'),'false');
+ }finally{w.dispatchEvent(new w.Event('pagehide'));w.close();}
+});
+
 test('Некорректная ссылка не выдаёт себя за неопубликованный матч и не копируется',async()=>{
  const html=readFileSync(new URL('../live/index.html',import.meta.url),'utf8');const dom=new JSDOM(html,{url:'https://example.com/live/?db=invalid&private=do-not-share'});const w=dom.window;Object.assign(globalThis,{document:w.document,window:w,location:w.location});
  try{await import('../js/public-view.js?invalid-91');assert.equal(document.querySelector('#portal h1').textContent,'Неверная ссылка');assert.equal(document.querySelector('#share').disabled,true);assert.equal(document.querySelector('.brand').getAttribute('href'),'./');}finally{w.dispatchEvent(new w.Event('pagehide'));w.close();}

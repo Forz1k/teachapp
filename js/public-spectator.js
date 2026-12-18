@@ -355,6 +355,7 @@ export function createSpectatorLineups(doc){
  toolbar.setAttribute('role','group');toolbar.setAttribute('aria-label','Составы команд');
  let focusSide='ours',matchId=null,leftSide='ours',previousKey='',lastMomentKey=null;
  let selected=null;
+ const benchOpen=new Set();
  const mediaJobs=new WeakMap(),Observer=doc.defaultView?.IntersectionObserver;
  const visibility=Observer?new Observer(entries=>{
   for(const entry of entries)if(entry.isIntersecting){
@@ -413,8 +414,8 @@ export function createSpectatorLineups(doc){
   if(changed&&moment?.actor===side&&((entry.zone&&moment.author?.zone===entry.zone)||entry.number!=null&&moment.number===entry.number))n.dataset.action=moment.kind;
   return n;
  }
- return {left:left.node,right:right.node,toolbar,update({match,team,view,moment,identities=null,showMoment=false,animateEvent=false,serving=null}){
-  if(matchId!==match.id){matchId=match.id;focusSide='ours';selected=null;previousKey='';lastMomentKey=null;}
+ return {left:left.node,right:right.node,toolbar,update({match,team,view,moment,identities=null,showMoment=false,animateEvent=false,serving=null,premium=false}){
+  if(matchId!==match.id){matchId=match.id;focusSide='ours';selected=null;previousKey='';lastMomentKey=null;benchOpen.clear();}
   const scope=spectatorIdentityScope(identities,match);
   const labels=[team,match.opponent];
   leftSide=view.left==='theirs'?'theirs':'ours';
@@ -422,25 +423,37 @@ export function createSpectatorLineups(doc){
   const nextMomentKey=showMoment&&moment?.seq!=null?match.set+':'+moment.seq:null;
   const animate=animateEvent&&nextMomentKey!=null&&nextMomentKey!==lastMomentKey;
   if(nextMomentKey!=null)lastMomentKey=nextMomentKey;
-  const key=JSON.stringify([labels,leftSide,data,serving,nextMomentKey,scope?.onCourt]);
+  const key=JSON.stringify([labels,leftSide,data,serving,nextMomentKey,scope?.onCourt,premium]);
   for(const [i,b] of marks.entries())if(b.textContent!==labels[i])b.textContent=labels[i];
   switchSide();
   if(key===previousKey)return;
   previousKey=key;visibility?.disconnect();
+  const focusedBench=doc.activeElement?.closest?.('.live-v26-bench')?.closest('.live-lineup')?.dataset.side;
   const active=doc.activeElement?.closest?.('[data-lineup-key]');
   for(const [place,side] of [[left,leftSide],[right,leftSide==='ours'?'theirs':'ours']]){
    const label=labels[order.indexOf(side)]||'Команда';
    place.node.dataset.side=side;place.node.setAttribute('aria-label','Состав: '+label);
    if(place.header.textContent!==label)place.header.textContent=label;
    const roster=data[side];
+   let others=[];
+   if(roster?.other.length){
+    const rows=roster.other.map(entry=>row(entry,side,false,moment,animate));
+    if(premium){
+     const label=el('summary','live-bench-toggle','Запасные · '+rows.length);
+     const disclosure=el('details','live-v26-bench',null,label,el('div','live-v26-bench-list',null,...rows));
+     disclosure.open=benchOpen.has(side);
+     label.onclick=()=>{if(disclosure.open)benchOpen.delete(side);else benchOpen.add(side);};
+     others=[disclosure];
+    }else others=[el('p','live-lineup-group','Другие игроки матча'),...rows];
+   }
    const content=roster?[el('p','live-lineup-group','На площадке'),...roster.active.map(entry=>row(entry,side,serving===side&&entry.zone===1,moment,animate,exactLineupPlayer(scope,side,entry))),
-    ...(roster.other.length?[el('p','live-lineup-group','Другие игроки матча'),...roster.other.map(entry=>row(entry,side,false,moment,animate))]:[])]:
+    ...others]:
     [el('p','live-lineup-empty','Расстановка команды не опубликована.')];
    place.list.replaceChildren(...content);
    if(active&&!active.isConnected){
     const target=[...place.list.querySelectorAll('details')].find(x=>x.dataset.lineupKey===active.dataset.lineupKey);
     target?.firstElementChild?.focus({preventScroll:true});
-   }
+   }else if(!active&&focusedBench===side){place.list.querySelector('.live-bench-toggle')?.focus({preventScroll:true});}
   }
  }};
 }

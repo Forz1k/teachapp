@@ -333,8 +333,8 @@ export function renderPublicRoster(el,rows,{openProfile=null}={}){
  }
  return grid;
 }
-export function mountPublishedRoster(el,{fallback=[],origin=location.origin,doc=document,fetcher=globalThis.fetch}={}){
- const panel=el('section','card sport-player-list');panel.id='volley-published-roster';
+export function mountPublishedRoster(el,{fallback=[],origin=location.origin,doc=document,fetcher=globalThis.fetch,preview=0,onViewAll=null}={}){
+ const panel=el('section','card sport-player-list');panel.id=preview?'volley-published-roster-preview':'volley-published-roster';
  const win=doc.defaultView;
  let numbers=[...new Set(fallback.filter(jersey))],interval=null,expiry=null,generation=0,pending=false,observer;
  let previous=null,selected=null,renderedProfile=null,latestRows=[];
@@ -358,11 +358,15 @@ export function mountPublishedRoster(el,{fallback=[],origin=location.origin,doc=
   generation++;pending=false;await refresh();
  }
  const render=rows=>{
+  if(preview)rows=rows.slice(0,preview);
   latestRows=rows;
   const key=JSON.stringify(rows);
   if(key===previous&&gridArea.querySelectorAll('img').length===rows.filter(r=>r.photo).length)return;
   previous=key;
-  const heading=el('div','sport-section-heading',null,el('h2','','Игроки'),el('span','muted','Состав · '+rows.length));
+  const viewAll=preview&&onViewAll?el('button','archive-link','Весь состав'):null;
+  if(viewAll){viewAll.type='button';viewAll.onclick=onViewAll;}
+  const heading=el('div','sport-section-heading',null,el('h2','',preview?'Состав команды':'Игроки'),
+   !preview?el('span','muted','Состав · '+rows.length):null,viewAll);
   gridArea.replaceChildren(heading,rows.length?renderPublicRoster(el,rows,{openProfile:open}):el('p','muted','Состав пока не опубликован.'));
  };
  const anonymize=()=>{closeProfile();render(numbers.map(number=>({number})));};

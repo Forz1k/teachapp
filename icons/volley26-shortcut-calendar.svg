@@ -1,0 +1,15 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 170 110">
+ <defs>
+  <linearGradient id="paper" x2="0" y2="1"><stop stop-color="#f0c4ce"/><stop offset="1" stop-color="#69505c"/></linearGradient>
+  <linearGradient id="wine"><stop stop-color="#53192e"/><stop offset="1" stop-color="#ac3b5f"/></linearGradient>
+ </defs>
+ <g transform="translate(22 11) rotate(-13 70 50) skewX(-5)">
+  <rect x="10" y="12" width="116" height="92" rx="8" fill="#260f1b" stroke="#542333"/>
+  <rect x="4" y="7" width="116" height="92" rx="8" fill="url(#paper)" stroke="#d19bac"/>
+  <path d="M4 28V15a8 8 0 0 1 8-8h100a8 8 0 0 1 8 8v13Z" fill="url(#wine)"/>
+  <path d="M27 1v15m69-15v15" fill="none" stroke="#ebbfce" stroke-width="5" stroke-linecap="round"/>
+  <path d="M15 39h94v48H15zM15 55h94M15 71h94M34 39v48m19-48v48m18-48v48m19-48v48" fill="none" stroke="#745260"/>
+  <rect x="54" y="56" width="16" height="14" rx="2" fill="#8b294c"/>
+  <path d="m58 62 3 3 6-7" fill="none" stroke="#ffe0e8" stroke-width="1.5"/>
+ </g>
+</svg>

@@ -238,6 +238,13 @@ class ReviewTests(unittest.TestCase):
         self.assertFalse(R.static_name("icons/volley26-v5-photo.webp"))
         self.assertFalse(R.static_name("artifacts/volley26/v5/authorized-shots/player.webp"))
 
+    def test_redesign_accepts_only_reviewed_assets(self):
+        for name in R.REDESIGN_ASSETS:
+            self.assertTrue(R.static_name(name))
+        self.assertFalse(R.static_name("icons/volley26-redesign-student.webp"))
+        self.assertFalse(R.static_name("fonts/unreviewed.woff2"))
+        self.assertFalse(R.static_name("tools/volley26-redesign-smoke.mjs"))
+
     def test_no_unknown_manifest_fields_or_duplicate_keys(self):
         self.manifest["extra"] = "x"
         review, paths = self.check()

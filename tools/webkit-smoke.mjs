@@ -1329,9 +1329,17 @@ try{
  console.log('WEBKIT PUBLIC PREDICTION PASS: canonical link, first-party identity after click, challenge, aggregate, reload and closure');
  await fan.goto(origin+'/live/index.html');await fan.waitForFunction(()=>typeof window.__fanPush==='function');await fan.evaluate(x=>window.__fanPush(x),future);await fan.locator('.clock').waitFor();
  await fan.evaluate(payload=>{const baseFetch=window.fetch.bind(window);window.__fanMediaReads=0;window.fetch=(input,opts)=>{const u=new URL(typeof input==='string'?input:input instanceof URL?input.href:input.url,location.href);if(u.pathname.startsWith('/publicMedia/')){window.__fanMediaReads++;return Promise.resolve(new Response(JSON.stringify(payload),{headers:{'Content-Type':'application/json'}}));}return baseFetch(input,opts);};},{schema:1,news:[{publicId:'n1',type:'announcement',title:'Турнир завтра',body:'Анонс',date:'2026-12-01'}],tournament:{name:'Кубок',system:'league',format:'volleyball',rows:[{name:'Гимназия №26',place:1,group:0,played:1,won:1,draw:0,lost:0,points:3},{name:'Гости',place:2,group:0,played:1,won:0,draw:0,lost:1,points:0}],games:[{round:1,group:0,a:'Гимназия №26',b:'Гости',date:'2026-12-01',time:'13:00',venue:'Зал',status:'finished',score:'3:1'}]}});
- await fan.locator('[data-tab=tournaments]').click();assert.equal(await fan.locator('[data-tab=tournaments]').getAttribute('aria-current'),'page');await fan.locator('.tournament-public-table').waitFor();assert.equal(await fan.locator('.tournament-public-game').count(),1);await fan.locator('[aria-label="Статус игры"]').selectOption('scheduled');assert.equal(await fan.locator('.tournament-public-game').count(),0);assert.ok(await fan.evaluate(()=>document.documentElement.scrollWidth-innerWidth<=3),'tournament viewport overflow');await fan.setViewportSize({width:320,height:740});assert.ok(await fan.evaluate(()=>document.documentElement.scrollWidth-innerWidth<=3),'320px tournament nav overflow');await fan.setViewportSize({width:390,height:844});await fan.locator('#fan-open-news').click();await fan.locator('.media-news').waitFor();assert.match(await fan.locator('.media-news').textContent(),/Турнир завтра/);assert.ok(await fan.evaluate(()=>window.__fanMediaReads>0),'synthetic public media read');console.log('WEBKIT FAN MEDIA PASS');await fan.locator('[data-tab=overview]').click();
+ const openViewerMenu=async()=>{
+  const menu=fan.locator('#volley26-menu');
+  assert.equal(await menu.isVisible(),true,'mobile viewer menu is available');
+  assert.equal(await menu.getAttribute('aria-expanded'),'false');
+  await menu.click();
+  assert.equal(await menu.getAttribute('aria-expanded'),'true');
+ };
+ await openViewerMenu();
+ await fan.locator('[data-tab=tournaments]').click();assert.equal(await fan.locator('[data-tab=tournaments]').getAttribute('aria-current'),'page');await fan.locator('.tournament-public-table').waitFor();assert.equal(await fan.locator('.tournament-public-game').count(),1);await fan.locator('[aria-label="Статус игры"]').selectOption('scheduled');assert.equal(await fan.locator('.tournament-public-game').count(),0);assert.ok(await fan.evaluate(()=>document.documentElement.scrollWidth-innerWidth<=3),'tournament viewport overflow');await fan.setViewportSize({width:320,height:740});assert.ok(await fan.evaluate(()=>document.documentElement.scrollWidth-innerWidth<=3),'320px tournament nav overflow');await fan.setViewportSize({width:390,height:844});await fan.locator('#fan-open-news').click();await fan.locator('.media-news').waitFor();assert.match(await fan.locator('.media-news').textContent(),/Турнир завтра/);assert.ok(await fan.evaluate(()=>window.__fanMediaReads>0),'synthetic public media read');console.log('WEBKIT FAN MEDIA PASS');await openViewerMenu();await fan.locator('[data-tab=overview]').click();
  assert.equal(await fan.locator('.credit a').count(),0);assert.ok((await fan.locator('.credit').textContent()).includes('Дочерний проект TeachApp'));
- await fan.getByRole('navigation',{name:'Разделы портала'}).getByRole('button',{name:'Матчи',exact:true}).click();
+ await openViewerMenu();await fan.getByRole('navigation',{name:'Разделы портала'}).getByRole('button',{name:'Матчи',exact:true}).click();
  await fan.getByRole('navigation',{name:'Разделы матчей'}).getByRole('button',{name:'Предстоящие',exact:true}).click();
  await fan.locator('.fixture').waitFor();await fan.locator('.fixture').getByText('Синтетический кубок',{exact:true}).waitFor();
  const fixtureHref=await fan.locator('.fixture a').getAttribute('href');assert.equal(new URL(fixtureHref).searchParams.get('fixture'),'fixture1');await fan.goto(fixtureHref);await fan.waitForFunction(()=>typeof window.__fanPush==='function');await fan.evaluate(x=>window.__fanPush(x),future);await fan.locator('.clock').waitFor();await fan.locator('.hero').getByText('Синтетический кубок',{exact:true}).waitFor();await fan.locator('.scoreboard-toggle').click();assert.equal(await fan.locator('.scoreboard-toggle').getAttribute('aria-pressed'),'true');await fan.locator('.match-scoreboard-exit').click();await fan.goto(origin+'/live/index.html');await fan.waitForFunction(()=>typeof window.__fanPush==='function');await fan.evaluate(x=>window.__fanPush(x),future);await fan.locator('.clock').waitFor();
@@ -1351,7 +1359,9 @@ try{
  assert.equal(await crest.count(),1);
  assert.match(await crest.getAttribute('src'),/fan-crest\.svg$/);
  await crest.evaluate(img=>img.decode());
- assert.equal(await fan.locator('#brand-team').textContent(),'Гимназия №26');
+ assert.equal(await fan.locator('#brand-team').textContent(),'VOLLEY26');
+ assert.match(await fan.locator('#brand-context').textContent(),/Гимнази[яи] №26|Челябинск/iu);
+ assert.equal(await fan.locator('#footer-team').textContent(),'Гимназия №26');
  assert.equal(await fan.locator('footer a[href*="github.com"]').count(),0);
  assert.ok((await fan.locator('footer').textContent()).includes('Дочерний проект TeachApp'));
  assert.ok(await fan.locator('#connection').evaluate(n=>parseFloat(getComputedStyle(n).fontSize)>=14));
@@ -1426,12 +1436,12 @@ try{
  assert.equal(await fan.locator('html').getAttribute('data-motion'),'off');
  await fan.evaluate(x=>window.__fanPush(x),future);await fan.locator('.clock').waitFor();
  console.log('WEBKIT MATCH CENTRE PASS: SVG brand, live animation positive control, both motion opt-outs, historical rally selection and live score update.');
- assert.equal(await fan.locator('#brand-team').textContent(),'Гимназия №26');
+ assert.equal(await fan.locator('#brand-team').textContent(),'VOLLEY26');
  const archive=[0,1,2].map(i=>({id:'result_'+i,opponent:'Тест '+i,startedAt:Date.now()-i*86400000,setsWon:i===2?{ours:0,theirs:2}:{ours:2,theirs:0},sets:i===2?[{ours:19,theirs:25},{ours:22,theirs:25}]:[{ours:25,theirs:18},{ours:25,theirs:20}]}));
  await fan.evaluate(x=>window.__fanPush(x),{...future,schedule:[],archive});
  await fan.locator('.record-streak').waitFor();assert.match(await fan.locator('.record-streak').textContent(),/2 подряд/);
  assert.equal(await fan.locator('.record-streak .flame').evaluate(n=>getComputedStyle(n).animationName),'none');
- await fan.locator('#portal-nav [data-tab=matches]').click();await fan.locator('#portal [data-tab=results]').click();await fan.getByRole('heading',{name:'Центр сезона',exact:true}).waitFor();assert.ok(await fan.getByRole('table',{name:'Сравнение загруженных сезонов'}).isVisible());await fan.locator('[data-filter=loss]').click();assert.equal(await fan.locator('.result-card').count(),1);
+ await openViewerMenu();await fan.locator('#portal-nav [data-tab=matches]').click();await fan.locator('#portal [data-tab=results]').click();await fan.getByRole('heading',{name:'Центр сезона',exact:true}).waitFor();assert.ok(await fan.getByRole('table',{name:'Сравнение загруженных сезонов'}).isVisible());await fan.locator('[data-filter=loss]').click();assert.equal(await fan.locator('.result-card').count(),1);
  await fan.locator('[data-filter=win]').click();assert.equal(await fan.locator('.result-card .trophy').count(),2);
  await fan.locator('.archive-search').fill('Тест 1');assert.equal(await fan.locator('.result-card').count(),1);await fan.getByRole('button',{name:'Очистить поиск',exact:true}).click();assert.equal(await fan.locator('.result-card').count(),2);
  assert.ok(await fan.evaluate(()=>document.documentElement.scrollWidth-innerWidth<=3),'public result cards overflow');

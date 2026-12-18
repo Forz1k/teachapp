@@ -10,7 +10,7 @@ const baseline=process.env.TA_VOLLEY26_BASELINE==='1';
 const kind=process.env.SPECTATOR_BROWSER||'chromium';
 const pw=await import(process.env.SPECTATOR_PLAYWRIGHT_PATH||'playwright');
 const mime={'.html':'text/html; charset=utf-8','.js':'text/javascript; charset=utf-8','.css':'text/css; charset=utf-8',
- '.svg':'image/svg+xml','.webp':'image/webp','.png':'image/png'};
+ '.svg':'image/svg+xml','.webp':'image/webp','.woff2':'font/woff2','.png':'image/png'};
 const server=createServer(async(req,res)=>{
  try{
   const path=new URL(req.url,'http://127.0.0.1').pathname;
@@ -45,21 +45,22 @@ try{
   const paint=async path=>{
    await page.goto(origin+path);await page.waitForFunction(()=>window.volleyStreamReady===true);
    await page.evaluate(fixture=>window.pushVolley26(fixture),data);
-   try{await page.locator('.day-stage').waitFor();}catch(e){throw Error(path+' '+await page.locator('#portal').innerText()+' '+JSON.stringify(errors),{cause:e});}
+   try{await page.locator('.day-stage,.v26-design-next').first().waitFor();}catch(e){throw Error(path+' '+await page.locator('#portal').innerText()+' '+JSON.stringify(errors),{cause:e});}
    await page.evaluate(()=>document.fonts.ready);
    assert.ok(await page.evaluate(w=>document.documentElement.scrollWidth<=w+1,width));
   };
   await paint('/live/');
   const h=page.locator('.brand');
   assert.match(await h.locator('img').getAttribute('src'),/fan-crest\.svg$/);
-  assert.equal(await page.locator('.day-stage .team-name').last().textContent(),'Команда «Вектор»');
+  assert.equal(await page.locator('.day-stage .team-name,.v26-design-rivals strong').last().textContent(),'Команда «Вектор»');
   if(!baseline){
    assert.equal(await h.locator('strong').textContent(),'VOLLEY26');
-   assert.equal(await h.locator('small').textContent(),'Волейбол · Челябинск');
+   assert.match(await h.locator('small').textContent(),/гимназии №26 · Челябинск/iu);
    assert.equal(await h.getAttribute('aria-label'),'Гимназия №26 — матч-центр');
-   const mark=page.locator('.day-club-mark');
+   const mark=page.locator('.v26-design-rivals .team-icon.club-crest img');
    await mark.evaluate(m=>m.decode());
    assert.match(await mark.getAttribute('src'),/fan-crest\.svg$/);
+   const mobileMenu=page.locator('#volley26-menu');if(await mobileMenu.isVisible())await mobileMenu.click();
    const actions=await page.locator('#portal-nav button').evaluateAll(nodes=>nodes.map(n=>n.getBoundingClientRect().height));
    assert.ok(actions.length===6&&actions.every(x=>x>=44));
   }
@@ -77,6 +78,7 @@ try{
     stats:[{side:'ours',number:7,points:5,attack:4,tip:0,ace:1,block:0}]};
    await page.evaluate(fixture=>window.pushVolley26(fixture),{...data,match});
    await page.locator('.live-court[data-view=live]').waitFor();
+   if(await page.locator('#volley26-menu').isVisible())await page.locator('#volley26-menu').click();
    if(width<500)await teams.tap();else await teams.click();
    const roster=page.locator('.sport-club-roster');
    await roster.waitFor();

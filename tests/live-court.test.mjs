@@ -91,3 +91,29 @@ test('viewer keeps marker identity, replay is historical, and back returns to la
   assert.equal(ui.update({match:null}),false);
  }finally{ui.suspend();html.window.close();}
 });
+
+test('premium court reuses existing surface and previews published rally history without fake replays',()=>{
+ const html=new JSDOM('<main/>',{pretendToBeVisual:true});
+ const doc=html.window.document,ui=createLiveCourt(doc);
+ doc.body.append(ui.node);
+ const m=paint(advance(start(),ownAce)),input={match:m,team:'Гимназия №26',fresh:true,premium:true,competition:'Группа Б'};
+ const history=ui.node.querySelector('.live-court-history');
+ try{
+  ui.update({...input,match:{...m,courtMotion:null,events:[]}});
+  const ground=ui.node.querySelector('.live-court-ground');
+  assert.equal(history.hidden,false);
+  assert.equal(history.querySelector('.live-v26-history-empty').hidden,false);
+  assert.match(ui.node.querySelector('.live-v26-studio-header').textContent,/Матч-центрLIVEГруппа Б/);
+  const events=[{set:1,score:'0:0',side:'theirs',actor:'ours',kind:'serveError'}].concat(m.events);
+  ui.update({...input,match:{...m,events}});
+  assert.equal(ui.node.querySelector('.live-court-ground'),ground);
+  assert.equal(history.querySelector('.live-v26-history-empty').hidden,true);
+  assert.equal(history.querySelectorAll('li').length,2);
+  assert.equal(history.querySelectorAll('li button').length,1);
+  assert.equal(history.querySelectorAll('li .live-feed-static').length,1);
+  history.querySelector('li button').click();
+  assert.equal(ui.node.dataset.view,'replay');
+  ui.update({...input,fresh:false});
+  assert.equal(history.hidden,true);
+ }finally{ui.suspend();html.window.close();}
+});

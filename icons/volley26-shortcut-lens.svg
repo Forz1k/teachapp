@@ -1,0 +1,15 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 170 110">
+ <defs>
+  <radialGradient id="lens" cx=".62" cy=".29" r=".66"><stop stop-color="#a0778f"/><stop offset=".26" stop-color="#322336"/><stop offset=".7" stop-color="#161118"/><stop offset="1" stop-color="#4f2c46"/></radialGradient>
+  <linearGradient id="metal" x2="0" y2="1"><stop stop-color="#967786"/><stop offset=".27" stop-color="#332934"/><stop offset=".72" stop-color="#120e13"/><stop offset="1" stop-color="#694359"/></linearGradient>
+ </defs>
+ <g transform="rotate(-16 103 58)">
+  <rect x="57" y="14" width="104" height="83" rx="20" fill="url(#metal)" stroke="#825567"/>
+  <path d="M126 17v77m7-76v75m7-75v75m7-75v74m7-71v68" stroke="#c18ea9" opacity=".35"/>
+  <ellipse cx="93" cy="55" rx="49" ry="48" fill="url(#metal)" stroke="#a57a8b" stroke-width="2"/>
+  <ellipse cx="93" cy="55" rx="43" ry="42" fill="#20161e" stroke="#49283d" stroke-width="3"/>
+  <ellipse cx="93" cy="55" rx="36" ry="36" fill="url(#lens)" stroke="#816778"/>
+  <path d="m88 31 16 7 11 15-8 18-21 7-14-12-1-18z" fill="#1e1522" stroke="#838398" opacity=".8"/>
+  <path d="M76 37q12-13 30-7M84 80q-10-3-15-12" fill="none" stroke="#e9aec8" stroke-linecap="round" opacity=".54"/>
+ </g>
+</svg>

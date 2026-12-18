@@ -28,6 +28,7 @@ export async function checkMatchCentre102(context,origin){
  const feed=x=>page.evaluate(value=>window.__matchStream.feed(value),x);
  await feed(snapshot(live));
  const detail=name=>page.getByRole('tab',{name,exact:true});
+ const timeline=()=>page.getByRole('tab',{name:/^(Ход матча|Аналитика)$/u});
  const overview=async()=>detail(await page.evaluate(()=>matchMedia('(max-width: 700px)').matches)?'Матч':'Обзор');
  await (await overview()).waitFor();
  assert.equal(await (await overview()).getAttribute('aria-selected'),'true');
@@ -43,7 +44,7 @@ export async function checkMatchCentre102(context,origin){
  assert.equal(await page.locator('.fan-court-zone').count(),12);
  await page.locator('.fan-court-half[data-side=ours] .fan-court-zone[data-zone="1"]').click();
  assert.match(await page.locator('.fan-court-detail').textContent(),/P1.+№1.+подача/);
- await detail('Ход матча').click();
+ await timeline().click();
  await page.locator('[aria-label="Выберите партию для графика"]').selectOption('1');
  assert.equal(await page.locator('.rally-score').textContent(),'2:1');
  await page.getByRole('button',{name:'Преимущество',exact:true}).click();
@@ -62,7 +63,7 @@ export async function checkMatchCentre102(context,origin){
  assert.ok(restored?.ok(),'reload receives the viewer document');
  await page.waitForFunction(()=>window.__matchStream?.opened===true);
  await feed(snapshot(rotated));
- assert.equal(await detail('Ход матча').getAttribute('aria-selected'),'true');
+ assert.equal(await timeline().getAttribute('aria-selected'),'true');
  const reopened=await context.newPage();
  try{
   await reopened.goto(origin+'/live/index.html');await reopened.waitForFunction(()=>window.__matchStream?.opened===true);

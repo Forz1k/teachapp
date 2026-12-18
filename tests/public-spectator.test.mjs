@@ -180,3 +180,32 @@ test('number-only club tiles retain decorative uniform without fake biography',(
  assert.equal(tile.querySelector('img,h3,dl,button'),null);
  window.close();
 });
+
+test('club roster preview uses only its first four published slots and clears withdrawn identity',async()=>{
+ const {window}=new JSDOM('<main></main>',{pretendToBeVisual:true});
+ const doc=window.document;
+ const el=(tag,cls,label,...children)=>{
+  const node=doc.createElement(tag);if(cls)node.className=cls;
+  if(label!=null)node.textContent=label;node.append(...children.filter(Boolean));return node;
+ };
+ const photo='/api/player-publication/public-team-0001/public-slot-0001/portrait/1/public-file-0001';
+ let players=[{number:7,name:'Учебный портрет',photo},{number:9},{number:10},{number:11},
+  {number:14,name:'Не показывать в превью',photo:'/api/player-publication/public-team-0001/public-slot-0002/portrait/1/public-file-0002'}];
+ let opened=0;
+ const panel=mountPublishedRoster(el,{doc,origin:'https://viewer.example',preview:4,onViewAll:()=>{opened++;},
+  fetcher:async()=>({ok:true,json:async()=>({players,authoritative:true})})});
+ const next=()=>new Promise(resolve=>setTimeout(resolve,0));
+ try{
+  doc.querySelector('main').append(panel);await next();
+  assert.equal(panel.id,'volley-published-roster-preview');
+  assert.equal(panel.querySelectorAll('.squad-card').length,4);
+  assert.equal(panel.querySelectorAll('img').length,1);
+  assert.doesNotMatch(panel.outerHTML,/Не показывать в превью|public-file-0002/);
+  panel.querySelector('.sport-section-heading button').click();
+  assert.equal(opened,1);
+  players=[{number:7},{number:9},{number:10},{number:11}];
+  window.dispatchEvent(new window.Event('online'));await next();
+  assert.equal(panel.querySelectorAll('.squad-card[data-public-fields=number]').length,4);
+  assert.doesNotMatch(panel.outerHTML,/Учебный портрет|public-file-0001/);
+ }finally{panel.remove();await next();window.close();}
+});
