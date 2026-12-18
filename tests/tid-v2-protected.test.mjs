@@ -114,6 +114,30 @@ test('Protected TID v2 rejects stale independent copy, permits cancel before mig
  const corrupt={...marker(final),binding:'f'.repeat(64)};assert.throws(()=>validateDeviceCheckpoints([cp(final),corrupt]),/TID v2/);
  a.access.close();await assert.rejects(a.sync(),/закрыто/);
 });
+test('Protected TID v2 requires a fresh independent local copy after edits made during preparation',async t=>{
+ const a=await setup(t);await a.prepare();
+ await a.access.edit('classes',{id:'late',name:'After preparation',gradeLevel:7});
+ await a.access.reopen();
+ await assert.rejects(a.migrate(),/Копия после подготовки устарела/);
+ assert.equal(a.f.run({path:'account-sync/v2/status'}).body.mode,'v1');
+ assert.equal(a.f.run().body.revision,1);
+ assert.ok((await a.access.dumpAll()).classes.some(x=>x.id==='late'));
+ await cancelPreparedTidV2({runtime:a.runtime,access:a.access,confirmed:true});
+ await a.prepare({backupFile:await exportEncryptedRecoveryCopy({data:await a.access.dumpAll(),backupPassword})});
+ assert.equal((await a.migrate()).revision,1);
+ assert.ok((await a.access.dumpAll()).classes.some(x=>x.id==='late'));
+ assert.equal(Object.hasOwn(marker(await a.access.dumpAll()),'localBackupDigest'),false);
+});
+
+test('Prepared device can finish an already-switched cloud without losing newer local edits',async t=>{
+ const a=await setup(t);await a.prepare();
+ await a.access.edit('classes',{id:'late',name:'While another device switched',gradeLevel:7});
+ await migrateCloud(a.f);
+ assert.equal((await a.migrate()).revision,1);
+ assert.ok((await a.access.dumpAll()).classes.some(x=>x.id==='late'));
+ assert.equal(marker(await a.access.dumpAll()).phase,'active');
+});
+
 test('Protected TID v2 source binding and deployment gate are fail closed',async t=>{
  const a=await setup(t);await a.prepare();
  const fake={...a.runtime,request:async(path,...args)=>path==='account-sync/v2/status'?{mode:'v2',sourceRevision:1,sourceBinding:'f'.repeat(64),anchorDigest:a.f.confirm.expectedDigest}:a.runtime.request(path,...args)};

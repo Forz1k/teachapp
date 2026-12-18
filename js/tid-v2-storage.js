@@ -8,7 +8,7 @@ import {projectTidData,TID_CHECKPOINT} from './tid-sync.js';
 import {checkedTidProjection,tidDataDigest} from './tid-v2-delta.js';
 import {gradeState,lessonHistoryKey} from './grade-history.js';
 import {syncValuesEqual as same} from './sync.js';
-import {verifyCurrentEncryptedRecoveryCopy} from './encrypted-storage.js';
+import {verifyCurrentEncryptedRecoveryCopy,encryptedRecoverySnapshotDigest} from './encrypted-storage.js';
 import {decryptBackup} from './privacy.js';
 import {verifyTidBackup} from './tid-v2-backup.js';
 import {recoverTidLedger} from './tid-v2-recovery.js';
@@ -50,7 +50,8 @@ export async function prepareProtectedTidV2({runtime,access=db,backupFile,backup
  const payload=await decryptBackup(cp.envelope,key.key);guard();
  check(payload.app==='teachapp-tid-sync'&&payload.version===1&&payload.backupVersion===BACKUP_VERSION&&payload.binding===cp.binding&&payload.revision===cp.revision,'Некорректная контрольная точка 8.1');
  const data=checkedTidProjection(payload.data),digest=await tidDataDigest(data);guard();
- const marker={id:TID_V2_CHECKPOINT,phase:'prepared',binding:null,generation:0,source:{binding:cp.binding,revision:cp.revision,digest},checkpoint:null,pending:null};
+ const localBackupDigest=await encryptedRecoverySnapshotDigest(current);guard();
+ const marker={id:TID_V2_CHECKPOINT,phase:'prepared',binding:null,generation:0,source:{binding:cp.binding,revision:cp.revision,digest},checkpoint:null,pending:null,localBackupDigest};
  await writeMarker(access,current,marker,guard);
  return {expectedRevision:cp.revision,expectedDigest:digest,confirmed:true,backupVerified:true};
 }
@@ -63,6 +64,13 @@ export async function migratePreparedTidV2({runtime,access=db,confirmed=false,pe
  const status=await runtime.request('account-sync/v2/status');guard();
  check(status.sourceBinding===marker.source.binding&&status.sourceRevision===marker.source.revision,'Исходная привязка изменилась');
  if(status.mode==='v1'){
+  // The user can keep editing after preparing a copy. Do not send the switch
+  // request until the independent copy still covers the latest local state.
+  // Local writes after dispatch remain local; adoption never overwrites them.
+  const latest=await access.dumpAll();guard();eligible(latest);
+  check(same(meta(latest,TID_V2_CHECKPOINT),marker),'Подготовка устройства изменилась');
+  const beforeMarker={...latest,meta:latest.meta.filter(r=>r.id!==TID_V2_CHECKPOINT)};
+  check(hash(marker.localBackupDigest)&&await encryptedRecoverySnapshotDigest(beforeMarker)===marker.localBackupDigest,'Копия после подготовки устарела. Отмените подготовку, сохраните новую копию и подготовьте переход снова.');guard();
   await runtime.request('account-sync/v2/migrate','POST',{expectedRevision:marker.source.revision,expectedDigest:marker.source.digest,confirmed:true,backupVerified:true});guard();
  }else check(status.mode==='v2','Переход уже завершён или отменён');
  return adoptProtectedTidV2({runtime,access,permitted:allowed});
@@ -88,7 +96,8 @@ export async function adoptProtectedTidV2({runtime,access=db,permitted=()=>true}
  const first=list.copies.find(c=>c.revision===1);check(first,'Исходная копия недоступна');
  const row=await runtime.request('account-sync/v2/backup/'+first.id);guard();
  const verified=await verifyTidBackup(row,key);guard();check(verified.id===first.id&&verified.revision===1&&verified.digest===marker.source.digest,'Исходная копия не совпадает');
- const next={...marker,phase:'active',binding:key.binding,generation:1,checkpoint:{binding:key.binding,revision:1,digest:verified.digest,data:verified.data}};
+ const {localBackupDigest:_,...prepared}=marker;
+ const next={...prepared,phase:'active',binding:key.binding,generation:1,checkpoint:{binding:key.binding,revision:1,digest:verified.digest,data:verified.data}};
  await writeMarker(access,current,next,guard);
  return {binding:key.binding,revision:1};
 }

@@ -16,8 +16,8 @@ function envelope(e){
 const hash=x=>typeof x==='string'&&/^[a-f0-9]{64}$/.test(x),rev=x=>Number.isSafeInteger(x)&&x>=0;
 const projectionShape=x=>x&&typeof x==='object'&&!Array.isArray(x)&&Array.isArray(x.meta)&&x.meta.length===1&&x.meta[0]?.id==='settings'&&Array.isArray(x.coachLive)&&x.coachLive.length===0;
 function validTidV2(row){
- if(!exact(row,['id','phase','binding','generation','source','checkpoint','pending'])||!rev(row.generation)||!(exact(row.source,['binding','revision','digest'])||exact(row.source,['binding','revision','digest','kind'])&&row.source.kind==='new')||!hash(row.source.binding)||!rev(row.source.revision)||row.source.revision<1||!hash(row.source.digest))return false;
- if(row.phase==='prepared')return row.source.kind!=='new'&&row.binding===null&&row.checkpoint===null&&row.pending===null&&row.generation===0;
+ if(!exact(row,['id','phase','binding','generation','source','checkpoint','pending',...(row?.phase==='prepared'&&Object.hasOwn(row,'localBackupDigest')?['localBackupDigest']:[])])||!rev(row.generation)||!(exact(row.source,['binding','revision','digest'])||exact(row.source,['binding','revision','digest','kind'])&&row.source.kind==='new')||!hash(row.source.binding)||!rev(row.source.revision)||row.source.revision<1||!hash(row.source.digest))return false;
+ if(row.phase==='prepared')return row.source.kind!=='new'&&row.binding===null&&row.checkpoint===null&&row.pending===null&&row.generation===0&&(!Object.hasOwn(row,'localBackupDigest')||hash(row.localBackupDigest));
  if(row.phase==='joining')return hash(row.binding)&&row.checkpoint===null&&row.pending===null&&row.generation===0;
  if(row.phase!=='active'||!hash(row.binding))return false;
  const c=row.checkpoint,p=row.pending;

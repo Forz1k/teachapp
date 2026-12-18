@@ -43,6 +43,14 @@ function snapshotIdentity(data){
  return canonical(Object.fromEntries(names.map(n=>[n,[...data[n]].sort((a,b)=>indexedDB.cmp(a.id,b.id))])));
 }
 
+// Protected checkpoint only: callers compare this locally and never transmit
+// the digest, a password, or the independent recovery file.
+export async function encryptedRecoverySnapshotDigest(data){
+ const bytes=new TextEncoder().encode(snapshotIdentity(data));
+ try{return Array.from(new Uint8Array(await crypto.subtle.digest('SHA-256',bytes)),b=>b.toString(16).padStart(2,'0')).join('');}
+ finally{bytes.fill(0);}
+}
+
 const exact=(a,keys)=>a&&typeof a==='object'&&!Array.isArray(a)&&Object.keys(a).length===keys.length&&keys.every(k=>Object.hasOwn(a,k));
 const validPasswords=p=>exact(p,scopes)&&scopes.every(s=>typeof p[s]==='string'&&p[s].length>=12&&p[s].length<=1024)&&new Set(scopes.map(s=>p[s])).size===3;
 const independent=(p,backup)=>validPasswords(p)&&typeof backup==='string'&&backup.length>=12&&backup.length<=1024&&!scopes.some(s=>p[s]===backup);
