@@ -17,7 +17,7 @@ assert.equal(crestHash,exactCrestHash,'official source SVG geometry and bytes ca
 const strengths=[1672,390];
 const canonical='/icons/fan-crest.svg';
 const extended=process.env.TA_VOLLEY26_V3_EXTENDED!=='0';
-const sizes=[[2560,1440],[1920,1080],[1672,941],[1440,900],[1280,800],[1024,768],[701,800],[700,800],[390,844],[360,800],[320,568]];
+const sizes=[[2560,1440],[1920,1080],[1672,941],[1440,900],[1280,800],[1024,768],[768,1024],[701,800],[700,800],[430,932],[414,896],[390,844],[375,812],[360,800],[320,568]];
 const selected=process.env.TA_VOLLEY26_SIZE?.split(',');
 const mime={'.html':'text/html; charset=utf-8','.js':'text/javascript; charset=utf-8','.css':'text/css; charset=utf-8',
  '.svg':'image/svg+xml','.webp':'image/webp','.png':'image/png','.webmanifest':'application/manifest+json','.woff2':'font/woff2'};
@@ -139,6 +139,51 @@ try{
   const push=payload=>page.evaluate(value=>window.pushVolley26(value),{...payload,updatedAt:Date.now()});
   async function shot(key,{full=false,allowOverflow=false}={}){
    await page.evaluate(()=>document.fonts.ready);
+   if(v4&&width<=768&&['home-upcoming','home-live','matches','team','tournament','media','about'].includes(key)){
+    await page.locator('#portal .v26-v4-banner-crest').evaluateAll(nodes=>Promise.all(nodes.map(n=>n.decode().catch(()=>{}))));
+    const geometry=await page.evaluate(()=>{
+     const hero=document.querySelector('#portal :is(.v26-design-banner,.v26-tournament-banner)');
+     const copy=hero?.querySelector(':is(.v26-design-copy,.tournament-hero-copy)');
+     const art=hero?.querySelector('.v26-v4-banner-art');
+     const h=hero.getBoundingClientRect(),cs=getComputedStyle(hero);
+     const pseudo=getComputedStyle(hero,'::after');
+     const [textWidth,railWidth]=cs.gridTemplateColumns.split(/ +/u).map(parseFloat);
+     const railStart=h.left+parseFloat(cs.borderLeftWidth)+parseFloat(cs.paddingLeft)+textWidth+parseFloat(cs.columnGap);
+     const railRight=railStart+railWidth;
+     const stripe=getComputedStyle(copy,'::before');
+     const accentClear=stripe.content==='none'||(stripe.transform==='none'&&parseFloat(stripe.left)+parseFloat(stripe.width)<parseFloat(getComputedStyle(copy).paddingLeft));
+     const artwork=art?[art,...art.children].map(node=>{
+      const r=node.getBoundingClientRect();
+      return {element:node.className,left:r.left,right:r.right,width:r.width,top:r.top,bottom:r.bottom,
+       actual:node.tagName!=='IMG'||node.complete&&node.naturalWidth>0};
+     }):[{element:'::after',left:railStart,right:railRight,width:railWidth,top:h.top,bottom:h.bottom,
+      actual:pseudo.content!=='none'&&pseudo.gridColumnStart==='2'&&pseudo.gridRowStart==='1'&&pseudo.position==='relative'&&pseudo.backgroundImage.includes('url(')}];
+     const lines=[];
+     for(const node of copy.querySelectorAll('h1,p')){
+      if(!node.getClientRects().length)continue;
+      const range=document.createRange();range.selectNodeContents(node);
+      for(const r of range.getClientRects())if(r.width&&r.height)lines.push({left:r.left,right:r.right,top:r.top,bottom:r.bottom});
+     }
+     const masthead=document.querySelector('.top').getBoundingClientRect();
+     const actions=['#share','#volley26-support','#volley26-menu','#connection'].flatMap(sel=>{
+      const node=document.querySelector(sel);
+      if(!node.getClientRects().length)return [];
+      const r=node.getBoundingClientRect();
+      return [{sel,left:r.left,right:r.right,top:r.top,bottom:r.bottom,width:r.width,height:r.height}];
+     });
+     return {artwork,lines:lines.length,railWidth,railStart,railRight,accentClear,actions,
+      contained:actions.every(x=>x.left>=masthead.left&&x.right<=masthead.right&&x.top>=masthead.top&&x.bottom<=masthead.bottom),
+      sameRow:actions.filter(x=>x.sel!=='#connection').every(x=>Math.abs(x.top-actions[0].top)<1&&x.width>=44&&x.height>=44),
+      clearance:Math.min(...labels(lines,artwork))};
+     function labels(text,decorations){
+      return text.flatMap(t=>decorations.map(d=>t.bottom>d.top&&t.top<d.bottom?d.left-t.right:Infinity));
+     }
+    });
+    checks.push({width,height,screen:'rc-mobile-'+key,...geometry});
+    assert.ok(geometry.railWidth>0&&geometry.artwork.every(a=>a.actual&&a.width>0&&a.left>=geometry.railStart-1&&a.right<=geometry.railRight+1),key+' '+width+' art outside its lane: '+JSON.stringify(geometry));
+    assert.ok(geometry.lines>0&&geometry.accentClear&&(geometry.clearance===null||geometry.clearance>=2),key+' '+width+' text overlaps artwork: '+JSON.stringify(geometry));
+    assert.ok(geometry.contained&&geometry.sameRow&&geometry.actions.some(a=>a.sel==='#share')&&geometry.actions.some(a=>a.sel==='#connection'),key+' '+width+' masthead loss: '+JSON.stringify(geometry));
+   }
    const state=await page.evaluate(()=>({width:document.documentElement.scrollWidth,client:document.documentElement.clientWidth,wrong:/ESPORTS/i.test(document.body.innerText)}));
    if(state.width>state.client+1){
     const offenders=await page.evaluate(()=>[...document.querySelectorAll('body *')].map(n=>({tag:n.tagName,class:n.getAttribute('class'),right:Math.round(n.getBoundingClientRect().right)})).filter(n=>n.right>innerWidth+1).slice(0,12));
@@ -150,6 +195,12 @@ try{
    await page.evaluate(async()=>{await Promise.all([...document.images].filter(n=>n.getBoundingClientRect().top<innerHeight*2).map(n=>n.decode().catch(()=>{})));});
    await page.screenshot({path:join(output,`${key}-${width}x${height}.png`),animations:'disabled',fullPage:full});
    checks.push({width,height,screen:key,overflow:state.width>state.client+1});
+   if(v4&&[320,360,375,390,414,430,700,768].includes(width)&&['home-upcoming','matches','team','tournament','media','about'].includes(key)){
+    const scroll=await page.evaluate(()=>window.scrollY);
+    const hero=page.locator('#portal :is(.v26-design-banner,.v26-tournament-banner)').first();
+    await hero.screenshot({path:join(output,`rc-banner-${key}-${width}x${height}.png`),animations:'disabled'});
+    await page.evaluate(y=>window.scrollTo(0,y),scroll);
+   }
   }
   // Browser Range per Unicode rune measures glyph rows rather than scrollWidth only.
   // Single long words can break to preserve reflow. 1–2 letter fragments in a

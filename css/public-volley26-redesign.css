@@ -1754,3 +1754,103 @@ body.spectator-v2[data-identity=volley26][data-volley-redesign] .sport-dashboard
   font-family:var(--v26-display);font-weight:750;
  }
 }
+
+/* Final RC: use a real artwork column on phones and small tablets. Even with
+   long text, the decorated pixels and the copy cannot occupy the same space. */
+@media(max-width:768px){
+ .spectator-v2[data-volley-redesign] .top{
+  display:grid;grid-template-columns:minmax(0,1fr) max-content;gap:4px 8px;
+  padding-block:6px;min-height:60px;
+ }
+ .spectator-v2[data-volley-redesign] .top .brand{grid-column:1;grid-row:1;gap:6px}
+ .spectator-v2[data-volley-redesign] .top .brand-label{padding-inline-start:5px}
+ .spectator-v2[data-volley-redesign] .top .brand-label strong{font-size:clamp(1.05rem,3.8vw,1.45rem);line-height:1.04}
+ .spectator-v2[data-volley-redesign] .top .portal-nav{grid-column:1/-1;grid-row:2;min-width:0}
+ .spectator-v2[data-volley-redesign] .top .top-actions{
+  display:grid;grid-column:2;grid-row:1;grid-template-columns:repeat(2,44px);
+  grid-template-areas:"support share" "status status";gap:3px 4px;padding:0;align-items:center;
+ }
+ .spectator-v2[data-volley-redesign] .top #connection{
+  grid-area:status;position:static;inset:auto;justify-self:stretch;justify-content:end;
+  max-width:none;min-width:0;padding:0 1px;color:#ded0d8;font-size:.72rem;line-height:1.17;
+  overflow-wrap:break-word;text-align:right;
+ }
+ .spectator-v2[data-volley-redesign] .top .top-actions :is(#volley26-support,#share):not([hidden]){
+  display:grid;place-items:center;min-width:44px;width:44px;min-height:44px;height:44px;
+  padding:0;margin:0;
+ }
+ .spectator-v2[data-volley-redesign] .top #volley26-menu{grid-area:menu}
+ .spectator-v2[data-volley-redesign] .top #volley26-support{grid-area:support}
+ .spectator-v2[data-volley-redesign] .top #share{grid-area:share}
+ .spectator-v2[data-volley-redesign] .top #volley26-support span{display:none}
+ .spectator-v2[data-volley-redesign] .top #volley26-support svg{display:block;width:19px;height:19px}
+ .spectator-v2[data-volley-redesign] #portal :is(.v26-design-banner,.v26-tournament-banner){
+  --v26-mobile-art-column:clamp(66px,24vw,180px);
+  display:grid;grid-template-columns:minmax(0,1fr) var(--v26-mobile-art-column);
+  justify-content:stretch;align-items:center;gap:10px;
+  min-height:0;padding:14px 12px;
+  background:radial-gradient(ellipse at 94% 22%,#54243666,transparent 58%),linear-gradient(120deg,#140d14,#1e121b 62%,#120d13);
+ }
+ .spectator-v2[data-volley-redesign] #portal :is(.v26-design-copy,.tournament-hero-copy){
+  grid-column:1;grid-row:1;min-width:0;max-width:none;min-height:0;
+ }
+ .spectator-v2[data-volley-redesign] #portal .v26-design-copy{padding:5px 0 5px 15px}
+ .spectator-v2[data-volley-redesign] #portal .v26-design-copy::before{
+  inset:4px auto 4px 0;width:8px;transform:none;
+  clip-path:polygon(5px 0,8px 0,3px 100%,0 100%);
+ }
+ .spectator-v2[data-volley-redesign] #portal :is(.v26-design-copy,.tournament-hero-copy) h1{
+  font-size:clamp(1.65rem,5.9vw,3rem);overflow-wrap:break-word;word-break:normal;
+ }
+ .spectator-v2[data-volley-redesign] #portal [data-art=home] .v26-design-copy h1{font-size:clamp(2rem,7.9vw,3.6rem)}
+ .spectator-v2[data-volley-redesign] #portal [data-art=home] .v26-display span{white-space:normal}
+ .spectator-v2[data-volley-redesign] #portal .v26-design-next{grid-column:1/-1;grid-row:2;min-width:0}
+ .spectator-v2[data-volley-redesign] #portal .tournament-hero>.archive-link{
+  grid-column:1/-1;grid-row:2;justify-self:start;min-width:0;
+ }
+ .spectator-v2[data-volley-redesign] #portal .v26-tournament-banner::before{content:none}
+ .spectator-v2[data-volley-redesign] #portal .v26-v4-banner-art,
+ .spectator-v2[data-volley-redesign] #portal .v26-design-banner:is([data-art=home],[data-art=matches])::after{
+  grid-column:2;grid-row:1;align-self:stretch;min-height:clamp(90px,18vw,134px);
+  position:relative;inset:auto;min-width:0;z-index:0;overflow:hidden;
+  border-radius:0 12px 12px 12px;mask-image:none;pointer-events:none;
+ }
+ .spectator-v2[data-volley-redesign] #portal .v26-v4-banner-art{
+  background:linear-gradient(160deg,#482436,#20131d 75%);
+ }
+ .spectator-v2[data-volley-redesign] #portal .v26-v4-banner-art::before{
+  background:linear-gradient(90deg,#1d131d70,transparent 67%);opacity:1;
+ }
+ .spectator-v2[data-volley-redesign] #portal .v26-v4-banner-art[data-variant] .v26-v4-banner-object{
+  inset:8% 5% 8% 14%;background-size:contain;background-position:center;
+ }
+ .spectator-v2[data-volley-redesign] #portal .v26-v4-banner-art[data-variant] .v26-v4-banner-crest{
+  inset:12% auto auto 8%;height:auto;width:31%;max-width:42px;max-height:52px;
+ }
+ .spectator-v2[data-volley-redesign] #portal .v26-v4-banner-art[data-variant=about] .v26-v4-banner-crest{
+  inset:0;margin:auto;width:60%;max-width:76px;max-height:98px;
+ }
+ .spectator-v2[data-volley-redesign] #portal .v26-design-banner:is([data-art=home],[data-art=matches])::after{
+  content:"";
+  background:linear-gradient(90deg,#160d1677,transparent 65%),var(--v26-art) 66% center / cover no-repeat,#211420;
+ }
+ .spectator-v2[data-volley-redesign] #portal .v26-design-banner[data-art=matches]::after{background-position:center,75% center}
+}
+@media(max-width:700px){
+ .spectator-v2[data-volley-redesign] .top .top-actions{
+  grid-template-columns:repeat(3,44px);grid-template-areas:"menu support share" "status status status";
+ }
+ .spectator-v2[data-volley-redesign] .top .top-actions #volley26-menu:not([hidden]){
+  display:grid;place-items:center;min-width:44px;width:44px;min-height:44px;height:44px;padding:0;margin:0;
+ }
+}
+@media(min-width:701px) and (max-width:768px){
+ .spectator-v2[data-volley-redesign] #portal .v26-design-banner[data-art=home]:has(.v26-design-next){
+  grid-template-columns:minmax(0,1fr) clamp(96px,16vw,125px) minmax(0,40%);
+ }
+ .spectator-v2[data-volley-redesign] #portal .v26-design-banner[data-art=home] .v26-design-next{grid-column:3;grid-row:1}
+ .spectator-v2[data-volley-redesign] #portal [data-art=home] .v26-design-copy h1{font-size:clamp(2rem,6.35vw,3rem)}
+ .spectator-v2[data-volley-redesign] .top .portal-nav:not([hidden]){
+  display:grid;grid-template-columns:repeat(6,minmax(0,1fr));gap:2px;
+ }
+}
