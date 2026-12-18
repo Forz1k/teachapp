@@ -381,7 +381,8 @@ export function createLiveCourt(doc){
    text(slot.points,newText);
    if(scorePaint?.matchId===match.id&&scorePaint.left===left&&oldText!==newText&&!replaying&&fresh&&motionOK())
     slot.points.animate?.([{transform:'translateY(3px)',opacity:.68},{transform:'none',opacity:1}],{duration:220,easing:'ease-out'});
-   text(slot.sets,serving===side?'● Подача':'');
+   text(slot.sets,current.premium?
+    [serving===side?'◉ Подача':null,leader===side?'▲ Лидер':null].filter(Boolean).join(' · '):serving===side?'● Подача':'');
    slot.node.classList.toggle('is-serving',serving===side);
   }
   text(tag,!fresh?'НЕ ОБНОВЛЯЕТСЯ':final?'ФИНАЛ':current.timeoutActive?'ТАЙМ-АУТ':match.status==='break'?'ПЕРЕРЫВ':(current.test||current.deviceTest?'ТЕСТ · LIVE':'LIVE'));
@@ -667,6 +668,7 @@ export function createLiveCourt(doc){
     if(item.motion)card.setAttribute('aria-label','Партия '+item.set+' · '+item.score+' · '+item.action);
     if(current.premium){
      card.dataset.replay=item.motion?'available':'unavailable';
+     card.dataset.rallyKind=item.kind;
      const origin=[item.player,item.number!=null?'№'+item.number:null,item.actor].filter(Boolean).join(' · ');
      const state=make('small','live-v3-rally-replay',item.motion?'↻ Повтор':'Без повтора');
      state.setAttribute('aria-hidden',item.motion?'true':'false');

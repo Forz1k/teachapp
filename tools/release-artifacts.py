@@ -38,7 +38,12 @@ REDESIGN_TYPE = {
     "fonts/volley26-condensed-ofl.txt",
 }
 REDESIGN_TILES = {f"icons/volley26-shortcut-{tile}.svg" for tile in ("calendar", "chart", "lens")}
-REDESIGN_ASSETS = REDESIGN_ART | REDESIGN_TYPE | REDESIGN_TILES
+REDESIGN_V3 = REDESIGN_ART | REDESIGN_TYPE | REDESIGN_TILES
+REDESIGN_V4 = {
+    "icons/volley26-redesign-home.webp", "icons/volley26-redesign-matches.webp",
+    "icons/volley26-v4-trophy.svg", "icons/volley26-v4-flag.svg",
+} | REDESIGN_TYPE | REDESIGN_TILES
+REDESIGN_ASSETS = REDESIGN_V3 | REDESIGN_V4
 ARENA_ADAPTER = "js/public-arena-replay.js"
 ARENA_LAZY = {"css/public-arena-replay.css", "js/arena.js", "js/arena-model.js", "js/arena-render.js"}
 
@@ -237,8 +242,10 @@ def verify_archives(review, sha, paths, expected_pr=116):
     if REDESIGN_STYLE in package:
         # Accept the previous all-art candidate; a single font or licence is
         # never accepted without its matching faces and all reviewed art.
-        require(packaged_redesign in (REDESIGN_ART, REDESIGN_ASSETS), "Incomplete redesign assets")
         stylesheet = package[REDESIGN_STYLE].decode("utf-8")
+        v4 = "volley26-v4-flag.svg" in stylesheet
+        require(packaged_redesign in ((REDESIGN_V4,) if v4 else (REDESIGN_ART, REDESIGN_V3)),
+                "Incomplete or obsolete redesign assets")
         require(("volley26-condensed-" in stylesheet) == bool(packaged_redesign & REDESIGN_TYPE),
                 "Unmatched redesign licence and typography")
     else:

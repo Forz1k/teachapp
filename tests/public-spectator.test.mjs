@@ -216,3 +216,23 @@ test('club roster preview uses only its first four published slots and clears wi
   assert.doesNotMatch(panel.outerHTML,/Учебный портрет|public-file-0001/);
  }finally{panel.remove();await next();window.close();}
 });
+
+test('premium lineup labels serve and latest, and marks only a unique positive published scorer',()=>{
+ const document=new JSDOM('').window.document;
+ const ui=createSpectatorLineups(document);
+ const court={left:'ours',ours:[1,2,3,4,5,6],theirs:[7,8,9,10,11,12]};
+ const state={id:'synthetic-premium-status',set:1,opponent:'Команда B'};
+ const update=(stats,premium=true)=>ui.update({match:{...state,stats},view:court,team:'Команда A',serving:'ours',premium,
+  showMoment:true,moment:{seq:1,kind:'ace',actor:'ours',number:1,author:{zone:1}}});
+ const values=[{number:1,side:'ours',points:4},{number:2,side:'ours',points:2},{number:7,side:'theirs',points:0}];
+ update(values);
+ const leader=ui.left.querySelector('.live-lineup-row[data-top-scorer]');
+ assert.match(leader.querySelector('summary').getAttribute('aria-label'),/Очки: 4 · Лучший результат команды по опубликованным очкам/);
+ assert.match(leader.querySelector('.live-lineup-caption').textContent,/Подача · Момент/);
+ assert.equal(leader.querySelector('.live-v4-scorer-mark').textContent,'★');
+ assert.equal(ui.right.querySelector('.live-v4-scorer-mark'),null);
+ update(values.map(row=>({...row,points:4})));
+ assert.equal(ui.left.querySelector('.live-v4-scorer-mark'),null);
+ update(values,false);
+ assert.equal(ui.left.querySelector('.live-v4-scorer-mark'),null);
+});
