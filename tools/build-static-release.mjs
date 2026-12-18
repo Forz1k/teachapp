@@ -11,7 +11,7 @@ const redrawPhotos=['home','matches'].map(section=>'icons/volley26-redesign-'+se
 const retiredRedraw=['team','tournament','media','about'].map(section=>'icons/volley26-redesign-'+section+'.webp');
 const redrawShared=['fonts/volley26-condensed-regular.woff2','fonts/volley26-condensed-italic.woff2','fonts/volley26-condensed-ofl.txt','icons/volley26-shortcut-calendar.svg','icons/volley26-shortcut-chart.svg','icons/volley26-shortcut-lens.svg'];
 export const redesignMedia=Object.freeze([...redrawPhotos,...redrawShared,'icons/volley26-v4-trophy.svg','icons/volley26-v4-flag.svg']);
-const gatewayRedesignMedia=redesignMedia.map(p=>/^fonts\/volley26-condensed-.*\.woff2$/.test(p)?p.replace('fonts/','icons/'):p);
+export const gatewayRedesignMedia=redesignMedia.map(p=>/^fonts\/volley26-condensed-.*\.woff2$/.test(p)?p.replace('fonts/','icons/'):p);
 const arenaAdapter='js/public-arena-replay.js';
 const arenaLazy=['css/public-arena-replay.css','js/arena.js','js/arena-model.js','js/arena-render.js'];
 const allowed=p=>broadcastMedia.includes(p)||gatewayRedesignMedia.includes(p)||redesignMedia.includes(p)||retiredRedraw.includes(p)||['fan-sw.js','live/fan-sw.js','fan-viewer.webmanifest','live/fan-viewer.webmanifest','index.html','live/index.html','live/obs.html','live/admin/index.html','manifest.webmanifest','sw.js','vendor/xlsx.full.min.js','icons/spectator-court.webp','icons/match-huddle.webp','icons/match-huddle-mobile.webp'].includes(p)||/^(?:js\/(?:[a-z0-9_-]+\/)*[a-z0-9_-]+\.js|css\/[a-z0-9_-]+\.css|icons\/[a-z0-9_-]+\.(?:png|svg))$/.test(p);

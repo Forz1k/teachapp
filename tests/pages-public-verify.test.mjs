@@ -85,14 +85,18 @@ test('Pages accepts exact match-center WebP and verified lazy arena, not private
 
 test('the actual static release manifest accepts reviewed viewer artwork, not arbitrary WebP',async()=>{
  const {readFile}=await import('node:fs/promises');
- const {staticReleaseFiles,redesignMedia}=await import('../tools/build-static-release.mjs');
+ const {staticReleaseFiles,redesignMedia,gatewayRedesignMedia}=await import('../tools/build-static-release.mjs');
  const worker=await readFile(new URL('../sw.js',import.meta.url),'utf8');
  const {version}=JSON.parse(await readFile(new URL('../package.json',import.meta.url),'utf8'));
  const rows=['.nojekyll',...staticReleaseFiles(worker)].map(path=>({path,bytes:0,sha256:'0'.repeat(64)}));
  const candidate={format:1,sha,version,files:rows};
  const published=validatePublicManifest(candidate,sha);
  const artwork=['arena','arena-small','ball','kit'].map(slug=>'icons/volley26-v5-'+slug+'.webp');
- for(const path of [...artwork,...redesignMedia])assert.ok(published.some(row=>row.path===path));
+ const gatewayFonts=worker.includes('// Viewer font delivery: gateway-icon-path');
+ for(const path of [...artwork,...(gatewayFonts?gatewayRedesignMedia:redesignMedia)])assert.ok(published.some(row=>row.path===path));
+ if(gatewayFonts)for(const path of redesignMedia.filter(p=>p.endsWith('.woff2')))assert.ok(!published.some(row=>row.path===path));
+ const unexpectedFont={...candidate,files:[...rows,{path:'icons/unreviewed-font.woff2',bytes:0,sha256:'0'.repeat(64)}]};
+ assert.throws(()=>validatePublicManifest(unexpectedFont,sha),/record/);
  for(const name of ['team','about','media','tournament']){
   const path='icons/volley26-redesign-'+name+'.webp';
   assert.ok(!published.some(row=>row.path===path),'retired raster must not be in the V4 static manifest: '+path);
