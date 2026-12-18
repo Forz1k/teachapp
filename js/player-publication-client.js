@@ -8,8 +8,16 @@ const requestOptions=()=>({cache:'no-store',credentials:'omit',redirect:'error',
 const photoPath=/^\/api\/player-publication\/[\w-]{16,80}\/[\w-]{16,80}\/portrait\/[1-9][0-9]{0,15}\/[\w-]{16,80}$/;
 const profileKey=value=>typeof value==='string'&&/^[\w-]{16,80}$/.test(value);
 const publicMetrics=s=>Object.fromEntries(Object.keys(metrics).filter(k=>Number.isSafeInteger(s?.[k])&&s[k]>=0&&s[k]<=9999).map(k=>[k,s[k]]));
+// Only an authoritative cohort response can define the comparison context.
+const contextKey=v=>typeof v==='string'&&/^[A-Za-z0-9_/-]{1,80}$/.test(v);
+function rosterStatsContext(value){
+ const {period,competition,snapshot}=value?.statsContext??{};
+ if(value?.authoritative!==true||![period,competition,snapshot].every(contextKey))return null;
+ return {key:JSON.stringify([period,competition,snapshot]),snapshot};
+}
 export function publicRosterRows(value){
  if(!Array.isArray(value?.players)||value.players.length>48)return null;
+ const cohort=rosterStatsContext(value);
  const used=new Set(),out=[];
  for(const raw of value.players){
   if(!jersey(raw?.number)||used.has(raw.number))return null;
@@ -22,7 +30,10 @@ export function publicRosterRows(value){
   if(typeof raw.photo==='string'&&photoPath.test(raw.photo))row.photo=raw.photo;
   if(row.name&&profileKey(raw.profile))row.profile=raw.profile;
   const stats=publicMetrics(raw.stats);
-  if(Object.keys(stats).length)row.stats=stats;
+  if(Object.keys(stats).length){
+   row.stats=stats;
+   if(cohort&&raw.statsSnapshot===cohort.snapshot)row.statsScope=cohort.key;
+  }
   out.push(row);
  }
  return out;
@@ -290,8 +301,25 @@ function profilePanel(el,row,back){
  select(0);
  return [go,hero,nav,content];
 }
-export function renderPublicRoster(el,rows,{openProfile=null}={}){
-
+// Compare the same published statistic only; never infer missing/withheld values.
+// Ties are all leaders; a zero maximum does not earn gold.
+export function publicRosterMetricLeaders(rows){
+ const result=Object.create(null);
+ const measured=(rows??[]).filter(row=>row?.name&&Object.keys(row.stats??{}).length);
+ const cohort=measured[0]?.statsScope;
+ // Legacy permission snapshots can be published at different times. Never
+ // award leaders from totals without the same server-declared cohort.
+ if(typeof cohort!=='string'||!cohort||measured.some(row=>row.statsScope!==cohort))return result;
+ for(const row of measured){
+  for(const key of Object.keys(metrics)){
+   const value=row.stats?.[key];
+   if(Number.isSafeInteger(value)&&value>0&&value<=9999)result[key]=Math.max(result[key]??0,value);
+  }
+ }
+ return result;
+}
+export function renderPublicRoster(el,rows,{openProfile=null,leaderRows=rows}={}){
+ const leaders=publicRosterMetricLeaders(leaderRows);
  const grid=el('div','sport-player-grid published-squad v6-published-squad');
  for(const row of rows){
   const jersey='№ '+row.number;
@@ -306,7 +334,16 @@ export function renderPublicRoster(el,rows,{openProfile=null}={}){
   const card=el('article','squad-card',null,art,info,list);
   card.dataset.publicFields=info||list?'details':'number';
   if(list){
-   for(const [key,value] of Object.entries(row.stats))list.append(el('div','',null,el('dt','',metrics[key]),el('dd','',value)));
+   for(const [key,value] of Object.entries(row.stats)){
+    const metric=el('div','',null,el('dt','',metrics[key]),el('dd','',value));
+    if(row.name&&value>0&&value===leaders[key]){
+     metric.dataset.v26Leader=key;
+     metric.title='Лидер по опубликованным показателям: '+metrics[key];
+     metric.append(el('span','v26-leader-label','✦ Лидер'));
+     metric.firstElementChild.setAttribute('aria-label',metrics[key]+' — лидер среди опубликованных показателей');
+    }
+    list.append(metric);
+   }
   }
   if(row.name||row.position||row.photo||row.stats){
    const toggle=el('button','squad-expand','↗');
@@ -358,9 +395,10 @@ export function mountPublishedRoster(el,{fallback=[],origin=location.origin,doc=
   generation++;pending=false;await refresh();
  }
  const render=rows=>{
+  const leaderRows=rows;
   if(preview)rows=rows.slice(0,preview);
   latestRows=rows;
-  const key=JSON.stringify(rows);
+  const key=JSON.stringify([rows,publicRosterMetricLeaders(leaderRows)]);
   // Failed image decoding deliberately leaves a jersey in place. A fresh
   // unchanged roster must not replace the entire grid every polling tick.
   // Revocation, expiry and changed derivative URLs still change the row key.
@@ -370,7 +408,9 @@ export function mountPublishedRoster(el,{fallback=[],origin=location.origin,doc=
   if(viewAll){viewAll.type='button';viewAll.onclick=onViewAll;}
   const heading=el('div','sport-section-heading',null,el('h2','',preview?'Состав команды':'Игроки'),
    !preview?el('span','muted','Состав · '+rows.length):null,viewAll);
-  gridArea.replaceChildren(heading,rows.length?renderPublicRoster(el,rows,{openProfile:open}):el('p','muted','Состав пока не опубликован.'));
+  const scopeNote=Object.keys(publicRosterMetricLeaders(leaderRows)).length
+   ?[el('p','muted v26-leader-scope','Лидеры по опубликованным показателям одного периода.')]:[];
+  gridArea.replaceChildren(heading,...scopeNote,rows.length?renderPublicRoster(el,rows,{openProfile:open,leaderRows}):el('p','muted','Состав пока не опубликован.'));
  };
  const anonymize=()=>{closeProfile();render(numbers.map(number=>({number})));};
  const clear=()=>{generation++;pending=false;win.clearTimeout(expiry);anonymize();};

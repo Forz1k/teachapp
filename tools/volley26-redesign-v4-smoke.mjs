@@ -4,6 +4,7 @@ import {createServer} from 'node:http';
 import {createHash} from 'node:crypto';
 import {extname,join,resolve,sep} from 'node:path';
 import {readFile,mkdir,writeFile} from 'node:fs/promises';
+import {publicIdentityFrameKey} from '../js/public-match-identity.js';
 
 const root=resolve(process.argv[2]||process.cwd());
 const output=resolve(process.env.TA_VOLLEY26_SHOTS||'artifacts/volley26-redesign');
@@ -17,6 +18,8 @@ assert.equal(crestHash,exactCrestHash,'official source SVG geometry and bytes ca
 const strengths=[1672,390];
 const canonical='/icons/fan-crest.svg';
 const extended=process.env.TA_VOLLEY26_V3_EXTENDED!=='0';
+const ownerProof=process.env.TA_VOLLEY26_OWNER_PROOF==='1';
+const pixelRatio=Number(process.env.TA_VOLLEY26_DPR||1);
 const sizes=[[2560,1440],[1920,1080],[1672,941],[1440,900],[1280,800],[1024,768],[768,1024],[701,800],[700,800],[430,932],[414,896],[390,844],[375,812],[360,800],[320,568]];
 const selected=process.env.TA_VOLLEY26_SIZE?.split(',');
 const mime={'.html':'text/html; charset=utf-8','.js':'text/javascript; charset=utf-8','.css':'text/css; charset=utf-8',
@@ -84,7 +87,7 @@ for(const [i,[side,kind,zone]] of [['theirs','kill',4],['ours','kill',4],['their
 const events=moments.map(m=>({set:m.set,score:m.after.ours+':'+m.after.theirs,side:m.winner,actor:m.actor,kind:m.kind,number:m.number}));
 const stats=[...court.ours,2,6,8,10].map((number,i)=>({side:'ours',number,points:i===0?5:1,attack:i===0?3:1,tip:0,ace:i===0?2:0,block:0}))
  .concat([...court.theirs,1,4,7,9].map(number=>({side:'theirs',number,points:1,attack:1,tip:0,ace:0,block:0})));
-const match={id:'qa-live-v26',opponent:schedule[0].opponent,competition:schedule[0].competition,startedAt:now,
+const match={id:ownerProof?'match_'+now:'qa-live-v26',opponent:schedule[0].opponent,competition:schedule[0].competition,startedAt:now,
  status:'live',set:1,score,setsWon:{ours:0,theirs:0},sets:[],serve:'ours',court,stats,events,
  courtMotion:{version:1,revision:35,transition:'rally',moments:moments.slice(-8)}};
 const squadPlayers=[...court.ours,2,6,8,10].map(number=>({number}));
@@ -99,16 +102,28 @@ const fixtureNameCheck='.v26-side-fixture strong,.v26-side-fixture b,.v26-rail-m
 const checks=[];
 try{
  for(const [width,height] of sizes.filter(([w,h])=>!selected||selected.includes(w+'x'+h))){
-  const page=await browser.newPage({viewport:{width,height},serviceWorkers:'block',isMobile:width<500,hasTouch:width<500,locale:'ru-RU',reducedMotion:'reduce'});
+  const page=await browser.newPage({viewport:{width,height},serviceWorkers:'block',deviceScaleFactor:pixelRatio,isMobile:width<500,hasTouch:width<500,locale:'ru-RU',reducedMotion:'reduce'});
   page.setDefaultTimeout(7500);
   const errors=[];
   page.on('pageerror',err=>errors.push(err.message));
-  let revoked=false,slow=false,denyHQ=false;
+  let revoked=false,slow=false,denyHQ=false,identityPermission='allowed',latestPublicMatch=null;
   const portraitReads=[];
   await page.route('**/*',async route=>{
    const url=new URL(route.request().url());
    if(url.origin===club){
-    if(url.pathname==='/api/player-publication/roster'){if(slow)await new Promise(r=>setTimeout(r,1050));return route.fulfill({status:200,json:{authoritative:true,players:revoked?[{number:7},...squadPlayers.slice(1)]:squadPlayers}});}
+    if(url.pathname==='/api/player-publication/roster'){
+     if(slow)await new Promise(r=>setTimeout(r,1050));
+     const snapshot='synthetic-run-01',rows=revoked?[{number:7},...squadPlayers.slice(1)]:squadPlayers;
+     return route.fulfill({status:200,json:{authoritative:true,
+      ...(ownerProof?{statsContext:{period:'2026/27',competition:'synthetic-league',snapshot}}:{}),
+      players:ownerProof?rows.map(r=>r.stats?{...r,statsSnapshot:snapshot}:r):rows}});
+    }
+    if(ownerProof&&url.pathname==='/api/player-publication/capability')return route.fulfill({status:200,json:{schema:1,matchIdentity:1}});
+    if(ownerProof&&url.pathname===('/api/player-publication/match/'+latestPublicMatch?.id)){
+     const m=latestPublicMatch,key=publicIdentityFrameKey(m),cards=m.court.ours.map((number,i)=>({number,name:['Проверочная Ольга','Вымышленная Елена','Длиннофамильная Александра','Тестовая Мария','Макетова Нина','Синтетическая Ирина'][i],profile:'qaSyntheticCase'+i}));
+     const onCourt=identityPermission==='denied'?Array(6).fill(null):cards.map((v,i)=>i===1||identityPermission==='revoked'&&i===0?null:v);
+     return route.fulfill({status:200,json:{schema:1,match:m.id,key,roster:onCourt.filter(Boolean),starting:onCourt,onCourt:m.status==='live'?onCourt:[],actor:null}});
+    }
     if(url.pathname==='/api/player-publication/profile/'+profile){
      return revoked?route.fulfill({status:404}):route.fulfill({status:200,json:{profile,number:7,name:approvedName,position:'setter',photo,profilePhoto:denyHQ?photoHQFail:photoHQ,stats:{points:5,aces:2},history:[
       {date:iso,opponent:teamNames[1],score:'3:1',stats:{points:5,aces:2}}
@@ -125,6 +140,9 @@ try{
     const asset=await fetch(origin+url.pathname);
     return route.fulfill({status:asset.status,body:Buffer.from(await asset.arrayBuffer()),contentType:asset.headers.get('content-type')||'application/octet-stream'});
    }
+   if(ownerProof&&/^\/publicCoachingStaff\//.test(url.pathname))return route.fulfill({status:200,json:{schema:1,coaches:[
+    {publicId:'coach_12345678-1234-1234-1234-123456789abc',name:'Тестовый тренер',role:'Главный тренер',publishedOn:'2026-12-01',consentConfirmed:true}
+   ]},headers:{'Access-Control-Allow-Origin':club}});
    if(/^\/publicMedia\//.test(url.pathname))return route.fulfill({status:200,json:media,headers:{'Access-Control-Allow-Origin':club}});
    return route.abort();
   });
@@ -136,7 +154,7 @@ try{
     close(){}
    };
   });
-  const push=payload=>page.evaluate(value=>window.pushVolley26(value),{...payload,updatedAt:Date.now()});
+  const push=payload=>{latestPublicMatch=payload.match??null;return page.evaluate(value=>window.pushVolley26(value),{...payload,updatedAt:Date.now()});};
   async function shot(key,{full=false,allowOverflow=false}={}){
    await page.evaluate(()=>document.fonts.ready);
    if(v4&&width<=768&&['home-upcoming','home-live','matches','team','tournament','media','about'].includes(key)){
@@ -351,8 +369,55 @@ try{
     assert.equal(await page.locator('.v26-media-list video,.v26-media-list iframe,.v26-media-list [aria-label*="Воспроизвести"]').count(),0);
    }
   }
+  async function ownerGeometry(key){
+   if(!ownerProof)return;
+   await page.evaluate(()=>document.fonts.ready);
+   const report=await page.evaluate(()=>{
+    const rect=node=>node.getBoundingClientRect();
+    const lines=element=>[...element.querySelectorAll('p,h1')].flatMap(n=>{
+     if(!n.getClientRects().length)return [];
+     const range=document.createRange();range.selectNodeContents(n);
+     return [...range.getClientRects()].filter(r=>r.width>0&&r.height>0).map(r=>({left:r.left,right:r.right,top:r.top,bottom:r.bottom}));
+    });
+    const overlap=(a,b)=>a.left<b.right-1&&a.right>b.left+1&&a.top<b.bottom-1&&a.bottom>b.top+1;
+    const hero=document.querySelector('#portal :is(.v26-design-banner,.v26-tournament-banner)');
+    const copy=hero?.querySelector(':is(.v26-design-copy,.tournament-hero-copy)');
+    const stripe=copy&&getComputedStyle(copy,'::before');
+    const copyRect=copy&&rect(copy);
+    const crest=hero?.querySelector('.v26-v4-banner-crest');
+    const object=crest?.closest('.v26-v4-banner-object');
+    const crestRect=crest&&rect(crest),obj=object&&rect(object);
+    const copyLines=copy?lines(copy):[];
+    const radius=parseFloat(getComputedStyle(document.querySelector('.top')).borderTopLeftRadius);
+    const artGap=crestRect?Math.min(...copyLines.filter(r=>r.top<crestRect.bottom&&r.bottom>crestRect.top).map(r=>crestRect.left-r.right)):null;
+    const labels=[...document.querySelectorAll('.v26-shortcut-label')].map(n=>({bg:getComputedStyle(n).backgroundImage,fill:getComputedStyle(n).backgroundColor,shadow:getComputedStyle(n).textShadow}));
+    const fixtureGaps=[...document.querySelectorAll('.v26-season-feature .v26-feature-team')].flatMap(n=>{
+     const mark=n.querySelector('.team-icon'),label=n.querySelector('.v26-match-rival-name');
+     return mark&&label?[rect(label).top-rect(mark).bottom]:[];
+    });
+    return {radius,fixtureGaps,labels,copyLines:copyLines.length,artGap:Number.isFinite(artGap)?artGap:null,
+     crestIntersection:Boolean(crestRect&&copyLines.some(r=>overlap(r,crestRect))),
+     stripe:stripe&&stripe.content!=='none'?{transform:stripe.transform,
+      gap:Math.min(...copyLines.map(r=>r.left))-(copyRect.left+parseFloat(stripe.left)+parseFloat(stripe.width))}:null,
+     lens:obj?{dx:(crestRect.left+crestRect.width/2)-(obj.left+obj.width*93/170),dy:(crestRect.top+crestRect.height/2)-(obj.top+obj.height/2)}:null};
+   });
+   checks.push({width,height,screen:'owner-'+key,...report});
+   assert.ok(report.radius>=14,'masthead outer radius missing on '+key);
+   assert.ok(report.copyLines>0,'missing banner copy: '+key);
+   assert.ok(!report.crestIntersection,'crest intersects painted copy: '+key+' '+JSON.stringify(report));
+   if(report.stripe)assert.ok(report.stripe.transform==='none'&&report.stripe.gap>=2,'diagonal extends into title: '+key+' '+JSON.stringify(report.stripe));
+   if(key==='home')assert.ok(report.labels.length===5&&report.labels.every(a=>a.bg==='none'&&a.fill==='rgba(0, 0, 0, 0)'&&a.shadow!=='none'),'quick links should use a shadow without rectangular text fills');
+   if(key==='matches')assert.ok(report.fixtureGaps.length===2&&report.fixtureGaps.every(g=>g>=7.5),'badge and team caption need an 8px separate row gap: '+JSON.stringify(report.fixtureGaps));
+   if(key==='media')assert.ok(report.lens&&Math.abs(report.lens.dx)<=2&&Math.abs(report.lens.dy)<=2,'crest is off the aperture centre: '+JSON.stringify(report.lens));
+   if([1672,390,320].includes(width)){
+    const map={home:'.v26-design-shortcuts',matches:'.v26-season-feature',team:'.v26-design-banner[data-art=teams]',media:'.v26-design-banner[data-art=news]',tournament:'.v26-tournament-banner',about:'.v26-design-banner[data-art=about]'};
+    await crop(page.locator(map[key]).first(),'owner-'+key);
+    if(key==='home')await crop(page.locator('.top'),'owner-masthead');
+   }
+  }
   await headerGeometry('upcoming');
   await checkHeader('home');
+  await ownerGeometry('home');
   const heroBounds=await page.locator('.v26-design-banner[data-art=home]').boundingBox();
   checks.push({width,height,screen:'v4-hero-height',heroHeight:Math.round(heroBounds.height)});
   if(v4){
@@ -389,6 +454,7 @@ try{
     await page.evaluate(()=>window.scrollTo(0,0));
     assert.equal(await button.getAttribute('aria-current'),'page');
     await checkHeader(key);
+    await ownerGeometry(key);
     if(v4&&['team','media','tournament','about'].includes(key)){
      await takeCrest('#portal .v26-v4-banner-crest','v4-'+key+'-banner-crest');
     }
@@ -409,6 +475,16 @@ try{
      const named=n=>squad.locator('.squad-card').filter({has:page.locator('h3').filter({hasText:n})});
      await named(approvedName).waitFor();
      assert.equal(await squad.locator('.squad-card').count(),squadPlayers.length);
+     if(ownerProof&&[1672,390,320].includes(width)){
+      const staff=page.locator('#volley-team-coaches');
+      await staff.getByText('Тестовый тренер',{exact:true}).waitFor();
+      const bounds=await Promise.all([staff.boundingBox(),squad.boundingBox(),page.locator('.v26-team-studio .v26-page-side').first().boundingBox()]);
+      assert.ok(bounds.every(Boolean)&&bounds[0].y+bounds[0].height<=bounds[1].y+1&&bounds[0].y+bounds[0].height<=bounds[2].y+1,'staff must precede roster and sidebar');
+      await crop(staff,'owner-team-staff');
+      const gold=squad.locator('[data-v26-leader]').first();
+      await gold.waitFor();
+      await crop(gold.locator('xpath=ancestor::article[1]'),'owner-team-leaders');
+     }
      const cards={approved:named(approvedName),nameOnly:named(namedOnly),private:squad.locator('.squad-card[data-public-fields=number]').filter({hasText:/№ 1$/u}).first(),long:named(longName),broken:named(brokenName),missing:named(missingName)};
      await cards.approved.scrollIntoViewIfNeeded();
      await squad.locator('img[loading=lazy]').evaluateAll(nodes=>nodes.forEach(n=>n.loading='eager'));
@@ -523,6 +599,23 @@ try{
   }
   await push({...data,match});await page.locator('.live-court[data-view=live]').waitFor();
   await page.locator('.live-studio-feed .live-feed-action').first().waitFor();
+  if(ownerProof&&[1672,390,320].includes(width)){
+   const ground=page.locator('.live-court-ground');
+   const markers=ground.locator('.live-court-player');
+   const names=markers.locator('.live-court-name:not(:empty)');
+   const count=async n=>page.waitForFunction(v=>document.querySelectorAll('.live-court-player .live-court-name:not(:empty)').length===v,n,{timeout:16000});
+   await count(5);
+   assert.equal(await markers.count(),12,'six zones per side');
+   assert.equal(await ground.locator('.live-court-player[data-side=theirs] .live-court-name:not(:empty)').count(),0);
+   const nameRects=await names.evaluateAll(nodes=>nodes.map(n=>{const r=n.getBoundingClientRect();return {left:r.left,right:r.right,top:r.top,bottom:r.bottom};}));
+   const collisions=nameRects.flatMap((x,i)=>nameRects.slice(i+1).filter(y=>x.left<y.right-1&&x.right>y.left+1&&x.top<y.bottom-1&&x.bottom>y.top+1));
+   assert.deepEqual(collisions,[],'published jersey names must not overlap');
+   checks.push({width,height,screen:'owner-live-identity',allowed:5,denied:0,revokedRemaining:4,nameRects});
+   await crop(ground,'owner-live-names-allowed');
+   identityPermission='denied';await count(0);await crop(ground,'owner-live-names-denied');
+   identityPermission='revoked';await count(4);await crop(ground,'owner-live-names-revoked');
+   identityPermission='allowed';await count(5);
+  }
   const hasFullHistory=await page.locator('.live-v26-history-all').count()>0;
   assert.equal(await page.locator('.live-studio-feed .live-feed-action').count(),hasFullHistory?events.length:8);
   await shot('home-live');

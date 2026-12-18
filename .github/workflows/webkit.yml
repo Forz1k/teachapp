@@ -47,6 +47,7 @@ jobs:
           SPECTATOR_BROWSER: webkit
           TA_VOLLEY26_REQUIRE_FOLD: "1"
           TA_VOLLEY26_V3_REQUIRE_ROSTER_STABILITY: "1"
+          TA_VOLLEY26_OWNER_PROOF: "1"
           TA_VOLLEY26_SHOTS: ${{ runner.temp }}/volley26-v4-webkit
         run: node tools/volley26-redesign-v4-smoke.mjs "$RUNNER_TEMP/teachapp-candidate"
       - name: Verify the viewer LIVE scoreboard fits on the first screen

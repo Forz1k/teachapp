@@ -11,7 +11,7 @@ import {spectatorAwards,spectatorMatchNav,spectatorOverview,spectatorTeam,specta
 import {audienceIntervalMs,audienceOrigin,createAudienceClient} from './public-audience.js';
 import {archiveTournamentLimit,fetchArchiveTournamentLinks,supportsArchiveTournamentLinks,tournamentArchiveView} from './public-archive-tournaments.js';
 import {homeEdition, dressHomeHero, editionNews, homeMoment} from './public-matchday.js';
-import {mediaTarget,fetchPublicMedia,mediaProjection,newsTypes} from './public-media.js';
+import {coachingStaffTarget,fetchPublicCoachingStaff,mediaTarget,fetchPublicMedia,mediaProjection,newsTypes} from './public-media.js';
 import {resolveArchiveRoute,routedArchivePage,routedArchiveRecord,resultLink,fixtureCalendar,teamCalendar,archiveSeasons,archiveSeason,archiveSeasonBounds,filterArchiveSeason,searchArchive,mergeLoadedArchive,publicResultCard,archiveMatchSummary,opponentHistory,seasonRecords,seasonRecordMinMatches} from './public-archive.js';
 import {animateOnce,scoreChanges,enterGroup,normalizeMotion,motionModes,motionAllowed} from './motion.js';
 import {viewerTarget,viewerPageLink,fixtureLink,fixtureState,localDay,scheduleSections,readPortal,portalState,countdown,preparationTiming,fanResults,resultOutcome,resultSummary,publicMatchMoments,viewerFreshness,publicStatMetrics,publicStatRows,liveCommentary,liveFeedback,createLiveFeedbackGate,rallyHighlight,readRehearsalPortal,localRehearsalSnapshot,publicTimeoutRemaining} from './public-portal.js';
@@ -172,6 +172,7 @@ let resultFilter='all',resultQuery='',resultLimit=40,primaryPage=false,lastStrea
 let archiveTournamentSupported=null,tournamentLinks=null,tournamentFilter='',tournamentCheck=null,tournamentLoading=false,tournamentGeneration=0,tournamentExpiry=null,tournamentStatusMessage='';
 let testId=null,deviceTest=false;
 let mediaAddress='',media=null,mediaBusy=false,mediaError='',mediaEpoch=0,mediaLastRead=0,reconnectViewer=null;
+let coachingAddress='',coachingRows=[],coachingRequest=null,coachingReadStamp=0,coachingExpiry=0,coachingEpoch=-1;
 let aboutPublishedRoster=null,matchSeasonFilter='all',matchCompetitionFilter='',clubTournamentGroup=null;
 let scheduleFilter='all',tournamentStatus='all',tournamentTeam='',tournamentGroup='all',newsType='all',newsQuery='';
 const playerSelections=new Map(),seenPublicNews=new Set();
@@ -196,7 +197,9 @@ function v4BannerArt(banner,key){
  if(!['teams','tournaments','news','about'].includes(key))return;
  const mark=el('img','v26-v4-banner-crest');
  Object.assign(mark,{src:clubCrest,alt:'',width:108,height:136,decoding:'async'});
- const art=el('div','v26-v4-banner-art',null,el('div','v26-v4-banner-object'),mark);
+ const object=el('div','v26-v4-banner-object');
+ const art=el('div','v26-v4-banner-art',null,object,key==='news'?null:mark);
+ if(key==='news')object.append(mark);
  art.dataset.variant=key;art.setAttribute('aria-hidden','true');banner.append(art);
 }
 function redesignBanner(key,title,detail){
@@ -280,6 +283,7 @@ function openSpectatorTab(key,{focus=false}={}){
  closeSupportNote();
  if(tab==='results'&&key!=='results')forgetTournamentLinks();
  tab=key;if(key!=='overview')liveVoice.stop();draw();if(mediaVisible()||redesign()&&['about','matches','schedule','teams'].includes(key)&&!media||key==='teams'&&!media)void loadMedia();
+ if(key==='teams')void refreshCoachingStaff();
  if(focus){
   const next=matchesTabs.includes(key)?root.querySelector('[data-tab="'+key+'"]'):null;
   (next||root).focus({preventScroll:true});
@@ -434,7 +438,7 @@ async function loadMoreArchive(refresh=false){if(archiveBusy||!data)return;
   archiveLoaded=true;archiveCursor=null;archiveMessage='Загружен вымышленный архив теста.';draw();return;
  }forgetTournamentLinks();const epoch=archivePageEpoch,scope=archiveScope;archiveBusy=true;archiveMessage='Загрузка…';draw();try{const route=await resolveArchiveRoute(archiveAddress,{previous:archiveRoute});if(epoch!==archivePageEpoch||!data)return;const changed=archiveRoute?.key!==route.key;if(changed){archiveRowsExtra=[];archiveCursor=null;archiveLoaded=false;}archiveRoute=route;const page=await routedArchivePage(route,{cursor:refresh||changed?null:archiveCursor,season:scope});if(epoch!==archivePageEpoch||!data)return;archiveRowsExtra=[...new Map([...(refresh||changed?[]:archiveRowsExtra),...page.rows].map(r=>[r.archiveKey,r])).values()];archiveCursor=page.cursor;archiveLoaded=true;archiveMessage=archiveCursor?'':scope==='all'?'Весь доступный архив загружен':'Все доступные записи выбранного сезона загружены';}catch(e){if(epoch===archivePageEpoch){archiveMessage=e.message;if(e.status===401||e.status===403){archiveRowsExtra=[];archiveCursor=null;archiveLoaded=false;}}}finally{if(epoch===archivePageEpoch){archiveBusy=false;draw();}}}
  function selectArchiveSeason(value){archiveSeasonBounds(value);seasonFilter=value;resultLimit=40;if(value!==archiveScope){archivePageEpoch++;archiveScope=value;archiveRowsExtra=[];archiveCursor=null;archiveLoaded=false;archiveBusy=false;archiveMessage='';}void loadMoreArchive(true);}
-function resetArchive(){forgetTournamentLinks();archiveTournamentSupported=null;tournamentCheck=null;scheduleFilter='all';tournamentStatus='all';tournamentTeam='';tournamentGroup='all';newsType='all';newsQuery='';playerSelections.clear();spectatorPlayer=null;seenPublicNews.clear();mediaEpoch++;mediaLastRead=0;media=null;mediaBusy=false;mediaError='';archiveEpoch++;archivePageEpoch++;archiveScope='all';seasonFilter='all';archiveRowsExtra=[];archiveCursor=null;archiveLoaded=false;archiveBusy=false;archiveMessage='';archiveRoute=null;directResult=null;directBusy=false;directError='';opponentFilter='';resultQuery='';resultLimit=40;}
+function resetArchive(){forgetTournamentLinks();archiveTournamentSupported=null;tournamentCheck=null;scheduleFilter='all';tournamentStatus='all';tournamentTeam='';tournamentGroup='all';newsType='all';newsQuery='';playerSelections.clear();spectatorPlayer=null;seenPublicNews.clear();mediaEpoch++;coachingRows=[];coachingExpiry=0;mediaLastRead=0;media=null;mediaBusy=false;mediaError='';archiveEpoch++;archivePageEpoch++;archiveScope='all';seasonFilter='all';archiveRowsExtra=[];archiveCursor=null;archiveLoaded=false;archiveBusy=false;archiveMessage='';archiveRoute=null;directResult=null;directBusy=false;directError='';opponentFilter='';resultQuery='';resultLimit=40;}
 async function loadDirectArchive(){
  if(testId){if(!data)return;const older=lab.examples(testId,data.match.startedAt).extended;
   if(new URL(shareLink).searchParams.get('match')===older.id){directResult=older;draw();}return;
@@ -457,7 +461,8 @@ function updateHomeNews(){
 }
 async function loadMedia(){if(mediaBusy||!data)return;
  if(testId){media??=mediaProjection(lab.media(testId,teamName(),data.match));mediaLastRead=Date.now();if(mediaVisible())draw();else updateHomeNews();return;}
- const epoch=mediaEpoch,previousTournament=media?.tournament;mediaLastRead=Date.now();mediaBusy=true;mediaError='';if(mediaVisible())draw();try{const next=await fetchPublicMedia(mediaAddress);if(epoch===mediaEpoch&&data){if(media?.tournament&&next.tournament&&JSON.stringify(media.tournament)===JSON.stringify(next.tournament))next.tournament=media.tournament;const fresh=viewerFreshness(data,{connected,awaitingSnapshot}),newsEvents=fanNewsNotices(media,next,seenPublicNews);if(!testId&&!document.hidden&&fresh.fresh&&!fresh.clockMismatch)showFanNotices(newsEvents);media=next;}}catch(e){if(epoch===mediaEpoch){media=null;mediaError=e.status===401||e.status===403?'Публикации пока недоступны: нет разрешения сервера.':'Не удалось загрузить публикации. Попробуйте обновить.';}}finally{if(epoch===mediaEpoch){mediaBusy=false;if(!root.isConnected||root.ownerDocument!==globalThis.document)return;if(mediaVisible()||['teams','about','matches','schedule'].includes(tab)||tab==='overview'&&previousTournament!==media?.tournament&&root.querySelector('.sport-dashboard,.v26-home-live-rail'))draw();else updateHomeNews();}}}
+ const epoch=mediaEpoch,previousTournament=media?.tournament;mediaLastRead=Date.now();mediaBusy=true;mediaError='';if(mediaVisible())draw();try{const next=await fetchPublicMedia(mediaAddress);
+ if(epoch===mediaEpoch&&data){if(media?.tournament&&next.tournament&&JSON.stringify(media.tournament)===JSON.stringify(next.tournament))next.tournament=media.tournament;const fresh=viewerFreshness(data,{connected,awaitingSnapshot}),newsEvents=fanNewsNotices(media,next,seenPublicNews);if(!testId&&!document.hidden&&fresh.fresh&&!fresh.clockMismatch)showFanNotices(newsEvents);media=next;}}catch(e){if(epoch===mediaEpoch){media=null;mediaError=e.status===401||e.status===403?'Публикации пока недоступны: нет разрешения сервера.':'Не удалось загрузить публикации. Попробуйте обновить.';}}finally{if(epoch===mediaEpoch){mediaBusy=false;if(!root.isConnected||root.ownerDocument!==globalThis.document)return;if(mediaVisible()||['teams','about','matches','schedule'].includes(tab)||tab==='overview'&&previousTournament!==media?.tournament&&root.querySelector('.sport-dashboard,.v26-home-live-rail'))draw();else updateHomeNews();}}}
 const scenarioPanels=new WeakMap();
 function tournamentSimulator(t){
  if(t.system!=='groups')return null;
@@ -1509,11 +1514,55 @@ function clubHonors(hub,source){
  }
  source.classList.add('v26-honor-deck');return source;
 }
+const staffPanelVersions=new WeakMap();
+const coachingWanted=()=>primaryPage&&!testId&&!!coachingAddress&&!!data&&connected&&!awaitingSnapshot&&
+ tab==='teams'&&!document.hidden&&root.isConnected&&root.ownerDocument===globalThis.document;
+const currentCoachingRows=()=>coachingWanted()&&coachingEpoch===mediaEpoch&&Date.now()<coachingExpiry?coachingRows:[];
+function repaintCoachingStaff(){
+ const panel=root.querySelector('#volley-team-coaches');
+ if(panel){
+  const next=coachStaffPanel(currentCoachingRows());
+  if(staffPanelVersions.get(next)!==staffPanelVersions.get(panel))panel.replaceWith(next);
+ }
+}
+async function refreshCoachingStaff(){
+ if(!coachingWanted())return;
+ // Continue rendering the most recent bounded response while a refresh is
+ // pending. No localStorage, no estimate from the private owner or roster.
+ if(Date.now()>=coachingExpiry)repaintCoachingStaff();
+ if(coachingRequest||coachingEpoch===mediaEpoch&&Date.now()-coachingReadStamp<10000)return;
+ const epoch=mediaEpoch,address=coachingAddress;
+ coachingReadStamp=Date.now();coachingEpoch=epoch;coachingRequest={};
+ try{
+  const fresh=await fetchPublicCoachingStaff(address);
+  if(epoch!==mediaEpoch||address!==coachingAddress||!coachingWanted())return;
+  coachingRows=fresh;coachingExpiry=Date.now()+15000;
+ }catch{
+  if(epoch!==mediaEpoch||address!==coachingAddress)return;
+  coachingRows=[];coachingExpiry=0;
+ }finally{
+  coachingRequest=null;
+  if(epoch===mediaEpoch)repaintCoachingStaff();
+ }
+}
+// The caller must pass a staff list from an explicitly published public projection.
+// No private profile data or implicit author attribution.
+function coachStaffPanel(staff=[]){
+ const list=Array.isArray(staff)?staff.filter(r=>typeof r?.name==='string'&&r.name.trim()&&typeof r?.role==='string'&&r.role.trim()):[];
+ const panel=el('section','card v26-coach-staff',null,head('Тренерский штаб'));
+ panel.id='volley-team-coaches';staffPanelVersions.set(panel,JSON.stringify(list));
+ if(!list.length){panel.append(p('Информация о тренерском штабе пока не опубликована.','v26-coach-empty'));return panel;}
+ panel.append(el('div','v26-coach-grid',null,...list.map(r=>{
+  const mark=el('span','v26-coach-mark',null,clubPageIcon('team'));mark.setAttribute('aria-hidden','true');
+  return el('article','v26-coach-card',null,mark,el('div','',null,el('span','v26-coach-role',r.role),el('strong','',r.name)));
+ })));
+ return panel;
+}
 function teamStudio(parts,profile,roster,hub){
  if(!redesign()||!profile.length){parts.push(roster,...profile.filter(Boolean));return;}
  const [banner,sectionNav,...sections]=profile;
  const honor=clubHonors(hub,sections.find(node=>node.classList.contains('volley-club-honors')));
- parts.push(banner,sectionNav,el('div','v26-team-studio',null,
+ parts.push(banner,sectionNav,coachStaffPanel(hub.coachStaff),el('div','v26-team-studio',null,
   el('aside','v26-page-side',null,clubFacts(hub),honor)),roster,...sections.filter(node=>node!==honor));
 }
 const premiumFanTools={match:null,open:new Map(),shells:new Map()};
@@ -1721,7 +1770,7 @@ function draw({celebrate=null,spotlightKey=null}={}){
   }
   parts.push(panel);mount(parts);return;
  }
- const hub={team:teamName(),upcoming,past,dayLabel:date,
+ const hub={team:teamName(),upcoming,past,dayLabel:date,coachStaff:currentCoachingRows(),
   match:m,mode:state.mode,isClub:primaryPage&&!testId,crest:primaryPage&&!testId?clubCrest:genericCrest,
   awardIdentity:fresh&&m?.status==='finished'&&m.id===data.match?.id&&identityView?.mvp?{matchId:m.id,profile:identityView.mvp}:null,
   competition:state.next?.competition||media?.tournament?.name,
@@ -1999,6 +2048,7 @@ try{
  primaryPage=target.primary;testId=target.testId||null;deviceTest=target.deviceTest===true;shareLink=target.share;if(brand){const u=new URL(shareLink);if(testId)u.search='';brand.href=testId?u.href:viewerPageLink(shareLink);}if(testId)document.body.dataset.rehearsal='true';updateBrand();
  if(shareLink!==location.href){try{window.history.replaceState(window.history.state,'',shareLink);}catch{}}
  archiveAddress=target.address;mediaAddress=testId?'':mediaTarget(target.address);
+ coachingAddress=target.primary&&!testId?coachingStaffTarget(target.address):'';
  summaryAllowed=target.primary&&!testId;
  if((target.primary||testId)&&viewerStorage)localFanCard=createLocalFanCard({storage:viewerStorage,scope:testId?'rehearsal:'+testId:'gym26-primary'});
  function settleFanCard(snapshot,confirmed){
@@ -2115,5 +2165,5 @@ try{
  window.addEventListener('offline',offline);window.addEventListener('online',startStream);
  const visible=()=>{if(document.hidden){const hadAward=!!identityView?.mvp;clearIdentityDisplay();liveCourt?.setVisible(false);if(hadAward)draw();liveVoice.stop();clearRallyBanner();return;}if(!connected||awaitingSnapshot)startStream();else draw();};document.addEventListener('visibilitychange',visible);
  window.addEventListener('pagehide',()=>{closed=true;clearIdentityDisplay();liveCourt?.suspend();liveVoice.stop();clearRallyBanner();clearRetry();stream?.close();clearInterval(clock);if(fanAudio)void fanAudio.close().catch(()=>{});if(fanVibration&&vibrationSupported())try{window.navigator.vibrate(0);}catch{}window.removeEventListener('storage',onSummaryChange);window.removeEventListener('offline',offline);window.removeEventListener('online',startStream);document.removeEventListener('visibilitychange',visible);},{once:true});window.addEventListener('pageshow',e=>{if(e.persisted)location.reload();});
- const clock=setInterval(()=>{if(!data){if(summary&&Date.now()-summary.savedAt>=summaryLifetime)draw();return;}if(!document.hidden&&connected&&!awaitingSnapshot&&!mediaBusy&&Date.now()-mediaLastRead>=60000&&(mediaVisible()||!testId&&noticePrefs.includes('news')||root.querySelector('.matchday-home:is([data-edition="club"],[data-edition="final"])')))void loadMedia();if(!document.hidden)root.querySelector('.prediction-card')?.refreshPrediction?.();checkFanReminder();const state=selectedState(data),f=viewerFreshness(data,{connected,awaitingSnapshot}),stale=f.stale;if(localDay(Date.now())!==paintedDay||state.mode!==lastMode||stale!==lastStale){draw();return;}tickFanTimeout(data.match,f.fresh);void reactionDisplay?.refresh?.();const age=root.querySelector('.portal-age');if(age)age.textContent=ageText(f);if(tab==='overview'&&(state.mode==='upcoming'||state.preMatch)){const remaining=state.preMatch?preparationTiming(data,state.preMatch)?.remaining:state.remaining;const row=root.querySelector('.hero .countdown-row,.v26-design-next .countdown-row');if(row&&state.preMatch)row.hidden=!(remaining>0);if(row&&remaining>0)row.querySelectorAll('.clock strong').forEach((n,i)=>{const value=String(countdown(remaining)[i]).padStart(2,'0');if(n.textContent===value)return;n.textContent=value;if(i<3&&!document.hidden)animateOnce(n,'score',{duration:200});});}},1000);
+ const clock=setInterval(()=>{if(tab==='teams')void refreshCoachingStaff();if(!data){if(summary&&Date.now()-summary.savedAt>=summaryLifetime)draw();return;}if(!document.hidden&&connected&&!awaitingSnapshot&&!mediaBusy&&Date.now()-mediaLastRead>=60000&&(mediaVisible()||!testId&&noticePrefs.includes('news')||root.querySelector('.matchday-home:is([data-edition="club"],[data-edition="final"])')))void loadMedia();if(!document.hidden)root.querySelector('.prediction-card')?.refreshPrediction?.();checkFanReminder();const state=selectedState(data),f=viewerFreshness(data,{connected,awaitingSnapshot}),stale=f.stale;if(localDay(Date.now())!==paintedDay||state.mode!==lastMode||stale!==lastStale){draw();return;}tickFanTimeout(data.match,f.fresh);void reactionDisplay?.refresh?.();const age=root.querySelector('.portal-age');if(age)age.textContent=ageText(f);if(tab==='overview'&&(state.mode==='upcoming'||state.preMatch)){const remaining=state.preMatch?preparationTiming(data,state.preMatch)?.remaining:state.remaining;const row=root.querySelector('.hero .countdown-row,.v26-design-next .countdown-row');if(row&&state.preMatch)row.hidden=!(remaining>0);if(row&&remaining>0)row.querySelectorAll('.clock strong').forEach((n,i)=>{const value=String(countdown(remaining)[i]).padStart(2,'0');if(n.textContent===value)return;n.textContent=value;if(i<3&&!document.hidden)animateOnce(n,'score',{duration:200});});}},1000);
 }catch(error){if(error.message!=='rehearsal-disabled'){received=true;invalidLink=!archiveAddress;problem=invalidLink?'Откройте постоянную ссылку, которую отправил тренер.':'Не удалось подключиться. Проверьте интернет или обновите страницу.';if(invalidLink&&share)share.disabled=true;draw();}}

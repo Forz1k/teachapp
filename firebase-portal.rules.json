@@ -260,6 +260,44 @@
         }
       }
     },
+    "publicCoachingStaff": {
+      "$uid": {
+        "$slug": {
+          ".read": "root.child('publicTeams').child($uid).child($slug).exists() || (auth != null && auth.uid === $uid && root.child('publishers').child(auth.uid).val() === true)",
+          ".write": "auth != null && auth.uid === $uid && root.child('publishers').child(auth.uid).val() === true && (!newData.exists() || (root.child('publicTeams').child($uid).child($slug).exists() && newData.parent().parent().parent().child('publicTeams').child($uid).child($slug).exists())) && root.child('archiveMigration').child($uid).child($slug).child('phase').val() !== 'frozen' && newData.parent().parent().parent().child('archiveMigration').child($uid).child($slug).child('phase').val() !== 'frozen'",
+          ".validate": "newData.hasChildren(['schema'])",
+          "schema": {
+            ".validate": "newData.val() === 1"
+          },
+          "coaches": {
+            "$i": {
+              ".validate": "$i.matches(/^[0-7]$/) && newData.hasChildren(['publicId','name','role','publishedOn','consentConfirmed'])",
+              "publicId": {
+                ".validate": "newData.isString() && newData.val().matches(/^coach_[a-f0-9]{8}(-[a-f0-9]{4}){3}-[a-f0-9]{12}$/)"
+              },
+              "name": {
+                ".validate": "newData.isString() && newData.val().length >= 1 && newData.val().length <= 80 && newData.val().matches(/^[A-Za-zÀ-ÖØ-öø-ÿĀ-žА-яЁёӘәӨөҮүҖҗҢңҺһ0-9 .,'’()—–-]{1,80}$/)"
+              },
+              "role": {
+                ".validate": "newData.isString() && newData.val().length >= 1 && newData.val().length <= 80 && newData.val().matches(/^[A-Za-zÀ-ÖØ-öø-ÿĀ-žА-яЁёӘәӨөҮүҖҗҢңҺһ0-9 .,'’()—–-]{1,80}$/)"
+              },
+              "publishedOn": {
+                ".validate": "newData.isString() && newData.val().matches(/^[0-9]{4}-[0-9]{2}-[0-9]{2}$/)"
+              },
+              "consentConfirmed": {
+                ".validate": "newData.val() === true"
+              },
+              "$other": {
+                ".validate": "false"
+              }
+            }
+          },
+          "$other": {
+            ".validate": "false"
+          }
+        }
+      }
+    },
     "publicMedia": {
       "$uid": {
         "$slug": {
