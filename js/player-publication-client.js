@@ -297,7 +297,7 @@ export function renderPublicRoster(el,rows,{openProfile=null}={}){
   const jersey='№ '+row.number;
   const badge=el('span','squad-number',jersey);
   if(row.name)badge.setAttribute('aria-hidden','true');
-  const art=el('div','squad-art');
+  const art=el('div','squad-art');art.dataset.jersey=String(row.number);
   portraitArt(el,art,row,badge,{lazy:true});
   const name=row.name?el('h3','',null,el('span','squad-prefix',jersey+' · '),row.name):null;
   if(name)name.title=row.name;
@@ -361,7 +361,10 @@ export function mountPublishedRoster(el,{fallback=[],origin=location.origin,doc=
   if(preview)rows=rows.slice(0,preview);
   latestRows=rows;
   const key=JSON.stringify(rows);
-  if(key===previous&&gridArea.querySelectorAll('img').length===rows.filter(r=>r.photo).length)return;
+  // Failed image decoding deliberately leaves a jersey in place. A fresh
+  // unchanged roster must not replace the entire grid every polling tick.
+  // Revocation, expiry and changed derivative URLs still change the row key.
+  if(key===previous)return;
   previous=key;
   const viewAll=preview&&onViewAll?el('button','archive-link','Весь состав'):null;
   if(viewAll){viewAll.type='button';viewAll.onclick=onViewAll;}

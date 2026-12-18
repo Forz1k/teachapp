@@ -172,7 +172,7 @@ let resultFilter='all',resultQuery='',resultLimit=40,primaryPage=false,lastStrea
 let archiveTournamentSupported=null,tournamentLinks=null,tournamentFilter='',tournamentCheck=null,tournamentLoading=false,tournamentGeneration=0,tournamentExpiry=null,tournamentStatusMessage='';
 let testId=null,deviceTest=false;
 let mediaAddress='',media=null,mediaBusy=false,mediaError='',mediaEpoch=0,mediaLastRead=0,reconnectViewer=null;
-let aboutPublishedRoster=null,matchSeasonFilter='all',clubTournamentGroup=null;
+let aboutPublishedRoster=null,matchSeasonFilter='all',matchCompetitionFilter='',clubTournamentGroup=null;
 let scheduleFilter='all',tournamentStatus='all',tournamentTeam='',tournamentGroup='all',newsType='all',newsQuery='';
 const playerSelections=new Map(),seenPublicNews=new Set();
 let spectatorPlayer=null;
@@ -565,24 +565,49 @@ function mediaPanel(){
   const filter=fanSelect('Тип новости',[['all','Все новости'],...Object.entries(newsTypes)],newsType,v=>{newsType=v;draw();});
   const search=el('input','archive-search news-search');search.type='search';search.maxLength=200;search.value=newsQuery;search.placeholder='Поиск новостей';search.setAttribute('aria-label','Поиск новостей');
   const list=el('div','media-list'),count=p('');count.setAttribute('role','status');
+  const categories=redesign()?el('div','v26-media-categories'):null;
+  if(categories){
+   categories.setAttribute('role','group');categories.setAttribute('aria-label','Категории материалов');
+   for(const [key,label] of [['all','Все материалы'],...Object.entries(newsTypes)]){
+    const button=el('button','sport-segment',label);button.type='button';button.dataset.mediaCategory=key;
+    button.setAttribute('aria-pressed',String(key===newsType));
+    button.onclick=()=>{
+     newsType=key;
+     for(const chip of categories.children)chip.setAttribute('aria-pressed',String(chip===button));
+     render();
+    };
+    categories.append(button);
+   }
+  }
   if(redesign())list.classList.add('v26-media-list');
   const render=()=>{
    const rows=filterNews(media.news,newsType,newsQuery);count.textContent='Найдено: '+rows.length;
-   const articles=rows.map(n=>el('article','media-news',null,
-    p(n.date.split('-').reverse().join('.')+' · '+newsTypes[n.type]),el('h3','',n.title),p(n.body,'media-body')));
+   const articles=rows.map(n=>{
+    const article=el('article','media-news',null,
+     p(n.date.split('-').reverse().join('.')+' · '+newsTypes[n.type]),el('h3','',n.title),p(n.body,'media-body'));
+    if(redesign())article.dataset.mediaKind=n.type;
+    return article;
+   });
    if(redesign()&&articles.length){
     const first=articles.shift();first.classList.add('v26-media-featured');
     first.prepend(el('span','v26-media-feature-tag','Главный материал'));
-    const others=el('section','v26-media-other',null,el('h3','','Последние материалы'),...articles.map((item,index)=>{
-     const art=el('span','v26-media-thumb',null,glyph(index%2?'trophy':'flame'));
-     art.setAttribute('aria-hidden','true');
+    const dressed=articles.map(item=>{
+     const icon=({news:'news',announcement:'calendar',achievement:'trophy',result:'chart'})[item.dataset.mediaKind];
+     const art=el('span','v26-media-thumb',null,clubPageIcon(icon));art.setAttribute('aria-hidden','true');
      const copy=el('div','v26-media-row-copy',null,...Array.from(item.childNodes));item.append(art,copy);return item;
-    }));
-    list.replaceChildren(...(articles.length?[first,others]:[first]));
+    });
+    const recent=dressed.slice(0,3),more=dressed.slice(3);
+    const others=recent.length?el('section','v26-media-other',null,el('h3','','Последние материалы'),...recent):null;
+    const library=more.length?el('section','v26-media-library',null,el('h3','','Ещё публикации'),el('div','v26-media-archive-grid',null,...more)):null;
+    list.replaceChildren(...[first,others,library].filter(Boolean));
    }else list.replaceChildren(...(articles.length?articles:[p('Новостей по фильтру нет.')]));
   };
   search.oninput=()=>{newsQuery=search.value;render();};
   render();
+  if(categories){
+   return el('section','card v26-media-studio',null,head(title),mediaBusy?p('Обновляем…'):null,
+    el('div','v26-media-controls',null,categories,search),count,list,refresh);
+  }
   return card(head(title),mediaBusy?p('Обновляем…'):null,el('div','fan-filter-row',null,filter,search),count,list,refresh);
  }
  const t=media.tournament;if(!t)return card(head(title),p('Турнир не опубликован.'),refresh);
@@ -668,13 +693,23 @@ function mediaPanel(){
  const forthcoming=all.games.filter(g=>g.status==='scheduled'&&g.date&&
   g.date>=localDay(Date.now())).slice(0,4);
  const rail=forthcoming.length?el('aside','tournament-fixture-rail',null,el('h3','','Ближайшие матчи'),
-  ...forthcoming.map(g=>el('article','tournament-rail-game',null,
-   el('strong','',g.a+' — '+g.b),p(g.date.split('-').reverse().join('.')+(g.time?' · '+g.time:'')),g.venue?p(g.venue):null))):null;
+  ...forthcoming.map(g=>{
+   const when=el('time','v26-tournament-fixture-date',g.date.split('-').reverse().join('.')+(g.time?' · '+g.time:''));
+   when.dateTime=g.date;
+   if(!redesign())return el('article','tournament-rail-game',null,el('strong','',g.a+' — '+g.b),when,g.venue?p(g.venue):null);
+   const rival=name=>el('span','v26-tournament-rival',null,
+    teamIcon(name,nameEqual(name,teamName())?clubCrest:null),el('strong','',name));
+   return el('article','tournament-rail-game v26-tournament-fixture',null,
+    el('div','v26-tournament-when',null,clubPageIcon('calendar'),when),
+    el('div','v26-tournament-rivals',null,rival(g.a),el('span','v26-tournament-vs','VS'),rival(g.b)),g.venue?p(g.venue):null);
+  })):null;
  const tournamentCard=(...children)=>{
   const progress=redesign()?el('section','card v26-cup-context',null,head('О турнире'),p(t.name),
    ownGroup?p(groupTitle(ownGroup)):null,
-   all.total>0?el('div','v26-cup-progress',null,el('h3','','Опубликованные матчи'),
-    el('div','v26-cup-progress-track',null,el('progress')),p(all.finished+' из '+all.total+' завершено')):null):null;
+   own?el('div','v26-cup-standing',null,clubPageIcon('trophy'),el('div','',null,el('h3','','Положение гимназии №26'),
+    el('dl','',null,stat('Место',own.place||'Вне зачёта'),stat('Очки',own.points)))):null,
+   all.total>0?el('div','v26-cup-progress',null,el('h3','','Прогресс турнира'),
+    el('div','v26-cup-progress-track',null,el('progress')),p(all.finished+' из '+all.total+' опубликованных матчей завершено')):null):null;
   const bar=progress?.querySelector('progress');if(bar){bar.max=all.total;bar.value=all.finished;bar.setAttribute('aria-label','Завершённые матчи турнира');}
   const standings=el('div','tournament-groups-stack',null,...tables.map(x=>x.section));
   const groupsDeck=redesign()?el('div','tournament-groups-deck v26-cup-deck',null,tables.length?standings:null,progress):
@@ -1295,7 +1330,7 @@ function liveMatchSections(match,fresh){
  }
  if(selected==='timeline'){const chart=matchAnalytics(match,{fresh,compact:true});if(chart)panel.append(chart);panel.append(eventsPanel(match));}
  if(studio)liveCourt.setPremiumTabs(tabs);
- return [studio?null:tabs,panel,selected==='overview'&&!compact?voice:null].filter(Boolean);
+ return [studio?null:tabs,panel,selected==='overview'&&(!compact||studio)?voice:null].filter(Boolean);
 }
 
 function reconnectButton(){const b=el('button','archive-link','Обновить соединение');b.type='button';b.onclick=()=>reconnectViewer?.();return b;}
@@ -1342,14 +1377,23 @@ function showOfflineSummary(){
  if(connection.textContent!=='Нет актуальной связи')connection.textContent='Нет актуальной связи';connection.dataset.state='offline';
  root.replaceChildren(...[status,score,schedule,results].filter(Boolean));scoreboard.sync(root);watchFlames();
 }
+function clubPageIcon(kind){
+ const paths={calendar:'M4 5h16v16H4zM4 10h16M8 3v4m8-4v4M8 14h2m4 0h2m-8 3h2m4 0h2',
+  chart:'M4 3v17h17M8 16v-4m4 4V8m4 8V5',pin:'M12 22S5 14 5 10a7 7 0 1 1 14 0c0 4-7 12-7 12zM12 8a2 2 0 1 0 0 4 2 2 0 0 0 0-4z',
+  team:'M5 10h14v10H5zM3 10l9-7 9 7M10 20v-6h4v6',news:'M5 4h14v16H5zM8 8h8m-8 4h8m-8 4h5',
+  trophy:'M7 3h10v5c0 4-2 6-5 6s-5-2-5-6V3ZM7 5H3v2c0 3 2 5 5 5m9-7h4v2c0 3-2 5-5 5M12 14v5m-5 2h10'};
+ const n=document.createElementNS('http://www.w3.org/2000/svg','svg');
+ n.setAttribute('viewBox','0 0 24 24');n.setAttribute('aria-hidden','true');n.setAttribute('class','v26-club-icon');
+ const path=document.createElementNS(n.namespaceURI,'path');path.setAttribute('d',paths[kind]||paths.news);n.append(path);return n;
+}
 function seasonMatchFeature(fixture,preMatch=null){
- const rival=(name,logo)=>el('div','v26-feature-team',null,teamIcon(name,logo),el('strong','',name));
+ const rival=(name,logo)=>el('div','v26-feature-team',null,teamIcon(name,logo),el('strong','v26-match-rival-name',name));
  const open=el('a','v26-design-cta','В матч-центр');open.href=fixtureLink(shareLink,fixture.id);
  const clock=el('time','v26-feature-clock',format(fixture.startAt,{hour:'2-digit',minute:'2-digit'}));clock.dateTime=new Date(fixture.startAt).toISOString();
  return el('section','card v26-next-match v26-season-feature',null,head('Ближайший матч'),
   el('div','v26-feature-grid',null,rival(teamName(),clubCrest),
    el('div','v26-feature-date',null,fixture.competition?p(fixture.competition):null,
-    p(format(fixture.startAt,{day:'numeric',month:'long',weekday:'short'})),clock,
+    p(format(fixture.startAt,{day:'numeric',month:'long',weekday:'short'})),clock,el('span','v26-feature-vs','VS'),
     preMatch?p(preMatchTitle(preMatch.state)):el('small','','Местное время')),rival(fixture.opponent,fixture.logos?.theirs),
    el('div','v26-feature-actions',null,open,calendarButton(fixture))));
 }
@@ -1367,10 +1411,14 @@ function clubSeasonSchedule(rows){
   return node;
  });
  const all=el('button','archive-link','Всё расписание');all.type='button';all.onclick=()=>openSpectatorTab('schedule',{focus:true});
- return card(head('Расписание'),el('div','v26-week-grid',null,...days),...upcoming.slice(0,3).map(item=>{
-  const link=el('a','v26-rail-match',null,el('strong','',item.opponent),el('small','',date(item.startAt)));
-  link.href=fixtureLink(shareLink,item.id);return link;
- }),all);
+ return el('section','card v26-season-schedule',null,head('Расписание'),el('div','v26-week-grid',null,...days),
+  ...upcoming.slice(0,2).map(item=>{
+   const when=el('time','',format(item.startAt,{day:'numeric',month:'short',hour:'2-digit',minute:'2-digit'}));
+   when.dateTime=new Date(item.startAt).toISOString();
+   const link=el('a','v26-rail-match v26-side-fixture',null,clubPageIcon('calendar'),
+    el('span','v26-side-fixture-copy',null,el('strong','v26-match-rival-name',item.opponent),when));
+   link.href=fixtureLink(shareLink,item.id);return link;
+  }),all);
 }
 function clubStandingCard(hub){
  const group=hub.tournament?.find(g=>g.own);if(!group?.rows.length)return null;
@@ -1382,17 +1430,66 @@ function clubStandingCard(hub){
 }
 function clubFacts(hub,title='О команде'){
  const group=hub.tournament?.find(g=>g.own),standing=group?.rows.find(r=>r.own);
- const facts=[['Город','Челябинск'],['Команда','Гимназия №26'],['Турнир',hub.competition],['Сезон',hub.season],
-  ['Место в группе',standing?.place?String(standing.place):null]];
- return el('section','card v26-club-facts',null,head(title),el('dl','',null,
-  ...facts.filter(([,value])=>value).map(([label,value])=>el('div','',null,el('dt','',label),el('dd','',value)))));
+ const facts=[['Город','Челябинск','pin'],['Гимназия','№26','team'],['Сезон',hub.season?.replace(/^Сезон /u,''),'calendar'],
+  ['Место в группе',standing?.place?String(standing.place):null,'chart'],['Турнир',hub.competition,'trophy']];
+ return el('section','card v26-club-facts',null,head(title),el('dl','v26-facts-grid',null,
+  ...facts.filter(([,value])=>value).map(([label,value,icon])=>el('div','',null,clubPageIcon(icon),el('dt','',label),el('dd','',value)))));
+}
+function clubHonors(hub,source){
+ if(!source)return null;
+ const records=(hub.achievements||[]).slice(0,4);
+ for(const [i,article] of [...source.querySelectorAll('.volley-club-honor')].entries()){
+  const award=records[i],badge=article.querySelector('.volley-medal');
+  // Do not infer a medal from an unrelated number in a date or article body.
+  const rank=String(award?.title??'').match(/(?:^|\s)([1-9]\d?)(?:-е|-ое)?\s+место(?=\s|[.,!?:;]|$)/iu)?.[1];
+  if(rank){badge.textContent=rank;badge.setAttribute('aria-label',rank+' место');badge.dataset.rank=rank;}
+  else{badge.replaceChildren(clubPageIcon('trophy'));badge.setAttribute('aria-hidden','true');}
+  article.classList.add('v26-honor-card');article.querySelector('h3')?.classList.add('v26-match-rival-name');
+ }
+ source.classList.add('v26-honor-deck');return source;
 }
 function teamStudio(parts,profile,roster,hub){
  if(!redesign()||!profile.length){parts.push(roster,...profile.filter(Boolean));return;}
  const [banner,sectionNav,...sections]=profile;
- const honor=sections.find(node=>node.classList.contains('volley-club-honors'));
+ const honor=clubHonors(hub,sections.find(node=>node.classList.contains('volley-club-honors')));
  parts.push(banner,sectionNav,el('div','v26-team-studio',null,
   el('aside','v26-page-side',null,clubFacts(hub),honor)),roster,...sections.filter(node=>node!==honor));
+}
+const premiumFanTools={match:null,open:new Map(),shells:new Map()};
+function compactPremiumFanTools(parts,matchId){
+ const labels=[['fan-commentary','Комментатор'],['fan-live-audio','Аудиокомментарий'],['fan-reaction-panel','Поддержать команду']];
+ const matches=parts.flatMap((node,index)=>{
+  const panel=labels.find(([cls])=>node.classList.contains(cls));
+  return panel?[{node,index,cls:panel[0],title:panel[1]}]:[];
+ });
+ if(!matches.length)return parts;
+ if(premiumFanTools.match!==matchId){
+  premiumFanTools.match=matchId;premiumFanTools.open.clear();premiumFanTools.shells.clear();
+ }
+ const group=premiumFanTools.group??=el('section','v26-live-tools');
+ group.setAttribute('aria-label','Дополнительно к матчу');
+ const activeSummary=group.contains(document.activeElement)?document.activeElement?.dataset.fanTool:null;
+ const wrapped=matches.map(({node,cls,title})=>{
+  let fold=premiumFanTools.shells.get(cls);
+  if(!fold){
+   const summary=el('summary','',title);summary.dataset.fanTool=cls;
+   fold=el('details','v26-live-tool',null,summary);
+   fold.open=premiumFanTools.open.get(cls)===true;
+   fold.addEventListener('toggle',()=>{if(premiumFanTools.match===matchId)premiumFanTools.open.set(cls,fold.open);});
+   premiumFanTools.shells.set(cls,fold);
+  }
+  if(fold.lastElementChild!==node){
+   if(fold.childElementCount>1)fold.lastElementChild.replaceWith(node);else fold.append(node);
+  }
+  return fold;
+ });
+ // Reconcile rather than moving every panel on each score update. This keeps
+ // the focused audio slider, native details, and reaction controls attached.
+ for(const child of [...group.children])if(!wrapped.includes(child))child.remove();
+ for(const [index,fold] of wrapped.entries())if(group.children[index]!==fold)group.insertBefore(fold,group.children[index]??null);
+ if(activeSummary&&document.activeElement?.dataset.fanTool!==activeSummary)group.querySelector('[data-fan-tool="'+activeSummary+'"]')?.focus({preventScroll:true});
+ const moved=new Set(matches.map(item=>item.index));
+ return parts.flatMap((node,index)=>!moved.has(index)?[node]:index===matches[0].index?[group]:[]);
 }
 let awardStage=null;
 function draw({celebrate=null,spotlightKey=null}={}){
@@ -1437,6 +1534,7 @@ function draw({celebrate=null,spotlightKey=null}={}){
   if(oldTimeout&&newTimeout&&oldTimeout.dataset.started===newTimeout.dataset.started&&oldTimeout.dataset.side===newTimeout.dataset.side)parts[parts.indexOf(newTimeout)]=oldTimeout;
   if(!parts.some(part=>part===reactionDisplay?.node))reactionDisplay=null;
   const matchTabFocused=root.contains(document.activeElement)?document.activeElement?.dataset.liveMatchTab:null;
+  if(liveCourt?.node.hasAttribute('data-v26-match')&&parts.includes(liveCourt.node))parts=compactPremiumFanTools(parts,matchId);
   const ordered=[...parts,el('div','publication-time',null,...stamps)];
   // Keep existing interactive cards attached across score updates.
   const keep=new Set(ordered);
@@ -1580,32 +1678,39 @@ function draw({celebrate=null,spotlightKey=null}={}){
   }else if(state.preMatch&&!redesign())parts.push(matchHero(state,null,fresh,false));
   else if(!redesign())parts.push(card(head('Сейчас матчей нет'),p('Новые встречи появятся в расписании.')));
   if(redesign()){
-   const next=upcoming.filter(x=>x.startAt>=now).sort((a,b)=>a.startAt-b.startAt)[0];
-   const options=[['all','Все сезоны'],...archiveSeasons(past).map(y=>[String(y),y+'/'+String(y+1).slice(-2)])];
+   const competitions=[...new Set(upcoming.map(x=>x.competition).filter(Boolean))].sort((a,b)=>a.localeCompare(b,'ru'));
+   if(!competitions.includes(matchCompetitionFilter))matchCompetitionFilter='';
+   const scopedUpcoming=matchCompetitionFilter?upcoming.filter(x=>x.competition===matchCompetitionFilter):upcoming;
+   const next=scopedUpcoming.filter(x=>x.startAt>=now).sort((a,b)=>a.startAt-b.startAt)[0];
+   const options=[['all','Все сезоны результатов'],...archiveSeasons(past).map(y=>[String(y),y+'/'+String(y+1).slice(-2)])];
    if(!options.some(([key])=>key===matchSeasonFilter))matchSeasonFilter='all';
    const season=options.length>1?fanSelect('Сезон матчей',options,matchSeasonFilter,value=>{matchSeasonFilter=value;draw();}):null;
    const rows=filterArchiveSeason(past,matchSeasonFilter);
+   const competition=competitions.length>1?fanSelect('Турнир расписания',
+    [['','Все турниры расписания'],...competitions.map(value=>[value,value])],matchCompetitionFilter,value=>{matchCompetitionFilter=value;draw();}):null;
+   const nav=parts.find(node=>node.classList?.contains('sport-subnav'));
+   if(nav&&(season||competition))nav.append(el('div','v26-matches-filters',null,season,competition));
    const archive=el('section','card v26-season-results',null,
-    el('div','v26-season-head',null,head('Матчи сезона'),season),...clubArchiveRows(rows.slice(0,6)),
+    head('Матчи сезона'),...clubArchiveRows(rows.slice(0,6)),
     !rows.length?p('Опубликованных результатов пока нет.'):null);
    const more=el('button','archive-link','Все результаты');more.type='button';more.onclick=()=>hub.choose('results');archive.append(more);
    const featured=next&&(!m||!['live','break'].includes(m.status))?seasonMatchFeature(next,state.preMatch):null;
    const record=rows.length?card(head('Статистика сезона'),resultsOverview(rows),p('По опубликованной части архива.')):null;
    parts.push(el('div','v26-page-columns',null,el('div','v26-page-main',null,featured,archive),
-    el('aside','v26-page-side',null,clubSeasonSchedule(upcoming),record,clubStandingCard(hub))));
+    el('aside','v26-page-side',null,clubSeasonSchedule(scopedUpcoming),record,clubStandingCard(hub))));
   }
   mount(parts);return;
  }
  if(tab==='about'&&redesign()){
   const shortcut=(label,key)=>{const b=el('button','archive-link',label);b.type='button';b.onclick=()=>hub.choose(key);return b;};
-  const story=el('section','card v26-about-identity',null,head('Команда гимназии №26'),
+  const story=el('section','card v26-about-identity',null,head('История команды'),
    p('Женская волейбольная команда гимназии №26, Челябинск.'),
    hub.competition?p(hub.competition):null,shortcut('Матчи команды','matches'));
   const values=el('section','card v26-about-values',null,head('На площадке'),
    el('div','v26-values-grid',null,...[['Команда','Поддерживать друг друга'],['Развитие','Учиться в каждом матче'],
     ['Результат','Играть каждое очко'],['Уважение','Соблюдать правила']].map(([label,text],i)=>
      el('div','',null,glyph(i%2?'trophy':'flame'),el('strong','',label),el('small','',text)))));
-  const honors=spectatorTeam(el,hub).find(node=>node.classList.contains('volley-club-honors'));
+  const honors=clubHonors(hub,spectatorTeam(el,hub).find(node=>node.classList.contains('volley-club-honors')));
   if(primaryPage&&!testId&&clubViewerOrigin()&&!rosterUnavailable){
    if(rosterModule){
     if(!aboutPublishedRoster?.isConnected)aboutPublishedRoster=rosterModule.mountPublishedRoster(el,{
@@ -1780,7 +1885,11 @@ function updateBrand(){
  const description=document.querySelector('meta[name="description"]');
  if(description)description.content='Волейбол: '+name+'. Прямой счёт, расписание встреч и результаты по партиям.';
 }
-document.getElementById('volley26-support')?.addEventListener('click',()=>focusViewerSection(root.querySelector('#volley26-fan-reaction')));
+document.getElementById('volley26-support')?.addEventListener('click',()=>{
+ const target=root.querySelector('#volley26-fan-reaction'),fold=target?.closest('.v26-live-tool');
+ if(fold)fold.open=true;
+ focusViewerSection(target);
+});
 const motionControl=document.getElementById('fan-motion');
 function viewerMotion(value){const v=normalizeMotion(value);document.documentElement.dataset.motion=v;if(motionControl){motionControl.textContent='Анимации: '+motionModes[v];motionControl.setAttribute('aria-label','Анимации: '+motionModes[v]+'; нажмите для смены режима');}try{window.localStorage.setItem('teachapp:viewer-motion',v);}catch{}}
 try{viewerMotion(window.localStorage.getItem('teachapp:viewer-motion'));}catch{viewerMotion('full');}

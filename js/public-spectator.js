@@ -411,7 +411,9 @@ export function createSpectatorLineups(doc){
    n.firstElementChild.onclick=()=>{selected=n.open?null:key;};
   }
   if(serving)n.dataset.serving='true';
-  if(changed&&moment?.actor===side&&((entry.zone&&moment.author?.zone===entry.zone)||entry.number!=null&&moment.number===entry.number))n.dataset.action=moment.kind;
+  const involved=moment?.actor===side&&((entry.zone&&moment.author?.zone===entry.zone)||entry.number!=null&&moment.number===entry.number);
+  if(involved)n.dataset.latestAction=moment.kind;
+  if(involved&&changed)n.dataset.action=moment.kind;
   return n;
  }
  return {left:left.node,right:right.node,toolbar,update({match,team,view,moment,identities=null,showMoment=false,animateEvent=false,serving=null,premium=false}){

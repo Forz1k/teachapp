@@ -136,6 +136,13 @@ test('published roster keeps the expanded card on refresh and removes all detail
   const toggle=panel.querySelector('.squad-expand');toggle.click();
   window.dispatchEvent(new window.Event('online'));await tick();
   assert.ok(toggle.isConnected);assert.equal(toggle.getAttribute('aria-expanded'),'true');
+  const currentCard=toggle.closest('.squad-card'),image=currentCard.querySelector('img');
+  image.dispatchEvent(new window.Event('error'));
+  assert.equal(currentCard.querySelector('img'),null);
+  window.dispatchEvent(new window.Event('online'));await tick();
+  assert.equal(toggle.closest('.squad-card'),currentCard);
+  assert.ok(currentCard.isConnected);assert.equal(toggle.getAttribute('aria-expanded'),'true');
+  assert.equal(currentCard.querySelector('img'),null);
   toggle.dispatchEvent(new window.KeyboardEvent('keydown',{key:'Escape'}));
   assert.equal(toggle.getAttribute('aria-expanded'),'false');toggle.click();
   players=[{number:7},{number:9}];

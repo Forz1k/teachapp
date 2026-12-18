@@ -40,14 +40,15 @@ jobs:
           node tools/build-static-release.mjs "$RUNNER_TEMP/teachapp-candidate"
           node tools/release-package-integrity.mjs --create "$RUNNER_TEMP/teachapp-candidate" "$(git rev-parse HEAD)" "$RUNNER_TEMP/teachapp-candidate-manifest.json"
           node tools/release-package-integrity.mjs --verify "$RUNNER_TEMP/teachapp-candidate" "$(git rev-parse HEAD)" "$RUNNER_TEMP/teachapp-candidate-manifest.json"
-      - name: Check Volley26 V2 on acceptance screen sizes
+      - name: Verify Volley26 V3 visuals, privacy and text reflow
         if: github.event_name == 'pull_request' && github.head_ref == 'feat/volley26-visual-redesign'
-        timeout-minutes: 6
+        timeout-minutes: 8
         env:
           SPECTATOR_BROWSER: webkit
           TA_VOLLEY26_REQUIRE_FOLD: "1"
-          TA_VOLLEY26_SHOTS: ${{ runner.temp }}/volley26-redesign-webkit
-        run: node tools/volley26-redesign-smoke.mjs "$RUNNER_TEMP/teachapp-candidate"
+          TA_VOLLEY26_V3_REQUIRE_ROSTER_STABILITY: "1"
+          TA_VOLLEY26_SHOTS: ${{ runner.temp }}/volley26-v3-webkit
+        run: node tools/volley26-redesign-v3-smoke.mjs "$RUNNER_TEMP/teachapp-candidate"
       - name: Verify the viewer LIVE scoreboard fits on the first screen
         timeout-minutes: 2
         run: node tools/viewer-live-fold-smoke.mjs "$RUNNER_TEMP/teachapp-candidate"
