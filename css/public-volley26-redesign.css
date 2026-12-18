@@ -1740,3 +1740,17 @@ body.spectator-v2[data-identity=volley26][data-volley-redesign] .sport-dashboard
  .spectator-v2[data-volley-redesign] .top #volley26-support svg{display:block;width:19px;height:19px}
  .spectator-v2[data-volley-redesign] .top #volley26-support span{display:none}
 }
+
+/* Keep room for long Cyrillic award titles even when text is doubled.
+   Structural insets must not grow with the text on a narrow phone. */
+@media(max-width:520px){
+ .spectator-v2[data-volley-redesign] .volley-club-honors.v26-honor-deck{
+  padding-inline:10px;
+ }
+ .spectator-v2[data-volley-redesign] .v26-honor-deck .v26-honor-card{
+  padding-inline:8px;
+ }
+ .spectator-v2[data-volley-redesign] .v26-honor-deck .v26-honor-card h3{
+  font-family:var(--v26-display);font-weight:750;
+ }
+}
