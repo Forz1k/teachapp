@@ -98,3 +98,21 @@ test('admin only serves its canonical shell, never forwards tokens and disallows
  assert.equal((await handle('/admin/',{method:'POST'})).status,405);
  assert.equal(mock.mock.callCount(),1);
 });
+
+test('both exact Volley26 stylesheet fonts load through the production gateway map',async t=>{
+ const stylesheet=await readFile(new URL('../css/public-volley26-redesign.css',import.meta.url),'utf8');
+ const paths=[...stylesheet.matchAll(/src:url\('\.\.([^']+\.woff2)'\)/g)].map(m=>m[1]);
+ assert.deepEqual(paths,['/icons/volley26-condensed-regular.woff2','/icons/volley26-condensed-italic.woff2']);
+ const source=new Map();
+ for(const path of paths)source.set(pages+path,await readFile(new URL('..'+path,import.meta.url)));
+ const fetch=t.mock.method(globalThis,'fetch',async(url)=>{
+  const font=source.get(url);assert.ok(font,'fonts must use same-origin Pages upstream only');
+  return new Response(font,{headers:{'Content-Type':'font/woff2'}});
+ });
+ for(const path of paths){
+  const res=await handle(path);
+  assert.equal(res.status,200);assert.equal(res.headers.get('content-type'),'font/woff2');
+  assert.deepEqual(Buffer.from(await res.arrayBuffer()),source.get(pages+path));
+ }
+ assert.equal(fetch.mock.callCount(),2);
+});
