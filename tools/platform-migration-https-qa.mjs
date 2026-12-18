@@ -8,6 +8,7 @@ import {setTimeout as sleep} from 'node:timers/promises';
 const pathRoot='/v1/workspaces/tid-migrate/';
 const span=180_000,maxBytes=128*1024;
 const tokenHeader='x-teachapp-qa-guard';
+const denial=(code,proof)=>JSON.stringify({code,proof});
 const routes={
  GET:/^(?:account-sync\/(?:key|snapshot|v2\/(?:status|key|head|backups|backup\/[a-f0-9]{32}|watch\/0)))$/,
  POST:/^(?:identity\/(?:setup|device)|account-sync\/v2\/(?:migrate|rollback))$/,
@@ -16,7 +17,7 @@ const routes={
 const permitted=(method,path)=>typeof path==='string'&&path.startsWith(pathRoot)&&Object.hasOwn(routes,method)&&routes[method].test(path.slice(pathRoot.length));
 
 export async function createMigrationQaGate(dispatch,{milliseconds=span}={}){
- const secret=randomBytes(32).toString('hex'),expected=Buffer.from(secret);
+ const secret=randomBytes(32).toString('hex'),expected=Buffer.from(secret),proof=randomBytes(16).toString('hex');
  let closed=false,active=0,accepted=0;
  const until=Date.now()+milliseconds;
  const headers={'cache-control':'private, no-store','x-robots-tag':'noindex, nofollow'};
@@ -24,8 +25,8 @@ export async function createMigrationQaGate(dispatch,{milliseconds=span}={}){
   const reply=(status,body='')=>{res.writeHead(status,{...headers,'content-type':'application/json'});res.end(body);};
   if(closed||Date.now()>=until)return reply(503);
   const given=req.headers[tokenHeader];
-  if(typeof given!=='string'||!/^[a-f0-9]{64}$/.test(given)||!timingSafeEqual(expected,Buffer.from(given)))return reply(401);
-  if(!permitted(req.method,req.url))return reply(404);
+  if(typeof given!=='string'||!/^[a-f0-9]{64}$/.test(given)||!timingSafeEqual(expected,Buffer.from(given)))return reply(401,denial('unauthorized',proof));
+  if(!permitted(req.method,req.url))return reply(404,denial('outside-fixture',proof));
   if(active>=2||accepted>=48)return reply(429);
   active++;accepted++;
   try{
@@ -47,12 +48,12 @@ export async function createMigrationQaGate(dispatch,{milliseconds=span}={}){
  const base='http://127.0.0.1:'+server.address().port;
  const close=()=>{if(!closed){closed=true;clearTimeout(timer);server.closeAllConnections();server.close();}};
  const timer=setTimeout(close,milliseconds);timer.unref();
- return {base,secret,close};
+ return {base,secret,proof,close};
 }
 
 export async function startMigrationQaHttps(executable,dispatch){
  const gate=await createMigrationQaGate(dispatch);
- let egress,log='',httpsOrigin=null,dead=false,registered=false,providerError=false,lastStatus=null,lastFailure=null;
+ let egress,log='',httpsOrigin=null,dead=false,registered=false,providerError=false,lastStatus=null,lastFailure=null,originProofSeen=false;
  const close=()=>{gate.close();egress?.kill('SIGTERM');};
  try{
   egress=spawn(executable,['tunnel','--url',gate.base,'--no-autoupdate'],{stdio:['ignore','pipe','pipe']});
@@ -71,18 +72,23 @@ export async function startMigrationQaHttps(executable,dispatch){
     try{
      const r=await raw(httpsOrigin+pathRoot+'account-sync/v2/status');
      lastStatus=r.status;
-     ready=r.status===401&&r.headers.get('x-robots-tag')==='noindex, nofollow';
-     await r.body?.cancel();
+     if(r.status===401){
+      originProofSeen=(await r.text())===denial('unauthorized',gate.proof);
+      ready=originProofSeen;
+     }else await r.body?.cancel();
      if(ready)break;
     }catch(e){lastFailure=e.name==='TimeoutError'?'timeout':'network';}
    }
    await sleep(350);
   }
-  if(!ready)throw Error('Closed external HTTPS test endpoint did not become reachable: '+JSON.stringify({assigned:!!httpsOrigin,registered,providerError,processExited:dead,lastStatus,lastFailure}));
-  const fetchQa=(path,{headers,...init})=>raw(httpsOrigin+path,{...init,headers:{...headers,[tokenHeader]:gate.secret}});
+  if(!ready)throw Error('Closed external HTTPS test endpoint did not become reachable: '+JSON.stringify({assigned:!!httpsOrigin,registered,providerError,processExited:dead,lastStatus,lastFailure,originProofSeen}));
+  const fetchQa=(path,{headers,...init})=>raw(httpsOrigin+path,{...init,headers:{
+   ...(headers?.Authorization?{Authorization:headers.Authorization}:{}),
+   ...(headers?.['Content-Type']?{'Content-Type':headers['Content-Type']}:{}),
+   [tokenHeader]:gate.secret
+  }});
   const denied=await fetchQa('/v1/workspaces/foreign/account-sync/v2/status',{method:'GET'});
-  if(denied.status!==404||denied.headers.get('x-robots-tag')!=='noindex, nofollow')throw Error('Unexpected response outside the synthetic workspace');
-  await denied.body?.cancel();
+  if(denied.status!==404||await denied.text()!==denial('outside-fixture',gate.proof))throw Error('Unexpected response outside the synthetic workspace');
   console.log('External HTTPS verified: anonymous 401, foreign workspace 404.');
   return {fetch:fetchQa,close};
  }catch(e){close();throw e;}
