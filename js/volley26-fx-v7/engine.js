@@ -249,7 +249,13 @@ export class Engine {
   start(bundle, silent = false) {
     this.renderer.prepare?.(this.compose(bundle.events).main, this.mode);
     const { main, extras } = this.compose(bundle.events);
+    this.renderer.resize(this.mode);
+    const critical = awardKind(bundle) !== null;
     const active = {
+      mode: this.mode,
+      critical,
+      waitUntil: critical && ['Standard','Cinematic'].includes(this.mode) &&
+        this.renderer.hasPlate && !this.renderer.hasPlate(main) ? this.clock()+1400 : 0,
       bundle,
       main,
       extra: extras,
@@ -302,13 +308,21 @@ export class Engine {
       extras: a.extra,
       people: a.people,
       time: t,
-      mode: this.mode,
+      mode: a.mode,
       duration: a.end,
     });
   }
   tick(now) {
     let a = this.active;
     if (!a) return;
+    // Keep an official ending in its own bounded buffer, not competing with
+    // earlier replay frames. Never delay the published scoreboard.
+    if(a.waitUntil){
+      if(now<a.waitUntil&&!this.renderer.hasPlate?.(a.main)){
+        this.frame=this.raf(t=>this.tick(t));return;
+      }
+      a.waitUntil=0;a.start=now;
+    }
     if ((now - a.start) / 1000 >= a.end) {
       this.finish();
       this.schedule();
@@ -317,16 +331,26 @@ export class Engine {
     const softwarePlate=this.renderer.capped===true;
     if (
       a.lastPaint === undefined ||
-      now - a.lastPaint >= 1000 / (softwarePlate ? 20 : MODES[this.mode].fps) - 1
+      now - a.lastPaint >= 1000 / (a.slowCadence ? 12 : softwarePlate ? 20 : MODES[a.mode].fps) - 1
     ) {
       this.paint(a, now);
       a.lastPaint = now;
     }
     if(this.active!==a)return
-    if(a.previous!==undefined&&['Standard','Cinematic'].includes(this.mode)){
-      const late=now-a.previous>(softwarePlate?165:Math.max(51,2100/MODES[this.mode].fps))
-      a.slow=late?(a.slow||0)+1:0
-      if(a.slow>=6){this.setQuality('Lite');this.onState({status:'adaptive',mode:'Lite',reason:'frame-time'})}
+    if(a.previous!==undefined&&!a.slowCadence&&['Standard','Cinematic'].includes(a.mode)){
+      const late=now-a.previous>(softwarePlate?165:Math.max(51,2100/MODES[a.mode].fps));
+      a.slow=late?(a.slow||0)+1:0;
+      if(a.slow>=6){
+        if(a.critical){
+          a.slowCadence=true;
+        }else{
+          // Degrade this scene only. Each new rally and award gets a fresh
+          // decoder budget rather than inheriting an indefinite Lite mode.
+          a.mode='Lite';
+          this.renderer.resize(a.mode);
+          this.onState({status:'adaptive',mode:a.mode,reason:'frame-time'});
+        }
+      }
     }
     a.previous=now
     this.frame = this.raf((t) => this.tick(t));
@@ -390,6 +414,7 @@ export class Engine {
     this.mode = mode;
     this.renderer.resize(mode);
     if (this.active) {
+      this.active.mode=mode;this.active.waitUntil=0;this.active.slowCadence=false;this.active.slow=0;
       this.renderer.prepare?.(this.active.main, mode);
       this.active.end = Math.max(duration(this.active.main, mode),(this.clock()-this.active.start)/1000+.44);
       this.paint(this.active, this.clock());
