@@ -85,7 +85,7 @@ const PRECACHE = [
   './js/match-protocol.js','./js/live-shortcuts.js','./js/match-setup-draft.js','./js/match-rules.js','./js/match-transfer.js','./js/match-capture.js','./js/video-review.js','./js/video-clip.js','./js/screens/video-review.js',
   './js/match-tactics.js','./js/teach-ai.js','./js/teach-ai-scout.js','./js/teach-ai-cloud.js','./js/teach-ai-cloud-config.js','./js/screens/teach-ai.js','./js/lineup-analysis.js','./js/screens/lineup-analysis.js','./js/match-history.js','./js/screens/match-history.js',
   './js/screens/match-tactics.js',
-  './js/screens/match-protocol.js',
+  './js/screens/match-protocol.js','./js/player-match-review.js',
   './js/screens/lineup-picker.js',
   './js/screens/volleyball.js',
   './js/privacy.js','./js/backup-verify.js','./js/migration-preflight.js','./js/vault-layout.js','./js/device-checkpoint-migration.js',

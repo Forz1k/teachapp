@@ -23,6 +23,7 @@ import {readMatchSetup,writeMatchSetup,clearMatchSetup,setupToss,readyMatchSetup
 import {loadSavedOpponentRoster} from '../coach-opponents.js';
 import * as ui from '../ui.js';
 import {lineupPicker} from './lineup-picker.js';
+import {buildPlayerMatchReview} from '../player-match-review.js';
 const {el,openSheet,toast}=ui;
 const btn=(text,onclick,kind='')=>el('button',{type:'button',class:'btn '+kind,text,onclick});
 const p=text=>el('p',{text});
@@ -1768,6 +1769,65 @@ export function buildMatchReport(m){
   section('Детали очка',table(['Сет','Счёт','Команда','Причина','Автор','Ассист','Зона','Доп. ошибка'],s.timeline.filter(x=>x.type==='rally').map(x=>[x.set,x.score,sideName(d,x.side),V.reasons[x.kind],name(d,x.actor,x.player),x.assist?name(d,x.side,x.assist):'—',x.placement??'—',x.secondary?V.reasons[x.secondary.kind]+' · '+name(d,x.side==='ours'?'theirs':'ours',x.secondary.player):'—']))),
   section('Подписи',p('Первый судья __________________________'),p('Капитан '+d.teamName+' __________________________'),p('Капитан '+d.opponent+' __________________________'))]);
 }
+const reviewCoverage='Атаки в протоколе — результативные атаки (включая скидки) и ошибки атаки с указанным автором. Атаки, после которых мяч остался в игре, учитываются отдельно только в полных PRO-записях. Ноль означает, что действие не отмечено, а не что его не было.';
+
+function playerReviewDocument(review,player){
+ const match=review.team+' · '+review.opponent+' | '+review.score;
+ const summary=who=>[playerLabel(who),who.played?'Да':'Не отмечено',who.points,who.attackEnds,who.attackKills,who.aces,who.blocks,who.assists,who.errorCount];
+ const playerStats=who=>table(['Действие','Записано'],[
+  ['Личные очки',who.points],['Завершения атак в протоколе',who.attackEnds],['Результативные атаки (из них скидок)',who.attackKills+' ('+who.tipKills+')'],
+  ['Все попытки атаки в полных PRO-розыгрышах',who.proRallies?who.proAttacks+' · по '+who.proRallies+' розыгрышам':'Нет данных'],
+  ['Эйсы',who.aces],['Блоки, принёсшие очко',who.blocks],['Ассисты',who.assists],['Ошибки с указанным автором',who.errorCount]
+ ]);
+ return el('article',{class:'vp-report player-match-review'},[
+  el('div',{class:'vp-report-brand'},[el('strong',{text:'TeachApp'}),el('span',{text:'Только для внутреннего разбора'})]),
+  el('h1',{text:player?'Мой разбор матча':'Разбор матча · команда'}),
+  player?el('h2',{text:playerLabel(player)}):null,p(match),
+  p([review.date,'По партиям: '+review.sets.join(' / ')].filter(Boolean).join(' · ')),
+  p('Записано розыгрышей: '+review.rallies+' · с указанной причиной очка: '+review.detailed+'.'),
+  player?section('Что получилось',!player.played?p('Выход на площадку не отмечен в журнале.'):null,playerStats(player))
+   :section('Действия по игрокам',table(['Игрок','На площадке','Очки','Атаки¹','В очко','Эйсы','Блоки','Ассисты','Ошибки'],review.players.map(summary))),
+  player?section('Ошибки по протоколу',player.errors.length?table(['Что отмечено','Сколько','Партия, счёт после розыгрыша'],
+   player.errors.map(e=>[e.label,e.count,e.examples.slice(0,4).map(x=>'П'+x.set+' · '+x.score).join('; ')+(e.count>4?' и ещё '+(e.count-4):'')])):p('Ошибки на твоё имя не записаны. Это не означает, что в игре их не было.'))
+   :section('Ошибки по игрокам',...review.players.filter(x=>x.errors.length).map(x=>p(playerLabel(x)+': '+x.errors.map(e=>e.label+' · '+e.count).join('; '))),
+    review.unknownErrors.length?p('Отдельно, без указанного игрока: '+review.unknownErrors.map(e=>e.label+' · '+e.count).join('; ')+'.'):null,
+    !review.unknownErrors.length&&!review.players.some(x=>x.errors.length)?p('Ошибки нашей команды не уточнены в протоколе.'):null),
+  player?section('Что попробовать на тренировке',
+   ...(player.focus.length?player.focus.map(x=>el('div',{class:'player-review-focus'},[el('strong',{text:x.label}),p(x.exercise)]))
+    :[p('Нет записанных ошибок, чтобы выбрать упражнение автоматически. Выбери один эпизод с тренером и поставь цель на следующую тренировку.')]))
+   :section('Что отработать',...review.players.filter(x=>x.focus.length).map(x=>p(playerLabel(x)+': '+x.focus[0].exercise)),
+    !review.players.some(x=>x.focus.length)?p('Нет ошибок с указанным автором для персональных рекомендаций.'):null),
+  player?section('Самоанализ',p('Что получилось лучше всего? __________________________________________'),
+   p('Что попробую сделать иначе в следующем матче? _________________________')):null,
+  p((player?'':'¹ ')+reviewCoverage+' Отчёт не определяет техническую причину ошибки.')
+ ]);
+}
+
+export function openPlayerMatchReview(match,back=ui.closeSheet){
+ try{
+  const review=buildPlayerMatchReview(match.detail);
+  if(!review)return toast('Разбор доступен после завершения матча');
+  const picker=select([['','Вся команда · для тренера'],...review.players.map((player,i)=>[String(i),playerLabel(player)])],'0');
+  if(!review.players.length)picker.value='';
+  const body=el('div',{class:'player-review-body'}),chosen=()=>picker.value===''?null:review.players[Number(picker.value)];
+  const draw=()=>body.replaceChildren(playerReviewDocument(review,chosen()));
+  picker.onchange=draw;draw();
+  const print=()=>{
+   if(document.body.classList.contains('privacy-covered'))return;
+   document.getElementById('teachapp-print-report')?.remove();
+   const node=el('div',{id:'teachapp-print-report'},[playerReviewDocument(review,chosen())]);
+   const cleanup=()=>{node.remove();window.removeEventListener('afterprint',cleanup);};
+   document.body.append(node);
+   window.addEventListener('afterprint',cleanup,{once:true});
+   try{window.print();}catch{cleanup();toast('Печать недоступна на этом устройстве');}
+  };
+  openSheet(el('div',{class:'vp-stack cs-result-document'},[
+   el('h2',{text:'Разбор матча · PDF'}),field('Для кого',picker),
+   p('Для отправки спортсменке выберите её персональный отчёт. В окне печати выберите «Сохранить как PDF». Файл содержит имена и никуда не отправляется автоматически.'),
+   btn('Печать / сохранить PDF',print,'primary wide'),body,btn('Назад',back,'wide')
+  ]),{fullHeight:true});
+ }catch(e){toast(e.message);}
+}
 import {openMatchTactics} from './match-tactics.js';
 export function openMatchReport(m,back,rehearsal=false){
  try{
@@ -1836,7 +1896,8 @@ export function openMatchReport(m,back,rehearsal=false){
    ]),
    el('section',{class:'cs-result-block','aria-label':'Документ протокола'},[
     el('h3',{text:'Протокол'}),p('Журнал событий, расстановки, статистика и печать.'),el('div',{class:'cs-result-shortcuts'},[
-     btn('Просмотреть протокол',showProtocol,'wide'),btn('Печать / сохранить PDF',printReport,'wide')
+     btn('Просмотреть протокол',showProtocol,'wide'),btn('Печать / сохранить PDF',printReport,'wide'),
+     game.finished&&!rehearsal?btn('Разбор для игроков · PDF',()=>openPlayerMatchReview(m),'primary wide'):null
     ])
    ]),
    btn('Назад',leave,'wide')

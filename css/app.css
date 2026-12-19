@@ -1043,3 +1043,15 @@ body.privacy-covered {overflow:hidden;}
 .teach-ai-topics { display:grid; grid-template-columns:repeat(auto-fit,minmax(min(100%,9rem),1fr)); gap:.4rem; }
 .teach-ai-topics .btn { white-space:normal; min-width:0; height:auto; min-height:44px; }
 .teach-ai progress { width:100%; }
+
+/* Private post-match review; the existing print root hides app controls. */
+.player-match-review{overflow-wrap:anywhere;min-width:0}
+.player-match-review .player-review-focus{border-inline-start:3px solid #800020;padding-inline-start:10px;margin-block:8px}
+.player-match-review .player-review-focus p{margin-block:4px 0}
+@media print{
+ #teachapp-print-report .player-match-review{font-size:10pt;line-height:1.35}
+ #teachapp-print-report .player-match-review h1{font-size:21pt;margin:6pt 0}
+ #teachapp-print-report .player-match-review h2{font-size:15pt;margin:5pt 0}
+ #teachapp-print-report .player-match-review h1,#teachapp-print-report .player-match-review h2{break-after:avoid}
+ #teachapp-print-report .player-match-review .player-review-focus{break-inside:avoid}
+}
