@@ -1,3 +1,4 @@
+import {v7Online,v7Style} from './volley-v7-assets.mjs';
 /* tools/validate.mjs — проверка целостности проекта перед публикацией:
    синтаксис модулей, наличие всех файлов из precache-списка, валидность манифеста. */
 
@@ -47,6 +48,16 @@ if(precached.has(arenaEntry)){
   if (!fanPrecache.has(arenaEntry)) bad('Нет контроллера 3D-повтора в кеше зрителя: '+arenaEntry);
 }
 
+if(precached.has(v7Style)){
+ const fanList=readFileSync('fan-sw.js','utf8').match(/const shellFiles=\[([\s\S]*?)\];/);
+ const fanPrecache=new Set([...(fanList?.[1]??'').matchAll(/'([^']+)'/g)].map(entry=>entry[1]));
+ for(const asset of v7Online){
+  if(!existsSync(asset))bad('Нет ресурса V7: '+asset);
+  if(precached.has(asset)||fanPrecache.has(asset))bad('Медиа или код V7 попали в precache: '+asset);
+ }
+ if(!fanPrecache.has(v7Style))bad('Нет листа стилей V7 у зрителя');
+}
+
 if (!list) {
   bad('не найден PRECACHE');
 } else {
@@ -82,7 +93,8 @@ for (const m of modules) {
     const target=relative(process.cwd(),resolve(dirname(m),pathname)).replaceAll('\\','/');
     if(!target||target.startsWith('../')||!existsSync(target))bad(`${m} → ${imp} не найден`);
     const deferredArenaEdge=m===arenaEntry&&syntax.startsWith('import(')&&!query&&target===arenaLazy[0];
-    if(precached.has(m)&&!precached.has(target)&&!deferredArenaEdge)bad('В кеше нет зависимости '+target+' для '+m);
+    const deferredV7Edge=precached.has(v7Style)&&m==='js/public-view.js'&&syntax.startsWith('import(')&&!query&&target==='js/volley26-fx-v7/session.js';
+    if(precached.has(m)&&!precached.has(target)&&!deferredArenaEdge&&!deferredV7Edge)bad('В кеше нет зависимости '+target+' для '+m);
     if(onlineOnly.has(m)&&!precached.has(target)&&!onlineOnly.has(target))bad('Нет зависимости редактора в пакете '+target+' для '+m);
   }
 }

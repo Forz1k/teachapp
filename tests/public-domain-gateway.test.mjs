@@ -116,3 +116,25 @@ test('both exact Volley26 stylesheet fonts load through the production gateway m
  }
  assert.equal(fetch.mock.callCount(),2);
 });
+
+test('V7 gateway accepts only reviewed art; seeks are forwarded to immutable source paths',async t=>{
+ const mock=t.mock.method(globalThis,'fetch',async(url,init)=>{
+  assert.equal(url,pages+'/icons/volley26-fx-v7/gallery/0.mp4');
+  assert.equal(init.redirect,'manual');
+  assert.equal(init.headers.get('range'),'bytes=0-8');
+  assert.equal(init.headers.get('if-range'),'"scene"');
+  assert.equal(init.headers.has('authorization'),false);
+  assert.equal(init.headers.has('cookie'),false);
+  return new Response('123456789',{status:206,headers:{'Content-Type':'video/mp4','Content-Range':'bytes 0-8/9','Accept-Ranges':'bytes','Set-Cookie':'untrusted=1'}});
+ });
+ const res=await handle('/icons/volley26-fx-v7/gallery/0.mp4?ignored=1',{headers:{range:'bytes=0-8','if-range':'"scene"',cookie:'not-forwarded',authorization:'not-forwarded'}});
+ assert.equal(res.status,206);assert.equal(res.headers.get('content-range'),'bytes 0-8/9');assert.equal(res.headers.get('set-cookie'),null);
+ for(const path of ['media/0.mp4','plates/save.mp4','gallery/data.js','models/portrait.png','MVP/Golden_Champion_16x9.mp4','fallback/0.mp4','plates/0.mp4'])assert.equal((await handle('/icons/volley26-fx-v7/'+path)).status,404,path);
+ assert.equal((await handle('/icons/volley26-fx-v7/gallery/0.mp4',{headers:{range:'bytes=0-8,20-30'}})).status,416);
+ assert.equal(mock.mock.callCount(),1);
+});
+
+test('V7 gateway refuses incorrect MIME even when Pages returns a successful response',async t=>{
+ t.mock.method(globalThis,'fetch',async()=>new Response('not binary',{headers:{'Content-Type':'text/html'}}));
+ for(const path of ['fallback/tip.v26','models/kit.png','fonts/oswald.woff','plates/tip.mp4']) assert.equal((await handle('/icons/volley26-fx-v7/'+path)).status,502,path);
+});

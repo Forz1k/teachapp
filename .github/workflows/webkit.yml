@@ -50,6 +50,12 @@ jobs:
           TA_VOLLEY26_OWNER_PROOF: "1"
           TA_VOLLEY26_SHOTS: ${{ runner.temp }}/volley26-v4-webkit
         run: node tools/volley26-redesign-v4-smoke.mjs "$RUNNER_TEMP/teachapp-candidate"
+      - name: Test full V7 graphics from actual closed scorer in Chromium and WebKit
+        if: github.ref == 'refs/heads/main' || github.head_ref == 'feat/volley26-v7-release-preflight'
+        timeout-minutes: 4
+        run: |
+          node tools/volley-v7-release-smoke.mjs "$RUNNER_TEMP/teachapp-candidate"
+          VOLLEY_LAB_BROWSER=webkit VOLLEY_V7_REQUIRE_JPEG=1 node tools/volley-v7-release-smoke.mjs "$RUNNER_TEMP/teachapp-candidate"
       - name: Verify the viewer LIVE scoreboard fits on the first screen
         timeout-minutes: 2
         run: node tools/viewer-live-fold-smoke.mjs "$RUNNER_TEMP/teachapp-candidate"

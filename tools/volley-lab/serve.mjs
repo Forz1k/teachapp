@@ -15,7 +15,7 @@ if(!Number.isInteger(port)||port<0||port>65535)throw Error('Invalid port');
 const mime={'.html':'text/html; charset=utf-8','.js':'text/javascript; charset=utf-8','.css':'text/css; charset=utf-8','.json':'application/json','.webmanifest':'application/manifest+json','.svg':'image/svg+xml','.png':'image/png','.webp':'image/webp'};
 const csp="default-src 'self'; connect-src 'self'; script-src 'self' 'unsafe-inline'; style-src 'self' 'unsafe-inline'; img-src 'self' data: blob:; media-src 'self' blob: data:; worker-src 'self' blob:; frame-src 'none'; frame-ancestors 'none'; form-action 'self'; base-uri 'self'; object-src 'none'";
 const client=`
- globalThis.__teachappRehearsal=Object.freeze({...globalThis.__teachappRehearsal, club:true});
+ globalThis.__teachappRehearsal=Object.freeze({...globalThis.__teachappRehearsal, club:true,releaseFxV7:true});
  const choice=new URL(location.href).searchParams.get('lab-view')||sessionStorage.getItem('volley-lab-view')||'upcoming';
  sessionStorage.setItem('volley-lab-view',choice);
  globalThis.turnstile={render(_target,opts){queueMicrotask(()=>opts.callback('volley-lab-token'));return 'lab';},remove(){}};
@@ -113,6 +113,27 @@ const server=createServer(async(req,res)=>{
   if(u.pathname.startsWith('/api/'))return await localApi(req,res,u.pathname,u.searchParams.get('scenario'));
   if(u.pathname==='/__volley_lab/mock')return await mock(req,res,u.searchParams);
   if(!['GET','HEAD'].includes(req.method))return json(res,null,405);
+  // The exact published static package with normal video capabilities.
+  if(u.pathname.startsWith('/icons/volley26-fx-v7/')){
+   const file=resolve(root,'.'+u.pathname);
+   const mime={'.mp4':'video/mp4','.v26':'application/octet-stream','.png':'image/png','.woff':'font/woff'};
+   const type=mime[extname(file)];
+   if(!file.startsWith(resolve(root,'icons/volley26-fx-v7')+sep)||!type||file!==await realpath(file))return json(res,null,404);
+   if(type==='video/mp4'&&req.method==='GET'&&process.env.VOLLEY_V7_REQUIRE_JPEG==='1'){
+    res.writeHead(415);res.end();return;
+   }
+   const bytes=await readFile(file),headers={'Content-Type':type};
+   if(extname(file)==='.mp4'){
+    headers['Accept-Ranges']='bytes';
+    if(req.headers.range){
+     const m=/^bytes=(\d+)-(\d*)$/.exec(req.headers.range);
+     const start=m?Number(m[1]):-1,end=m?Math.min(m[2]?Number(m[2]):bytes.length-1,bytes.length-1):-1;
+     if(!Number.isSafeInteger(start)||start<0||start>=bytes.length||end<start){res.writeHead(416,{...headers,'Content-Range':'bytes */'+bytes.length});res.end();return;}
+     res.writeHead(206,{...headers,'Content-Range':`bytes ${start}-${end}/${bytes.length}`,'Content-Length':end-start+1});res.end(req.method==='HEAD'?null:bytes.subarray(start,end+1));return;
+    }
+   }
+   res.writeHead(200,{...headers,'Content-Length':bytes.length});res.end(req.method==='HEAD'?null:bytes);return;
+  }
   const rel=decodeURIComponent(u.pathname.endsWith('/')?u.pathname+'index.html':u.pathname);
   const file=resolve(root,'.'+rel);
   if(!file.startsWith(root+sep)||!mime[extname(file)]||file!==await realpath(file))return json(res,null,404);

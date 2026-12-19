@@ -35,6 +35,35 @@ import {readPublicCourt} from './public-court-data.js';
 import {createMatchScoreboard} from './public-match-scoreboard.js';
 import {readViewerSummary,writeViewerSummary,clearViewerSummary,summaryLifetime,viewerSummaryKey,viewerNoticeKinds,readViewerNotices,writeViewerNotices,noticeKind,mountViewerInstall} from './public-viewer-pwa.js';
 const lab=rehearsalLab();
+// The release and isolated browser acceptance both use this exact viewer
+// lifecycle. This is read-only and stays disabled without working media.
+let v7Session=null,v7Host=null,v7Pending=null,v7Latest=null,v7Unavailable=false;
+function stopV7({dispose=false}={}){
+ v7Latest=null;
+ if(dispose){v7Session?.dispose();v7Session=null;v7Host=null;}
+ else v7Session?.stop();
+}
+function updateV7(match,team,{fresh,incremental}){
+ const canonical=primaryPage&&!testId&&location.origin===audienceOrigin;
+ const rehearsal=!!(lab?.releaseFxV7&&testId&&deviceTest);
+ const host=liveCourt?.node;
+ if((!canonical&&!rehearsal)||!fresh||(!match?.courtMotion&&!(v7Session&&match?.status==='finished'))||!host?.isConnected||document.hidden||
+    tab!=='overview'||!motionAllowed()||document.documentElement.dataset.motion!=='full'){
+  stopV7({dispose:!host?.isConnected});return [];
+ }
+ v7Latest={host,match,team,fresh,incremental};
+ if(v7Session&&v7Host===host)return v7Session.accept(match,team,{fresh,incremental});
+ if(v7Unavailable||v7Pending)return [];
+ if(v7Session){v7Session.dispose();v7Session=null;v7Host=null;}
+ v7Pending=import('./volley26-fx-v7/session.js').then(m=>m.connectV7(host)).then(session=>{
+  if(!session){v7Unavailable=true;return;}
+  if(v7Latest?.host!==host||!host.isConnected){session.dispose();return;}
+  v7Session=session;v7Host=host;
+  // Do not play any events received while the module/assets were loading.
+  const last=v7Latest;session.accept(last.match,last.team,{fresh:last.fresh,incremental:false});
+ }).catch(()=>{v7Unavailable=true;}).finally(()=>{v7Pending=null;});
+ return [];
+}
 const root=document.getElementById('portal'),connection=document.getElementById('connection'),nav=document.getElementById('portal-nav');
 const el=(tag,cls,text,...children)=>{const n=document.createElement(tag);if(cls)n.className=cls;if(text!=null)n.textContent=String(text);n.append(...children.filter(Boolean));return n;};
 const scoreboard=createMatchScoreboard({document,window});
@@ -1608,6 +1637,7 @@ function compactPremiumFanTools(parts,matchId){
 }
 let awardStage=null;
 function draw({celebrate=null,spotlightKey=null}={}){
+ if(tab!=='overview'||!viewerFreshness(data,{connected,awaitingSnapshot}).fresh)stopV7();
  if(summary&&(Date.now()<summary.savedAt||Date.now()-summary.savedAt>=summaryLifetime)){summary=null;clearViewerSummary(viewerStorage);}
  if(summary&&!data){showOfflineSummary();return;}
 
@@ -1659,6 +1689,14 @@ function draw({celebrate=null,spotlightKey=null}={}){
    if(focusedSelect)[...root.querySelectorAll('select')].find(n=>n.getAttribute('aria-label')===focusedSelect)?.focus({preventScroll:true});
   if(matchTabFocused)([...root.querySelectorAll('[data-live-match-tab]')].find(n=>n.dataset.liveMatchTab===matchTabFocused)||root.querySelector('[data-live-match-tab][aria-selected=true]'))?.focus({preventScroll:true});
   scoreboard.sync(root);watchFlames();
+  if(!v7Session&&!v7Pending&&liveCourt&&keep.has(liveCourt.node)&&f.fresh&&!f.clockMismatch){
+   const request=new URL(shareLink).searchParams;
+   const candidate=data?.match;
+   if(candidate&&!request.has('archive')&&
+      (request.has('match')?request.get('match')===candidate.id:state.match?.id===candidate.id)){
+    updateV7(candidate,teamName(),{fresh:true,incremental:false});
+   }
+  }
   if(matchControl)[...root.querySelectorAll('[data-match-control]')].find(n=>n.getAttribute('data-match-control')===matchControl)?.focus({preventScroll:true});
   else if(rallyFocused)root.querySelector('.rally-slider')?.focus({preventScroll:true});
   if(effectFocused)root.querySelector('[data-effect="'+effectFocused+'"]')?.focus({preventScroll:true});
@@ -2038,7 +2076,7 @@ supportControl?.addEventListener('keydown',e=>{if(e.key==='Escape')closeSupportN
 supportNote?.addEventListener('keydown',e=>{if(e.key==='Escape'){closeSupportNote();supportControl?.focus();}});
 
 const motionControl=document.getElementById('fan-motion');
-function viewerMotion(value){const v=normalizeMotion(value);document.documentElement.dataset.motion=v;if(motionControl){motionControl.textContent='Анимации: '+motionModes[v];motionControl.setAttribute('aria-label','Анимации: '+motionModes[v]+'; нажмите для смены режима');}try{window.localStorage.setItem('teachapp:viewer-motion',v);}catch{}}
+function viewerMotion(value){const v=normalizeMotion(value);if(v!=='full')stopV7();document.documentElement.dataset.motion=v;if(motionControl){motionControl.textContent='Анимации: '+motionModes[v];motionControl.setAttribute('aria-label','Анимации: '+motionModes[v]+'; нажмите для смены режима');}try{window.localStorage.setItem('teachapp:viewer-motion',v);}catch{}}
 try{viewerMotion(window.localStorage.getItem('teachapp:viewer-motion'));}catch{viewerMotion('full');}
 if(motionControl)motionControl.onclick=()=>{const modes=['full','subtle','off'];viewerMotion(modes[(modes.indexOf(document.documentElement.dataset.motion)+1)%3]);};
 const theme=document.getElementById('theme');
@@ -2092,7 +2130,7 @@ try{
   window.addEventListener('storage',change);return source;
  }
  function startStream(){
-  if(closed)return;liveVoice.stop();clearRetry();stream?.close();current=null;const token=++generation;connected=false;awaitingSnapshot=true;problem='';hideFanNotice();draw();
+  if(closed)return;stopV7();liveVoice.stop();clearRetry();stream?.close();current=null;const token=++generation;connected=false;awaitingSnapshot=true;problem='';hideFanNotice();draw();
   if(!deviceTest&&navigator.onLine===false){problem='Нет интернета. Проверьте подключение.';draw();return;}
   const source=deviceTest?localTestFeed():new EventSource(target.address);stream=source;
   const active=()=>!closed&&generation===token;
@@ -2148,6 +2186,8 @@ try{
      }
     }
     if(!same||!wasConnected||nextStale!==lastStale||nextMode!==lastMode)draw({celebrate,spotlightKey});else if(next){const updated=root.querySelector('.portal-updated');if(updated)updated.textContent='Последнее обновление: '+format(next.updatedAt,{dateStyle:'short',timeStyle:'medium'});const age=root.querySelector('.portal-age');if(age)age.textContent=ageText(viewerFreshness(data,{connected,awaitingSnapshot}));}
+    // Run after draw so the court element is already in its final position.
+    updateV7(next?.match,teamName(),{fresh:Boolean(onAir&&noticeFresh.fresh&&!noticeFresh.clockMismatch),incremental});
     if(onAir&&signal){
      const feedback=signal.drama&&storyRepeated?liveCommentary(next.match,teamName(),{includeDrama:false}):signal;
      if(feedback)playFanFeedback(feedback,next.match.id);
@@ -2156,8 +2196,8 @@ try{
    }catch{connected=false;awaitingSnapshot=true;problem='Не удалось прочитать обновление. Ожидаем повторного подключения.';useOfflineSummary();source.close();generation++;draw();retryTimer=setTimeout(startStream,2000);}
   }
   source.addEventListener('put',receive);source.addEventListener('patch',receive);
-  source.onerror=()=>{if(!active())return;liveVoice.stop();clearRallyBanner();connected=false;awaitingSnapshot=true;forgetTournamentLinks();current=null;problem='Не удалось подключиться. Проверьте ссылку или интернет.';useOfflineSummary();draw();};
-  const revoked=message=>{if(!active())return;liveVoice.stop();settleFanCard(null,true);source.close();generation++;connected=false;awaitingSnapshot=true;current=null;data=null;summary=null;if(summaryAllowed)clearViewerSummary(viewerStorage);resetArchive();hideFanNotice();received=true;problem=message;draw();};
+  source.onerror=()=>{if(!active())return;stopV7();liveVoice.stop();clearRallyBanner();connected=false;awaitingSnapshot=true;forgetTournamentLinks();current=null;problem='Не удалось подключиться. Проверьте ссылку или интернет.';useOfflineSummary();draw();};
+  const revoked=message=>{if(!active())return;stopV7();liveVoice.stop();settleFanCard(null,true);source.close();generation++;connected=false;awaitingSnapshot=true;current=null;data=null;summary=null;if(summaryAllowed)clearViewerSummary(viewerStorage);resetArchive();hideFanNotice();received=true;problem=message;draw();};
   source.addEventListener('cancel',()=>revoked('Страница недоступна'));source.addEventListener('auth_revoked',()=>revoked('Доступ отозван'));
  }
  reconnectViewer=startStream;startStream();
@@ -2168,7 +2208,7 @@ try{
  };
  window.addEventListener('storage',onSummaryChange);
  window.addEventListener('offline',offline);window.addEventListener('online',startStream);
- const visible=()=>{if(document.hidden){const hadAward=!!identityView?.mvp;clearIdentityDisplay();liveCourt?.setVisible(false);if(hadAward)draw();liveVoice.stop();clearRallyBanner();return;}if(!connected||awaitingSnapshot)startStream();else draw();};document.addEventListener('visibilitychange',visible);
- window.addEventListener('pagehide',()=>{closed=true;clearIdentityDisplay();liveCourt?.suspend();liveVoice.stop();clearRallyBanner();clearRetry();stream?.close();clearInterval(clock);if(fanAudio)void fanAudio.close().catch(()=>{});if(fanVibration&&vibrationSupported())try{window.navigator.vibrate(0);}catch{}window.removeEventListener('storage',onSummaryChange);window.removeEventListener('offline',offline);window.removeEventListener('online',startStream);document.removeEventListener('visibilitychange',visible);},{once:true});window.addEventListener('pageshow',e=>{if(e.persisted)location.reload();});
+ const visible=()=>{if(document.hidden){stopV7();const hadAward=!!identityView?.mvp;clearIdentityDisplay();liveCourt?.setVisible(false);if(hadAward)draw();liveVoice.stop();clearRallyBanner();return;}if(!connected||awaitingSnapshot)startStream();else draw();};document.addEventListener('visibilitychange',visible);
+ window.addEventListener('pagehide',()=>{closed=true;stopV7({dispose:true});clearIdentityDisplay();liveCourt?.suspend();liveVoice.stop();clearRallyBanner();clearRetry();stream?.close();clearInterval(clock);if(fanAudio)void fanAudio.close().catch(()=>{});if(fanVibration&&vibrationSupported())try{window.navigator.vibrate(0);}catch{}window.removeEventListener('storage',onSummaryChange);window.removeEventListener('offline',offline);window.removeEventListener('online',startStream);document.removeEventListener('visibilitychange',visible);},{once:true});window.addEventListener('pageshow',e=>{if(e.persisted)location.reload();});
  const clock=setInterval(()=>{if(tab==='teams')void refreshCoachingStaff();if(!data){if(summary&&Date.now()-summary.savedAt>=summaryLifetime)draw();return;}if(!document.hidden&&connected&&!awaitingSnapshot&&!mediaBusy&&Date.now()-mediaLastRead>=60000&&(mediaVisible()||!testId&&noticePrefs.includes('news')||root.querySelector('.matchday-home:is([data-edition="club"],[data-edition="final"])')))void loadMedia();if(!document.hidden)root.querySelector('.prediction-card')?.refreshPrediction?.();checkFanReminder();const state=selectedState(data),f=viewerFreshness(data,{connected,awaitingSnapshot}),stale=f.stale;if(localDay(Date.now())!==paintedDay||state.mode!==lastMode||stale!==lastStale){draw();return;}tickFanTimeout(data.match,f.fresh);void reactionDisplay?.refresh?.();const age=root.querySelector('.portal-age');if(age)age.textContent=ageText(f);if(tab==='overview'&&(state.mode==='upcoming'||state.preMatch)){const remaining=state.preMatch?preparationTiming(data,state.preMatch)?.remaining:state.remaining;const row=root.querySelector('.hero .countdown-row,.v26-design-next .countdown-row');if(row&&state.preMatch)row.hidden=!(remaining>0);if(row&&remaining>0)row.querySelectorAll('.clock strong').forEach((n,i)=>{const value=String(countdown(remaining)[i]).padStart(2,'0');if(n.textContent===value)return;n.textContent=value;if(i<3&&!document.hidden)animateOnce(n,'score',{duration:200});});}},1000);
 }catch(error){if(error.message!=='rehearsal-disabled'){received=true;invalidLink=!archiveAddress;problem=invalidLink?'Откройте постоянную ссылку, которую отправил тренер.':'Не удалось подключиться. Проверьте интернет или обновите страницу.';if(invalidLink&&share)share.disabled=true;draw();}}
