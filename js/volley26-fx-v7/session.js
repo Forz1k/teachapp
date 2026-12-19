@@ -20,7 +20,7 @@ export async function connectV7(host,{requireMedia=true}={}){
  const canvas=document.createElement('canvas');
  canvas.dataset.volleyFxV7='';canvas.hidden=true;canvas.setAttribute('aria-hidden','true');
  const visual=await makeVisual(canvas,'Standard');
- const renderer={...visual,draw(frame){
+ const renderer={...visual,get capped(){return visual.capped;},draw(frame){
   canvas.hidden=false;canvas.dataset.source=visual.source(frame.event);visual.draw(frame);
  },clear(){canvas.hidden=true;delete canvas.dataset.effect;delete canvas.dataset.source;visual.clear();},
  dispose(){visual.dispose();canvas.remove();}};
