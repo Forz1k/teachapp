@@ -599,6 +599,41 @@ try{
  await p.getByText('TeachAI Live · итоги партии',{exact:true}).tap();
  await p.getByText('На подаче: 3/3 · на приёме: 0/0 выигранных мячей.',{exact:true}).waitFor();
  assert.equal(await nextSet.getByRole('button',{name:'Начать партию',exact:true}).isEnabled(),true);
+ // Saved match → private report → print only the selected player.
+ const reviewPage=await ctx.newPage();reviewPage.on('pageerror',error=>errors.push(error.message));
+ await reviewPage.goto(url);
+ await reviewPage.evaluate(async()=>{
+  const C=await import('/js/coach.js'),UI=await import('/js/screens/match-protocol.js'),R=await import('/js/match-rules.js'),M=await import('/js/model.js');
+  const team=await C.saveTeam({name:'Демо команда самоанализа'}),players=[];
+  for(let i=1;i<=6;i++)players.push(await C.savePlayer({teamId:team.id,name:'Тестовая спортсменка '+i,number:i,position:'universal'}));
+  const ids=players.map(x=>x.id);
+  let d=await C.startDetailedMatch({teamId:team.id,teamName:team.name,date:M.todayIso(),opponent:'Демо соперник',ourPlayers:players,
+   awayPlayers:[],roster:ids,lineup:ids,awayLineup:[],libero:null,scheme:'5-1',bestOf:1,target:3,decider:3,firstServe:'ours',regulation:R.legacyRegulation});
+  for(const [side,kind,player] of [['ours','ace',ids[0]],['theirs','serveError',ids[0]],['ours','kill',ids[2]],['ours','point',null]]) {
+   d=await C.changeLiveMatch(d.id,d.revision,{type:'rally',side,kind,player});
+  }
+  window.print=()=>{};
+  UI.openMatchReport(await C.finishLiveMatch(d.id,d.revision));
+ });
+ await reviewPage.getByRole('button',{name:'Разбор для игроков · PDF',exact:true}).tap();
+ const out=reviewPage.locator('.player-review-body');
+ await out.getByRole('heading',{name:'Мой разбор матча',exact:true}).waitFor();
+ await out.getByText('Ошибка подачи',{exact:true}).first().waitFor();
+ assert.equal(await out.getByText(/Тестовая спортсменка 2/).count(),0);
+ await reviewPage.getByLabel('Для кого').selectOption('');
+ await out.getByRole('heading',{name:'Разбор матча · команда',exact:true}).waitFor();
+ assert.equal(await out.getByText(/Тестовая спортсменка 2/).count(),1);
+ await reviewPage.getByLabel('Для кого').selectOption('0');
+ await reviewPage.getByRole('button',{name:'Печать / сохранить PDF',exact:true}).tap();
+ const printable=reviewPage.locator('#teachapp-print-report');
+ assert.equal(await printable.count(),1);
+ assert.equal(await printable.getByText(/Тестовая спортсменка 2/).count(),0);
+ await reviewPage.evaluate(()=>dispatchEvent(new Event('afterprint')));
+ assert.equal(await printable.count(),0);
+ await reviewPage.getByRole('dialog',{name:'Разбор матча · PDF'}).getByRole('button',{name:'Назад',exact:true}).tap();
+ await reviewPage.getByRole('button',{name:'Разбор для игроков · PDF',exact:true}).waitFor();
+ await reviewPage.close();
+ console.log('PLAYER MATCH REVIEW PASS: saved result, personal and team views, private print output');
  assert.deepEqual(errors,[]);
  console.log('PREMATCH MOBILE '+(chrome?'CHROMIUM':'WEBKIT')+' PASS: tap-through, saved incomplete input and wizard step, locked 50/50 draw, explicit toss and ready hints, one-click start, atomic draft consumption, publication settings round trip and confirmation details, opted-in offline announcement without duplicates; only a separate public tournament label goes to a compatible server; coach court at 320px, direct substitution and recorded side switch; judge mode, single score, undo, timeout, recent-history edit and position-first scoring shortcuts; court correction with cancel, saved reopen, undo and read-only layers; match point, comeback milestones, and undo.');
 }finally{try{await b?.close();}finally{await new Promise(resolve=>server.close(resolve));}}
