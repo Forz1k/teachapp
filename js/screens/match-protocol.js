@@ -1816,7 +1816,8 @@ export function openPlayerMatchReview(match,back=ui.closeSheet){
    if(document.body.classList.contains('privacy-covered'))return;
    document.getElementById('teachapp-print-report')?.remove();
    const node=el('div',{id:'teachapp-print-report'},[playerReviewDocument(review,chosen())]);
-   const cleanup=()=>{node.remove();window.removeEventListener('afterprint',cleanup);};
+   const cleanup=()=>{node.remove();document.documentElement.classList.remove('printing-player-review');window.removeEventListener('afterprint',cleanup);};
+   document.documentElement.classList.add('printing-player-review');
    document.body.append(node);
    window.addEventListener('afterprint',cleanup,{once:true});
    try{window.print();}catch{cleanup();toast('Печать недоступна на этом устройстве');}
@@ -1897,7 +1898,7 @@ export function openMatchReport(m,back,rehearsal=false){
    el('section',{class:'cs-result-block','aria-label':'Документ протокола'},[
     el('h3',{text:'Протокол'}),p('Журнал событий, расстановки, статистика и печать.'),el('div',{class:'cs-result-shortcuts'},[
      btn('Просмотреть протокол',showProtocol,'wide'),btn('Печать / сохранить PDF',printReport,'wide'),
-     game.finished&&!rehearsal?btn('Разбор для игроков · PDF',()=>openPlayerMatchReview(m),'primary wide'):null
+     game.finished&&!rehearsal?btn('Разбор для игроков · PDF',()=>openPlayerMatchReview(m,()=>ui.coachWorkspaceId()==='match-result'?ui.closeSheet():openMatchReport(m,back,rehearsal)),'primary wide'):null
     ])
    ]),
    btn('Назад',leave,'wide')

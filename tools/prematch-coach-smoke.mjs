@@ -630,6 +630,8 @@ try{
  assert.equal(await printable.getByText(/Тестовая спортсменка 2/).count(),0);
  await reviewPage.evaluate(()=>dispatchEvent(new Event('afterprint')));
  assert.equal(await printable.count(),0);
+ await reviewPage.getByRole('dialog',{name:'Разбор матча · PDF'}).getByRole('button',{name:'Назад',exact:true}).tap();
+ await reviewPage.getByRole('button',{name:'Разбор для игроков · PDF',exact:true}).waitFor();
  await reviewPage.close();
  console.log('PLAYER MATCH REVIEW PASS: saved result, personal and team views, private print output');
  assert.deepEqual(errors,[]);

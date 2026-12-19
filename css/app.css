@@ -1049,7 +1049,9 @@ body.privacy-covered {overflow:hidden;}
 .player-match-review .player-review-focus{border-inline-start:3px solid #800020;padding-inline-start:10px;margin-block:8px}
 .player-match-review .player-review-focus p{margin-block:4px 0}
 @media print{
- #teachapp-print-report .player-match-review{font-size:10pt;line-height:1.35}
+ @page teachapp-player-review{size:A4;margin:12mm}
+ html.printing-player-review,html.printing-player-review body{background:#fff!important}
+ #teachapp-print-report .player-match-review{page:teachapp-player-review;font-size:10pt;line-height:1.35;margin:0}
  #teachapp-print-report .player-match-review h1{font-size:21pt;margin:6pt 0}
  #teachapp-print-report .player-match-review h2{font-size:15pt;margin:5pt 0}
  #teachapp-print-report .player-match-review h1,#teachapp-print-report .player-match-review h2{break-after:avoid}
