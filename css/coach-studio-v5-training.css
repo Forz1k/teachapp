@@ -118,3 +118,59 @@
  .cs-training-form [data-selected=true]>.cs-training-plan-grid{order:0}
  .cs-training-form [data-selected=true] .cs-training-editor{grid-row:1}
 }
+
+/* Training Studio catalogue: uses the current Coach Studio theme tokens. */
+.cs-training-form .ts-filter-row{display:flex;flex-wrap:wrap;gap:8px;margin:8px 0}
+.cs-training-form .ts-filter-row select{flex:1 1 155px;min-width:0;max-width:100%;min-height:44px}
+.cs-training-form .ts-filter-row button{min-height:44px}
+.cs-training-form .ts-library-card{min-width:0;border:1px solid var(--sep);border-radius:11px;background:var(--card);overflow:hidden}
+.cs-training-form .ts-library-card .cs-training-library-item{display:flex;flex-direction:column;align-items:flex-start;width:100%;height:auto;min-height:44px;text-align:left;border:0;border-radius:0;gap:5px;padding:8px;white-space:normal;overflow-wrap:anywhere}
+.cs-training-form .ts-library-card .cs-training-library-item .cs-training-library-add{align-self:flex-end;margin-top:auto}
+.cs-training-form .ts-library-detail{padding:7px;min-width:0;border-top:1px solid var(--sep)}
+.cs-training-form .ts-library-detail summary{cursor:pointer;font-size:.8rem;min-height:36px;display:flex;align-items:center;color:var(--text-2)}
+.cs-training-form .ts-library-card:has(.ts-library-detail[open]){grid-column:span 2}
+.cs-training-form .ts-diagram{margin:0;min-width:0;width:100%;display:grid;gap:6px}
+.cs-training-form .ts-diagram svg{display:block;width:100%;height:auto;border-radius:8px;max-height:300px;background:#152333}
+.cs-training-form .ts-compact svg{height:88px;object-fit:contain}
+.cs-training-form .ts-compact{pointer-events:none}
+.cs-training-form .ts-diagram figcaption,.cs-training-form .ts-meta,.cs-training-form .ts-detail small{font-size:.77rem;line-height:1.45;color:var(--text-2);overflow-wrap:anywhere}
+.cs-training-form .ts-detail{display:grid;gap:8px;min-width:0;text-align:left;overflow-wrap:anywhere}
+.cs-training-form .ts-method{display:grid;gap:3px;margin:0;font-size:.82rem;line-height:1.5}
+.cs-training-form .ts-method dt{font-weight:750;color:var(--text);margin-top:5px}
+.cs-training-form .ts-method dd{margin:0;color:var(--text-2)}
+.cs-training-form .ts-badge{display:inline-flex;align-items:center;align-self:flex-start;border-radius:6px;padding:3px 6px;background:#fff0cd;color:#654100;font-weight:750;font-size:.71rem}
+.cs-training-form .ts-featured-note{padding:7px 9px;border-inline-start:3px solid #d5a74a;background:var(--card-2);font-size:.8rem}
+.cs-training-form .ts-warning{color:var(--accent-ink);font-weight:650;font-size:.77rem}
+.cs-training-form .ts-pagination{grid-column:1/-1;display:flex;align-items:center;justify-content:space-between;gap:6px;padding:4px 0;font-size:.8rem}
+.cs-training-form .ts-pagination button{min-height:44px}
+.cs-training-form .ts-live-panel{display:grid;gap:8px;padding:14px;border:1px solid var(--sep);border-radius:12px;background:var(--card)}
+.cs-training-form .ts-live-panel h4,.cs-training-form .ts-live-panel p{margin:0}
+.cs-training-form .ts-clock{font-size:clamp(2rem,7vw,3.8rem);font-variant-numeric:tabular-nums;color:var(--accent-ink);letter-spacing:-.025em}
+.cs-training-form .ts-live-controls{display:flex;gap:8px;flex-wrap:wrap}
+.cs-training-form .ts-live-controls button{min-height:44px}
+.cs-training-form .ts-live-controls button[hidden]{display:none}
+@media(max-width:730px){.cs-training-form .cs-training-library{grid-template-columns:repeat(2,minmax(0,1fr))}.cs-training-form .ts-library-card:has(.ts-library-detail[open]){grid-column:1/-1}}
+@media(max-width:380px){.cs-training-form .cs-training-library{grid-template-columns:minmax(0,1fr)}}
+
+.cs-training-form .cs-training-cards{min-height:44px}
+.cs-training-form .cs-training-cards:empty{border:1px dashed var(--sep);border-radius:8px;min-height:72px}
+.ts-standalone .ts-standalone-filters{display:flex;flex-wrap:wrap;gap:8px}
+.ts-standalone .ts-standalone-filters .field{flex:1 1 130px;min-width:0}
+.ts-standalone .ts-standalone-list{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:10px}
+.ts-standalone .ts-standalone-card{display:flex;flex-direction:column;gap:8px;min-width:0;border:1px solid var(--sep);border-radius:12px;padding:12px;background:var(--card);overflow-wrap:anywhere}
+.ts-standalone .ts-standalone-card:has(details[open]){grid-column:1/-1}
+.ts-standalone .ts-standalone-card h3,.ts-standalone .ts-standalone-card p{margin:0}
+.ts-standalone .ts-standalone-card small{color:var(--text-2)}
+.ts-standalone .ts-standalone-pagination{display:grid;grid-template-columns:1fr auto 1fr;gap:8px;align-items:center;grid-column:1/-1;font-size:.8rem}
+.ts-standalone .ts-diagram{margin:0;display:grid;gap:8px}
+.ts-standalone .ts-diagram svg{display:block;width:100%;height:auto;max-height:300px;background:#152333;border-radius:8px}
+.ts-standalone .ts-compact svg{height:100px}
+.ts-standalone .ts-diagram figcaption,.ts-standalone .ts-meta,.ts-standalone .ts-detail small{font-size:.77rem;line-height:1.45;color:var(--text-2)}
+.ts-standalone .ts-detail{display:grid;gap:8px;text-align:left;overflow-wrap:anywhere}
+.ts-standalone .ts-method{display:grid;gap:3px;margin:0;font-size:.82rem;line-height:1.5}
+.ts-standalone .ts-method dt{font-weight:750;margin-top:5px}
+.ts-standalone .ts-method dd{margin:0;color:var(--text-2)}
+.ts-standalone .ts-badge{align-self:flex-start;border-radius:6px;padding:3px 6px;background:#fff0cd;color:#654100;font-weight:750;font-size:.71rem}
+.ts-standalone .ts-featured-note{padding:7px 9px;border-inline-start:3px solid #d5a74a;background:var(--card-2);font-size:.8rem}
+.ts-standalone .ts-warning{color:var(--accent-ink);font-weight:650;font-size:.77rem}
+@media(max-width:520px){.ts-standalone .ts-standalone-list{grid-template-columns:minmax(0,1fr)}}

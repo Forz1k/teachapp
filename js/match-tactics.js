@@ -1,3 +1,4 @@
+import {catalogTopicFromWorkId} from './training-studio.js';
 import {replayDetailed,scoutSummary,reasons,isError,visibleCourtLineup,placementSummary,rallySummary,liberoIds} from './match-protocol.js';
 import {captureIssue,attackDirections} from './match-capture.js';
 const pct=(won,n)=>n?100*won/n:null;
@@ -204,7 +205,8 @@ export function trainingRecommendations(debrief,exercises,{minErrors=3,minDetail
  };
  return debrief.errors.filter(e=>Object.hasOwn(topics,e.kind)&&e.count>=minErrors).map(e=>{
   const topic=topics[e.kind];
-  const matches=exercises.filter(x=>x.category==='volleyball'&&topic.pattern.test([x.name,x.description].join(' ')));
+  const curatedTopic={serveError:'serve',receiveError:'receive',attackError:'attack',defenseError:'defense',setError:'setting'}[e.kind];
+  const matches=exercises.filter(x=>{const source=catalogTopicFromWorkId(x.id);return source?source===curatedTopic:x.category==='volleyball'&&topic.pattern.test([x.name,x.description].join(' '));});
   return {kind:e.kind,topic:topic.name,count:e.count,detailed:debrief.detailed,rallies:debrief.rallies,exercises:matches.slice(0,5).map(x=>({id:x.id,name:x.name,minutes:x.minutes,description:x.description,equipment:x.equipment}))};
  });
 }

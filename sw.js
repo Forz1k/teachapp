@@ -92,6 +92,7 @@ const PRECACHE = [
   './js/retention.js',
   './js/analytics.js','./js/school-analytics-core.js','./js/school-review.js',
   './js/screens/analytics.js','./js/screens/school-review.js',
+  './js/training-catalog-data.js','./js/training-studio.js','./js/screens/training-studio.js',
   './js/screens/coach.js','./js/coach-studio.js','./js/screens/coach-studio.js','./css/coach-studio.css','./css/coach-studio-tokens.css','./js/coach-studio-design.js',
   './js/screens/norms.js',
   './js/screens/health.js',

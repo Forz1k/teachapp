@@ -1,3 +1,4 @@
+import {loadTrainingWorkExercises} from '../training-studio.js';
 import {openLineupAnalysis} from './lineup-analysis.js';
 import {analyzeMatch} from '../teach-ai.js';
 import {seasonCapture,touchActions} from '../match-capture.js';
@@ -100,9 +101,9 @@ export function debriefCard(detail){
 }
 export async function openTrainingDraft(match,back=closeSheet,{teachAiMin=null}={}){
  try{
-  const [data,saved,goals]=await Promise.all([loadCoach(),listWork('exercise'),listWork('coachGoal')]),team=data.coachTeams.find(t=>t.id===match.teamId);
+  const [data,saved,goals,curated]=await Promise.all([loadCoach(),listWork('exercise'),listWork('coachGoal'),loadTrainingWorkExercises().catch(()=>[])]),team=data.coachTeams.find(t=>t.id===match.teamId);
   if(!team||team.archived||!match.detail&&!match.imported)throw Error('Выберите подробный матч действующей команды');
-  const view=teamView(data,team.id),players=view.players.filter(p=>!p.archived),exercises=[...builtinExercises,...saved],recommendations=(()=>{if(match.detail&&teachAiMin===null)return trainingRecommendations(matchDebrief(match.detail),exercises);const a=analyzeMatch(match,{min:teachAiMin??10});return trainingRecommendations({detailed:a.coverage.known,rallies:a.coverage.recorded,errors:a.ownErrors.filter(r=>a.recommendations.some(x=>x.kind===r.kind))},exercises,{minDetailed:teachAiMin??10});})();
+  const view=teamView(data,team.id),players=view.players.filter(p=>!p.archived),exercises=[...curated,...builtinExercises,...saved],recommendations=(()=>{if(match.detail&&teachAiMin===null)return trainingRecommendations(matchDebrief(match.detail),exercises);const a=analyzeMatch(match,{min:teachAiMin??10});return trainingRecommendations({detailed:a.coverage.known,rallies:a.coverage.recorded,errors:a.ownErrors.filter(r=>a.recommendations.some(x=>x.kind===r.kind))},exercises,{minDetailed:teachAiMin??10});})();
   const candidates=new Map(),add=(ex,label)=>{if(!ex||['warmup','cooldown'].includes(ex.category))return;if(!candidates.has(ex.id))candidates.set(ex.id,{exercise:ex,labels:new Set()});candidates.get(ex.id).labels.add(label);};
   for(const r of recommendations)for(const x of r.exercises)add(exercises.find(e=>e.id===x.id),r.topic+' · '+r.count+' отмеченных потерь');
   const day=el('input',{type:'date',value:todayIso()}),duration=el('input',{type:'number',min:1,max:600,value:90}),selection=new Set(),out=el('div',{class:'coach-stack','aria-live':'polite'}),choices=el('div',{class:'coach-stack'}),goalInfo=el('div',{class:'coach-stack'});
@@ -136,7 +137,7 @@ async function openTrainingRecommendations(match,back){
  const body=stack([el('h2',{text:'Подбор упражнений'}),p('Повторяющиеся отмеченные причины потери очков: минимум 3 одинаковые причины и 10 розыгрышей с указанием причины. Подбор по названию и описанию упражнений из библиотеки. Это не оценка всех попыток и не автоматический план тренировки.'),p('Загрузка библиотеки…'),btn('Назад',back)]);
  openSheet(body);
  try{
-  const saved=await listWork('exercise'),items=trainingRecommendations(matchDebrief(match.detail),[...builtinExercises,...saved]);
+  const [saved,curated]=await Promise.all([listWork('exercise'),loadTrainingWorkExercises().catch(()=>[])]),items=trainingRecommendations(matchDebrief(match.detail),[...curated,...builtinExercises,...saved]);
   body.replaceChildren(el('h2',{text:'Подбор упражнений'}),p('Подбор по тексту упражнений. Объём, технику и нагрузку определяет тренер.'),...items.map(r=>card(r.topic,[p('Отмечено причин потери очка: '+r.count+'; всего с указанной причиной '+r.detailed+' из '+r.rallies+' розыгрышей.'),...r.exercises.map(x=>el('div',{class:'insight-note'},[el('strong',{text:x.name}),p(x.minutes+' мин · '+x.description),p(x.equipment||'Инвентарь не указан')])),!r.exercises.length?p('В библиотеке нет упражнения с подходящим описанием. Добавьте своё.'):null])),!items.length?p('Недостаточно зарегистрированных причин для подбора по заданным порогам.'):null,btn('Назад',back));
  }catch{body.replaceChildren(el('h2',{text:'Подбор упражнений'}),p('Не удалось загрузить библиотеку или рассчитать подбор.'),btn('Назад',back));}
 }
