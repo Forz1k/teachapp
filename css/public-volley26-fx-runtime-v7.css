@@ -1,0 +1,7 @@
+@font-face{font-family:Volley;src:url('../icons/volley26-fx-v7/fonts/volley.woff') format('woff');font-weight:700;font-display:swap}
+@font-face{font-family:Oswald;src:url('../icons/volley26-fx-v7/fonts/oswald.woff') format('woff');font-weight:700;font-display:swap}
+.live-court-ground [data-volley-fx-v7]{position:absolute;inset:0;width:100%;height:100%;object-fit:contain;pointer-events:none;z-index:9}
+.live-court-ground [data-volley-fx-v7][hidden]{display:none}
+@media(prefers-reduced-motion:reduce){.live-court-ground [data-volley-fx-v7]{display:none}}
+
+.live-court-ground[data-timeout] [data-volley-fx-v7]{visibility:hidden}

@@ -31,6 +31,18 @@ BROADCAST_V5_MEDIA = {
     "icons/volley26-v5-arena.webp", "icons/volley26-v5-arena-small.webp",
     "icons/volley26-v5-ball.webp", "icons/volley26-v5-kit.webp",
 }
+V7_STYLE = "css/public-volley26-fx-runtime-v7.css"
+V7_ROOT = "icons/volley26-fx-v7/"
+V7_PLATES = ("tip", "openCourt", "setPoint", "matchPoint", "comeback", "setWin",
+             "matchWin", "mvp", "streak5", "streak7", "streak10")
+V7_ONLINE = ({f"js/volley26-fx-v7/{n}.js" for n in ("authority", "catalog", "champion",
+    "classic", "engine", "paths", "player", "sequence", "session", "teachapp-adapter", "titles")}
+    | {V7_ROOT+f"gallery/{n}.mp4" for n in range(4)}
+    | {V7_ROOT+f"plates/{n}.mp4" for n in V7_PLATES}
+    | {V7_ROOT+f"fallback/{n}.v26" for n in (*range(4), *V7_PLATES)}
+    | {V7_ROOT+f"models/{n}.png" for n in ("owl", "kit", "medal")}
+    | {V7_ROOT+"fonts/"+n for n in ("volley.woff", "oswald.woff",
+                                   "NotoSans-LICENSE.txt", "Oswald-OFL.txt")})
 REDESIGN_STYLE = "css/public-volley26-redesign.css"
 REDESIGN_ART = {f"icons/volley26-redesign-{page}.webp" for page in ("home", "matches", "team", "tournament", "media", "about")}
 REDESIGN_TYPE = {
@@ -104,7 +116,7 @@ def safe_name(name):
 
 
 def static_name(name):
-    return name in REQUIRED or name in VIEWER_FILES or name in BROADCAST_V5_MEDIA or name in REDESIGN_ASSETS or name in {".nojekyll", "live/obs.html", "live/admin/index.html", "icons/spectator-court.webp","icons/match-huddle.webp","icons/match-huddle-mobile.webp"} or re.fullmatch(
+    return name in REQUIRED or name in VIEWER_FILES or name in V7_ONLINE or name in BROADCAST_V5_MEDIA or name in REDESIGN_ASSETS or name in {".nojekyll", "live/obs.html", "live/admin/index.html", "icons/spectator-court.webp","icons/match-huddle.webp","icons/match-huddle-mobile.webp"} or re.fullmatch(
         r"(?:js/(?:[a-z0-9_-]+/)*[a-z0-9_-]+\.js|css/[a-z0-9_-]+\.css|icons/[a-z0-9_-]+\.(?:png|svg))", name) is not None
 
 
@@ -239,6 +251,7 @@ def verify_archives(review, sha, paths, expected_pr=116):
                           entry_limit=1500, file_limit=MAX_FILE, read_contents=True)
     require(REQUIRED | {".nojekyll"} <= set(package) and all(static_name(p) for p in package),
             "Missing or forbidden static path")
+    require(V7_ONLINE & set(package) == (V7_ONLINE if V7_STYLE in package else set()), "Incomplete V7 assets")
     packaged_broadcast = BROADCAST_V5_MEDIA & set(package)
     require(packaged_broadcast == (BROADCAST_V5_MEDIA if BROADCAST_V5_STYLE in package else set()),
             "Unmatched lazy broadcast media")
@@ -301,6 +314,7 @@ def verify_archives(review, sha, paths, expected_pr=116):
     require(not cached.intersection(SPECTATOR_SHELL) or SPECTATOR_SHELL <= cached,
             "Incomplete spectator shell")
     require(not cached.intersection(ARENA_LAZY), "Arena payload must be lazy, not precached")
+    require(not cached.intersection(V7_ONLINE), "V7 assets must remain lazy")
     require(not cached.intersection(BROADCAST_V5_MEDIA), "Broadcast art must be lazy, not precached")
     require(not cached.intersection(REDESIGN_ASSETS), "Redesign assets must be lazy, not precached")
     lazy = ARENA_LAZY if ARENA_ADAPTER in cached else set()
@@ -313,11 +327,11 @@ def verify_archives(review, sha, paths, expected_pr=116):
         require(marker is not None, "Missing viewer shell asset list")
         viewer_cache = set(re.findall(r"'([^']+)'", marker.group(1)))
         require((SPECTATOR_SHELL | {ARENA_ADAPTER}) <= viewer_cache
-                and not ((ARENA_LAZY | BROADCAST_V5_MEDIA | REDESIGN_ASSETS) & viewer_cache), "Invalid Arena viewer cache")
+                and not ((V7_ONLINE | ARENA_LAZY | BROADCAST_V5_MEDIA | REDESIGN_ASSETS) & viewer_cache), "Invalid Arena viewer cache")
         require(not packaged_broadcast or BROADCAST_V5_STYLE in viewer_cache, "Missing V5 viewer stylesheet")
         require(not packaged_redesign or REDESIGN_STYLE in viewer_cache, "Missing V2 viewer stylesheet")
     require(len(precache) == len(cached) and "" in cached and "index.html" in cached and
-            set(package) == (cached - {""}) | {"sw.js", ".nojekyll"} | online | lazy | packaged_broadcast | packaged_redesign, "Static precache mismatch")
+            set(package) == (cached - {""}) | {"sw.js", ".nojekyll"} | online | lazy | packaged_broadcast | packaged_redesign | (V7_ONLINE if V7_STYLE in package else set()), "Static precache mismatch")
     # UI artifact provenance and bounded structure only; never interpret screenshots.
     ui = inspect_zip(raw["teachapp-ui-smoke"], total_limit=MAX_ZIP, entry_limit=1000,
                      file_limit=MAX_FILE, read_contents=account)

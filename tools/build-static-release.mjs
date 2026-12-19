@@ -3,6 +3,7 @@
 import {readFileSync,writeFileSync,mkdirSync,lstatSync,realpathSync,copyFileSync,existsSync,rmSync} from 'node:fs';
 import {resolve,relative,dirname,sep,posix} from 'node:path';
 import {pathToFileURL} from 'node:url';
+import {v7Online,v7Style} from './volley-v7-assets.mjs';
 const check=(ok,msg)=>{if(!ok)throw Error(msg);};
 // Reviewed viewer resources: the shell works offline, while Arena WebGL is opt-in.
 const spectatorShell=['css/public-spectator.css','js/public-spectator.js','icons/spectator-court.webp','icons/match-huddle.webp','icons/match-huddle-mobile.webp'];
@@ -14,7 +15,7 @@ export const redesignMedia=Object.freeze([...redrawPhotos,...redrawShared,'icons
 export const gatewayRedesignMedia=redesignMedia.map(p=>/^fonts\/volley26-condensed-.*\.woff2$/.test(p)?p.replace('fonts/','icons/'):p);
 const arenaAdapter='js/public-arena-replay.js';
 const arenaLazy=['css/public-arena-replay.css','js/arena.js','js/arena-model.js','js/arena-render.js'];
-const allowed=p=>broadcastMedia.includes(p)||gatewayRedesignMedia.includes(p)||redesignMedia.includes(p)||retiredRedraw.includes(p)||['fan-sw.js','live/fan-sw.js','fan-viewer.webmanifest','live/fan-viewer.webmanifest','index.html','live/index.html','live/obs.html','live/admin/index.html','manifest.webmanifest','sw.js','vendor/xlsx.full.min.js','icons/spectator-court.webp','icons/match-huddle.webp','icons/match-huddle-mobile.webp'].includes(p)||/^(?:js\/(?:[a-z0-9_-]+\/)*[a-z0-9_-]+\.js|css\/[a-z0-9_-]+\.css|icons\/[a-z0-9_-]+\.(?:png|svg))$/.test(p);
+const allowed=p=>v7Online.includes(p)||broadcastMedia.includes(p)||gatewayRedesignMedia.includes(p)||redesignMedia.includes(p)||retiredRedraw.includes(p)||['fan-sw.js','live/fan-sw.js','fan-viewer.webmanifest','live/fan-viewer.webmanifest','index.html','live/index.html','live/obs.html','live/admin/index.html','manifest.webmanifest','sw.js','vendor/xlsx.full.min.js','icons/spectator-court.webp','icons/match-huddle.webp','icons/match-huddle-mobile.webp'].includes(p)||/^(?:js\/(?:[a-z0-9_-]+\/)*[a-z0-9_-]+\.js|css\/[a-z0-9_-]+\.css|icons\/[a-z0-9_-]+\.(?:png|svg))$/.test(p);
 const required=['index.html','live/index.html','manifest.webmanifest','sw.js','js/app.js','js/public-view.js','vendor/xlsx.full.min.js'];
 export function staticReleaseFiles(worker){
  const m=typeof worker==='string'&&worker.match(/const PRECACHE = \[([\s\S]*?)\];/);
@@ -43,7 +44,9 @@ export function staticReleaseFiles(worker){
  const gatewayFonts=worker.includes('// Viewer font delivery: gateway-icon-path');
  const redesign=paths.includes('css/public-volley26-redesign.css')?(v4?(gatewayFonts?gatewayRedesignMedia:redesignMedia):[...redrawPhotos,...retiredRedraw,...redrawShared]):[];
  check([...redesignMedia,...gatewayRedesignMedia,...retiredRedraw].every(p=>!paths.includes(p)),'Redesign art must not preload in the PWA shell');
- const result=['sw.js',...paths.filter(Boolean),...extras,...lazy,...broadcast,...redesign].sort();
+ check(v7Online.every(p=>!paths.includes(p)),'V7 assets must stay lazy');
+ const effects=paths.includes(v7Style)?v7Online:[];
+ const result=['sw.js',...effects,...paths.filter(Boolean),...extras,...lazy,...broadcast,...redesign].sort();
  check(new Set(result).size===result.length&&result.every(allowed),'Forbidden static release path');
  check(required.every(p=>result.includes(p)),'Incomplete static release');
  return result;

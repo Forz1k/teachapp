@@ -9,6 +9,7 @@ const CACHE = PREFIX + VERSION;
 
 /* Всё, что нужно для запуска. Пути относительные — работает и на GitHub Pages из подпапки. */
 const PRECACHE = [
+  './css/public-volley26-fx-runtime-v7.css',
   './',
   './index.html',
   './fan-sw.js','./live/fan-sw.js','./fan-viewer.webmanifest','./live/fan-viewer.webmanifest','./icons/fan-pwa-192.png','./icons/fan-pwa-512.png','./js/public-viewer-pwa.js',
