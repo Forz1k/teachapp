@@ -546,3 +546,83 @@
 @media(orientation:landscape) and (max-height:520px) and (max-width:1180px){
  .cs-workspace-match .coach-live-console .cs-live-information > summary{min-height:36px}
 }
+
+/* 12.9.4: keep LIVE capture within the visual viewport, with independent
+   scrolling and action controls that never leave the screen. */
+.coach-live-console.vp-live-studio>.vp-rally-overlay{
+ position:fixed;inset:0;z-index:70;min-height:0;height:100vh;height:100dvh;
+ box-sizing:border-box;display:grid;place-items:center;overflow:hidden;
+ padding:max(8px,env(safe-area-inset-top)) max(8px,env(safe-area-inset-right)) max(8px,env(safe-area-inset-bottom)) max(8px,env(safe-area-inset-left));
+ border-radius:0;overscroll-behavior:contain
+}
+.coach-live-console.vp-live-studio>.vp-rally-overlay>.vp-attribution{
+ margin:0;min-height:0;max-height:100%;max-width:100%;box-sizing:border-box;overflow:auto;overscroll-behavior:contain
+}
+.coach-live-console.vp-live-studio>.vp-rally-overlay>.cs-capture-dialog{
+ display:grid;grid-template-rows:auto minmax(0,1fr) auto;gap:8px;
+ overflow:hidden;padding:10px;width:min(100%,560px)
+}
+.cs-capture-header,.cs-capture-content,.cs-capture-footer{min-width:0;display:grid;gap:7px;align-content:start}
+.cs-capture-header .vp-rally-context{margin:0;font-size:.73rem;line-height:1.25;overflow-wrap:anywhere}
+.cs-capture-content{min-height:0;overflow:auto;overscroll-behavior:contain;-webkit-overflow-scrolling:touch;padding:1px 2px 3px}
+.cs-capture-content>*{min-width:0;max-width:100%}
+.cs-capture-content p{margin:0;overflow-wrap:anywhere}
+.cs-capture-footer{grid-template-columns:repeat(2,minmax(0,1fr));border-top:1px solid var(--sep);padding-top:7px}
+.cs-capture-footer>.btn{min-width:0;min-height:44px;width:100%;margin:0;white-space:normal;overflow-wrap:anywhere;text-align:center}
+.cs-capture-footer>.btn:first-child:nth-last-child(3),.cs-capture-footer>.btn:only-child{grid-column:1/-1}
+html:has(.coach-live-console>.vp-rally-overlay),body:has(.coach-live-console>.vp-rally-overlay){overflow:hidden;overscroll-behavior:none}
+.sheet.show:has(.coach-live-console>.vp-rally-overlay){transform:none}
+.cs-workspace-match:has(.coach-live-console>.vp-rally-overlay) .cs-workspace-bar{pointer-events:none}
+.cs-workspace-match .coach-live-console .vp-board-score .cs-live-team-label>small.cs-live-team-meta{
+ display:grid;grid-template-columns:minmax(0,1fr);justify-items:center;align-content:center;gap:3px;
+ min-width:0;max-width:100%;line-height:1.2;white-space:normal
+}
+.cs-workspace-match .coach-live-console .vp-board-score .cs-live-team-meta>span{display:block;max-width:100%;min-width:0;line-height:1.2;overflow-wrap:anywhere;text-align:center}
+.cs-workspace-match .coach-live-console .cs-live-team-meta>.cs-live-serve-indicator{
+ min-height:16px;white-space:normal;display:block;padding:2px 4px
+}
+.cs-workspace-match .coach-live-console .cs-live-serve-indicator.is-receive{background:var(--card-2);color:var(--text-2)}
+.coach-live-console .cs-rehearsal-broadcast>.vp-live-status-strip{grid-template-columns:minmax(0,1fr);gap:8px}
+.coach-live-console .cs-rehearsal-broadcast>.vp-live-status-strip>.btn{display:flex;align-items:center;justify-content:center;text-align:center;text-decoration:none;min-height:44px;min-width:0;width:100%;white-space:normal;overflow-wrap:anywhere}
+.coach-live-console .cs-rehearsal-broadcast>.vp-live-status-strip>p{margin:0;overflow-wrap:anywhere}
+.coach-live-console .cs-live-keyboard-toggle{display:flex;align-items:center;gap:10px;min-height:44px;cursor:pointer}
+.coach-live-console .cs-live-keyboard-toggle input{width:24px;height:24px;flex:none;accent-color:var(--accent);margin:0}
+.coach-live-console .cs-live-keyboard-toggle span{min-width:0;overflow-wrap:anywhere}
+.coach-live-console .cs-live-time-warning{color:var(--text);border-inline-start:3px solid var(--accent-ink);padding-inline-start:8px;overflow-wrap:anywhere}
+@media(max-width:700px) and (orientation:portrait){
+ .cs-workspace-match .cs-workspace-bar .cs-live-compact-score{
+  grid-template-areas:"left right" "score score";grid-template-columns:repeat(2,minmax(0,1fr));gap:1px 4px;line-height:1.15
+ }
+ .cs-workspace-match .cs-live-compact-score>span:first-child{grid-area:left}
+ .cs-workspace-match .cs-live-compact-score>span:last-child{grid-area:right}
+ .cs-workspace-match .cs-live-compact-score>strong{grid-area:score;font-size:17px}
+ .cs-workspace-match .cs-live-compact-score>span{white-space:normal;overflow-wrap:anywhere;font-size:10px;line-height:1.15}
+ .cs-workspace-match .coach-live-console .vp-board-score .cs-live-scorecard{gap:4px;padding-inline:5px}
+ .cs-workspace-match .coach-live-console .vp-board-score .cs-live-team-label{gap:2px;max-width:100%}
+ .cs-workspace-match .coach-live-console .vp-board-score .cs-live-team-label>.vp-score-team{line-height:1.15;max-width:100%;min-width:0;overflow-wrap:anywhere;text-align:center}
+ .cs-workspace-match .coach-live-console .vp-board-score .cs-live-scorecard>.vp-score-number{font-size:clamp(28px,7.3vw,44px)}
+ .cs-workspace-match .coach-live-console .cs-live-arena .vp-pressure-note{padding:4px 6px;line-height:1.2;font-size:.74rem;overflow-wrap:anywhere}
+ .cs-workspace-match .coach-live-console .cs-live-arena>.cs-court-controls{grid-template-columns:minmax(0,1fr)}
+ .cs-workspace-match .coach-live-console .cs-live-arena>.cs-court-controls .cs-landscape-bench{min-width:0}
+ .cs-workspace-match .coach-live-console .vp-tabs .btn{min-width:0;white-space:normal;overflow-wrap:anywhere;padding-inline:2px}
+ .coach-live-console.cs-live-intermission>.vp-match-head:not(.cs-live-arena)>:is(.vp-match-title,.vp-board-score,.match-sets){display:none}
+ .coach-live-console.cs-live-intermission>.vp-match-head:not(.cs-live-arena){padding:4px;gap:4px}
+ .coach-live-console.cs-live-intermission .cs-break-results h2,.coach-live-console.cs-live-intermission .cs-break-lineup-summary{overflow-wrap:anywhere}
+ .coach-live-console.cs-live-intermission .cs-break-fields{grid-template-columns:repeat(2,minmax(0,1fr))}
+ .coach-live-console.cs-live-intermission .cs-break-fields .field>span{font-size:.77rem;line-height:1.2;overflow-wrap:anywhere}
+ .coach-live-console.cs-live-intermission .cs-break-fields select{width:100%;font-size:16px}
+}
+@media(max-width:360px) and (orientation:portrait){
+ .coach-live-console.cs-live-intermission .cs-break-fields{grid-template-columns:minmax(0,1fr)}
+ .cs-workspace-match .coach-live-console .vp-board-score .cs-live-team-label>.vp-score-team{font-size:11px}
+ .cs-capture-footer{gap:4px}
+ .cs-capture-footer>.btn{font-size:12px;padding:4px}
+}
+@media(orientation:landscape) and (max-height:520px){
+ .coach-live-console.vp-live-studio>.vp-rally-overlay>.cs-capture-dialog{gap:4px;padding:7px}
+ .cs-capture-header{gap:3px}
+ .cs-capture-header .vp-rally-heading{padding:4px 8px;gap:4px}
+ .cs-capture-header .vp-rally-heading div{gap:2px}
+ .cs-capture-footer{grid-template-columns:repeat(3,minmax(0,1fr));gap:4px;padding-top:4px}
+ .cs-capture-footer>.btn:first-child:nth-last-child(3){grid-column:auto}
+}
