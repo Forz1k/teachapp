@@ -1665,7 +1665,7 @@ function draw({celebrate=null,spotlightKey=null}={}){
   if(testId){
    const u=new URL(shareLink);u.search='';u.hash='';
    const home=el('a','archive-link','К основному матч-центру');home.href=u.href;
-   const notice=el('div','notice rehearsal-notice',null,el('strong','','ТЕСТОВЫЙ МАТЧ'),p(deviceTest?'На этом устройстве: счёт и расстановка берутся из твоего открытого тестового матча. '+(lab?' Остальные разделы используют вымышленные примеры.':' Реальный архив и публикации не загружаются.')+'':'Вымышленные команды, расписание, архив, новости и турниры. Эти записи не входят в реальные результаты.'),home);
+   const notice=el('div','notice rehearsal-notice',null,el('strong','','ТЕСТОВЫЙ МАТЧ'),p(deviceTest?'На этом устройстве: счёт и расстановка берутся из твоего открытого тестового матча. '+(lab?'Остальные разделы используют вымышленные примеры.':'Реальный архив и публикации не загружаются.'):'Вымышленные команды, расписание, архив, новости и турниры. Эти записи не входят в реальные результаты.'),home);
    const courtIndex=parts.indexOf(liveCourt?.node);
    if(courtIndex>=0&&parts[courtIndex].matches('[data-view=live],[data-view=break],[data-view=replay],[data-view=stale]'))parts.splice(courtIndex+1,0,notice);
    else parts.unshift(notice);
@@ -2087,7 +2087,7 @@ const share=document.getElementById('share');
 if(share)share.onclick=async()=>{if(invalidLink)return;try{if(window.navigator.share){await window.navigator.share({title:teamName()+' — матчи и результаты',url:shareLink});return;}await window.navigator.clipboard.writeText(shareLink);share.dataset.copied='true';share.setAttribute('aria-label','Ссылка скопирована');setTimeout(()=>{delete share.dataset.copied;share.setAttribute('aria-label','Поделиться ссылкой');},1500);}catch(e){if(e.name==='AbortError')return;let input=document.querySelector('.share-fallback');if(!input){input=el('input','share-fallback');input.readOnly=true;input.setAttribute('aria-label','Ссылка для копирования');root.before(input);}input.value=shareLink;input.focus();input.select();}};
 try{
  const target=viewerTarget(location.href);
- if(target.testId&&!target.deviceTest&&!lab){const notice=el('div','notice',null,el('h2','','Тестовый матч доступен на закрытом стенде'));root.replaceChildren(notice);throw Error('rehearsal-disabled');}
+ if(target.testId&&!lab&&!(target.deviceTest&&location.protocol==='https:')){const notice=el('div','notice',null,el('h2','','Тестовый матч доступен на закрытом стенде'));root.replaceChildren(notice);throw Error('rehearsal-disabled');}
  primaryPage=target.primary;testId=target.testId||null;deviceTest=target.deviceTest===true;shareLink=target.share;if(brand){const u=new URL(shareLink);if(testId)u.search='';brand.href=testId?u.href:viewerPageLink(shareLink);}if(testId)document.body.dataset.rehearsal='true';updateBrand();
  if(shareLink!==location.href){try{window.history.replaceState(window.history.state,'',shareLink);}catch{}}
  archiveAddress=target.address;mediaAddress=testId?'':mediaTarget(target.address);
