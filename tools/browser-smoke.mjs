@@ -217,18 +217,29 @@ await viewport(390,844);await theme('light');await nav('Матчи');await expan
  await assertCourtComposition();
  await viewport(320,720);await assertCourtComposition();await capture('320-coach-live-reference');
  await viewport(1440,900);await theme('dark');await assertCourtComposition();await capture('1440-coach-live-reference');
- await viewport(390,844);await theme('light');
- await click('.vp-points .vp-ours');await click('[data-reason="tip"]');await click('.vp-author-grid [data-player][data-position-zone="3"]');await ready('[data-assist-player="test-a-2"]');await click('[data-assist-player="test-a-2"]');await click('[data-ending="clean"]');await clickText(':is(.sheet.show,.cs-workspace-page.show:not(body:has(.sheet.show) *)) button','Начислить очко');
+ await viewport(402,874);await theme('light');
+ const assertMobileCapture=async()=>{
+  await sleep(220);
+  const result=await evalJs(`(()=>{
+   const modal=document.querySelector('.cs-capture-dialog'),head=modal?.querySelector('.cs-capture-header'),footer=modal?.querySelector('.cs-capture-footer'),content=modal?.querySelector('.cs-capture-content');
+   if(!modal||!head||!footer||!content)return {missing:true};
+   const box=n=>n.getBoundingClientRect(),h=box(head),c=box(content),f=box(footer),buttons=[...footer.querySelectorAll('button')].map(box);
+   return {ok:h.top>=-1&&f.bottom<=innerHeight+1&&h.bottom<=c.top+1&&c.bottom<=f.top+1&&buttons.every(b=>b.height>=43&&b.top>=0&&b.bottom<=innerHeight+1&&b.left>=0&&b.right<=innerWidth+1),height:innerHeight,footer:f.bottom,content:c.height,scroll:content.scrollHeight};
+  })()`);assert.ok(result.ok,'Capture header and actions within viewport '+JSON.stringify(result));
+ };
+ const assertServeLabels=async()=>assert.ok(await evalJs(`(()=>[...document.querySelectorAll('.cs-live-team-meta')].every(n=>{const [a,b]=n.children;if(!a||!b)return false;const x=a.getBoundingClientRect(),y=b.getBoundingClientRect();return x.bottom<=y.top+1&&y.bottom<=n.closest('.cs-live-scorecard').getBoundingClientRect().bottom+1;}))()`),'Serve badge does not overlap set counter');
+ await assertServeLabels();await assertCourtComposition();await capture('402-live-iphone17');
+ await click('.vp-points .vp-ours');await assertMobileCapture();await click('[data-reason="tip"]');await click('.vp-author-grid [data-player][data-position-zone="3"]');await ready('[data-assist-player="test-a-2"]');await click('[data-assist-player="test-a-2"]');await click('[data-ending="clean"]');await clickText(':is(.sheet.show,.cs-workspace-page.show:not(body:has(.sheet.show) *)) button','Начислить очко');
  await wait(()=>evalJs('document.querySelector(".vp-score-side.ours strong")?.textContent==="1"'),'rehearsal first point');
  assert.ok(await evalJs('document.querySelector("[data-live-save-status]").textContent.includes("Сохранено")'));
  assert.equal(await evalJs('JSON.parse(localStorage.getItem("teachapp.live.rehearsal.v1")).events[0].assist'),'test-a-2');
- await capture('390-live-rehearsal');
- await click('.vp-points .vp-ours');await click('[data-reason="ace"]');await ready('[data-ending="error"]');
+ await viewport(390,844);await capture('390-live-rehearsal');
+ await viewport(402,874);await click('.vp-points .vp-ours');await click('[data-reason="ace"]');await ready('[data-ending="error"]');
  assert.equal(await evalJs('document.querySelectorAll(".match-attribution [data-player]").length'),0);
- await click('[data-ending="error"]');await click('[data-defender="test-b-1"]');await clickText(':is(.sheet.show,.cs-workspace-page.show:not(body:has(.sheet.show) *)) button','Начислить очко');
+ await click('[data-ending="error"]');await assertMobileCapture();await capture('402-live-defender-capture');await viewport(320,568);await assertMobileCapture();await viewport(874,402);await assertMobileCapture();await viewport(402,874);await click('[data-defender="test-b-1"]');await assertMobileCapture();await clickText(':is(.sheet.show,.cs-workspace-page.show:not(body:has(.sheet.show) *)) button','Начислить очко');
  await wait(()=>evalJs('document.querySelector(".vp-score-side.ours strong")?.textContent==="2"'),'ace and reception error single score');
  assert.deepEqual(await evalJs('(()=>{const e=JSON.parse(localStorage.getItem("teachapp.live.rehearsal.v1")).events.at(-1);return [e.kind,e.player,e.ending,e.secondary.kind,e.secondary.player]})()'),['ace','test-a-1','error','receiveError','test-b-1']);
- await click('.vp-undo');await wait(()=>evalJs('document.querySelector(".vp-score-side.ours strong")?.textContent==="1"'),'undo ace with error');
+ await viewport(390,844);await click('.vp-undo');await wait(()=>evalJs('document.querySelector(".vp-score-side.ours strong")?.textContent==="1"'),'undo ace with error');
  assert.ok(await evalJs('document.querySelector(".vp-live-studio")&&document.querySelector(".vp-live-status-strip")&&document.querySelectorAll(".vp-tabs button").length===4'));
  await clickText('.vp-tabs button','Эфир');await ready('.vp-broadcast-intro');
  assert.equal(await evalJs('document.querySelectorAll(".vp-board-points").length'),0);

@@ -175,7 +175,7 @@ export function replayDetailed(d,{capturePlayer=null}={}){
  const rosters={ours:d.ourPlayers,theirs:d.awayPlayers},assistCounts={ours:new Map(),theirs:new Map()};
  const s={lineup:[...d.lineup],awayLineup:[...d.awayLineup],liberoFor:null,liberoId:null,serve:d.firstServe,score:{ours:0,theirs:0},sets:[],setDetails:[],timeouts:{ours:0,theirs:0},subCounts:{ours:0,theirs:0},substitutionState:substitutionState(d.lineup,d.awayLineup),rotations:{ours:0,theirs:0},sides:{ours:sideData(),theirs:sideData()},timeline:[],setEnded:false,finished:false,endsSwapped:false,activeTimeout:null,endsAtBreak:false,deciderEndsChanged:false,rallyCount:0,lastLiberoRally:null,changeDue:false};
  let setStarted=d.startedAt,lastAt=d.startedAt;
- const clock=createCourtClock(d.startedAt,{capturePlayer});if(d.liveTiming)clockEvent(clock,{type:'clock',running:true});
+ const clock=createCourtClock(d.startedAt,{capturePlayer,...(d.teamId==='test-rehearsal'?{maxGapMs:2*60*60*1000}:{})});if(d.liveTiming)clockEvent(clock,{type:'clock',running:true});
  const setNo=()=>s.sets.length+1;
  const lineupFor=side=>side==='ours'?s.lineup:s.awayLineup;
  const visible=side=>visibleCourtLineup(s,side);
@@ -446,8 +446,9 @@ export function confirmedMatchMvp(d,s,selection){
 export function reportData(d){
  const s=replayDetailed(d);
  const duration=(a,b)=>Math.max(0,Math.floor((Date.parse(b)-Date.parse(a))/1000));
- return {state:s,courtTime:courtTime(s),duration:d.events.length?duration(d.startedAt,d.events.at(-1).at):0,
-  sets:s.setDetails.map((x,i)=>({...x,...s.sets[i],seconds:duration(x.startedAt,x.endedAt)}))};
+ const time=courtTime(s),excluded=d.teamId==='test-rehearsal'?Math.floor((time.idleExcludedMs||0)/1000):0;
+ return {state:s,courtTime:time,duration:d.events.length?Math.max(0,duration(d.startedAt,d.events.at(-1).at)-excluded):0,
+  sets:s.setDetails.map((x,i)=>({...x,...s.sets[i],seconds:Math.max(0,duration(x.startedAt,x.endedAt)-(d.teamId==='test-rehearsal'?Math.floor((time.sets[i]?.idleExcludedMs||0)/1000):0))}))};
 }
 
 /** Only explicitly located terminal actions; unknown locations stay unknown. */

@@ -4,12 +4,15 @@ const check=(ok,msg)=>{if(!ok)throw Error(msg);};
 const sideKeys=['ours','theirs'];
 const empty=()=>({elapsedMs:0,started:false,untrackedRallies:0,players:{ours:Object.create(null),theirs:Object.create(null)},six:Object.create(null)});
 const time=x=>typeof x==='number'?x:Date.parse(x);
-export function createCourtClock(startedAt,{capturePlayer=null}={}){
- return {running:false,lastAt:time(startedAt),set:1,sets:[empty()],...(capturePlayer!==null?{capturePlayer,intervals:[]}: {})};
+export function createCourtClock(startedAt,{capturePlayer=null,maxGapMs=null}={}){
+ return {running:false,lastAt:time(startedAt),set:1,sets:[empty()],...(maxGapMs?{maxGapMs}:{}),...(capturePlayer!==null?{capturePlayer,intervals:[]}: {})};
 }
 export function clockAdvance(c,at,lineups){
  const now=time(at);check(Number.isFinite(now)&&now>=c.lastAt,'Некорректное время события');
  const delta=now-c.lastAt;const set=c.sets[c.set-1];
+ // Only synthetic practice opts in. A gap longer than the configured threshold
+ // is unknown time, not evidence that the same six played continuously.
+ if(c.running&&c.maxGapMs&&delta>c.maxGapMs){set.idleExcludedMs=(set.idleExcludedMs||0)+delta;c.lastAt=now;return;}
  if(c.running&&delta){
   if(c.intervals){
    const on=lineups.ours.includes(c.capturePlayer),from=set.elapsedMs,to=from+delta,last=c.intervals.at(-1);
@@ -36,7 +39,8 @@ export function clockSummary(c,{lineups,asOf=c.lastAt}={}){
  const players={ours:Object.create(null),theirs:Object.create(null)};
  for(const set of copy.sets)for(const side of sideKeys)for(const [id,ms] of Object.entries(set.players[side]))players[side][id]=(players[side][id]||0)+ms;
  const measured=copy.sets.some(s=>s.started),untrackedRallies=copy.sets.reduce((n,s)=>n+s.untrackedRallies,0);
- return {running:copy.running,measured,untrackedRallies,partial:measured&&untrackedRallies>0,elapsedMs:copy.sets.reduce((n,s)=>n+s.elapsedMs,0),players,sets:copy.sets,...(copy.intervals?{intervals:copy.intervals}: {})};
+ const idleExcludedMs=copy.sets.reduce((n,s)=>n+(s.idleExcludedMs||0),0);
+ return {running:copy.running,measured,untrackedRallies,partial:measured&&(untrackedRallies>0||idleExcludedMs>0),...(idleExcludedMs?{idleExcludedMs}:{}),elapsedMs:copy.sets.reduce((n,s)=>n+s.elapsedMs,0),players,sets:copy.sets,...(copy.intervals?{intervals:copy.intervals}: {})};
 }
 export function courtTimeLabel(ms){
  if(ms===null||ms===undefined)return '—';

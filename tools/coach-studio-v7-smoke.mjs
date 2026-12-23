@@ -76,7 +76,7 @@ try{
   if(problem)throw problem;
  }
  const pause=()=>sleep(900);
- const sizes=[[1920,1080],[1440,900],[1024,768],[430,932],[390,844],[360,800],[320,740],[844,390],[932,430],[800,360],[667,375]];
+ const sizes=[[1920,1080],[1440,900],[1024,768],[430,932],[402,874],[390,844],[360,800],[320,740],[844,390],[874,402],[932,430],[800,360],[667,375]];
  await viewport(1440,900);await send('Page.navigate',{url:origin+'/index.html'});await ready('.workspace-nav');
  await clickText('.workspace-option','Тренер');await ready('.coach-desk');await theme('dark');await capture('1440-00-empty-coach');
  await evalJs(`(async()=>{
@@ -187,7 +187,7 @@ try{
     jsHeapUsedBytes:sample.JSHeapUsedSize,nodes:sample.Nodes,layoutCount:sample.LayoutCount});
 
  }
- for(const [w,h] of sizes){await viewport(w,h);if([1920,1440,1024,430,390,360,320].includes(w))await routeShots(w);else {
+ for(const [w,h] of sizes){await viewport(w,h);if([1920,1440,1024,430,402,390,360,320].includes(w))await routeShots(w);else {
    await nav('Матчи');await clickText('.coach-desk button','Продолжить матч');await surface('live','.vp-board-score');await capture(w+'-live-'+h);
    if(h<=520){
      const geometry=await evalJs(`(()=>{
