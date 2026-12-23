@@ -904,7 +904,7 @@ export function openDetailedMatch(initial,back,refresh,rehearsal=null){
     scoreNode=el('strong',{class:'vp-score-number','data-score-side':side,text:String(s.score[side])}),
     setCount=el('small',{class:'cs-live-team-meta'},[
      el('span',{text:'Партии '+(side==='ours'?won:s.sets.length-won)}),
-     active?el('span',{class:'cs-live-serve-indicator'+(serving?'':' is-receive'),text:serving?'◉ Подаёт '+(player?.number!=null?'№'+player.number:'команда'):'Приём'}):null
+     active?el('span',{class:serving?'cs-live-serve-indicator':'cs-live-receive-indicator',text:serving?'◉ Подаёт '+(player?.number!=null?'№'+player.number:'команда'):'Приём'}):null
     ]);
    if(active)utilities.push(el('div',{class:'vp-board-indicators '+side,'data-court-half':index===0?'left':'right'},[
     el('div',{class:'vp-pips','aria-label':'Замены '+s.subCounts[side]+' из '+limits.substitutions},[

@@ -233,13 +233,13 @@ await viewport(390,844);await theme('light');await nav('Матчи');await expan
  await wait(()=>evalJs('document.querySelector(".vp-score-side.ours strong")?.textContent==="1"'),'rehearsal first point');
  assert.ok(await evalJs('document.querySelector("[data-live-save-status]").textContent.includes("Сохранено")'));
  assert.equal(await evalJs('JSON.parse(localStorage.getItem("teachapp.live.rehearsal.v1")).events[0].assist'),'test-a-2');
- await capture('390-live-rehearsal');
- await click('.vp-points .vp-ours');await click('[data-reason="ace"]');await ready('[data-ending="error"]');
+ await viewport(390,844);await capture('390-live-rehearsal');
+ await viewport(402,874);await click('.vp-points .vp-ours');await click('[data-reason="ace"]');await ready('[data-ending="error"]');
  assert.equal(await evalJs('document.querySelectorAll(".match-attribution [data-player]").length'),0);
  await click('[data-ending="error"]');await assertMobileCapture();await capture('402-live-defender-capture');await viewport(320,568);await assertMobileCapture();await viewport(874,402);await assertMobileCapture();await viewport(402,874);await click('[data-defender="test-b-1"]');await assertMobileCapture();await clickText(':is(.sheet.show,.cs-workspace-page.show:not(body:has(.sheet.show) *)) button','Начислить очко');
  await wait(()=>evalJs('document.querySelector(".vp-score-side.ours strong")?.textContent==="2"'),'ace and reception error single score');
  assert.deepEqual(await evalJs('(()=>{const e=JSON.parse(localStorage.getItem("teachapp.live.rehearsal.v1")).events.at(-1);return [e.kind,e.player,e.ending,e.secondary.kind,e.secondary.player]})()'),['ace','test-a-1','error','receiveError','test-b-1']);
- await click('.vp-undo');await wait(()=>evalJs('document.querySelector(".vp-score-side.ours strong")?.textContent==="1"'),'undo ace with error');
+ await viewport(390,844);await click('.vp-undo');await wait(()=>evalJs('document.querySelector(".vp-score-side.ours strong")?.textContent==="1"'),'undo ace with error');
  assert.ok(await evalJs('document.querySelector(".vp-live-studio")&&document.querySelector(".vp-live-status-strip")&&document.querySelectorAll(".vp-tabs button").length===4'));
  await clickText('.vp-tabs button','Эфир');await ready('.vp-broadcast-intro');
  assert.equal(await evalJs('document.querySelectorAll(".vp-board-points").length'),0);

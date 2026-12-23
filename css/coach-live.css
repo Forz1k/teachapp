@@ -551,7 +551,7 @@
    scrolling and action controls that never leave the screen. */
 .coach-live-console.vp-live-studio>.vp-rally-overlay{
  position:fixed;inset:0;z-index:70;min-height:0;height:100vh;height:100dvh;
- box-sizing:border-box;display:grid;place-items:center;overflow:hidden;
+ box-sizing:border-box;display:grid;grid-template: minmax(0,1fr) / minmax(0,1fr);place-items:center;overflow:hidden;
  padding:max(8px,env(safe-area-inset-top)) max(8px,env(safe-area-inset-right)) max(8px,env(safe-area-inset-bottom)) max(8px,env(safe-area-inset-left));
  border-radius:0;overscroll-behavior:contain
 }
@@ -578,10 +578,10 @@ html:has(.coach-live-console>.vp-rally-overlay),body:has(.coach-live-console>.vp
  min-width:0;max-width:100%;line-height:1.2;white-space:normal
 }
 .cs-workspace-match .coach-live-console .vp-board-score .cs-live-team-meta>span{display:block;max-width:100%;min-width:0;line-height:1.2;overflow-wrap:anywhere;text-align:center}
-.cs-workspace-match .coach-live-console .cs-live-team-meta>.cs-live-serve-indicator{
+.cs-workspace-match .coach-live-console .cs-live-team-meta>:is(.cs-live-serve-indicator,.cs-live-receive-indicator){
  min-height:16px;white-space:normal;display:block;padding:2px 4px
 }
-.cs-workspace-match .coach-live-console .cs-live-serve-indicator.is-receive{background:var(--card-2);color:var(--text-2)}
+.cs-workspace-match .coach-live-console .cs-live-receive-indicator{background:var(--card-2);color:var(--text-2);border-radius:8px;font-size:clamp(10px,1vw,12px);font-weight:750}
 .coach-live-console .cs-rehearsal-broadcast>.vp-live-status-strip{grid-template-columns:minmax(0,1fr);gap:8px}
 .coach-live-console .cs-rehearsal-broadcast>.vp-live-status-strip>.btn{display:flex;align-items:center;justify-content:center;text-align:center;text-decoration:none;min-height:44px;min-width:0;width:100%;white-space:normal;overflow-wrap:anywhere}
 .coach-live-console .cs-rehearsal-broadcast>.vp-live-status-strip>p{margin:0;overflow-wrap:anywhere}

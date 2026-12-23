@@ -74,13 +74,13 @@ test('On-demand player timeline compresses pauses, separates sets and matches me
 });
 
 test('Old local rehearsal excludes stale running intervals without changing the saved events or official timing',()=>{
- const original={...base,teamId:'test-rehearsal',liveTiming:true,target:5};
+ const original={...base,teamId:'test-rehearsal',liveTiming:true};
  let d=ev(original,point,13*86400);
- for(let i=1;i<=4;i++)d=ev(d,point,13*86400+i*3);
+ for(let i=1;i<=14;i++)d=ev(d,point,13*86400+i*3);
  const snapshot=structuredClone(d),t=courtTime(replayDetailed(d));
- assert.equal(t.elapsedMs,12000);assert.equal(t.idleExcludedMs,13*86400*1000);assert.equal(t.partial,true);
- assert.equal(t.players.ours.a0,12000);assert.equal(reportData(d).sets[0].seconds,12);assert.equal(reportData(d).duration,12);
+ assert.equal(t.elapsedMs,42000);assert.equal(t.idleExcludedMs,13*86400*1000);assert.equal(t.partial,true);
+ assert.equal(t.players.ours.a0,42000);assert.equal(reportData(d).sets[0].seconds,42);assert.equal(reportData(d).duration,42);
  assert.deepEqual(d,snapshot);
- assert.equal(courtTime(replayDetailed({...d,teamId:'official'})).elapsedMs,13*86400*1000+12000);
+ assert.equal(courtTime(replayDetailed({...d,teamId:'official'})).elapsedMs,13*86400*1000+42000);
  assert.equal(courtTime(replayDetailed(original),at(13*86400)).elapsedMs,0);
 });

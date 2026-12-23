@@ -991,7 +991,7 @@ try{
  await page.evaluate(async()=>{const ui=await import('./js/ui.js');if(ui.coachWorkspaceId()&&!ui.isSheetOpen())ui.closeCoachWorkspace();else ui.closeSheet();});
  console.log('WEBKIT COURT TIME PASS: live tick, timeout pause, explicit resume, persisted exact clock and six players, reopen and mobile stats.');
  // Isolated rehearsal: no real coach records or public publishing, even when offline.
- const rehearsalContext=await browser.newContext({...devices['iPhone 13'],locale:'ru-RU',serviceWorkers:'allow'});
+ const rehearsalContext=await browser.newContext({...devices['iPhone 13'],viewport:{width:402,height:874},locale:'ru-RU',serviceWorkers:'allow'});
  try{
   const rp=await rehearsalContext.newPage(),requests=[];
   rp.on('request',req=>{if(!req.url().startsWith(origin+'/'))requests.push(req.url());});
@@ -1010,6 +1010,24 @@ try{
   await rehearsalContext.setOffline(true);
   await rp.locator('.vp-points .vp-ours').click();await rp.locator('[data-reason="tip"]').click();await rp.locator('.vp-author-grid [data-player]').first().click();await rp.locator('[data-assist-player="test-a-2"]').click();await rp.locator('[data-ending="clean"]').click();await rp.getByRole('button',{name:'Начислить очко',exact:true}).click();
   await rp.waitForFunction(()=>document.querySelector('.vp-score-side.ours strong')?.textContent==='1');
+  // iPhone 17 geometry and genuine WebKit touch hit-testing of long capture dialogs.
+  await rp.locator('.vp-points .vp-ours').tap();await rp.locator('[data-reason="ace"]').tap();
+  await rp.locator('[data-ending="error"]').tap();
+  const assertCaptureBounds=async()=>{
+   await rp.waitForTimeout(220);
+   const v=await rp.evaluate(()=>{
+    const modal=document.querySelector('.cs-capture-dialog'),head=modal?.querySelector('.cs-capture-header'),body=modal?.querySelector('.cs-capture-content'),footer=modal?.querySelector('.cs-capture-footer');
+    if(!head||!body||!footer)return {ok:false,missing:true};
+    const h=head.getBoundingClientRect(),c=body.getBoundingClientRect(),f=footer.getBoundingClientRect(),buttons=[...footer.querySelectorAll('button')];
+    const hit=buttons.every(n=>{const b=n.getBoundingClientRect();return b.height>=43&&b.top>=0&&b.bottom<=innerHeight+1&&n.contains(document.elementFromPoint(b.x+b.width/2,b.y+b.height/2));});
+    return {ok:h.top>=-1&&h.bottom<=c.top+1&&c.bottom<=f.top+1&&f.bottom<=innerHeight+1&&hit,height:innerHeight,footer:f.bottom,hit};
+   });assert.ok(v.ok,'WebKit mobile capture bounds '+JSON.stringify(v));
+  };
+  await assertCaptureBounds();await rp.setViewportSize({width:320,height:568});await assertCaptureBounds();
+  await rp.setViewportSize({width:874,height:402});await assertCaptureBounds();
+  await rp.setViewportSize({width:402,height:874});await assertCaptureBounds();
+  await rp.getByRole('button',{name:'Отмена',exact:true}).tap();await rp.locator('.cs-capture-dialog').waitFor({state:'detached'});
+  assert.equal(await rp.locator('.vp-score-side.ours strong').textContent(),'1');
   assert.match(await rp.locator('[data-live-save-status]').textContent(),/Сохранено/);
   assert.equal(await rp.evaluate(()=>JSON.parse(localStorage.getItem('teachapp.live.rehearsal.v1')).events[0].assist),'test-a-2');
   await rp.getByRole('button',{name:'Статистика',exact:true}).click();
