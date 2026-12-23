@@ -165,7 +165,14 @@ test('hosted same-origin test uses only local draft, even without a lab provider
   await import('../js/public-view.js?hosted-device-rehearsal');
   await new Promise(resolve=>setTimeout(resolve,30));
   assert.match(w.document.querySelector('main').textContent,/ТЕСТОВЫЙ МАТЧ/);
-  assert.ok(w.document.querySelector('.team-score'));
+  // The actual court renders live-court-points instead of the legacy hero's team-score.
+  const scores=()=>[...w.document.querySelectorAll('.live-court-points,.team-score')].map(n=>n.textContent);
+  assert.deepEqual(scores(),['0','0']);
+  const {detailEvent}=await import('../js/match-protocol.js');
+  const next=detailEvent(d,{type:'rally',side:'ours',kind:'ace',player:'test-a-1'});
+  w.localStorage.setItem(rehearsalKey,JSON.stringify(next));
+  w.dispatchEvent(new w.StorageEvent('storage',{key:rehearsalKey,storageArea:w.localStorage}));
+  assert.deepEqual(scores().sort(),['0','1']);
   w.localStorage.removeItem(rehearsalKey);w.dispatchEvent(new w.StorageEvent('storage',{key:rehearsalKey,storageArea:w.localStorage}));
   assert.match(w.document.querySelector('main').textContent,/Матч не открыт на этом устройстве/);
   assert.equal(external,0);
