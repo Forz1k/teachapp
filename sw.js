@@ -1,7 +1,7 @@
 // Viewer art: volley26-v4-official
 // Viewer font delivery: gateway-icon-path
 // Static admin revision: coach-photo-consent-v1
-const VERSION = 'v12.9.2';
+const VERSION = 'v12.9.3';
 const PREFIX = `teachapp:${self.registration.scope}:`;
 const CACHE = PREFIX + VERSION;
 // Static revision: volley26-v7-isolated-roster-hd. Install replaces every precached asset with cache:'reload'.

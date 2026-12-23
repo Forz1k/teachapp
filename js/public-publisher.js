@@ -618,6 +618,7 @@ export async function writeRehearsalSnapshot(client,match,{clear=false,courtCapa
  return writeHighlightCompatible(client,desired,version.etag);
 }
 export async function syncRehearsalPublication(match,{clear=false,fetcher=globalThis.fetch}={}){
+ if(!['127.0.0.1','localhost','[::1]'].includes(globalThis.location?.hostname))throw Error('Сетевой тест доступен только на закрытом стенде');
  rehearsalProjection(match);const slug=rehearsalSlug(match.id);
  const operation=async()=>{
   if(!clear&&!rehearsalPublicEnabled(match.id))throw Error('Сначала включите тестовую трансляцию');

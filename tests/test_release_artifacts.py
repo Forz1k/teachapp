@@ -32,7 +32,7 @@ def synthetic(version="8.0.0-rc.8"):
         files["fan-sw.js"] = ("const VERSION = 'v" + version + "';").encode()
     admin = {"live/admin/index.html", "css/public-admin.css", "css/public-admin-tournaments.css",
              "js/public-admin.js", "js/public-admin-service.js", "js/public-admin-tournaments.js",
-             "js/public-tournament-edit.js"} if version == "12.9.2" else set()
+             "js/public-tournament-edit.js"} if version in ("12.9.2", "12.9.3") else set()
     files[".nojekyll"] = b""
     files["js/version.js"] = ("export const APP_VERSION = '" + version + "';\n").encode()
     files["sw.js"] = ("const VERSION = 'v" + version + "';\nconst PRECACHE = [" +
@@ -102,16 +102,16 @@ class ReviewTests(unittest.TestCase):
                     R.verify_archives(review, SHA, paths)
 
     def test_viewer_releases_require_current_worker_and_allowlisted_version(self):
-        for version in ("10.7.0", "10.7.1", "10.7.2", "10.7.3", "10.7.4", "10.8.0", "10.9.0", "10.9.1", "10.9.2", "11.0.0", "11.1.0", "11.2.0", "11.3.0", "11.4.0", "11.5.0", "11.6.0", "11.8.0", "12.0.0", "12.9.0", "12.9.1", "12.9.2"):
+        for version in ("10.7.0", "10.7.1", "10.7.2", "10.7.3", "10.7.4", "10.8.0", "10.9.0", "10.9.1", "10.9.2", "11.0.0", "11.1.0", "11.2.0", "11.3.0", "11.4.0", "11.5.0", "11.6.0", "11.8.0", "12.0.0", "12.9.0", "12.9.1", "12.9.2", "12.9.3"):
             self.files, self.manifest = synthetic(version)
             review, paths = self.check()
             self.assertEqual(R.verify_archives(review, SHA, paths)["version"], version)
         self.files["fan-sw.js"] = b"const VERSION = 'v10.7.2';"
-        self.manifest = make_manifest(self.files, "12.9.2", SHA)
+        self.manifest = make_manifest(self.files, "12.9.3", SHA)
         review, paths = self.check()
         with self.assertRaisesRegex(ValueError, "stale viewer"):
             R.verify_archives(review, SHA, paths)
-        for pending in ("10.7.5", "10.8.1", "10.9.3", "11.0.1", "12.0.1", "12.9.3", "13.0.0"):
+        for pending in ("10.7.5", "10.8.1", "10.9.3", "11.0.1", "12.0.1", "12.9.4", "13.0.0"):
             self.files, self.manifest = synthetic(pending)
             review, paths = self.check()
             with self.assertRaisesRegex(ValueError, "Manifest"):

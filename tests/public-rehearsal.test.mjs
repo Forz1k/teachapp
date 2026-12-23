@@ -152,3 +152,29 @@ test('hosted viewer refuses rehearsal URLs before starting a feed, even with an 
   assert.equal(calls,0);
  }finally{delete globalThis.__teachappRehearsal;globalThis.EventSource=old;w.close();}
 });
+
+test('hosted same-origin test uses only local draft, even without a lab provider',async()=>{
+ const {JSDOM}=await import('jsdom');
+ const w=new JSDOM('<a class="brand"></a><header id="connection"></header><nav id="portal-nav"></nav><main id="portal"></main>',{url:localRehearsalLink('https://example.com/teachapp/',d.id)}).window;
+ Object.assign(globalThis,{document:w.document,window:w,location:w.location});delete globalThis.__teachappRehearsal;
+ const oldStream=globalThis.EventSource,oldFetch=globalThis.fetch;let external=0;
+ globalThis.EventSource=class{constructor(){external++;throw Error('External feed forbidden');}};
+ globalThis.fetch=async()=>{external++;throw Error('External API forbidden');};
+ try{
+  w.localStorage.setItem(rehearsalKey,JSON.stringify(d));
+  await import('../js/public-view.js?hosted-device-rehearsal');
+  await new Promise(resolve=>setTimeout(resolve,30));
+  assert.match(w.document.querySelector('main').textContent,/ТЕСТОВЫЙ МАТЧ/);
+  // The actual court renders live-court-points instead of the legacy hero's team-score.
+  const scores=()=>[...w.document.querySelectorAll('.live-court-points,.team-score')].map(n=>n.textContent);
+  assert.deepEqual(scores(),['0','0']);
+  const {detailEvent}=await import('../js/match-protocol.js');
+  const next=detailEvent(d,{type:'rally',side:'ours',kind:'ace',player:'test-a-1'});
+  w.localStorage.setItem(rehearsalKey,JSON.stringify(next));
+  w.dispatchEvent(new w.StorageEvent('storage',{key:rehearsalKey,storageArea:w.localStorage}));
+  assert.deepEqual(scores().sort(),['0','1']);
+  w.localStorage.removeItem(rehearsalKey);w.dispatchEvent(new w.StorageEvent('storage',{key:rehearsalKey,storageArea:w.localStorage}));
+  assert.match(w.document.querySelector('main').textContent,/Матч не открыт на этом устройстве/);
+  assert.equal(external,0);
+ }finally{globalThis.EventSource=oldStream;globalThis.fetch=oldFetch;w.dispatchEvent(new w.Event('pagehide'));w.close();}
+});

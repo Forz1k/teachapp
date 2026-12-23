@@ -1,7 +1,7 @@
 import {makeRehearsal} from '../tools/volley-lab/fixtures.mjs';
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import {rehearsalStore,rehearsalKey,replay} from '../js/volleyball.js';
+import {makeDeviceRehearsal,rehearsalStore,rehearsalKey,replay} from '../js/volleyball.js';
 const memory=()=>{const data=new Map([['real-data','unchanged']]);return {data,getItem:k=>data.get(k)??null,setItem:(k,v)=>data.set(k,v),removeItem:k=>data.delete(k)};};
 const options={short:true,id:'fixture',now:new Date('2026-11-27T12:00:00Z')};
 const rally={type:'rally',side:'ours',kind:'point',player:null,captureMode:'quick'};
@@ -44,4 +44,12 @@ test('failed storage write does not return a falsely committed draft',async()=>{
  storage.setItem=()=>{throw Error('quota');};
  await assert.rejects(store.change(d.id,d.revision,rally),/quota/);
  assert.equal(store.read().revision,0);
+});
+
+test('hosted local practice generator works without a lab provider and preserves storage isolation',async()=>{
+ const storage=memory(),store=rehearsalStore(storage,null,makeDeviceRehearsal);
+ let d=await store.start(options);assert.equal(d.teamId,'test-rehearsal');assert.equal(d.ourPlayers.length,10);assert.equal(d.awayPlayers.length,10);
+ d=await store.change(d.id,d.revision,rally);assert.equal(replay(d).score.ours,1);
+ assert.equal(rehearsalStore(storage,null).read().id,d.id);
+ await store.discard(d.id,d.revision);assert.deepEqual([...storage.data],[['real-data','unchanged']]);
 });

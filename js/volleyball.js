@@ -82,9 +82,19 @@ export function validateLiveData(data){
  }
 }
 
+/** Generate only a device-local practice match on demand. No sample archive or media. */
+export function makeDeviceRehearsal({short=false,now=new Date(),id=globalThis.crypto.randomUUID(),liveTiming=false,ourSide,firstServe='ours',winBy=2,bestOf=3}={}){
+ const players=(side,label)=>Array.from({length:10},(_,i)=>({id:'test-'+side+'-'+(i+1),name:label+' '+(i+1),number:i+1}));
+ const ourPlayers=players('a','Синий №'),awayPlayers=players('b','Красный №');
+ const d={id:'test-'+id,teamId:'test-rehearsal',mode:'dual',teamName:'ТЕСТ · Синие',opponent:'ТЕСТ · Красные',competition:'Учебный матч — неофициальный',venue:'Тестовая площадка',
+ date:[now.getFullYear(),String(now.getMonth()+1).padStart(2,'0'),String(now.getDate()).padStart(2,'0')].join('-'),startedAt:now.toISOString(),ourPlayers,awayPlayers,roster:ourPlayers.map(p=>p.id),lineup:ourPlayers.slice(0,6).map(p=>p.id),awayLineup:awayPlayers.slice(0,6).map(p=>p.id),libero:ourPlayers[8].id,libero2:ourPlayers[9].id,scheme:'5-1',substitutionMode:'paired',bestOf,target:short?5:25,decider:short?5:15,firstServe,...(liveTiming?{liveTiming:true}:{}),...(ourSide!==undefined?{ourSide}:{}),events:[],revision:0,
+ regulation:{name:short?'Ускоренный тест':'Тестовый регламент',winBy,pointCap:null,liberoInterval:'oneRally',ends:'manual',deciderSwitchAt:short?3:8},boardColors:{ours:'blue',theirs:'red'}};
+ return d;
+}
+
 /** Synthetic rehearsal: device-local, never enters coach stores, sync or public publishing. */
 export const rehearsalKey=rehearsalStorageKey;
-export function rehearsalStore(storage=globalThis.localStorage,locks=globalThis.navigator?.locks,create=rehearsalLab()?.makeRehearsal){
+export function rehearsalStore(storage=globalThis.localStorage,locks=globalThis.navigator?.locks,create=rehearsalLab()?.makeRehearsal??makeDeviceRehearsal){
  const read=()=>{const raw=storage.getItem(rehearsalKey);if(raw===null)return null;const d=JSON.parse(raw);
   assert(d?.teamId==='test-rehearsal'&&typeof d.id==='string'&&d.id.startsWith('test-')&&Number.isSafeInteger(d.revision)&&d.revision>=0,'Некорректный тестовый черновик');replayDetailed(d);return d;};
  const write=d=>{replayDetailed(d);storage.setItem(rehearsalKey,JSON.stringify(d));return d;};
